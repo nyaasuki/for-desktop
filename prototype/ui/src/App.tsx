@@ -413,7 +413,6 @@ function MessageRow({ m, onReact, onReply, onDelete }: { m: Msg; onReact: (emoji
             <div className="flex h-5 items-center gap-2">
               <span className="text-[14px] leading-5 font-bold" style={{ color: nameInk[m.author] ?? '#2f2c2a' }}>{p.name}</span>
               <UserBadges id={m.author} />
-              {p.role && <span className="inline-flex h-[18px] items-center rounded-md bg-rose-soft px-1.5 text-[10.5px] leading-none font-semibold text-rose-deep">{p.role}</span>}
               <span className="font-mono text-[10.5px] leading-none text-faint">{m.time}</span>
             </div>
             {m.text && <div className="mt-0.5 text-[14.5px] leading-relaxed text-[#3a3633]"><RichText text={m.text} /></div>}

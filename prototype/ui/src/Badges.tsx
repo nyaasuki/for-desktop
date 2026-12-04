@@ -17,7 +17,7 @@ export type Badge = { id: string; name: string; desc: string; rows: string[]; pa
 const B = (id: string, name: string, desc: string, fx: Fx, pal: Record<string, string>, rows: string[]): Badge => ({ id, name, desc, fx, pal, rows })
 
 const builtin: Badge[] = [
-  B('crown', '服主', '建了这个服务器', 'twinkle', { g: '#f2b632', y: '#ffe08a', r: '#e0567a', d: '#a9701b' }, [
+  B('crown', '管理员', '服务器管理员', 'twinkle', { g: '#f2b632', y: '#ffe08a', r: '#e0567a', d: '#a9701b' }, [
     '............',
     '............',
     '..y...y...y.',
