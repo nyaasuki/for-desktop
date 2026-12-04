@@ -8,7 +8,7 @@
 // `__STOAT_INIT__` is prepended by `lib.rs` and holds:
 //   origin, config, configStamp, versions { desktop, tauri, webview },
 //   sysAudio { supported, mode }
-/* global __STOAT_INIT__, window, document, navigator, location, localStorage, console, getComputedStyle, AudioContext, AudioWorkletNode, URL, Blob */
+/* global __STOAT_INIT__, window, document, navigator, location, localStorage, console, getComputedStyle, AudioContext, AudioWorkletNode, URL, Blob, performance */
 (function () {
   "use strict";
 
@@ -295,7 +295,11 @@ registerProcessor("stoat-pcm-player", StoatPcmPlayer);
       }
     });
 
+    const started = performance.now();
     await invoke("sysaudio_start", { onChunk: `__CHANNEL__:${channelId}` });
+    console.info(
+      `[stoat-desktop] native capture started in ${Math.round(performance.now() - started)} ms`,
+    );
 
     const [track] = dest.stream.getAudioTracks();
     const stop = () => {
@@ -319,6 +323,7 @@ registerProcessor("stoat-pcm-player", StoatPcmPlayer);
       mediaDevices.getDisplayMedia.bind(mediaDevices);
 
     mediaDevices.getDisplayMedia = async function (options) {
+      console.info("[stoat-desktop] getDisplayMedia: opening picker", options);
       const stream = await originalGetDisplayMedia(options);
       const mode = sysAudioMode();
       const audioRequested = !!(options && options.audio);

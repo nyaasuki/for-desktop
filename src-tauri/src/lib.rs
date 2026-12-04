@@ -380,9 +380,13 @@ fn sysaudio_supported() -> bool {
     sysaudio::supported()
 }
 
+// async, and the wait moved off the runtime: a plain command runs on the
+// main thread, and starting the capture waits up to 5 s for the audio device
 #[tauri::command]
-fn sysaudio_start(app: AppHandle, on_chunk: Channel<InvokeResponseBody>) -> Result<(), String> {
-    shell(&app).sysaudio.start(on_chunk)
+async fn sysaudio_start(app: AppHandle, on_chunk: Channel<InvokeResponseBody>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || shell(&app).sysaudio.start(on_chunk))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
