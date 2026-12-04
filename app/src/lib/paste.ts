@@ -19,8 +19,18 @@ export function codeAwarePaste(html: string): string | null {
 
 function lang(pre: Element) {
   const el = pre.querySelector('code') ?? pre
-  const m = /(?:language|lang)-([\w+#-]+)/.exec(`${el.className} ${pre.className}`)
-  return m?.[1] ?? pre.getAttribute('data-language') ?? ''
+  // GitHub 把语言写在外层 div 上：<div class="highlight highlight-source-powershell"><pre>
+  const wrap = pre.parentElement?.className ?? ''
+  const m = /(?:language|lang)-([\w+#-]+)/.exec(`${el.className} ${pre.className}`) ?? /highlight-source-([\w+#-]+)/.exec(wrap)
+  return m?.[1] ?? el.getAttribute('data-language') ?? pre.getAttribute('data-language') ?? pre.parentElement?.getAttribute('data-language') ?? ''
+}
+
+/** 代码本身的文字。ChatGPT、Claude 这类页面的 <pre> 里还有语言名和「复制」按钮，只取 <code> 里的；<br> 当换行 */
+function codeText(pre: Element) {
+  const clone = (pre.querySelector('code') ?? pre).cloneNode(true) as Element
+  clone.querySelectorAll('button').forEach((b) => b.remove())
+  clone.querySelectorAll('br').forEach((b) => b.replaceWith('\n'))
+  return (clone.textContent ?? '').replace(/\n$/, '')
 }
 
 function walk(node: Node, listDepth: number): string {
@@ -30,7 +40,7 @@ function walk(node: Node, listDepth: number): string {
     if (!(n instanceof Element)) return
     const tag = n.tagName
     if (tag === 'STYLE' || tag === 'SCRIPT' || tag === 'BUTTON') return
-    if (tag === 'PRE') { s += `\n\`\`\`${lang(n)}\n${(n.textContent ?? '').replace(/\n$/, '')}\n\`\`\`\n`; return }
+    if (tag === 'PRE') { s += `\n\`\`\`${lang(n)}\n${codeText(n)}\n\`\`\`\n`; return }
     if (tag === 'BR') { s += '\n'; return }
     const inner = walk(n, tag === 'UL' || tag === 'OL' ? listDepth + 1 : listDepth)
     if (tag === 'CODE') { s += '`' + inner + '`'; return }

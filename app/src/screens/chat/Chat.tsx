@@ -131,6 +131,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   const initial = useRef(true)
   const knownIds = useRef(new Set<string>())
   const prevFirst = useRef<string | undefined>(undefined)
+  const prevLast = useRef<string | undefined>(undefined)
   const fromBottom = useRef(0)
 
   // 列表变化后调整滚动：首次到未读或底部；往上加载时保持位置；在底部时跟着新消息
@@ -146,20 +147,25 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
       } else el.scrollTop = el.scrollHeight
     } else if (prevFirst.current && ids[0] !== prevFirst.current) {
       el.scrollTop = el.scrollHeight - fromBottom.current
-    } else if (stick.current) {
-      el.scrollTop = el.scrollHeight
+    } else {
+      // 自己刚发的消息：不管现在滚在哪都回到底部（发带附件的消息时，附件栏收起会触发一次滚动事件，把「贴底」误判成离开了底部）
+      const last = ids[ids.length - 1]
+      if (last !== prevLast.current && c.messages.get(last)?.authorId === me) stick.current = true
+      if (stick.current) el.scrollTop = el.scrollHeight
     }
     prevFirst.current = ids[0]
+    prevLast.current = ids[ids.length - 1]
     // 下一帧之后出现的才算「新消息」，带入场动画
     requestAnimationFrame(() => ids.forEach((id) => knownIds.current.add(id)))
   }, [ids, unreadFrom])
 
-  // 图片加载完高度会变：贴底时继续贴底
+  // 图片加载完内容会变高；输入框变高（多行、附件栏、回复条）消息区会变矮：贴底时都继续贴底
   useEffect(() => {
     const el = box.current, content = inner.current
     if (!el || !content) return
     const ro = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight })
     ro.observe(content)
+    ro.observe(el)
     return () => ro.disconnect()
   }, [])
 

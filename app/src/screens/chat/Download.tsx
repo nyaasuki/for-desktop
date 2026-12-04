@@ -61,7 +61,7 @@ export function ImageViewer({ f, open, setOpen, w, h }: { f: DlFile; open: boole
           <div className="relative grid min-h-0 place-items-center" onClick={(e) => { if (e.target === e.currentTarget) setOpen(false) }}>
             {!loaded && <div className="dots-ink absolute inset-0 m-auto size-40 animate-pulse rounded-[18px]" />}
             <img src={f.url} alt={f.name} draggable={false} onLoad={() => setLoaded(true)} width={w} height={h}
-              className={cx('max-h-[calc(100vh-150px)] max-w-[calc(100vw-80px)] rounded-[14px] object-contain shadow-[0_20px_60px_rgb(0_0_0/.35)] transition-opacity duration-200', loaded ? 'opacity-100' : 'opacity-0')} />
+              className={cx('h-auto max-h-[calc(100vh-150px)] w-auto max-w-[calc(100vw-80px)] rounded-[14px] object-contain shadow-[0_20px_60px_rgb(0_0_0/.35)] transition-opacity duration-200', loaded ? 'opacity-100' : 'opacity-0')} />
           </div>
           <div className="raised flex max-w-[min(560px,calc(100vw-80px))] items-center gap-3 rounded-[16px] py-1.5 pr-1.5 pl-4">
             <div className="min-w-0 flex-1 leading-tight">
@@ -70,7 +70,7 @@ export function ImageViewer({ f, open, setOpen, w, h }: { f: DlFile; open: boole
             </div>
             {ui.buttons}
             {!isTauri ? null : <Key label="用浏览器打开" size={32} onClick={() => openExternal(f.url)}><ExternalLink size={15} /></Key>}
-            <Dialog.Close render={<span />}><Key label="关闭（Esc）" size={32}><X size={16} /></Key></Dialog.Close>
+            <Dialog.Close render={<Key label="关闭（Esc）" size={32}><X size={16} /></Key>} />
           </div>
         </Dialog.Popup>
       </Dialog.Portal>
