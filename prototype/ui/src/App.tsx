@@ -52,7 +52,7 @@ function Key({ label, onClick, on, led, tone, size = 34, side, children, classNa
         style={{ width: size, height: size, ...(tone === 'rose' && !on ? { background: '#e0567a' } : {}) }}
       >
         {children}
-        {led && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-rose shadow-[0_0_6px_#e0567a]" />}
+        {led && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-rose" />}
       </motion.button>
     </Tip>
   )
@@ -60,21 +60,19 @@ function Key({ label, onClick, on, led, tone, size = 34, side, children, classNa
 
 function Avatar({ p, size = 36, speaking }: { p: Person; size?: number; speaking?: boolean }) {
   const dot = { online: '#3aa57a', idle: '#d99a2b', dnd: '#e0567a', offline: '#b5b0aa' }[p.status]
+  const w = size < 28 ? 1.5 : 2
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <AnimatePresence>
-        {speaking && (
-          <motion.div className="absolute -inset-[4px] rounded-[38%]" style={{ boxShadow: '0 0 0 2px #e0567a' }}
-            initial={{ opacity: 0, scale: 0.85 }} animate={{ opacity: [0.5, 1, 0.5], scale: [1, 1.05, 1] }} exit={{ opacity: 0, scale: 0.85 }}
-            transition={{ duration: 1, repeat: Infinity, ease: 'easeInOut' }} />
-        )}
-      </AnimatePresence>
-      <div className="grid size-full place-items-center rounded-[34%] font-bold"
-        style={{ background: `linear-gradient(180deg, ${tint[p.id]} , ${tint[p.id]}cc)`, color: '#3b3330', fontSize: size * 0.42, opacity: p.status === 'offline' ? 0.55 : 1,
-          }}>
+      <motion.div
+        className="grid size-full place-items-center rounded-[32%] font-bold"
+        style={{ background: tint[p.id], color: '#3b3330', fontSize: size * 0.42, opacity: p.status === 'offline' ? 0.55 : 1, outlineStyle: 'solid', outlineWidth: w, outlineOffset: w }}
+        initial={false}
+        animate={{ outlineColor: speaking ? ['rgba(224,86,122,1)', 'rgba(224,86,122,0.35)', 'rgba(224,86,122,1)'] : 'rgba(224,86,122,0)' }}
+        transition={speaking ? { duration: 1.2, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.25 }}
+      >
         {p.initial}
-      </div>
-      {size >= 26 && <div className="absolute -right-0.5 -bottom-0.5 rounded-full" style={{ width: size * 0.3, height: size * 0.3, background: dot, boxShadow: '0 0 0 2.5px #eeece9' }} />}
+      </motion.div>
+      {size >= 26 && <div className="absolute -right-0.5 -bottom-0.5 rounded-full" style={{ width: size * 0.3, height: size * 0.3, background: dot, boxShadow: '0 0 0 2px #eeece9' }} />}
     </div>
   )
 }
@@ -128,7 +126,7 @@ function TitleBar({ onSearch, ping }: { onSearch: () => void; ping: number }) {
   return (
     <div className="flex h-12 shrink-0 items-center gap-3 pr-1 pl-5 select-none">
       <div className="flex items-center gap-2">
-        <span className="font-dot text-[20px] font-black tracking-[0.12em] text-rose">STOAT</span>
+        <span className="font-mono text-[17px] font-extrabold tracking-[0.18em] text-rose">STOAT</span>
       </div>
       <div className="flex flex-1 justify-center">
         <motion.button onClick={onSearch} whileTap={{ scale: 0.98 }} transition={spring}
@@ -138,7 +136,7 @@ function TitleBar({ onSearch, ping }: { onSearch: () => void; ping: number }) {
         </motion.button>
       </div>
       <div className="lcd flex h-7 items-center gap-2 rounded-lg px-2.5 font-mono text-[11px] text-rose-deep">
-        <span className="size-1.5 rounded-full bg-mint shadow-[0_0_5px_#3aa57a]" />
+        <span className="size-1.5 rounded-full bg-mint" />
         <Roll value={ping} />ms
       </div>
       <div className="flex">
@@ -269,7 +267,7 @@ function ChannelPanel(props: {
                 <DotWave live={!props.muted && props.speaking.size > 0} />
                 <div className="mt-2 flex items-baseline justify-between">
                   <span className="text-[13px] font-semibold">开黑语音</span>
-                  <span className="font-dot text-[18px] leading-none font-black text-rose">3<span className="text-[11px]">人</span></span>
+                  <span className="font-mono text-[18px] leading-none font-bold text-rose">3<span className="text-[11px]">人</span></span>
                 </div>
               </div>
               <div className="mt-2.5 flex justify-between gap-1.5">
@@ -453,7 +451,7 @@ function Chat(props: { channelId: string; messages: Msg[]; setMessages: (fn: (m:
               <div className="relative mx-4 mt-5 mb-3 overflow-hidden rounded-[20px] px-5 py-5">
                 <div className="dots-ink fade-l absolute inset-0" />
                 <div className="relative">
-                  <div className="font-dot text-[38px] leading-none font-black text-rose">#{ch.name}</div>
+                  <div className="text-[34px] leading-none font-extrabold tracking-tight text-rose">#{ch.name}</div>
                   <div className="mt-2 text-[13px] text-sub">频道从这里开始。右键消息试试新菜单，Ctrl K 快速跳转。</div>
                 </div>
               </div>
@@ -586,7 +584,7 @@ function NativeToast({ show, onOpen, onClose }: { show: boolean; onOpen: () => v
         <motion.div initial={{ x: 400, opacity: 0 }} animate={{ x: 0, opacity: 1 }} exit={{ x: 400, opacity: 0 }} transition={soft}
           className="fixed right-5 bottom-5 z-50 w-[360px] rounded-[10px] bg-[#f3f3f3] p-3.5 text-[#1b1b1b] shadow-[0_12px_40px_rgb(0_0_0/.22)] ring-1 ring-black/10" style={{ fontFamily: "'Segoe UI','Microsoft YaHei UI',sans-serif" }}>
           <div className="mb-2 flex items-center gap-2 text-[12px] text-black/60">
-            <span className="font-dot text-[13px] font-black text-rose">S</span>Stoat
+            <span className="font-mono text-[13px] font-extrabold text-rose">S</span>Stoat
             <span className="ml-auto text-[10.5px] text-black/40">Windows 系统通知预览</span>
             <button aria-label="关闭通知" onClick={onClose} className="rounded p-0.5 hover:bg-black/5"><X size={13} /></button>
           </div>

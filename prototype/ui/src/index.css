@@ -4,13 +4,12 @@
   VOICE  安静、实体、有手感：像一台做工讲究的桌面小设备
   IDEA   浅色平面卡片 + 点阵（数字、波形、纹理），按键扁平不下沉
   COLOUR 暖灰机身 #E9E7E3，樱粉强调 #E0567A，墨色文字 #2F2C2A
-  TYPE   正文 Inter + 微软雅黑；数字与标签用 Doto 点阵 / Space Mono
+  TYPE   正文 Inter + 微软雅黑；数字与标签用 JetBrains Mono（等宽矢量）；点阵只用在纹理和波形
 */
 
 @theme {
   --font-sans: "Inter", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif;
-  --font-dot: "Doto", "Space Mono", monospace;
-  --font-mono: "Space Mono", "Cascadia Code", Consolas, monospace;
+  --font-mono: "JetBrains Mono", "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
   --color-body: #e6e4e0;
   --color-shell: #eeece9;
   --color-card: #f4f3f1;
