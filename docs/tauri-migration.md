@@ -83,3 +83,27 @@ Tauri / WebView2 的可选方案：
 - 安全：网页是远程加载的，Tauri 默认不让远程页面调用命令；启动时按实例域名动态添加 capability，只放行 `build.rs` 里列出的命令。
 - 已在 Linux 上对 Windows 目标做过 `cargo check`（通过），并用 Chromium 测过注入脚本（接口、拖动区域判断、PCM 合成音轨）。还没有在真实 Windows 上运行过。
 - 未做：自动更新、正式图标、代码签名。
+
+## 进展与待办（2026-12-04，暂停中）
+
+暂停原因：等「在 Tauri 里重写客户端界面」的讨论有结论；之后可能还要给仓库改名。
+
+**已完成**
+- 默认连自建实例 `https://chat2.nyaasuki.com/`（网页端在根路径）。在用户电脑上 release 构建通过，能打开登录页。
+- 打包目标是 NSIS + MSI。产物在 `src-tauri/target/release/bundle/{nsis,msi}/`。
+- 修复了开始屏幕共享时启动声音采集会卡住主线程的问题（3dfaba7），并加了 `[stoat-desktop]` 日志。
+- for-web 已合并：登录页多出 29px 滚动条（PR #2）；桌面端不再订阅 Web Push，消除 “Failed to enable push notifications” 提示（PR #4）。
+
+**发现**
+- WebView2 自带的屏幕选择框有“使用系统音频共享”开关，系统声音可能不需要原生采集。
+- McAfee 报毒对象是 Tauri 官方 NSIS 插件 `nsis_tauri_utils.dll`（v0.6.1，SHA256 `FC918620B9B0…`，未签名），属于 GTI 信誉误报。MSI 安装包不带这个 DLL。
+- 用户自己的 MDSHGA 也没签名，但用的是自研 Rust 安装器（mdshga-setup / mdshga-pack，Tauri `bundle.active=false`），所以不触发误报。
+
+**待办**
+1. 重测屏幕共享卡顿：确认卡在哪一步（选择框 / 点共享后 / 共享没开始），以及开或关系统音频开关时的表现，收集控制台的 `[stoat-desktop]` 日志。
+2. 定系统声音方案：比较 WebView2 开关（会不会把通话声音也录进去）和原生进程回环，再决定 `auto` 模式的默认行为。
+3. 打包：短期用 MSI；长期考虑复用 MDSHGA 的安装器，正式分发前再做代码签名。
+4. 通知：测试窗口在托盘时能否弹出 Windows 通知；不行就改用 Tauri 原生通知接管。
+5. 托盘、窗口记忆、麦克风这几项还没有用户实测结果。
+6. 内置 DeepFilterNet 资源：接口已和降噪讨论串约定为 `window.native.deepFilterAssets?()`，返回 `{ version, wasmUrl, modelUrl }`。for-web 侧已经实现，外壳侧还没做（自定义协议 `stoat-assets`，带 `Content-Type: application/wasm` 和 CORS）。
+7. 自动更新、正式图标、代码签名。
