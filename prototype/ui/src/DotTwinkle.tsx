@@ -13,8 +13,9 @@ export function DotTwinkle({ className = '' }: { className?: string }) {
     let w = 0, h = 0, cols = 0, rows = 0, ox = 0, oy = 0, raf = 0
     let seeds = new Float32Array(0)
     const resize = () => {
-      const r = cv.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, 2)
-      w = r.width; h = r.height
+      // 用 offsetWidth/Height：不受外层缩放动画（transform）影响，画布始终按真实尺寸绘制
+      const d = Math.min(window.devicePixelRatio || 1, 2)
+      w = cv.offsetWidth; h = cv.offsetHeight
       cv.width = Math.round(w * d); cv.height = Math.round(h * d)
       ctx.setTransform(d, 0, 0, d, 0, 0)
       cols = Math.floor(w / GAP); rows = Math.floor(h / GAP)

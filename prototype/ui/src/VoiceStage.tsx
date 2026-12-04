@@ -71,7 +71,7 @@ function Tile({ id, speaking, muted, deaf, live, focused, compact, onClick }: {
           {muted && <MicOff size={12} className="text-rose" />}
           {deaf && <HeadphoneOff size={12} className="text-rose" />}
         </span>
-        {live && <span className="rounded-md bg-white/90 px-0.5 py-0.5"><Live /></span>}
+        {live && <Live solid={showStream} />}
         {showStream && !compact && <span className="ml-auto rounded-lg bg-black/45 px-2 py-1 font-mono text-[10.5px] text-white/85 backdrop-blur">1080P · 60FPS</span>}
       </div>
       {showStream && !compact && (

@@ -150,10 +150,12 @@ export const clock = (ms: number) => {
   return h ? `${h}:${p(m)}:${p(sec)}` : `${p(m)}:${p(sec)}`
 }
 
-export function Live() {
+/** solid：放在画面上时用实心樱粉底，避免浅色描边在深色画面上像白框 */
+export function Live({ solid }: { solid?: boolean }) {
   return (
-    <span className="inline-flex items-center gap-1 rounded-[5px] px-1 pt-[3px] pb-[2px] font-mono text-[9.5px] leading-none font-bold text-rose-deep ring-1 ring-[#f0b7c6]">
-      <span className="size-[5px] animate-pulse rounded-full bg-rose" />LIVE
+    <span className={cx('inline-flex items-center gap-1 rounded-[5px] px-1 pt-[3px] pb-[2px] font-mono text-[9.5px] leading-none font-bold',
+      solid ? 'bg-rose px-1.5 py-[5px] text-white' : 'text-rose-deep ring-1 ring-[#f0b7c6]')}>
+      <span className={cx('size-[5px] animate-pulse rounded-full', solid ? 'bg-white' : 'bg-rose')} />LIVE
     </span>
   )
 }
