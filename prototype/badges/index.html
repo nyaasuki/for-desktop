@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>徽章：樱花造型 + 星星特效</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&display=swap');
+body{margin:0;background:#efedea;font-family:Inter,"PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#2f2c2a}
+.wrap{max-width:1100px;margin:0 auto;padding:36px 28px 60px}
+h1{font-size:22px;margin:0 0 6px} .sub{color:#8a847e;font-size:13.5px;margin-bottom:28px}
+h2{font-family:'JetBrains Mono',monospace;font-size:12px;letter-spacing:.12em;color:#a29b94;margin:34px 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
+.card{background:#fbfaf8;border-radius:20px;padding:16px;box-shadow:0 1px 2px rgb(60 50 40/.06),0 8px 24px -12px rgb(60 50 40/.18)}
+.tag{display:inline-block;font-family:'JetBrains Mono',monospace;font-weight:700;font-size:12px;color:#c2406a;background:#fbe4ea;border-radius:8px;padding:2px 8px}
+.t{font-weight:700;font-size:15px;margin:8px 0 2px} .d{color:#8a847e;font-size:12.5px;line-height:1.5;min-height:38px}
+.big{display:flex;align-items:center;gap:14px;margin:12px 0;background:#f3f1ee;border-radius:14px;padding:12px;box-shadow:inset 0 1px 2px rgb(60 50 40/.08)}
+.big svg{image-rendering:pixelated}
+.row{display:flex;align-items:center;gap:6px;font-weight:700;font-size:14px;padding:4px 2px}
+.dark{background:#2f2c2a;color:#fff;border-radius:10px;padding:6px 8px;margin-top:6px}
+svg{display:inline-block;flex-shrink:0}
+</style></head><body><div class="wrap">
+<h1>樱花换造型 + 星星特效</h1>
+<div class="sub">樱花从 12×12 放大到 15×15，五片花瓣都有缺口和描边，小尺寸也认得出。星星给了四种做法，套在管理员、夜猫子和樱花上对比。每张卡下面有名字后面的实际大小（16px），深色一行看暗色背景效果。</div>
+<h2>樱花造型</h2><div class="grid" id="sak"></div>
+<h2>星星特效</h2><div class="grid" id="fx"></div>
+</div>
+<script>
+const SAK = ['...............','......o.o......','.....ololo.....','.....olllo.....','..oo.olllo.oo..','..ololllllolo..','.ollllmmmllllo.','.olllmdydmlllo.','..oolmmdmmloo..','....olmmmlo....','...olllolllo...','..olllo.olllo..','...ollo.ollo...','....oo...oo....','...............']
+const SAK_B = ['...............','......o.o......','.....ololo.....','.....olllo.....','..oo.olllo.oo..','..ololllllolo..','.ollllmmmllllo.','.olllmdddmlllo.','..oolmmdmmloo..','....olmmmlo....','...olllolllo...','..olllo.olllo..','...ollo.ollo...','....oo...oo....','...............']
+const SAK_C = ['.............','.....o.o.....','....ololo....','..o..olo..o..','.oloollloolo.','.olllmmmlllo.','.ollmdydmllo.','..olmmdmmlo..','...olmmmlo...','..olllolllo..','..oolo.oloo..','....oo.oo....','.............']
+const badges = {
+  crown:{name:'管理员',pal:{g:'#f2b632',y:'#ffe08a',r:'#e0567a',d:'#a9701b'},rows:['............','............','..y...y...y.','..g...g...g.','..gg.ggg.gg.','..ggggggggg.','..grggyggrg.','..ggggggggg.','..ddddddddd.','............','............','............']},
+  moon:{name:'夜猫子',pal:{p:'#b79cf0',d:'#7a5bc8'},rows:['............','....ppp.....','...ppd......','..ppd.......','..pp........','..pp........','..pp........','..ppd.......','...ppd......','....ppppp...','............','............']},
+  sakA:{name:'樱花',pal:{o:'#e0668c',l:'#ffd9e3',m:'#f7a3bb',d:'#e0567a',y:'#ffcf3f'},rows:SAK},
+  sakB:{name:'樱花',pal:{o:'#f08cab',l:'#fff4f7',m:'#ffc9d8',d:'#e0567a'},rows:SAK_B},
+  sakC:{name:'樱花',pal:{o:'#d9507c',l:'#ffb7cb',m:'#ff8fae',d:'#c2406a',y:'#ffe08a'},rows:SAK_C},
+}
+const NS='http://www.w3.org/2000/svg'
+const GOLD='#f5b40a', GOLD_D='#c98a00'
+function el(tag,attrs,kids=[]){const e=document.createElementNS(NS,tag);for(const k in attrs)e.setAttribute(k,attrs[k]);kids.forEach(c=>e.appendChild(c));return e}
+const anim=(vals,dur,begin='0s')=>el('animate',{attributeName:'opacity',values:vals,dur,begin,repeatCount:'indefinite',calcMode:'discrete'})
+function px(x,y,fill,op){const a={x,y,width:1.02,height:1.02,fill};if(op!=null)a.opacity=op;return el('rect',a)}
+function render(b,fx,size){
+  const N=b.rows.length, s=el('svg',{viewBox:`0 0 ${N} ${N}`,width:size,height:size,'shape-rendering':'crispEdges'})
+  const cells=[];b.rows.forEach((r,y)=>[...r].forEach((c,x)=>{if(b.pal[c])cells.push({x,y,c})}))
+  cells.forEach(({x,y,c})=>s.appendChild(px(x,y,b.pal[c])))
+  const filled=new Set(cells.map(c=>c.x+','+c.y))
+  if(fx==='old'){ // 现在的：右上角小金星
+    const g=el('g',{});const c=N-2
+    g.appendChild(Object.assign(px(c,1,GOLD,0),{}));g.lastChild.appendChild(anim('0;1;1;1;0;0;0;0','1.8s'))
+    const arms=el('g',{fill:GOLD,opacity:0},[px(c,0,GOLD),px(c-1,1,GOLD),px(c+1,1,GOLD),px(c,2,GOLD),anim('0;0;1;0;0;0;0;0','1.8s')]);g.appendChild(arms)
+    const w=px(c,1,'#fff',0);w.appendChild(anim('0;0;1;0;0;0;0;0','1.8s'));g.appendChild(w)
+    s.appendChild(g)
+  }
+  if(fx==='cross'){ // A 金边十字星：白芯 + 金色外框，从一个点长成大十字再收回
+    const c=N-3, r=2, T='2.2s'
+    const f=(cells,vals)=>{const g=el('g',{opacity:0},cells);g.appendChild(anim(vals,T));s.appendChild(g)}
+    // 帧序列 11 格：点 · 小十字 · 大十字 · 小十字 · 点 · 停
+    const V=(on)=>on.map(v=>v?1:0).join(';')
+    f([px(c,r,'#fff'),px(c-1,r,GOLD),px(c+1,r,GOLD),px(c,r-1,GOLD),px(c,r+1,GOLD)], V([1,0,0,0,1,0,0,0,0,0,0]))
+    f([px(c,r,'#fff'),px(c-1,r,'#fff'),px(c+1,r,'#fff'),px(c,r-1,'#fff'),px(c,r+1,'#fff'),px(c-2,r,GOLD),px(c+2,r,GOLD),px(c,r-2,GOLD),px(c,r+2,GOLD),px(c-1,r-1,GOLD),px(c+1,r-1,GOLD),px(c-1,r+1,GOLD),px(c+1,r+1,GOLD)], V([0,1,0,1,0,0,0,0,0,0,0]))
+    f([px(c,r,'#fff'),px(c-1,r,'#fff'),px(c+1,r,'#fff'),px(c,r-1,'#fff'),px(c,r+1,'#fff'),px(c-2,r,GOLD),px(c+2,r,GOLD),px(c,r-2,GOLD),px(c,r+2,GOLD),px(c-3,r,GOLD_D),px(c+3,r,GOLD_D),px(c,r-3,GOLD_D),px(c,r+3,GOLD_D)].filter(()=>1), V([0,0,1,0,0,0,0,0,0,0,0]))
+  }
+  if(fx==='glint'){ // B 身上闪：徽章本体上几个像素轮流变成小白十字
+    const pick=[.18,.52,.83].map(t=>cells[Math.floor(t*(cells.length-1))])
+    pick.forEach((p,i)=>{
+      const k=[px(p.x,p.y,'#fff')];[[1,0],[-1,0],[0,1],[0,-1]].forEach(([dx,dy])=>{if(filled.has((p.x+dx)+','+(p.y+dy)))k.push(px(p.x+dx,p.y+dy,'#fff',.7))})
+      const vals=Array(9).fill(0);vals[i*3]=1
+      const core=el('g',{opacity:0},[k[0]]);const v1=[...vals];core.appendChild(anim(v1.join(';'),'2.4s'));s.appendChild(core)
+      const big=el('g',{opacity:0},k);const v2=Array(9).fill(0);v2[i*3+1]=1;big.appendChild(anim(v2.join(';'),'2.4s'));s.appendChild(big)
+    })
+  }
+  if(fx==='edge'){ // C 描边跑光：一小段金光沿着外轮廓绕一圈
+    const edge=cells.filter(({x,y})=>[[1,0],[-1,0],[0,1],[0,-1]].some(([dx,dy])=>!filled.has((x+dx)+','+(y+dy))))
+    const cx=(N-1)/2,cy=(N-1)/2
+    edge.forEach(e=>e.a=(Math.atan2(e.x-cx,-(e.y-cy))+2*Math.PI)%(2*Math.PI))
+    const steps=16, rest=10
+    edge.forEach(e=>{
+      const k=Math.floor(e.a/(2*Math.PI)*steps), vals=Array(steps+rest).fill(0)
+      vals[k]=1; if(k+1<steps) vals[k+1]=.5
+      const r=px(e.x,e.y,'#fff3c4',0); r.appendChild(anim(vals.join(';'),'2.6s')); s.appendChild(r)
+    })
+  }
+  return s
+}
+const sakNote={sakA:['A 描边樱花','粉色描边 + 浅粉花瓣，花心深粉带一点黄蕊。最像图标。'],sakB:['B 淡樱','花瓣接近白色，像 🌸 那种淡粉，描边更浅，整体更柔和。'],sakC:['C 浓樱','小一号（13×13），颜色更饱和，16px 下最醒目。']}
+const sak=document.getElementById('sak')
+for(const id of ['sakA','sakB','sakC']){
+  const c=document.createElement('div');c.className='card'
+  c.innerHTML=`<span class="tag">${sakNote[id][0].split(' ')[0]}</span><div class="t">${sakNote[id][0].split(' ')[1]}</div><div class="d">${sakNote[id][1]}</div>`
+  const big=document.createElement('div');big.className='big';[96,48,24].forEach(z=>big.appendChild(render(badges[id],'none',z)));c.appendChild(big)
+  const row=document.createElement('div');row.className='row';row.innerHTML='<span style="color:#b8860b">雪风</span>';row.appendChild(render(badges[id],'none',16));row.appendChild(render(badges.crown,'none',16));c.appendChild(row)
+  const dk=document.createElement('div');dk.className='row dark';dk.innerHTML='<span>雪风</span>';dk.appendChild(render(badges[id],'none',16));c.appendChild(dk)
+  sak.appendChild(c)
+}
+const fxNote={old:['现在','右上角一个小金点长成十字。太小，像个杂点。'],cross:['A 十字星','白芯金边的四角星，从一个点长到大十字再收回，有停顿。最像游戏里的“叮”。'],glint:['B 身上闪','不往外加东西，徽章本体上三个像素轮流变成小白十字，像金属反光。'],edge:['C 描边跑光','一小段暖白光沿着徽章外轮廓绕一圈，然后停一会儿。']}
+const fxEl=document.getElementById('fx')
+for(const f of ['cross','glint','edge','old']){
+  const c=document.createElement('div');c.className='card'
+  c.innerHTML=`<span class="tag">${fxNote[f][0].split(' ')[0]}</span><div class="t">${fxNote[f][0].split(' ')[1]??'对照'}</div><div class="d">${fxNote[f][1]}</div>`
+  const big=document.createElement('div');big.className='big';['crown','moon','sakA'].forEach(id=>big.appendChild(render(badges[id],f,64)));c.appendChild(big)
+  const row=document.createElement('div');row.className='row';row.innerHTML='<span style="color:#c2406a">岛风</span>';['crown','moon','sakA'].forEach(id=>row.appendChild(render(badges[id],f,16)));c.appendChild(row)
+  const dk=document.createElement('div');dk.className='row dark';dk.innerHTML='<span>岛风</span>';['crown','moon','sakA'].forEach(id=>dk.appendChild(render(badges[id],f,16)));c.appendChild(dk)
+  fxEl.appendChild(c)
+}
+</script></body></html>

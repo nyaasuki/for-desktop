@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>语音频道样式</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
+<style>
+/*
+  VOICE  对比页：安静，并排看语音频道的几种排法
+  COLOUR 暖灰 #eeece9 面板，卡片 #fbfaf8，樱粉 #e0567a
+  TYPE   Inter + 微软雅黑；计时、人数、标签用 JetBrains Mono
+*/
+:root{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#e3e0dc;color:#2f2c2a;font:15px/1.55 Inter,"Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:1240px;margin:0 auto;padding:clamp(24px,4vw,48px) max(4vw,16px)}
+h1{font-size:28px;line-height:1.1;margin:0 0 6px;font-weight:700}
+.lead{color:#6b6661;margin:0 0 28px;max-width:62ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:32px 24px}
+.item h2{display:flex;align-items:baseline;gap:10px;margin:0 0 4px;font-size:15px;font-weight:650}
+.item h2 b{font:700 13px "JetBrains Mono",monospace;color:#fff;background:#e0567a;border-radius:6px;padding:1px 7px}
+.item p{margin:0 0 12px;color:#6b6661;font-size:13.5px;min-height:63px}
+.mono{font-family:"JetBrains Mono",monospace}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+.panel{width:256px;background:#eeece9;border-radius:18px;padding:8px 8px 10px;
+  box-shadow:0 0 0 1px rgb(60 50 40/.06),0 10px 24px -14px rgb(60 50 40/.3)}
+.label{display:flex;align-items:center;gap:10px;padding:8px 8px 4px;font:600 11px "JetBrains Mono",monospace;color:#a7a19a;letter-spacing:.08em;text-shadow:0 1px 0 #fff}
+.label::after{content:"";flex:1;height:1px;background:#dcd8d3}
+.ch{display:flex;align-items:center;gap:10px;height:36px;padding:0 12px;border-radius:12px;color:#6b6661;font-size:14px}
+.ch .ic{color:#8a847e;display:flex}
+.ch.on{color:#2f2c2a;font-weight:650}
+.ch.on .ic{color:#e0567a}
+.ch .name{flex:1}
+.ch.text.sel{background:#fbfaf8;box-shadow:0 0 0 1px rgb(60 50 40/.05),0 1px 2px rgb(60 50 40/.06),0 6px 14px -8px rgb(60 50 40/.2)}
+
+/* 头像 + 说话波纹 */
+.av{position:relative;flex:none;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#3b3330}
+.av i{position:absolute;inset:-2px;border-radius:50%;border:1.5px solid #e0567a;opacity:0;pointer-events:none}
+.av::after{content:"";position:absolute;inset:-2px;border-radius:50%;box-shadow:0 0 0 1.5px #e0567a;opacity:0;transition:opacity .2s}
+.sp .av::after,.av.sp::after{opacity:1}
+.sp .av i,.av.sp i{animation:rip 1.2s cubic-bezier(.2,.6,.3,1) infinite}
+.sp .av i+i,.av.sp i+i{animation-delay:.6s}
+@keyframes rip{from{transform:scale(1);opacity:.7}to{transform:scale(1.6);opacity:0}}
+.p-me{background:#f4b3c3}.p-yuki{background:#f3d29a}.p-shigure{background:#d6c6f2}
+.who{flex:1;color:#6b6661;transition:color .2s}
+.sp .who{color:#2f2c2a}
+.mute{color:#e0567a;display:flex}.mute svg{width:13px;height:13px}
+.live{font:700 9.5px/1 "JetBrains Mono",monospace;color:#b8325a;border:1px solid #f0b7c6;border-radius:5px;padding:3px 4px 2px;display:inline-flex;align-items:center;gap:4px}
+.live::before{content:"";width:5px;height:5px;border-radius:50%;background:#e0567a;animation:blink 1.4s ease-in-out infinite}
+@keyframes blink{50%{opacity:.25}}
+.t{font:500 11px "JetBrains Mono",monospace;color:#8a847e;font-variant-numeric:tabular-nums}
+.empty{font:500 11px "JetBrains Mono",monospace;color:#b5b0aa}
+
+/* A 点线树 */
+.tree{position:relative;margin:0 0 4px 19px;padding-left:16px}
+.tree::before{content:"";position:absolute;left:0;top:0;bottom:17px;width:2px;
+  background-image:radial-gradient(circle,#d3a2b0 0.9px,transparent 1.1px);background-size:2px 4px}
+.tree .row{position:relative;display:flex;align-items:center;gap:9px;height:32px;padding-right:12px;font-size:13px}
+.tree .row::before{content:"";position:absolute;left:-15px;top:50%;width:10px;height:2px;
+  background-image:radial-gradient(circle,#d3a2b0 0.9px,transparent 1.1px);background-size:4px 2px}
+
+/* B 卡片收纳 */
+.vcard{background:#fbfaf8;border-radius:14px;padding:2px 4px 6px;margin:4px 0;
+  box-shadow:0 0 0 1px rgb(60 50 40/.05),0 1px 2px rgb(60 50 40/.06),0 8px 20px -12px rgb(60 50 40/.25)}
+.vcard .ch{padding:0 8px}
+.vcard .meta{display:flex;gap:8px;padding:0 8px 6px 34px;margin-top:-6px}
+.vcard .row{display:flex;align-items:center;gap:9px;height:34px;padding:0 8px 0 10px;border-radius:10px;font-size:13px;transition:background .25s}
+.vcard .row.sp{background:#fbe4ea}
+.vcard .dots{height:6px;margin:4px 8px 0;border-radius:3px;
+  background-image:radial-gradient(rgb(224 86 122/.45) 1px,transparent 1.2px);background-size:6px 6px;
+  -webkit-mask-image:linear-gradient(90deg,#000,transparent);mask-image:linear-gradient(90deg,#000,transparent)}
+
+/* C 点阵电平 */
+.lv .row{display:flex;align-items:center;gap:9px;height:32px;margin-left:30px;padding-right:12px;font-size:13px}
+.meter{display:grid;grid-template-columns:repeat(5,4px);gap:2px;align-items:end;height:14px}
+.meter span{display:grid;grid-template-rows:repeat(3,4px);gap:1px;align-content:end}
+.meter b{width:4px;height:4px;border-radius:50%;background:#dcd6d0;transition:background .08s}
+.meter b.on{background:#e0567a}
+
+/* D 头像堆叠 */
+.stack{display:flex;align-items:center}
+.stack .av{box-shadow:0 0 0 2px #eeece9}
+.stack .av+.av{margin-left:-6px}
+.stack .av.sp{z-index:1}
+.chev{display:flex;color:#a7a19a;transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+.chev svg{width:14px;height:14px}
+.fold{display:grid;grid-template-rows:0fr;transition:grid-template-rows .35s cubic-bezier(.2,.8,.2,1),opacity .3s;opacity:0}
+.fold>div{overflow:hidden}
+.open .fold{grid-template-rows:1fr;opacity:1}
+.open .chev{transform:rotate(180deg)}
+.fold .row{display:flex;align-items:center;gap:9px;height:32px;margin-left:30px;padding-right:12px;font-size:13px}
+.toggle{cursor:pointer}
+.toggle:hover{background:rgb(255 255 255/.45)}
+
+/* E 小舞台 */
+.stage{margin:2px 6px 8px 30px;border-radius:12px;padding:10px 6px 8px;background-color:#f3f1ee;
+  background-image:radial-gradient(rgb(60 50 40/.08) .8px,transparent .9px);background-size:4px 4px;box-shadow:0 0 0 1px #e6e3de}
+.stage .head{display:flex;justify-content:space-between;padding:0 4px 8px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.tile{display:flex;flex-direction:column;align-items:center;gap:6px;padding:6px 0 4px;border-radius:10px;transition:background .25s}
+.tile.sp{background:rgb(251 228 234/.8)}
+.tile .nm{font-size:11.5px;color:#6b6661}
+.tile.sp .nm{color:#2f2c2a}
+.badge{position:absolute;right:-3px;bottom:-3px;width:15px;height:15px;border-radius:50%;background:#e0567a;color:#fff;display:grid;place-items:center;box-shadow:0 0 0 2px #f3f1ee}
+.badge svg{width:9px;height:9px;stroke-width:2.6}
+.tile .live{position:absolute;top:-8px;left:50%;transform:translateX(-50%);background:#fbfaf8}
+
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<main>
+  <h1>语音频道样式，选一个</h1>
+  <p class="lead">五个版本都是同一个场景：你（岛风）在“开黑语音”里且闭麦，雪风在直播，雪风和时雨会随机说话；“挂机”频道没人。告诉我字母，或者说哪几个混一下。</p>
+  <div class="grid" id="grid"></div>
+</main>
+<script>
+{
+const I = {
+  vol: '<svg viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg>',
+  hash: '<svg viewBox="0 0 24 24"><line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/></svg>',
+  micoff: '<svg viewBox="0 0 24 24"><line x1="2" x2="22" y1="2" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" x2="12" y1="19" y2="22"/></svg>',
+  chev: '<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>',
+};
+const P = [['me', '岛风', '岛'], ['yuki', '雪风', '雪'], ['shigure', '时雨', '时']];
+const av = (id, ch, s) => `<span class="av p-${id}" data-p="${id}" style="width:${s}px;height:${s}px;font-size:${Math.round(s * .45)}px"><i></i><i></i>${ch}</span>`;
+const tail = (id) => id === 'me' ? `<span class="mute" title="已闭麦">${I.micoff}</span>` : id === 'yuki' ? '<span class="live">LIVE</span>' : '';
+const meter = () => `<span class="meter">${'<span><b></b><b></b><b></b></span>'.repeat(5)}</span>`;
+const head = (cls = '') => `<div class="label">开黑区</div>`;
+const textRow = `<div class="ch text">${'<span class="ic">' + I.hash + '</span>'}<span class="name">闲聊</span></div>`;
+const idle = (extra = '') => `<div class="ch"><span class="ic">${I.vol}</span><span class="name">挂机</span>${extra}</div>`;
+const T = '<span class="t" data-timer>42:13</span>';
+
+const V = [
+  ['A', '点线树', '成员挂在一条点阵虚线下面，像目录树，层级一眼就清楚。频道右边显示已经聊了多久。改动最小，最接近现在。',
+    `${head()}${textRow}<div class="ch on"><span class="ic">${I.vol}</span><span class="name">开黑语音</span>${T}</div>
+     <div class="tree">${P.map(([id, n, c]) => `<div class="row" data-p="${id}">${av(id, c, 22)}<span class="who">${n}</span>${tail(id)}</div>`).join('')}</div>${idle()}`],
+  ['B', '卡片收纳', '有人的语音频道变成一张浮起的小卡片，和其他频道分开。谁在说话，那一行底色变成浅樱粉。',
+    `${head()}${textRow}<div class="vcard"><div class="ch on"><span class="ic">${I.vol}</span><span class="name">开黑语音</span></div>
+     <div class="meta"><span class="t">3 人</span><span class="t">·</span>${T}</div>
+     ${P.map(([id, n, c]) => `<div class="row" data-p="${id}">${av(id, c, 22)}<span class="who">${n}</span>${tail(id)}</div>`).join('')}
+     <div class="dots"></div></div>${idle('<span class="empty">空</span>')}`],
+  ['C', '点阵电平', '每个人右边有一个 5×3 的小点阵电平表，说话时按音量跳动；闭麦的人显示闭麦图标。能看出谁声音大。',
+    `${head()}${textRow}<div class="ch on"><span class="ic">${I.vol}</span><span class="name">开黑语音</span>${T}</div>
+     <div class="lv">${P.map(([id, n, c]) => `<div class="row" data-p="${id}">${av(id, c, 22)}<span class="who">${n}</span>${id === 'yuki' ? '<span class="live">LIVE</span>' : ''}${id === 'me' ? tail(id) : meter()}</div>`).join('')}</div>${idle()}`],
+  ['D', '头像堆叠', '平时只在频道右边叠一排小头像，说话的那个会有波纹；点一下频道展开名单。频道多、人多的时候最省地方。（点卡片里的频道试试）',
+    `${head()}${textRow}<div class="vgroup"><div class="ch on toggle"><span class="ic">${I.vol}</span><span class="name">开黑语音</span>
+       <span class="stack">${P.map(([id, , c]) => av(id, c, 20)).join('')}</span><span class="chev">${I.chev}</span></div>
+     <div class="fold"><div>${P.map(([id, n, c]) => `<div class="row" data-p="${id}">${av(id, c, 22)}<span class="who">${n}</span>${tail(id)}</div>`).join('')}</div></div></div>
+     ${idle('<span class="empty">0</span>')}`],
+  ['E', '小舞台', '频道下面一块点阵底的小屏幕，成员按头像平铺，像一个迷你通话画面。闭麦是头像角上的小标，直播标签挂在头像上方。',
+    `${head()}${textRow}<div class="ch on"><span class="ic">${I.vol}</span><span class="name">开黑语音</span></div>
+     <div class="stage"><div class="head"><span class="t">3 人</span>${T}</div><div class="tiles">
+     ${P.map(([id, n, c]) => `<div class="tile" data-p="${id}"><span style="position:relative">${av(id, c, 34).replace('<i></i><i></i>', '<i></i><i></i>' + (id === 'me' ? `<span class="badge">${I.micoff}</span>` : ''))}${id === 'yuki' ? '<span class="live">LIVE</span>' : ''}</span><span class="nm">${n}</span></div>`).join('')}
+     </div></div>${idle()}`],
+];
+const grid = document.getElementById('grid');
+for (const [k, name, desc, html] of V) {
+  const el = document.createElement('section');
+  el.className = 'item';
+  el.innerHTML = `<h2><b>${k}</b>${name}</h2><p>${desc}</p><div class="panel">${html}</div>`;
+  grid.appendChild(el);
+}
+grid.querySelectorAll('.toggle').forEach((t) => t.addEventListener('click', () => t.parentElement.classList.toggle('open')));
+grid.querySelector('.ch.text').classList.add('sel');
+
+// 模拟说话：岛风闭麦不会说话
+const speaking = new Set();
+const level = { yuki: 0, shigure: 0 };
+function pick() {
+  speaking.clear();
+  if (Math.random() > 0.35) speaking.add('yuki');
+  if (Math.random() > 0.55) speaking.add('shigure');
+  document.querySelectorAll('[data-p]').forEach((n) => {
+    const on = speaking.has(n.dataset.p);
+    if (n.classList.contains('av')) { if (!n.closest('.row,.tile')) n.classList.toggle('sp', on); }
+    else n.classList.toggle('sp', on);
+  });
+}
+pick(); setInterval(pick, 1400);
+// 电平表
+setInterval(() => {
+  document.querySelectorAll('.lv .row').forEach((r) => {
+    const id = r.dataset.p, m = r.querySelector('.meter'); if (!m) return;
+    level[id] = speaking.has(id) ? 0.35 + Math.random() * 0.65 : level[id] * 0.5;
+    [...m.children].forEach((col, ci) => {
+      const v = Math.max(0, level[id] * (1 - Math.abs(ci - 2) * 0.18) + (Math.random() - 0.5) * 0.25);
+      const lit = Math.round(v * 3);
+      [...col.children].forEach((b, bi) => b.classList.toggle('on', 2 - bi < lit));
+    });
+  });
+}, 90);
+// 计时
+let sec = 42 * 60 + 13;
+setInterval(() => { sec++; const s = String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0'); document.querySelectorAll('[data-timer]').forEach((n) => n.textContent = s); }, 1000);
+}
+</script>
+</body>
+</html>
