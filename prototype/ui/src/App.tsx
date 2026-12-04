@@ -1,4 +1,4 @@
-import { DotEmboss } from './DotEmboss'
+import { DotTwinkle } from './DotTwinkle'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react'
 import { ContextMenu } from '@base-ui/react/context-menu'
@@ -400,7 +400,7 @@ function ImageCard({ label, seed }: { label: string; seed: string }) {
       <AnimatePresence>
         {!done && (
           <motion.div key="loading" className="absolute inset-0" exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
-            <DotEmboss className="absolute inset-0 size-full" />
+            <DotTwinkle className="absolute inset-0 size-full" />
           </motion.div>
         )}
       </AnimatePresence>
