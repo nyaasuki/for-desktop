@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>语音频道 · 多个频道有人</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
+<style>
+/*
+  VOICE  对比页：同一场景，三块侧栏并排
+  COLOUR 暖灰 #eeece9 面板，卡片 #fbfaf8，樱粉 #e0567a
+  TYPE   Inter + 微软雅黑；计时、人数用 JetBrains Mono
+*/
+:root{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#e3e0dc;color:#2f2c2a;font:15px/1.55 Inter,"Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:1240px;margin:0 auto;padding:clamp(24px,4vw,48px) max(4vw,16px)}
+h1{font-size:28px;line-height:1.1;margin:0 0 6px;font-weight:700}
+.lead{color:#6b6661;margin:0 0 28px;max-width:66ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(272px,1fr));gap:32px 24px}
+.item h2{display:flex;align-items:baseline;gap:10px;margin:0 0 4px;font-size:15px;font-weight:650}
+.item h2 b{font:700 13px "JetBrains Mono",monospace;color:#fff;background:#e0567a;border-radius:6px;padding:1px 7px}
+.item h2 b.grey{background:#a7a19a}
+.item p{margin:0 0 12px;color:#6b6661;font-size:13.5px;min-height:84px}
+svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+.panel{width:256px;height:640px;overflow:auto;background:#eeece9;border-radius:18px;padding:8px 8px 10px;position:relative;
+  box-shadow:0 0 0 1px rgb(60 50 40/.06),0 10px 24px -14px rgb(60 50 40/.3);scrollbar-width:thin;scrollbar-color:#cfccc7 transparent}
+.ruler{font:500 11px "JetBrains Mono",monospace;color:#8a847e;margin-top:8px}
+.label{display:flex;align-items:center;gap:10px;padding:8px 8px 4px;font:600 11px "JetBrains Mono",monospace;color:#a7a19a;letter-spacing:.08em;text-shadow:0 1px 0 #fff}
+.label::after{content:"";flex:1;height:1px;background:#dcd8d3}
+.ch{display:flex;align-items:center;gap:10px;height:36px;padding:0 12px;border-radius:12px;color:#6b6661;font-size:14px}
+.ch .ic{color:#8a847e;display:flex}
+.ch.on{color:#2f2c2a;font-weight:650}
+.ch.on .ic{color:#e0567a}
+.ch.busy{color:#2f2c2a}
+.ch .name{flex:1}
+.ch.sel{background:#fbfaf8;box-shadow:0 0 0 1px rgb(60 50 40/.05),0 1px 2px rgb(60 50 40/.06),0 6px 14px -8px rgb(60 50 40/.2)}
+
+.av{position:relative;flex:none;border-radius:50%;display:grid;place-items:center;font-weight:700;color:#3b3330}
+.av i{position:absolute;inset:-2px;border-radius:50%;border:1.5px solid #e0567a;opacity:0;pointer-events:none}
+.av::after{content:"";position:absolute;inset:-2px;border-radius:50%;box-shadow:0 0 0 1.5px #e0567a;opacity:0;transition:opacity .2s}
+.av.sp::after{opacity:1}
+.av.sp i{animation:rip 1.2s cubic-bezier(.2,.6,.3,1) infinite}
+.av.sp i+i{animation-delay:.6s}
+@keyframes rip{from{transform:scale(1);opacity:.7}to{transform:scale(1.6);opacity:0}}
+.who{flex:1;color:#6b6661;transition:color .2s}
+.row.sp .who{color:#2f2c2a}
+.mute{color:#e0567a;display:flex}.mute svg{width:13px;height:13px}
+.live{font:700 9.5px/1 "JetBrains Mono",monospace;color:#b8325a;border:1px solid #f0b7c6;border-radius:5px;padding:3px 4px 2px;display:inline-flex;align-items:center;gap:4px}
+.live::before{content:"";width:5px;height:5px;border-radius:50%;background:#e0567a;animation:blink 1.4s ease-in-out infinite}
+@keyframes blink{50%{opacity:.25}}
+.t{font:500 11px "JetBrains Mono",monospace;color:#8a847e;font-variant-numeric:tabular-nums}
+.n{font:600 11px "JetBrains Mono",monospace;color:#8a847e}
+
+/* 卡片（自己所在频道） */
+.vcard{background:#fbfaf8;border-radius:14px;padding:2px 4px 6px;margin:4px 0;
+  box-shadow:0 0 0 1px rgb(60 50 40/.05),0 1px 2px rgb(60 50 40/.06),0 8px 20px -12px rgb(60 50 40/.25)}
+.vcard .ch{padding:0 8px}
+.meta{display:flex;gap:8px;padding:0 8px 6px 34px;margin-top:-6px}
+.row{display:flex;align-items:center;gap:9px;height:32px;padding:0 8px 0 10px;border-radius:10px;font-size:13px;transition:background .25s}
+.vcard .row.sp{background:#fbe4ea}
+.more{display:flex;align-items:center;gap:6px;height:28px;padding:0 10px;font:500 11.5px "JetBrains Mono",monospace;color:#b8325a;cursor:pointer;border-radius:8px}
+.more:hover{background:rgb(224 86 122/.08)}
+
+/* 别人的频道：平的一行 + 头像堆叠，点开是平的浅框 */
+.stack{display:flex;align-items:center}
+.stack .av{box-shadow:0 0 0 2px #eeece9}
+.stack .av+.av,.stack .plus{margin-left:-6px}
+.stack .av.sp{z-index:1}
+.stack .av.sp i{animation:none}
+.plus{height:20px;min-width:20px;padding:0 5px;border-radius:10px;background:#e4e1dc;box-shadow:0 0 0 2px #eeece9;display:grid;place-items:center;font:600 10px "JetBrains Mono",monospace;color:#6b6661;position:relative}
+.toggle{cursor:pointer;transition:background .2s}
+.toggle:hover{background:rgb(255 255 255/.5)}
+.fold{display:grid;grid-template-rows:0fr;transition:grid-template-rows .35s cubic-bezier(.2,.8,.2,1),opacity .3s,margin .35s;opacity:0}
+.fold>div{overflow:hidden}
+.open>.fold{grid-template-rows:1fr;opacity:1;margin:2px 0 6px}
+.open .stack{opacity:0;transform:translateX(6px)}
+.stack{transition:opacity .25s,transform .3s}
+.flat{margin-left:22px;padding:2px 4px;border-left:0;border-radius:12px;box-shadow:inset 0 0 0 1px #e1ddd8;background:rgb(255 255 255/.28)}
+.flat .row.sp{background:rgb(251 228 234/.7)}
+.join{display:flex;align-items:center;justify-content:center;height:28px;margin:2px 6px 4px;border-radius:9px;font-size:12px;color:#b8325a;background:#fbe4ea;cursor:pointer}
+
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<main>
+  <h1>多个语音频道都有人时，B 还合适吗</h1>
+  <p class="lead">场景：你在“开黑语音”（3 人），同时“摸鱼电台”有 4 人、“自习室”有 8 人，“挂机”没人。三块侧栏一样高（640px），可以直接比谁需要滚动。灰色的是直接套用，粉色的是改良版，改良版里点频道名能展开、收起。</p>
+  <div class="grid" id="grid"></div>
+</main>
+<script>
+{
+const I = {
+  vol: '<svg viewBox="0 0 24 24"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg>',
+  hash: '<svg viewBox="0 0 24 24"><line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/></svg>',
+  micoff: '<svg viewBox="0 0 24 24"><line x1="2" x2="22" y1="2" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" x2="12" y1="19" y2="22"/></svg>',
+};
+const P = {
+  me: ['岛风', '#f4b3c3'], yuki: ['雪风', '#f3d29a'], shigure: ['时雨', '#d6c6f2'],
+  yuudachi: ['夕立', '#acdcd5'], hibiki: ['响', '#c9d8f2'], ikazuchi: ['雷', '#f2c9b8'], inazuma: ['电', '#f7e0a8'],
+  akatsuki: ['晓', '#d9c9e8'], kongou: ['金刚', '#f0c4cf'], haruna: ['榛名', '#c7e3c9'], mutsuki: ['睦月', '#f3d9b5'],
+  kisaragi: ['如月', '#e6cbe0'], yayoi: ['弥生', '#cde0e8'], uzuki: ['卯月', '#f1d1c5'], satsuki: ['皋月', '#d6e2b8'],
+};
+const CH = [
+  { id: 'game', name: '开黑语音', mine: true, t: '42:13', ppl: ['me', 'yuki', 'shigure'] },
+  { id: 'radio', name: '摸鱼电台', t: '1:08:40', ppl: ['yuudachi', 'hibiki', 'ikazuchi', 'inazuma'] },
+  { id: 'study', name: '自习室', t: '2:31:05', ppl: ['akatsuki', 'kongou', 'haruna', 'mutsuki', 'kisaragi', 'yayoi', 'uzuki', 'satsuki'] },
+  { id: 'afk', name: '挂机', ppl: [] },
+];
+const av = (id, s) => `<span class="av" data-p="${id}" style="width:${s}px;height:${s}px;font-size:${Math.round(s * .45)}px;background:${P[id][1]}"><i></i><i></i>${P[id][0][0]}</span>`;
+const tail = (id) => id === 'me' ? `<span class="mute">${I.micoff}</span>` : id === 'yuki' ? '<span class="live">LIVE</span>' : '';
+const row = (id) => `<div class="row" data-p="${id}">${av(id, 22)}<span class="who">${P[id][0]}</span>${tail(id)}</div>`;
+const texts = `<div class="label">文字</div><div class="ch sel"><span class="ic">${I.hash}</span><span class="name">闲聊</span></div><div class="ch"><span class="ic">${I.hash}</span><span class="name">公告</span></div><div class="ch"><span class="ic">${I.hash}</span><span class="name">截图分享</span></div><div class="label">语音</div>`;
+const card = (c, max = 99) => {
+  const shown = c.ppl.slice(0, max), rest = c.ppl.length - shown.length;
+  return `<div class="vcard"><div class="ch ${c.mine ? 'on' : 'busy'}"><span class="ic">${I.vol}</span><span class="name">${c.name}</span></div>
+    <div class="meta"><span class="t">${c.ppl.length} 人</span><span class="t">·</span><span class="t">${c.t}</span></div>
+    ${shown.map(row).join('')}${rest > 0 ? `<div class="more">+ 还有 ${rest} 人</div>` : ''}</div>`;
+};
+const emptyRow = (c) => `<div class="ch"><span class="ic">${I.vol}</span><span class="name">${c.name}</span></div>`;
+const stack = (ppl) => `<span class="stack">${ppl.slice(0, 3).map((id) => av(id, 20)).join('')}${ppl.length > 3 ? `<span class="plus">+${ppl.length - 3}</span>` : ''}</span>`;
+const compact = (c, open) => `<div class="vg${open ? ' open' : ''}"><div class="ch busy toggle"><span class="ic">${I.vol}</span><span class="name">${c.name}</span>${stack(c.ppl)}</div>
+  <div class="fold"><div><div class="flat"><div class="meta" style="padding:6px 8px 4px 12px;margin:0"><span class="t">${c.ppl.length} 人</span><span class="t">·</span><span class="t">${c.t}</span></div>
+  ${c.ppl.slice(0, 5).map(row).join('')}${c.ppl.length > 5 ? `<div class="more" data-rest='${JSON.stringify(c.ppl.slice(5))}'>+ 还有 ${c.ppl.length - 5} 人</div>` : ''}
+  <div class="join">加入</div></div></div></div></div>`;
+
+const V = [
+  ['B', true, '直接套用', '每个有人的频道都是一张展开的卡片。三个频道加起来 15 人，侧栏一屏放不下，要往下滚才能看到“挂机”，三张卡片也分不出哪个是你在的。',
+    texts + CH.map((c) => c.ppl.length ? card(c) : emptyRow(c)).join('')],
+  ['B′', false, '改良：只有你在的频道是卡片', '你所在的频道保持卡片样式；别人的频道收成一行，右边叠最多 3 个头像加“+N”，有人说话时堆叠里的头像会出波纹。点频道名展开成一个平的浅框，最多列 5 人，下面有“加入”。',
+    texts + CH.map((c) => c.mine ? card(c) : c.ppl.length ? compact(c) : emptyRow(c)).join('')],
+  ['B′', false, '改良：展开别人的频道时', '同一个改良版，把“摸鱼电台”和“自习室”都展开的样子。展开框是平的、没有投影，所以浮起来的卡片始终只有你在的那一个；人超过 5 个会收成“还有 N 人”，点一下再展开。',
+    texts + CH.map((c) => c.mine ? card(c) : c.ppl.length ? compact(c, true) : emptyRow(c)).join('')],
+];
+const grid = document.getElementById('grid');
+for (const [k, grey, name, desc, html] of V) {
+  const el = document.createElement('section');
+  el.className = 'item';
+  el.innerHTML = `<h2><b class="${grey ? 'grey' : ''}">${k}</b>${name}</h2><p>${desc}</p><div class="panel">${html}</div><div class="ruler"></div>`;
+  grid.appendChild(el);
+}
+grid.querySelectorAll('.toggle').forEach((t) => t.addEventListener('click', () => t.parentElement.classList.toggle('open')));
+grid.querySelectorAll('.more[data-rest]').forEach((m) => m.addEventListener('click', () => { m.outerHTML = JSON.parse(m.dataset.rest).map(row).join(''); }));
+requestAnimationFrame(() => grid.querySelectorAll('.panel').forEach((p) => {
+  const last = p.lastElementChild, h = Math.round(last.offsetTop + last.offsetHeight + 10);
+  const over = h - p.clientHeight;
+  p.nextElementSibling.textContent = over > 0 ? `内容高 ${h}px，超出一屏 ${over}px，需要滚动` : `内容高 ${h}px，一屏放得下，还剩 ${-over}px`;
+}));
+
+const talkers = ['yuki', 'shigure', 'yuudachi', 'hibiki', 'ikazuchi', 'inazuma', 'kongou', 'haruna', 'akatsuki'];
+function pick() {
+  const s = new Set(talkers.filter(() => Math.random() > 0.72));
+  document.querySelectorAll('[data-p]').forEach((n) => n.classList.toggle('sp', s.has(n.dataset.p)));
+}
+pick(); setInterval(pick, 1400);
+}
+</script>
+</body>
+</html>
