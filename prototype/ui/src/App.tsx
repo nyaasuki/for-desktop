@@ -1,4 +1,8 @@
 import { DotTwinkle } from './DotTwinkle'
+import { VoiceStage } from './VoiceStage'
+import { ProfilePopover } from './Profile'
+import { SettingsDialog } from './Settings'
+import { Login } from './Login'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react'
 import { ContextMenu } from '@base-ui/react/context-menu'
@@ -9,124 +13,8 @@ import {
   Minus, MonitorUp, Paperclip, PhoneOff, Pin, Plus, Reply, Search, ArrowUp, Settings, Smile, SmilePlus,
   Square, Trash2, Users, Volume2, X, Pencil, PanelLeftOpen, PanelLeftClose,
 } from 'lucide-react'
-import { categories, initialMessages, people, person, serverIcons, servers, voiceRooms, type Msg, type Person, type Server } from './data'
-
-const spring = { type: 'spring', stiffness: 500, damping: 34, mass: 0.8 } as const
-const soft = { type: 'spring', stiffness: 280, damping: 30 } as const
-const cx = (...a: (string | false | undefined | null)[]) => a.filter(Boolean).join(' ')
-const now = () => new Date().toTimeString().slice(0, 5)
-
-const tint: Record<string, string> = {
-  me: '#f4b3c3', yuki: '#f3d29a', shigure: '#d6c6f2', yuudachi: '#acdcd5', hibiki: '#d8d5d0', ikazuchi: '#d8d5d0',
-  inazuma: '#f7e0a8', akatsuki: '#d9c9e8', kongou: '#f0c4cf', haruna: '#c7e3c9', mutsuki: '#f3d9b5', kisaragi: '#e6cbe0',
-  yayoi: '#cde0e8', uzuki: '#f1d1c5', satsuki: '#d6e2b8', nagatsuki: '#c9d8f2', fumizuki: '#f2c9b8', minazuki: '#d2e6df',
-}
-const nameInk: Record<string, string> = { me: '#b8325a', yuki: '#a4681a', shigure: '#7350b8', yuudachi: '#1f7f72' }
-
-/* ---------- primitives ---------- */
-
-function Tip({ label, side = 'top', children }: { label: string; side?: 'top' | 'right' | 'bottom' | 'left'; children: ReactNode }) {
-  return (
-    <Tooltip.Root>
-      <Tooltip.Trigger render={<span className="inline-flex" />}>{children}</Tooltip.Trigger>
-      <Tooltip.Portal>
-        <Tooltip.Positioner side={side} sideOffset={10}>
-          <Tooltip.Popup className="raised origin-[var(--transform-origin)] rounded-xl px-3 py-1.5 text-[13px] font-semibold text-sub transition-[scale,opacity] duration-200 ease-[cubic-bezier(.2,.9,.3,1.3)] data-starting-style:scale-75 data-starting-style:opacity-0 data-ending-style:scale-90 data-ending-style:opacity-0">
-            {label}
-          </Tooltip.Popup>
-        </Tooltip.Positioner>
-      </Tooltip.Portal>
-    </Tooltip.Root>
-  )
-}
-
-/** 实体按键：按下有下沉感，激活时保持凹陷并亮起 LED */
-function Key({ label, onClick, on, led, tone, size = 34, side, children, className }: {
-  label: string; onClick?: () => void; on?: boolean; led?: boolean; tone?: 'rose'; size?: number; side?: 'top' | 'bottom' | 'right' | 'left'; children: ReactNode; className?: string
-}) {
-  return (
-    <Tip label={label} side={side}>
-      <motion.button
-        aria-label={label}
-        aria-pressed={on}
-        onClick={onClick}
-        whileTap={{ scale: 0.93 }}
-        transition={spring}
-        className={cx('relative grid place-items-center rounded-[11px] transition-[background,box-shadow,color] duration-150',
-          on ? 'pressed text-rose-deep' : tone === 'rose' ? 'text-white hover:brightness-105' : 'text-sub hover:bg-black/[0.05] hover:text-ink', className)}
-        style={{ width: size, height: size, ...(tone === 'rose' && !on ? { background: '#e0567a' } : {}) }}
-      >
-        {children}
-        {led && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-rose" />}
-      </motion.button>
-    </Tip>
-  )
-}
-
-function Avatar({ p, size = 36, speaking }: { p: Person; size?: number; speaking?: boolean }) {
-  const dot = { online: '#3aa57a', idle: '#d99a2b', dnd: '#e0567a', offline: '#b5b0aa' }[p.status]
-  return (
-    <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <AnimatePresence>
-        {speaking && (
-          <motion.div key="ripple" className="pointer-events-none absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
-            <span className="ripple" />
-            <span className="ripple" style={{ animationDelay: '0.6s' }} />
-            <span className="absolute -inset-[2px] rounded-full ring-[1.5px] ring-rose" />
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <div className="relative grid size-full place-items-center rounded-full font-bold"
-        style={{ background: tint[p.id], color: '#3b3330', fontSize: size * 0.42, opacity: p.status === 'offline' ? 0.55 : 1 }}>
-        {p.initial}
-      </div>
-      {size >= 26 && <div className="absolute right-0 bottom-0 rounded-full" style={{ width: size * 0.28, height: size * 0.28, background: dot, boxShadow: '0 0 0 2px #eeece9' }} />}
-    </div>
-  )
-}
-
-/** 刻字式分组标题：文字 + 细线 */
-function Label({ children, right }: { children: ReactNode; right?: ReactNode }) {
-  return (
-    <div className="flex items-center gap-3 px-1.5 py-1.5">
-      <span className="text-[12px] font-semibold tracking-wide text-faint">{children}</span>
-      <span className="h-px flex-1 bg-gradient-to-r from-[#d3d0cb] to-transparent" />
-      {right}
-    </div>
-  )
-}
-
-/** 点阵波形 */
-function DotWave({ live, cols = 26 }: { live: boolean; cols?: number }) {
-  const [lv, setLv] = useState<number[]>(() => Array(cols).fill(0))
-  useEffect(() => {
-    if (!live) { setLv(Array(cols).fill(0)); return }
-    const t = setInterval(() => setLv((p) => p.map((_, i) => {
-      const base = Math.abs(Math.sin(Date.now() / 260 + i * 0.55)) * 3.2 + Math.random() * 2.2
-      return Math.min(5, Math.round(base))
-    })), 110)
-    return () => clearInterval(t)
-  }, [live, cols])
-  return (
-    <div className="grid gap-[2px]" style={{ gridTemplateColumns: `repeat(${cols}, 3px)` }} aria-hidden="true">
-      {Array.from({ length: 5 }).flatMap((_, r) => lv.map((v, c) => (
-        <i key={r + '-' + c} className="block size-[3px] rounded-full transition-colors duration-100"
-          style={{ background: 5 - r <= v ? (r < 2 ? '#e0567a' : '#e88aa3') : 'rgb(60 50 40 / .10)' }} />
-      )))}
-    </div>
-  )
-}
-
-/** 数字翻滚 */
-function Roll({ value, className }: { value: string | number; className?: string }) {
-  return (
-    <span className={cx('relative inline-flex h-[1.2em] overflow-hidden tabular-nums', className)}>
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.span key={value} initial={{ y: '100%', opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: '-100%', opacity: 0 }} transition={spring}>{value}</motion.span>
-      </AnimatePresence>
-    </span>
-  )
-}
+import { categories, initialMessages, people, person, serverIcons, servers, voiceRooms, type Msg, type Server } from './data'
+import { Avatar, DotWave, GameIcon, Key, Label, Live, Roll, Tip, clock, cx, nameInk, now, played, scene, soft, spring } from './ui'
 
 /* ---------- title bar ---------- */
 
@@ -220,21 +108,7 @@ function ServerRail({ active, setActive }: { active: string; setActive: (id: str
 
 /* ---------- voice channels ---------- */
 
-const clock = (ms: number) => {
-  const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60
-  const p = (n: number) => String(n).padStart(2, '0')
-  return h ? `${h}:${p(m)}:${p(sec)}` : `${p(m)}:${p(sec)}`
-}
-
-function Live() {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-[5px] px-1 pt-[3px] pb-[2px] font-mono text-[9.5px] leading-none font-bold text-rose-deep ring-1 ring-[#f0b7c6]">
-      <span className="size-[5px] animate-pulse rounded-full bg-rose" />LIVE
-    </span>
-  )
-}
-
-function VoiceRow({ id, speaking, muted, deaf }: { id: string; speaking: boolean; muted: boolean; deaf?: boolean }) {
+function VoiceRow({ id, speaking, muted, deaf, live }: { id: string; speaking: boolean; muted: boolean; deaf?: boolean; live?: boolean }) {
   const p = person(id)
   return (
     <motion.div layout="position" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 32 }} exit={{ opacity: 0, height: 0 }} transition={soft}
@@ -247,7 +121,7 @@ function VoiceRow({ id, speaking, muted, deaf }: { id: string; speaking: boolean
           {deaf && <span title="已关闭声音"><HeadphoneOff size={13} /></span>}
         </span>
       )}
-      {id === 'yuki' && <Live />}
+      {live && <Live />}
     </motion.div>
   )
 }
@@ -274,6 +148,7 @@ function AvatarStack({ ids }: { ids: string[] }) {
  */
 function VoiceChannel(props: {
   name: string; mine: boolean; ppl: string[]; start: number; now: number; speaking: Set<string>; muted: boolean; deaf: boolean
+  sharing: boolean; stage: boolean; onOpen: () => void
   open: boolean; onToggle: () => void; onJoin: () => void
 }) {
   const { mine, ppl, open } = props
@@ -285,11 +160,12 @@ function VoiceChannel(props: {
   return (
     <div className={cx('relative mt-1', mine && 'pb-1.5')}>
       {mine && <motion.div layoutId="voice-card" transition={spring} className="raised absolute inset-0 rounded-[14px]" />}
-      <motion.button whileTap={mine ? undefined : { scale: 0.98 }} onClick={mine ? undefined : busy ? props.onToggle : props.onJoin}
+      <motion.button whileTap={{ scale: 0.98 }} onClick={mine ? props.onOpen : busy ? props.onToggle : props.onJoin}
         className={cx('relative flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
           mine ? 'font-semibold text-ink' : busy ? 'text-ink hover:bg-white/50' : 'text-sub hover:text-ink')}>
         <span className={mine ? 'text-rose' : 'text-faint'}><Volume2 size={16} /></span>
         <span className="flex-1 text-left">{props.name}</span>
+        {mine && <span className={cx('font-mono text-[10.5px] transition-colors', props.stage ? 'text-rose-deep' : 'text-faint')}>{props.stage ? '通话中' : '打开'}</span>}
         <AnimatePresence initial={false}>
           {!mine && busy && !open && (
             <motion.span key="stack" initial={{ opacity: 0, x: 6 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 6 }} transition={soft}>
@@ -302,7 +178,7 @@ function VoiceChannel(props: {
         <div className="relative px-1">
           <div className="-mt-1.5 pb-1 pl-[38px]">{meta}</div>
           <AnimatePresence initial={false}>
-            {ppl.map((id) => <VoiceRow key={id} id={id} speaking={props.speaking.has(id)} muted={props.muted} deaf={props.deaf} />)}
+            {ppl.map((id) => <VoiceRow key={id} id={id} speaking={props.speaking.has(id)} muted={props.muted} deaf={props.deaf} live={id === 'yuki' || (id === 'me' && props.sharing)} />)}
           </AnimatePresence>
         </div>
       )}
@@ -312,7 +188,7 @@ function VoiceChannel(props: {
             <div className="mt-0.5 mb-1.5 ml-[22px] rounded-xl bg-white/30 p-1 ring-1 ring-[#e1ddd8] ring-inset">
               <div className="px-2.5 pt-1 pb-0.5">{meta}</div>
               <AnimatePresence initial={false}>
-                {shown.map((id) => <VoiceRow key={id} id={id} speaking={false} muted={props.muted} />)}
+                {shown.map((id) => <VoiceRow key={id} id={id} speaking={false} muted={props.muted} live={id === 'yuki'} />)}
               </AnimatePresence>
               {!all && ppl.length > 5 && (
                 <button onClick={() => setAll(true)} className="flex h-7 w-full items-center rounded-lg px-2.5 font-mono text-[11.5px] text-rose-deep hover:bg-rose/[0.08]">+ 还有 {ppl.length - 5} 人</button>
@@ -333,14 +209,15 @@ function ChannelPanel(props: {
   channel: string; setChannel: (id: string) => void; unread: Record<string, number>
   voice: string | null; joinVoice: (id: string) => void; leaveVoice: () => void
   muted: boolean; setMuted: (v: boolean) => void; deaf: boolean; setDeaf: (v: boolean) => void; speaking: Set<string>
+  starts: Record<string, number>; markStart: (id: string) => void; openStage: () => void; stage: boolean
+  sharing: boolean; setSharing: (v: boolean) => void; openSettings: () => void
 }) {
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   const [openVoice, setOpenVoice] = useState<Record<string, boolean>>({})
-  const [starts, setStarts] = useState(() => Object.fromEntries(Object.entries(voiceRooms).map(([id, r]) => [id, Date.now() - r.ago * 1000])))
   const [nowMs, setNowMs] = useState(Date.now())
   useEffect(() => { const t = setInterval(() => setNowMs(Date.now()), 1000); return () => clearInterval(t) }, [])
   const join = (id: string) => {
-    if (!voiceRooms[id].ppl.length) setStarts((s) => ({ ...s, [id]: Date.now() }))
+    if (!voiceRooms[id].ppl.length) props.markStart(id)
     setOpenVoice((o) => ({ ...o, [id]: false })); props.joinVoice(id)
   }
   const voiceName = categories.flatMap((c) => c.channels).find((c) => c.id === props.voice)?.name
@@ -369,7 +246,7 @@ function ChannelPanel(props: {
                       if (ch.kind === 'voice') {
                         const mine = props.voice === ch.id
                         return <VoiceChannel key={ch.id} name={ch.name} mine={mine} ppl={mine ? ['me', ...voiceRooms[ch.id].ppl] : voiceRooms[ch.id].ppl}
-                          start={starts[ch.id]} now={nowMs} speaking={props.speaking} muted={props.muted} deaf={props.deaf}
+                          start={props.starts[ch.id]} now={nowMs} sharing={props.sharing} stage={props.stage} onOpen={props.openStage} speaking={props.speaking} muted={props.muted} deaf={props.deaf}
                           open={!!openVoice[ch.id]} onToggle={() => setOpenVoice((o) => ({ ...o, [ch.id]: !o[ch.id] }))} onJoin={() => join(ch.id)} />
                       }
                       const on = props.channel === ch.id
@@ -423,7 +300,7 @@ function ChannelPanel(props: {
                 <Key label={props.deaf ? '开启声音' : '关闭声音'} on={props.deaf} led={props.deaf} onClick={() => props.setDeaf(!props.deaf)} size={36}>
                   {props.deaf ? <HeadphoneOff size={17} /> : <Headphones size={17} />}
                 </Key>
-                <Key label="共享屏幕" size={36}><MonitorUp size={17} /></Key>
+                <Key label={props.sharing ? '停止共享' : '共享屏幕'} on={props.sharing} led={props.sharing} onClick={() => props.setSharing(!props.sharing)} size={36}><MonitorUp size={17} /></Key>
                 <Key label="断开" tone="rose" onClick={props.leaveVoice} size={36}><PhoneOff size={17} /></Key>
               </div>
             </div>
@@ -437,7 +314,7 @@ function ChannelPanel(props: {
           <div className="text-[13.5px] font-semibold">岛风</div>
           <div className="font-mono text-[10.5px] text-faint">#0721 · 在线</div>
         </div>
-        <Key label="设置"><motion.span whileHover={{ rotate: 90 }} transition={spring} className="inline-flex"><Settings size={17} /></motion.span></Key>
+        <Key label="设置" onClick={props.openSettings}><motion.span whileHover={{ rotate: 90 }} transition={spring} className="inline-flex"><Settings size={17} /></motion.span></Key>
       </div>
     </aside>
   )
@@ -484,17 +361,6 @@ function Reaction({ r, onToggle }: { r: { emoji: string; count: number; mine?: b
 }
 
 /** 图片：加载中点阵滚动 + 扫光 + 百分比，加载完淡入 */
-const scenes = [
-  ['#ffd1dc', '#f48fab', '#7cc6c9', '#5c8f5a'],
-  ['#ffb86b', '#ff7a59', '#6b3f5f', '#4a2a44'],
-  ['#bfe3f2', '#8fb8e8', '#5a7bb8', '#2f4a80'],
-]
-function scene(seed: string) {
-  const [a, b, c, d] = scenes[[...seed].reduce((n, ch) => n + ch.charCodeAt(0), 0) % scenes.length]
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/><circle cx="226" cy="74" r="26" fill="#fff6e6" opacity=".9"/><path d="M0 128 60 86l46 30 58-52 70 58 38-24 48 32v50H0z" fill="${c}"/><path d="M0 150 74 118l58 22 64-28 64 26 60-18v60H0z" fill="${d}"/></svg>`
-  return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg)
-}
-
 function ImageCard({ label, seed }: { label: string; seed: string }) {
   const [pct, setPct] = useState(0)
   const [run, setRun] = useState(0)
@@ -693,18 +559,6 @@ function Chat(props: { channelId: string; messages: Msg[]; setMessages: (fn: (m:
 
 /* ---------- members ---------- */
 
-/** 游戏图标占位：真实客户端里用 Steam / 游戏库的图标 */
-const gameArt: Record<string, [string, string]> = { elden: ['#d8b46a', '#6b5530'], stardew: ['#9fd17a', '#4f8ac9'] }
-function GameIcon({ id, size = 16 }: { id: string; size?: number }) {
-  const [a, b] = gameArt[id] ?? ['#d8d5d0', '#a7a19a']
-  return (
-    <span className="relative shrink-0 overflow-hidden rounded-[4px] ring-1 ring-black/5" style={{ width: size, height: size, background: `linear-gradient(135deg, ${a}, ${b})` }}>
-      <span className="dots-ink absolute inset-0 opacity-60" style={{ backgroundSize: '3px 3px' }} />
-    </span>
-  )
-}
-const played = (sec: number) => (sec < 3600 ? `${Math.floor(sec / 60)} 分` : `${Math.floor(sec / 3600)}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`)
-
 function Members({ speaking }: { speaking: Set<string> }) {
   const [t0] = useState(Date.now())
   const [nowMs, setNowMs] = useState(Date.now())
@@ -719,8 +573,9 @@ function Members({ speaking }: { speaking: Set<string> }) {
             {g.ids.map((id, i) => {
               const p = people[id]
               return (
-                <motion.button key={id} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ ...soft, delay: 0.05 * i }} whileTap={{ scale: 0.97 }}
-                  className="flex h-12 w-full items-center gap-3 rounded-2xl px-2 text-left transition-[background,box-shadow] hover:bg-black/[0.04]" style={{ opacity: p.status === 'offline' ? 0.55 : 1 }}>
+                <motion.div key={id} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ ...soft, delay: 0.05 * i }}>
+                <ProfilePopover p={p} speaking={speaking.has(id)}
+                  className={cx('flex h-12 w-full items-center gap-3 rounded-2xl px-2 text-left transition-[background,box-shadow] outline-none hover:bg-black/[0.04] data-[popup-open]:bg-rose-soft/60', p.status === 'offline' && 'opacity-55')}>
                   <Avatar p={p} size={32} speaking={speaking.has(id)} />
                   <div className="min-w-0 leading-tight">
                     <div className="truncate text-[13.5px] font-semibold" style={{ color: nameInk[id] }}>{p.name}</div>
@@ -732,7 +587,8 @@ function Members({ speaking }: { speaking: Set<string> }) {
                       </div>
                     ) : p.activity && <div className="truncate text-[11.5px] text-faint">{p.activity}</div>}
                   </div>
-                </motion.button>
+                </ProfilePopover>
+                </motion.div>
               )
             })}
           </div>
@@ -830,11 +686,21 @@ export default function App() {
   const [toast, setToast] = useState(false)
   const [speaking, setSpeaking] = useState<Set<string>>(new Set(['yuki']))
   const [ping, setPing] = useState(32)
+  const [authed, setAuthed] = useState(false)
+  const [stage, setStage] = useState(false)
+  const [sharing, setSharing] = useState(false)
+  const [settings, setSettings] = useState(false)
+  const [starts, setStarts] = useState(() => Object.fromEntries(Object.entries(voiceRooms).map(([id, r]) => [id, Date.now() - r.ago * 1000])))
 
-  const goChannel = (id: string) => { setChannel(id); setUnread((u) => ({ ...u, [id]: 0 })); setToast(false) }
+  const goChannel = (id: string) => { setChannel(id); setStage(false); setUnread((u) => ({ ...u, [id]: 0 })); setToast(false) }
+  const leave = () => { setVoice(null); setStage(false); setSharing(false) }
+  const voiceName = categories.flatMap((c) => c.channels).find((c) => c.id === voice)?.name ?? ''
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((p) => !p) } }
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((p) => !p) }
+      if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); setSettings(true) }
+    }
     window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey)
   }, [])
   useEffect(() => {
@@ -857,24 +723,35 @@ export default function App() {
     return () => [a, b, c, d].forEach(clearTimeout)
   }, [])
 
+  if (!authed) return <Login onDone={() => setAuthed(true)} />
   return (
     <Tooltip.Provider delay={300}>
-      <div className="h-full p-2.5" onContextMenu={(e) => e.preventDefault()}>
+      <motion.div className="h-full p-2.5" onContextMenu={(e) => e.preventDefault()}
+        initial={{ opacity: 0, scale: 0.985, filter: 'blur(6px)' }} animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }} transition={{ duration: 0.45, ease: [0.2, 0.8, 0.2, 1] }}>
         <div className="flex h-full flex-col overflow-hidden rounded-[30px] bg-body shadow-[0_20px_60px_-20px_rgb(60_50_40/.45),inset_0_1px_0_rgb(255_255_255/.7)] ring-1 ring-black/5">
           <TitleBar onSearch={() => setPalette(true)} ping={ping} />
           <div className="flex min-h-0 flex-1">
             <ServerRail active={server} setActive={setServer} />
             <div className="flex min-w-0 flex-1 rounded-tl-[26px] bg-shell pr-3">
-              <ChannelPanel channel={channel} setChannel={goChannel} unread={unread} voice={voice} joinVoice={(id) => setVoice(id)} leaveVoice={() => setVoice(null)}
-                muted={muted} setMuted={setMuted} deaf={deaf} setDeaf={setDeaf} speaking={speaking} />
-              <Chat channelId={channel} messages={msgs[channel] ?? []} setMessages={(fn) => setMsgs((m) => ({ ...m, [channel]: fn(m[channel] ?? []) }))}
-                showMembers={showMembers} setShowMembers={setShowMembers} typing={channel === 'general' ? typing : null} />
+              <ChannelPanel channel={stage ? '' : channel} setChannel={goChannel} unread={unread} voice={voice} joinVoice={(id) => { setVoice(id); setStage(true) }} leaveVoice={leave}
+                muted={muted} setMuted={setMuted} deaf={deaf} setDeaf={setDeaf} speaking={speaking}
+                starts={starts} markStart={(id) => setStarts((s) => ({ ...s, [id]: Date.now() }))} openStage={() => setStage(true)} stage={stage}
+                sharing={sharing} setSharing={setSharing} openSettings={() => setSettings(true)} />
+              {stage && voice ? (
+                <VoiceStage name={voiceName} ppl={['me', ...voiceRooms[voice].ppl]} start={starts[voice]} speaking={speaking}
+                  muted={muted} setMuted={setMuted} deaf={deaf} setDeaf={setDeaf} sharing={sharing} setSharing={setSharing}
+                  onLeave={leave} onChat={() => setStage(false)} showMembers={showMembers} setShowMembers={setShowMembers} />
+              ) : (
+                <Chat channelId={channel} messages={msgs[channel] ?? []} setMessages={(fn) => setMsgs((m) => ({ ...m, [channel]: fn(m[channel] ?? []) }))}
+                  showMembers={showMembers} setShowMembers={setShowMembers} typing={channel === 'general' ? typing : null} />
+              )}
               <AnimatePresence initial={false}>{showMembers && <Members key="m" speaking={speaking} />}</AnimatePresence>
             </div>
           </div>
         </div>
-      </div>
+      </motion.div>
       <Palette open={palette} setOpen={setPalette} go={goChannel} />
+      <SettingsDialog open={settings} setOpen={setSettings} onLogout={() => { setSettings(false); setAuthed(false) }} />
       <NativeToast show={toast} onOpen={() => goChannel('shots')} onClose={() => setToast(false)} />
     </Tooltip.Provider>
   )

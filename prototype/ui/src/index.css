@@ -64,3 +64,6 @@ button { cursor: default; }
 .engrave { color: #a7a19a; text-shadow: 0 1px 0 rgb(255 255 255 / 0.9); }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+/* 登录页点阵字：每个亮点各自随机闪烁 */
+.twinkle { animation: twinkle var(--d, 2.4s) ease-in-out var(--o, 0s) infinite; }
+@keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
