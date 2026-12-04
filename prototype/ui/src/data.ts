@@ -26,6 +26,7 @@ export const voiceRooms: Record<string, { ppl: string[]; ago: number }> = {
   'v-radio': { ppl: ['inazuma', 'akatsuki', 'kongou', 'haruna'], ago: 68 * 60 + 40 },
   'v-study': { ppl: ['mutsuki', 'kisaragi', 'yayoi', 'uzuki', 'satsuki', 'nagatsuki', 'fumizuki', 'minazuki'], ago: 151 * 60 + 5 },
   'v-afk': { ppl: [], ago: 0 },
+  'v-war': { ppl: [], ago: 0 },
 }
 
 export type Server = { id: string; name: string; initial: string; color?: string; unread?: boolean; mentions?: number }
@@ -47,6 +48,10 @@ export const categories: { id: string; name: string; channels: Channel[] }[] = [
     { id: 'shots', name: '截图分享', kind: 'text', topic: '游戏截图、风景照都可以' },
     { id: 'help', name: '技术支持', kind: 'text', topic: '客户端和服务器问题' },
   ] },
+  { id: 'captain', name: '舰长室', channels: [
+    { id: 'war', name: '作战会议', kind: 'text', topic: '只有舰长和管理员能看到' },
+    { id: 'v-war', name: '指挥频道', kind: 'voice' },
+  ] },
   { id: 'voice', name: '语音', channels: [
     { id: 'v-game', name: '开黑语音', kind: 'voice' },
     { id: 'v-radio', name: '摸鱼电台', kind: 'voice' },
@@ -62,6 +67,9 @@ export const initialMessages: Record<string, Msg[]> = {
     { id: 'g1', author: 'yuki', time: '20:12', text: '新客户端的降噪是不是换成 DeepFilterNet 了？昨晚开黑完全听不到键盘声', image: '游戏截图 1920×1080', reactions: [{ emoji: '👍', count: 4, mine: true }, { emoji: '🎮', count: 2 }] },
     { id: 'g2', author: 'me', time: '20:14', reply: '雪风：新客户端的降噪是不是换成…', text: '对，默认就是高质量降噪。设置位置：', code: '设置 → 语音 → 降噪模式 = "高质量"' },
     { id: 'g3', author: 'shigure', time: '20:15', text: '右键菜单终于不是浏览器那个了 🎉' },
+  ],
+  war: [
+    { id: 'w1', author: 'yuki', time: '18:05', text: '周六活动的分组先在这里定，别在闲聊里剧透 🤫' },
   ],
   notice: [
     { id: 'n1', author: 'me', time: '昨天', text: '服务器已迁移到 chat2.nyaasuki.com，旧地址不再使用。桌面端请更新到最新版。' },

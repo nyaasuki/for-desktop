@@ -104,7 +104,7 @@ function Overview() {
   )
 }
 
-const roleDefs = [
+export const roleDefs = [
   { id: 'admin', name: '管理员', color: '#e0567a', count: 1 },
   { id: 'captain', name: '舰长', color: '#d99a2b', count: 2 },
   { id: 'streamer', name: '主播', color: '#8b6fd6', count: 1 },

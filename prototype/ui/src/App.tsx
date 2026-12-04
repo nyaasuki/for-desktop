@@ -1,5 +1,6 @@
 import { DotTwinkle } from './DotTwinkle'
 import { UserBadges } from './Badges'
+import { PermDialog, catPrivate, isPrivate, makePrivate, usePerms } from './Perms'
 import { CreateDialog, LeaveDialog, NotifyDialog, SavedPage, toggleSaved, useSaved } from './Extras'
 import { VoiceStage } from './VoiceStage'
 import { ProfilePopover } from './Profile'
@@ -16,7 +17,7 @@ import { Dialog } from '@base-ui/react/dialog'
 import {
   AtSign, Bell, Check, ChevronDown, Copy, Hash, Headphones, HeadphoneOff, Link2, MessageCircle, Mic, MicOff,
   Minus, MonitorUp, Paperclip, PhoneOff, Pin, Plus, Reply, Search, ArrowUp, Settings, Smile, SmilePlus,
-  Square, Trash2, Users, Volume2, X, Pencil, PanelLeftOpen, PanelLeftClose, Bookmark,
+  Square, Trash2, Users, Volume2, X, Pencil, PanelLeftOpen, PanelLeftClose, Bookmark, Lock, Settings2,
 } from 'lucide-react'
 import { categories, dms, initialMessages, people, person, serverIcons, servers, voiceRooms, type Msg, type Person, type Server } from './data'
 import { Avatar, DotWave, GameIcon, Key, Label, Live, Roll, Tip, clock, cx, nameInk, now, played, scene, soft, spring } from './ui'
@@ -217,8 +218,10 @@ function ChannelPanel(props: {
   starts: Record<string, number>; markStart: (id: string) => void; openStage: () => void; stage: boolean
   sharing: boolean; setSharing: (v: boolean) => void; openSettings: () => void; openServer: (p: ServerPage) => void
   serverName: string; onAction: (a: 'channel' | 'category' | 'notify' | 'leave') => void
+  onPerms: (t: { type: 'channel' | 'category'; id: string }) => void
 }) {
   const [closed, setClosed] = useState<Record<string, boolean>>({})
+  const perms = usePerms()
   const [openVoice, setOpenVoice] = useState<Record<string, boolean>>({})
   const [nowMs, setNowMs] = useState(Date.now())
   useEffect(() => { const t = setInterval(() => setNowMs(Date.now()), 1000); return () => clearInterval(t) }, [])
@@ -236,9 +239,13 @@ function ChannelPanel(props: {
         <LayoutGroup id="channels">
           {categories.map((cat) => (
             <div key={cat.id} className="mb-2">
-              <button onClick={() => setClosed((c) => ({ ...c, [cat.id]: !c[cat.id] }))} className="w-full">
-                <Label right={<motion.span animate={{ rotate: closed[cat.id] ? -90 : 0 }} transition={spring} className="text-faint"><ChevronDown size={13} /></motion.span>}>{cat.name}</Label>
-              </button>
+              <div role="button" tabIndex={0} onClick={() => setClosed((c) => ({ ...c, [cat.id]: !c[cat.id] }))} className="group/cat w-full cursor-pointer">
+                <Label right={<span className="flex items-center gap-1">
+                  <Tip label="分类权限"><span role="button" aria-label={`${cat.name} 分类权限`} onClick={(e) => { e.stopPropagation(); props.onPerms({ type: 'category', id: cat.id }) }}
+                    className="grid size-5 place-items-center rounded-md text-faint opacity-0 transition-opacity group-hover/cat:opacity-100 hover:bg-black/[0.06] hover:text-ink"><Settings2 size={12} /></span></Tip>
+                  <motion.span animate={{ rotate: closed[cat.id] ? -90 : 0 }} transition={spring} className="text-faint"><ChevronDown size={13} /></motion.span>
+                </span>}><span className="flex items-center gap-1">{catPrivate(cat.id, perms) && <Lock size={10} />}{cat.name}</span></Label>
+              </div>
               <AnimatePresence initial={false}>
                 {!closed[cat.id] && (
                   <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden px-0.5 pb-1">
@@ -254,11 +261,13 @@ function ChannelPanel(props: {
                       return (
                         <div key={ch.id}>
                           <motion.button whileTap={{ scale: 0.98 }} onClick={() => props.setChannel(ch.id)}
-                            className={cx('relative mt-1 flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
+                            className={cx('group/ch relative mt-1 flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
                               on ? 'font-semibold text-ink' : n ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
                             {props.channel === ch.id && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
                             <span className={cx('relative', on ? 'text-rose' : 'text-faint')}><Hash size={16} /></span>
-                            <span className="relative flex-1 text-left">{ch.name}</span>
+                            <span className="relative flex flex-1 items-center gap-1.5 text-left">{ch.name}{isPrivate(ch.id, perms) && <Lock size={11} className="text-faint" />}</span>
+                            <span role="button" aria-label={`${ch.name} 频道权限`} onClick={(e) => { e.stopPropagation(); props.onPerms({ type: 'channel', id: ch.id }) }}
+                              className="relative grid size-6 place-items-center rounded-md text-faint opacity-0 transition-opacity group-hover/ch:opacity-100 hover:bg-black/[0.06] hover:text-ink"><Settings2 size={13} /></span>
                             <AnimatePresence>
                               {n > 0 && (
                                 <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={spring}
@@ -834,11 +843,13 @@ export default function App() {
   const [notify, setNotify] = useState<string | null>(null)
   const [leaveOpen, setLeaveOpen] = useState(false)
   const [left, setLeft] = useState<string[]>([])
+  const [permT, setPermT] = useState<{ type: 'channel' | 'category'; id: string } | null>(null)
   const [, setVer] = useState(0)
   const serverName = servers.find((s) => s.id === server)?.name ?? ''
   const onAction = (a: 'channel' | 'category' | 'notify' | 'leave') => a === 'notify' ? setNotify(serverName) : a === 'leave' ? setLeaveOpen(true) : setCreate(a)
-  const onCreate = ({ kind, name, cat }: { kind: 'text' | 'voice' | 'category'; name: string; cat: string }) => {
+  const onCreate = ({ kind, name, cat, priv, roles }: { kind: 'text' | 'voice' | 'category'; name: string; cat: string; priv: boolean; roles: string[] }) => {
     const id = 'c' + Date.now()
+    if (priv) makePrivate(kind === 'category' ? 'category' : 'channel', id, roles)
     if (kind === 'category') categories.push({ id, name, channels: [] })
     else {
       const c = categories.find((x) => x.name === cat) ?? categories[1]
@@ -921,7 +932,7 @@ export default function App() {
                 muted={muted} setMuted={setMuted} deaf={deaf} setDeaf={setDeaf} speaking={speaking}
                 starts={starts} markStart={(id) => setStarts((s) => ({ ...s, [id]: Date.now() }))} openStage={() => setStage(true)} stage={stage}
                 sharing={sharing} setSharing={setSharing} openSettings={() => setSettings(true)} openServer={(p) => { setSrvPage(p); setSrvOpen(true) }}
-                serverName={serverName} onAction={onAction} />
+                serverName={serverName} onAction={onAction} onPerms={setPermT} />
               {stage && voice ? (
                 <VoiceStage name={voiceName} ppl={['me', ...voiceRooms[voice].ppl]} start={starts[voice]} speaking={speaking}
                   muted={muted} setMuted={setMuted} deaf={deaf} setDeaf={setDeaf} sharing={sharing} setSharing={setSharing}
@@ -938,6 +949,7 @@ export default function App() {
         </div>
       </motion.div>
       <Palette open={palette} setOpen={setPalette} go={goChannel} />
+      <PermDialog target={permT} setTarget={setPermT} />
       <CreateDialog open={!!create} setOpen={(v) => !v && setCreate(null)} mode={create ?? 'channel'} onCreate={onCreate} />
       <NotifyDialog open={!!notify} setOpen={(v) => !v && setNotify(null)} target={notify ?? ''} />
       <LeaveDialog open={leaveOpen} setOpen={setLeaveOpen} name={serverName} owner={server === 'nest'} onLeave={() => { setLeft((l) => [...l, server]); setServer('home') }} />

@@ -6,6 +6,7 @@ import { categories, people, type Msg } from './data'
 import { Avatar, cx, nameInk, soft, spring } from './ui'
 import { Dropdown, Switch } from './Settings'
 import { UserBadges } from './Badges'
+import { RolePicker } from './Perms'
 
 /*
   补齐的几块：
@@ -118,18 +119,19 @@ const btn = 'flex h-10 items-center justify-center gap-1.5 rounded-[12px] px-4 t
 
 export function CreateDialog({ open, setOpen, mode, onCreate }: {
   open: boolean; setOpen: (v: boolean) => void; mode: 'channel' | 'category'
-  onCreate: (r: { kind: 'text' | 'voice' | 'category'; name: string; cat: string; priv: boolean }) => void
+  onCreate: (r: { kind: 'text' | 'voice' | 'category'; name: string; cat: string; priv: boolean; roles: string[] }) => void
 }) {
   const [kind, setKind] = useState<'text' | 'voice'>('text')
   const [name, setName] = useState('')
   const [cat, setCat] = useState(categories[1].name)
   const [priv, setPriv] = useState(false)
+  const [roles, setRoles] = useState<string[]>(['admin'])
   const isCat = mode === 'category'
   const clean = isCat ? name.trim() : name.trim().replace(/\s+/g, '-')
   const submit = () => {
     if (!clean) return
-    onCreate({ kind: isCat ? 'category' : kind, name: clean, cat, priv })
-    setOpen(false); setName(''); setPriv(false); setKind('text'); setCat('聊天')
+    onCreate({ kind: isCat ? 'category' : kind, name: clean, cat, priv, roles })
+    setOpen(false); setName(''); setPriv(false); setRoles(['admin']); setKind('text'); setCat('聊天')
   }
   const types = [
     { v: 'text' as const, icon: Hash, label: '文字频道', desc: '发消息、图片、表情和链接' },
@@ -162,10 +164,19 @@ export function CreateDialog({ open, setOpen, mode, onCreate }: {
         <div className="mb-4"><span className="mb-1.5 block text-[13px] font-semibold text-sub">放在分类</span>
           <Dropdown value={cat} set={setCat} options={categories.map((c) => c.name)} /></div>
       )}
-      <div className="mb-6 flex items-center gap-3 rounded-[16px] bg-white/55 p-3 ring-1 ring-black/[0.04]">
-        <span className="grid size-9 place-items-center rounded-[11px] bg-black/[0.04] text-faint"><Lock size={16} /></span>
-        <span className="flex-1 leading-tight"><span className="block text-[13.5px] font-semibold">{isCat ? '私密分类' : '私密频道'}</span><span className="mt-0.5 block text-[12px] text-faint">只有选中的角色能看到</span></span>
-        <Switch on={priv} set={setPriv} />
+      <div className="mb-6 rounded-[16px] bg-white/55 p-3 ring-1 ring-black/[0.04]">
+        <div className="flex items-center gap-3">
+          <span className={cx('grid size-9 place-items-center rounded-[11px]', priv ? 'bg-rose-soft text-rose' : 'bg-black/[0.04] text-faint')}><Lock size={16} /></span>
+          <span className="flex-1 leading-tight"><span className="block text-[13.5px] font-semibold">{isCat ? '私密分类' : '私密频道'}</span><span className="mt-0.5 block text-[12px] text-faint">{priv ? '选哪些角色能看到，服主始终可见' : isCat ? '里面的频道默认跟着分类的权限走' : '只有选中的角色能看到'}</span></span>
+          <Switch on={priv} set={setPriv} />
+        </div>
+        <AnimatePresence initial={false}>
+          {priv && (
+            <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden">
+              <div className="pt-3 pl-12"><RolePicker value={roles} set={setRoles} /></div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
       <div className="flex justify-end gap-2">
         <Dialog.Close className={cx(btn, 'text-sub hover:bg-black/[0.05]')}>取消</Dialog.Close>
