@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif;
+  --color-root: #09090b;
+  --color-panel: #0e0e11;
+  --color-main: #121215;
+  --color-raised: #19191d;
+  --color-hover: #1f1f24;
+  --color-line: rgb(255 255 255 / 0.07);
+  --color-fg: #ededef;
+  --color-dim: #a1a1aa;
+  --color-mute: #8a8a93;
+  --color-accent: #8b7bff;
+  --color-accent-soft: rgb(139 123 255 / 0.14);
+  --color-ok: #34d399;
+  --color-warn: #fbbf24;
+  --color-bad: #f43f5e;
+}
+
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--color-root); color: var(--color-fg); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
+* { scrollbar-width: thin; scrollbar-color: #2a2a30 transparent; }
+::selection { background: rgb(139 123 255 / 0.35); }
+button { cursor: default; }
