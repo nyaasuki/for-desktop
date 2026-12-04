@@ -1,4 +1,6 @@
-import { Fragment, cloneElement, isValidElement, useState, type ReactNode } from 'react'
+import { Fragment, cloneElement, isValidElement, useContext, useState, type ReactNode } from 'react'
+import type { Client } from '../stoat'
+import { ChatContext } from '../screens/chat/context'
 import { Check, Copy } from 'lucide-react'
 import { useClient } from './client'
 import { useSnapshot } from './solid'
@@ -28,8 +30,15 @@ export function Markdown({ text, className, after }: { text: string; className?:
   return <div className={cx('md break-words', big && 'md-jumbo', className)}>{nodes}</div>
 }
 
-/** 回复预览、通知里用的纯文字：去掉 Markdown 符号，换行变空格 */
-export function plain(text: string) {
+/** 回复预览、通知里用的纯文字：去掉 Markdown 符号，换行变空格；给了 client 就把提及、表情代码换成名字 */
+export function plain(text: string, c?: Client | null, serverId?: string) {
+  if (c) {
+    text = text
+      .replace(new RegExp(`<@(${ULID})>`, 'g'), (_, id) => '@' + ((serverId && c.serverMembers.getByKey({ server: serverId, user: id })?.nickname) || c.users.get(id)?.displayName || '未知用户'))
+      .replace(new RegExp(`<%(${ULID})>`, 'g'), (_, id) => '@' + (c.servers.toList().find((s) => s.roles?.get(id))?.roles.get(id)?.name ?? '身份组'))
+      .replace(new RegExp(`<#(${ULID})>`, 'g'), (_, id) => '#' + (c.channels.get(id)?.name ?? '频道'))
+      .replace(new RegExp(`:(${ULID}):`, 'g'), (_, id) => `:${c.emojis.get(id)?.name ?? '表情'}:`)
+  }
   return text
     .replace(/```[^\n`]*\n?([\s\S]*?)```/g, '$1')
     .replace(/(\*\*|__|~~|\|\||!!|`)/g, '')
@@ -175,7 +184,8 @@ const pill = 'rounded-md bg-rose-soft px-1 font-semibold text-rose-deep'
 
 function UserMention({ id }: { id: string }) {
   const { client } = useClient()
-  const name = useSnapshot(() => client?.users.get(id)?.displayName, [id])
+  const serverId = useContext(ChatContext)?.serverId
+  const name = useSnapshot(() => (serverId && client?.serverMembers.getByKey({ server: serverId, user: id })?.nickname) || client?.users.get(id)?.displayName, [id, serverId])
   return <span className={pill}>@{name ?? '未知用户'}</span>
 }
 

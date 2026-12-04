@@ -7,6 +7,8 @@ import { useSnapshot } from '../../lib/solid'
 import { Markdown, plain } from '../../lib/markdown'
 import { openExternal } from '../../lib/native'
 import { Avatar, cx, spring } from '../../ui'
+import { DeleteDialog, EditBox, HoverBar, MessageMenu, type Perms } from './Actions'
+import { useChat } from './context'
 
 /* 一条消息。所有显示用的字段都在 snapshot 里一次取出来，消息被编辑、加回应时自动刷新。 */
 
@@ -100,8 +102,18 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
     const m = c.messages.get(id)
     return m ? view(c, m) : null
   }, [id])
+  const perms = useSnapshot((): Perms => {
+    const m = c.messages.get(id)
+    const ch = m?.channel
+    const mine = !!m && m.authorId === c.user?.id && !m.webhook
+    return { mine, canReply: !!ch?.havePermission('SendMessage'), canReact: !!ch?.havePermission('React'), canDelete: mine || !!ch?.havePermission('ManageMessages') }
+  }, [id])
+  const chat = useChat()
+  const editing = chat.editing === id
+  const [confirm, setConfirm] = useState(false)
   const reduce = useReducedMotion()
   if (!v) return null
+  const del = (skip: boolean) => { if (skip) c.messages.get(id)?.delete().catch(() => {}); else setConfirm(true) }
 
   if (v.system) {
     return (
@@ -114,7 +126,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
 
   const body = (
     <>
-      {v.content && (
+      {editing ? <EditBox id={id} initial={v.content} onDeleteAsk={() => setConfirm(true)} /> : v.content && (
         <div className="text-[14.5px] leading-relaxed text-[#3a3633]">
           <Markdown text={v.content} after={v.edited && <span title={'编辑于 ' + fullTime(v.edited)} className="ml-1.5 align-baseline font-mono text-[10.5px] text-faint">(已编辑)</span>} />
         </div>
@@ -130,26 +142,33 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
   )
 
   return (
-    <motion.div data-mid={id} initial={fresh && !reduce ? { opacity: 0, y: 12 } : false} animate={{ opacity: 1, y: 0 }} transition={spring}
-      className={cx('group relative flex gap-3.5 rounded-2xl px-4 transition-colors hover:bg-white/45',
-        grouped ? 'py-0.5' : 'mt-2 pt-2 pb-1',
-        v.mentioned && 'bg-rose-soft/50 shadow-[inset_3px_0_0_#e0567a] hover:bg-rose-soft/70')}>
-      {grouped ? (
-        <span title={fullTime(v.at)} className="w-[38px] shrink-0 pt-[5px] text-center font-mono text-[10px] text-faint opacity-0 group-hover:opacity-100">{clock(v.at)}</span>
-      ) : (
-        <div className="pt-0.5"><Avatar id={v.authorId} name={v.name} src={v.avatar} size={38} /></div>
-      )}
-      <div className="min-w-0 flex-1">
-        {!grouped && v.replyIds.length > 0 && v.replyIds.map((r) => <ReplyLine key={r} id={r} channelId={v.channelId} />)}
-        {!grouped && (
-          <div className="flex h-5 items-center gap-2">
-            <span className="truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: '#2f2c2a' }}>{v.name}</span>
-            {v.bot && <span className="rounded-md bg-[#dfe8f7] px-1.5 font-mono text-[10px] font-bold text-[#3a64a8]">BOT</span>}
-            <span title={fullTime(v.at)} className="font-mono text-[10.5px] leading-none text-faint">{dayLabel(v.at, true)}{clock(v.at)}</span>
+    <motion.div data-mid={id} initial={fresh && !reduce ? { opacity: 0, y: 12 } : false} animate={{ opacity: 1, y: 0 }} transition={spring}>
+      <MessageMenu id={id} perms={perms} onDelete={del}>
+        <div className={cx('group relative flex gap-3.5 rounded-2xl px-4 transition-colors hover:bg-white/45',
+          grouped ? 'py-0.5' : 'mt-2 pt-2 pb-1',
+          editing && 'bg-white/45',
+          v.mentioned && 'bg-rose-soft/50 shadow-[inset_3px_0_0_#e0567a] hover:bg-rose-soft/70')}>
+          {grouped ? (
+            <span title={fullTime(v.at)} className="w-[38px] shrink-0 pt-[5px] text-center font-mono text-[10px] text-faint opacity-0 group-hover:opacity-100">{clock(v.at)}</span>
+          ) : (
+            <div className="pt-0.5"><Avatar id={v.authorId} name={v.name} src={v.avatar} size={38} /></div>
+          )}
+          <div className="min-w-0 flex-1">
+            {!grouped && v.replyIds.length > 0 && v.replyIds.map((r) => <ReplyLine key={r} id={r} channelId={v.channelId} />)}
+            {!grouped && (
+              <div className="flex h-5 items-center gap-2">
+                <span className="truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: '#2f2c2a' }}>{v.name}</span>
+                {v.bot && <span className="rounded-md bg-[#dfe8f7] px-1.5 font-mono text-[10px] font-bold text-[#3a64a8]">BOT</span>}
+                <span title={fullTime(v.at)} className="font-mono text-[10.5px] leading-none text-faint">{dayLabel(v.at, true)}{clock(v.at)}</span>
+              </div>
+            )}
+            <div className={grouped ? '' : 'mt-0.5'}>{body}</div>
           </div>
-        )}
-        <div className={grouped ? '' : 'mt-0.5'}>{body}</div>
-      </div>
+          {!editing && <HoverBar id={id} perms={perms} onDelete={del} />}
+        </div>
+      </MessageMenu>
+      <DeleteDialog open={confirm} setOpen={setConfirm} onConfirm={() => { c.messages.get(id)?.delete().catch(() => {}); if (editing) chat.setEditing(null) }}
+        preview={<div className="flex gap-2.5"><Avatar id={v.authorId} name={v.name} src={v.avatar} size={28} /><div className="min-w-0"><div className="text-[13px] font-bold" style={nameStyle(v.colour)}>{v.name}</div><div className="line-clamp-4 text-sub">{plain(v.content, c, chat.serverId) || '[附件]'}</div></div></div>} />
     </motion.div>
   )
 }
@@ -158,6 +177,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
 function ReplyLine({ id, channelId }: { id: string; channelId: string }) {
   const { client } = useClient()
   const c = client!
+  const chatServer = useChat().serverId
   const r = useSnapshot(() => {
     const m = c.messages.get(id)
     return m ? { name: m.username ?? '未知用户', text: m.content || (m.attachments?.length ? '[附件]' : ''), colour: m.roleColour ?? undefined, avatar: m.author?.avatar ? m.avatarURL : undefined, uid: m.authorId ?? id } : null
@@ -174,7 +194,7 @@ function ReplyLine({ id, channelId }: { id: string; channelId: string }) {
         <>
           <Avatar id={r.uid} name={r.name} src={r.avatar} size={16} />
           <span className="shrink-0 font-semibold" style={nameStyle(r.colour)}>{r.name}</span>
-          <span className="truncate">{plain(r.text)}</span>
+          <span className="truncate">{plain(r.text, c, chatServer)}</span>
         </>
       ) : <span className="italic">{missing ? '原消息已删除' : '加载中…'}</span>}
     </div>

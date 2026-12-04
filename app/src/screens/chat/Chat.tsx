@@ -1,12 +1,14 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDown, ArrowUp, Hash, MessageCircle, Users, Volume2 } from 'lucide-react'
+import { ArrowDown, Hash, MessageCircle, Paperclip, Users, Volume2 } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { useMessages } from '../../lib/messages'
-import { Avatar, Key, cx, spring, type Presence } from '../../ui'
+import { Avatar, Key, spring, type Presence } from '../../ui'
 import { MessageItem, dayLabel, sameDay } from './Message'
 import { Members } from './Members'
+import { Composer } from './Composer'
+import { ChatContext, type ChatCtx } from './context'
 
 /*
   中间的聊天区：标题栏、消息列表、输入框，右边可开成员栏。
@@ -27,17 +29,60 @@ export function Chat({ channelId, serverId }: { channelId: string; serverId?: st
       kind: u ? ('dm' as const) : x.type === 'Group' ? ('group' as const) : x.isVoice ? ('voice' as const) : ('text' as const),
       uid: u?.id, avatar: u?.avatar ? u.avatarURL : undefined, presence: u ? (u.online ? u.presence : 'Invisible') as Presence : undefined,
       canSend: x.havePermission('SendMessage'),
+      canUpload: x.havePermission('UploadFiles'),
     }
   }, [channelId])
+  const [replies, setReplies] = useState<{ id: string; mention: boolean }[]>([])
+  const [editing, setEditing] = useState<string | null>(null)
+  const addRef = useRef<(f: File[]) => void>(() => {})
+  const focusRef = useRef<() => void>(() => {})
+  const ctx = useMemo((): ChatCtx => ({
+    channelId, serverId, replies, editing, setEditing,
+    setReplies: (fn) => setReplies(fn),
+    reply: (id) => { setReplies((rs) => (rs.some((r) => r.id === id) ? rs : [...rs, { id, mention: true }].slice(-5))); focusRef.current() },
+    addFiles: (f) => addRef.current(f), bindAddFiles: (fn) => { addRef.current = fn },
+    focusComposer: () => focusRef.current(), bindFocus: (fn) => { focusRef.current = fn },
+  }), [channelId, serverId, replies, editing])
+  const [drag, setDrag] = useState(0)
+  // 在消息区随手打字直接进输入框（和 Discord 一样）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || t.closest('input, textarea, [contenteditable], [role="menu"], [role="dialog"]')) return
+      focusRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const [showMembers, setShowMembers] = useState(() => localStorage.getItem('stoat:members') !== '0')
   useEffect(() => { localStorage.setItem('stoat:members', showMembers ? '1' : '0') }, [showMembers])
 
   if (!head) return <main className="flex-1" />
   const membersAllowed = head.kind !== 'dm'
+  const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes('Files')
   return (
-    <>
-      <main className="flex min-w-0 flex-1 flex-col py-2">
+    <ChatContext.Provider value={ctx}>
+      <main className="flex min-w-0 flex-1 flex-col py-2"
+        onDragEnter={(e) => { if (head.canUpload && hasFiles(e)) { e.preventDefault(); setDrag((d) => d + 1) } }}
+        onDragLeave={(e) => { if (hasFiles(e)) setDrag((d) => Math.max(0, d - 1)) }}
+        onDragOver={(e) => { if (head.canUpload && hasFiles(e)) e.preventDefault() }}
+        onDrop={(e) => { if (!hasFiles(e)) return; e.preventDefault(); setDrag(0); ctx.addFiles([...e.dataTransfer.files]) }}>
         <div className="raised relative flex min-h-0 flex-1 flex-col rounded-[26px]">
+          <AnimatePresence>
+            {drag > 0 && (
+              <motion.div key="drop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}
+                className="pointer-events-none absolute inset-0 z-30 grid place-items-center rounded-[26px] bg-[#fbfaf8]/85 backdrop-blur-[3px]">
+                <motion.div initial={{ scale: 0.94 }} animate={{ scale: 1 }} transition={spring} className="relative grid h-[220px] w-[360px] place-items-center overflow-hidden rounded-[26px] border-2 border-dashed border-rose/60">
+                  <div className="dots-rose absolute inset-0 opacity-25" />
+                  <div className="relative text-center">
+                    <motion.div animate={{ y: [0, -6, 0] }} transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }} className="mx-auto grid size-14 place-items-center rounded-[18px] bg-rose text-white"><Paperclip size={24} /></motion.div>
+                    <div className="mt-3 text-[16px] font-bold">松手上传</div>
+                    <div className="mt-1 text-[12.5px] text-sub">发送到 {head.kind === 'dm' ? '@' + head.name : head.kind === 'group' ? head.name : '#' + head.name}</div>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
           <header className="flex h-16 shrink-0 items-center gap-3 px-6">
             {head.kind === 'dm' ? <Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} />
               : <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : <Hash size={18} />}</div>}
@@ -52,13 +97,13 @@ export function Chat({ channelId, serverId }: { channelId: string; serverId?: st
           </header>
           <MessageList channelId={channelId} title={head.name} kind={head.kind} />
           <Typing channelId={channelId} />
-          <Composer channelId={channelId} title={head.kind === 'dm' ? '@' + head.name : head.kind === 'group' ? head.name : '#' + head.name} canSend={head.canSend} />
+          <Composer title={head.kind === 'dm' ? '@' + head.name : head.kind === 'group' ? head.name : '#' + head.name} canSend={head.canSend} canUpload={head.canUpload} />
         </div>
       </main>
       <AnimatePresence initial={false}>
         {membersAllowed && showMembers && <Members key="members" serverId={serverId} channelId={channelId} />}
       </AnimatePresence>
-    </>
+    </ChatContext.Provider>
   )
 }
 
@@ -243,67 +288,6 @@ function Typing({ channelId }: { channelId: string }) {
           </motion.div>
         )}
       </AnimatePresence>
-    </div>
-  )
-}
-
-/* ---------- 输入框（第 1 步先做纯文字发送，第 2 步补回复、附件、@ 补全、表情） ---------- */
-
-const drafts = new Map<string, string>()
-
-function Composer({ channelId, title, canSend }: { channelId: string; title: string; canSend: boolean }) {
-  const { client } = useClient()
-  const c = client!
-  const [text, setText] = useState(() => drafts.get(channelId) ?? '')
-  const [sending, setSending] = useState(false)
-  const ref = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => { drafts.set(channelId, text) }, [channelId, text])
-  useEffect(() => { ref.current?.focus() }, [channelId])
-  // 输入框自动长高，最多 40% 窗口高
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.style.height = '0px'
-    el.style.height = Math.min(el.scrollHeight, window.innerHeight * 0.4) + 'px'
-  }, [text])
-
-  const send = async () => {
-    const t = text.trim()
-    const ch = c.channels.get(channelId)
-    if (!t || !ch || sending) return
-    setSending(true)
-    setText('')
-    ch.stopTyping()
-    try {
-      await ch.sendMessage({ content: t })
-    } catch {
-      setText(t) // 发失败了把字还回去
-    } finally {
-      setSending(false)
-      ref.current?.focus()
-    }
-  }
-
-  if (!canSend) {
-    return <div className="mx-4 mb-4 grid h-[52px] place-items-center rounded-[18px] bg-black/[0.035] text-[13px] text-faint">你没有在这个频道发言的权限</div>
-  }
-  const ready = !!text.trim()
-  return (
-    <div className="px-4 pt-1 pb-4">
-      <div className="well flex items-end gap-1.5 rounded-[18px] px-2 py-2 transition-shadow focus-within:shadow-[0_0_0_1.5px_#e0567a,0_0_0_5px_rgb(224_86_122/.12)]">
-        <label className="flex min-w-0 flex-1"><span className="sr-only">消息</span>
-          <textarea ref={ref} rows={1} value={text} placeholder={`给 ${title} 发消息`}
-            onChange={(e) => { setText(e.target.value); if (e.target.value) c.channels.get(channelId)?.startTyping() }}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return
-              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
-            }}
-            className="max-h-[40vh] min-h-[36px] flex-1 resize-none bg-transparent px-2 py-[7px] text-[14.5px] leading-[22px] outline-none placeholder:text-faint" />
-        </label>
-        <motion.div animate={{ scale: ready ? 1 : 0.85, opacity: ready ? 1 : 0.45 }} transition={spring}>
-          <Key label="发送（回车）" tone="rose" size={36} onClick={send} className={cx(sending && 'animate-pulse')}><ArrowUp size={18} strokeWidth={2.4} /></Key>
-        </motion.div>
-      </div>
     </div>
   )
 }

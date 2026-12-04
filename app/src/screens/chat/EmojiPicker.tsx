@@ -1,0 +1,126 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { LayoutGroup, motion } from 'motion/react'
+import { Clock, Search, Smile } from 'lucide-react'
+import { useClient } from '../../lib/client'
+import { useSnapshot } from '../../lib/solid'
+import { DEFAULT_RECENT, GROUPS, loadEmoji, pushRecent, recentEmoji, searchEmoji, type EmojiItem } from '../../lib/emoji'
+import { cx, spring } from '../../ui'
+
+/*
+  表情面板：最近使用、本服务器的自定义表情、Unicode 分类，顶上可以搜（中文名和关键词）。
+  选中返回：Unicode 表情是字符本身；自定义表情是 { id, name }。
+*/
+
+export type Picked = { kind: 'unicode'; char: string } | { kind: 'custom'; id: string; name: string }
+
+export function EmojiPicker({ serverId, onPick, autoFocus = true }: { serverId?: string; onPick: (p: Picked, keepOpen: boolean) => void; autoFocus?: boolean }) {
+  const { client } = useClient()
+  const c = client!
+  const [all, setAll] = useState<EmojiItem[] | null>(null)
+  const [q, setQ] = useState('')
+  const [tab, setTab] = useState<string>('recent')
+  const setHover = useRef<(h: Hover) => void>(() => {})
+  const shift = useRef(false)
+  const grid = useRef<HTMLDivElement>(null)
+  useEffect(() => { loadEmoji().then(setAll) }, [])
+
+  // 自定义表情：当前服务器的排前面，其它服务器的也能用
+  const customs = useSnapshot(() => {
+    const autumn = c.configuration?.features.autumn.url
+    return c.emojis.toList()
+      .map((e) => ({ id: e.id, name: e.name, url: `${autumn}/emojis/${e.id}`, server: (e.parent as { id?: string } | undefined)?.id }))
+      .sort((a, b) => Number(b.server === serverId) - Number(a.server === serverId))
+  }, [serverId])
+  const customById = useMemo(() => new Map(customs.map((x) => [x.id, x])), [customs])
+
+  const recent = useMemo(() => { const r = recentEmoji(); return r.length ? r : DEFAULT_RECENT }, [])
+  const pick = (p: Picked) => { pushRecent(p.kind === 'unicode' ? p.char : p.id); onPick(p, shift.current) }
+
+  const results = useMemo(() => {
+    if (!q.trim()) return null
+    const s = q.trim().toLowerCase()
+    return { customs: customs.filter((x) => x.name.toLowerCase().includes(s)).slice(0, 24), unicode: all ? searchEmoji(all, s, 64) : [] }
+  }, [q, all, customs])
+
+  const tabs = [
+    { k: 'recent', icon: <Clock size={15} />, label: '最近' },
+    ...(customs.length ? [{ k: 'custom', icon: <Smile size={15} />, label: '自定义' }] : []),
+    ...GROUPS.map((g) => ({ k: String(g.id), icon: <span className="text-[15px] leading-none">{g.icon}</span>, label: g.label })),
+  ]
+  const jump = (k: string) => {
+    setTab(k); setQ('')
+    requestAnimationFrame(() => grid.current?.querySelector(`[data-sec="${k}"]`)?.scrollIntoView({ block: 'start' }))
+  }
+
+  const cell = (key: string, show: string, name: string, onClick: () => void, img?: string) => (
+    <button key={key} onMouseDown={(e) => { e.preventDefault(); shift.current = e.shiftKey }} onClick={onClick} onMouseEnter={() => setHover.current({ show: img ?? show, name })} title={name}
+      className="grid size-9 place-items-center rounded-[10px] text-[22px] leading-none transition-transform hover:scale-115 hover:bg-rose-soft/60">
+      {img ? <img src={img} alt={name} className="size-7 object-contain" loading="lazy" draggable={false} /> : show}
+    </button>
+  )
+  const section = (k: string, title: string, children: React.ReactNode) => (
+    <section key={k} data-sec={k}>
+      <div className="sticky top-0 z-[1] bg-[#f7f6f4]/95 px-1 pt-2 pb-1 text-[11.5px] font-semibold text-faint backdrop-blur-sm">{title}</div>
+      <div className="grid grid-cols-9 gap-0.5">{children}</div>
+    </section>
+  )
+
+  return (
+    <div className="flex w-[370px] flex-col">
+      <label className="well mb-2 flex h-9 items-center gap-2 rounded-[11px] px-3 text-[13px]">
+        <Search size={14} className="text-faint" />
+        <input autoFocus={autoFocus} value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索表情，比如「笑」「猫」" className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint" />
+      </label>
+      <LayoutGroup id="emoji-tabs">
+        <div className="mb-1 flex gap-0.5 overflow-x-auto px-0.5">
+          {tabs.map((t) => (
+            <button key={t.k} title={t.label} aria-label={t.label} onMouseDown={(e) => e.preventDefault()} onClick={() => jump(t.k)}
+              className={cx('relative grid h-8 w-8 shrink-0 place-items-center rounded-[9px]', tab === t.k && !q ? 'text-rose-deep' : 'text-sub hover:bg-black/[0.04]')}>
+              {tab === t.k && !q && <motion.span layoutId="emoji-tab" transition={spring} className="absolute inset-0 rounded-[9px] bg-rose-soft" />}
+              <span className="relative">{t.icon}</span>
+            </button>
+          ))}
+        </div>
+      </LayoutGroup>
+      <div ref={grid} className="h-[260px] overflow-y-auto pr-1">
+        {results ? (
+          results.customs.length + results.unicode.length === 0 ? <div className="grid h-full place-items-center text-[13px] text-faint">{all ? '没找到' : '加载中…'}</div> : (
+            <div className="grid grid-cols-9 gap-0.5 pt-1">
+              {results.customs.map((x) => cell(x.id, "", `:${x.name}:`, () => pick({ kind: 'custom', id: x.id, name: x.name }), x.url))}
+              {results.unicode.map((e) => cell(e.u, e.u, e.label, () => pick({ kind: 'unicode', char: e.u })))}
+            </div>
+          )
+        ) : (
+          <>
+            {section('recent', '最近使用', <>
+              {recent.map((r) => {
+                const cu = customById.get(r)
+                return cu ? cell(r, "", `:${cu.name}:`, () => pick({ kind: 'custom', id: cu.id, name: cu.name }), cu.url)
+                  : /^[0-9A-Z]{26}$/.test(r) ? null : cell(r, r, r, () => pick({ kind: 'unicode', char: r }))
+              })}
+            </>)}
+            {customs.length > 0 && section('custom', '自定义表情', <>
+                {customs.map((x) => cell(x.id, "", `:${x.name}:`, () => pick({ kind: 'custom', id: x.id, name: x.name }), x.url))}
+            </>)}
+            {all ? GROUPS.map((g) => section(String(g.id), g.label, all.filter((e) => e.group === g.id).map((e) => cell(e.u, e.u, e.label, () => pick({ kind: 'unicode', char: e.u }))))) : <div className="py-6 text-center text-[12.5px] text-faint">加载表情…</div>}
+          </>
+        )}
+      </div>
+      <Preview bind={setHover} />
+    </div>
+  )
+}
+
+type Hover = { show: string; name: string } | null
+
+/** 底部预览条单独一个组件：鼠标划过时只刷新它，不重画整个表情网格 */
+function Preview({ bind }: { bind: { current: (h: Hover) => void } }) {
+  const [hover, setHover] = useState<Hover>(null)
+  bind.current = setHover
+  return (
+    <div className="lcd mt-2 flex h-10 items-center gap-2.5 rounded-[12px] px-3">
+      {hover ? (hover.show.startsWith('http') ? <img src={hover.show} alt="" className="size-6 object-contain" /> : <span className="text-[20px] leading-none">{hover.show}</span>) : <Smile size={18} className="text-faint" />}
+      <span className="truncate font-mono text-[11px] text-faint">{hover?.name ?? '点一下选择 · 按住 Shift 可以连续选'}</span>
+    </div>
+  )
+}

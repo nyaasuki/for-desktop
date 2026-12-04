@@ -1,0 +1,335 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { Popover } from '@base-ui/react/popover'
+import { ArrowUp, AtSign, FileText, Hash, Paperclip, Reply, Shield, Smile, X } from 'lucide-react'
+import { errorText, useClient } from '../../lib/client'
+import { useSnapshot } from '../../lib/solid'
+import { humanSize, uploadFile } from '../../lib/upload'
+import { loadEmoji, searchEmoji, type EmojiItem } from '../../lib/emoji'
+import { plain } from '../../lib/markdown'
+import { Avatar, Key, cx, soft, spring } from '../../ui'
+import { EmojiPicker, type Picked } from './EmojiPicker'
+import { useChat } from './context'
+import { nameStyle } from './Message'
+
+/*
+  输入框：
+  - 回车发送，Shift+回车换行，输入法选字时的回车不算
+  - 每个频道单独存草稿
+  - 回复（可以同时回复多条，每条可选是否 @ 对方）
+  - 附件：点按钮、粘贴截图、拖进聊天区；加进来就开始上传，显示进度
+  - @ 成员 / 身份组、# 频道、: 表情 补全。输入框里显示名字，发送时换成 <@id> 这类代码
+  - 输入框为空时按 ↑ 编辑自己的上一条消息
+*/
+
+type Up = { key: string; file: File; preview?: string; pct: number; id?: string; err?: string; ctrl: AbortController }
+type Suggest = { key: string; label: string; sub?: string; icon: React.ReactNode; insert: string; token?: [string, string] }
+
+const drafts = new Map<string, string>()
+const K_MAX = 5
+
+export function Composer({ title, canSend, canUpload }: { title: string; canSend: boolean; canUpload: boolean }) {
+  const { client } = useClient()
+  const c = client!
+  const chat = useChat()
+  const { channelId, serverId } = chat
+  const [text, setText] = useState(() => drafts.get(channelId) ?? '')
+  const [files, setFiles] = useState<Up[]>([])
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [emojiOpen, setEmojiOpen] = useState(false)
+  const [caret, setCaret] = useState(0)
+  const [sel, setSel] = useState(0)
+  const [dismissed, setDismissed] = useState<string | null>(null)
+  const [emojiData, setEmojiData] = useState<EmojiItem[] | null>(null)
+  const tokens = useRef(new Map<string, string>())
+  const ref = useRef<HTMLTextAreaElement>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+  // 老版本服务器的配置里没有 limits，读取会抛错，用默认值
+  const limits = (() => { try { return c.limits } catch { return undefined } })()
+  const maxLen = limits?.message_length ?? 2000
+  const maxFiles = limits?.message_attachments ?? K_MAX
+
+  useEffect(() => { drafts.set(channelId, text) }, [channelId, text])
+  useEffect(() => { chat.bindFocus(() => ref.current?.focus()) }, [chat])
+  useEffect(() => { ref.current?.focus() }, [channelId])
+  // 插入补全或表情后把光标放到插入内容后面（在同一次渲染里做，避免和继续打字的字抢位置）
+  const pendingCaret = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const el = ref.current, pos = pendingCaret.current
+    if (!el || pos === null) return
+    pendingCaret.current = null
+    el.focus(); el.setSelectionRange(pos, pos); setCaret(pos)
+  }, [text])
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = '0px'
+    el.style.height = Math.min(el.scrollHeight, window.innerHeight * 0.4) + 'px'
+  }, [text])
+
+  /* ---------- 附件 ---------- */
+  const addFiles = useCallback((list: File[]) => {
+    if (!canUpload || !list.length) return
+    setFiles((cur) => {
+      const room = Math.max(0, maxFiles - cur.length)
+      if (list.length > room) setErr(`一条消息最多 ${maxFiles} 个附件`)
+      const add = list.slice(0, room).map((file): Up => ({ key: crypto.randomUUID(), file, pct: 0, ctrl: new AbortController(), preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined }))
+      for (const u of add) {
+        uploadFile(c, u.file, { signal: u.ctrl.signal, onProgress: (pct) => setFiles((fs) => fs.map((f) => (f.key === u.key ? { ...f, pct } : f))) })
+          .then((id) => setFiles((fs) => fs.map((f) => (f.key === u.key ? { ...f, id, pct: 100 } : f))))
+          .catch((e) => { if ((e as { type?: string })?.type !== 'Aborted') setFiles((fs) => fs.map((f) => (f.key === u.key ? { ...f, err: uploadError(e) } : f))) })
+      }
+      return [...cur, ...add]
+    })
+    ref.current?.focus()
+  }, [c, canUpload, maxFiles])
+  useEffect(() => { chat.bindAddFiles(addFiles) }, [chat, addFiles])
+  const removeFile = (key: string) => setFiles((fs) => fs.filter((f) => { if (f.key === key) { f.ctrl.abort(); if (f.preview) URL.revokeObjectURL(f.preview) } return f.key !== key }))
+  useEffect(() => () => files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview)), []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ---------- 补全 ---------- */
+  const trigger = useMemo(() => {
+    const m = /(^|[\s(（])([@#:])([^\s@#:]{0,32})$/u.exec(text.slice(0, caret))
+    if (!m) return null
+    const t = { kind: m[2] as '@' | '#' | ':', q: m[3], start: caret - m[3].length - 1 }
+    // 英文至少两个字母才补全（避免 12:30 这种），中文一个字就够
+    if (t.kind === ':' && (t.q.length < 1 || (/^[\x00-\x7f]+$/.test(t.q) && t.q.length < 2))) return null
+    if (dismissed === `${t.start}${t.kind}`) return null
+    return t
+  }, [text, caret, dismissed])
+  useEffect(() => { if (trigger?.kind === ':' && !emojiData) loadEmoji().then(setEmojiData) }, [trigger, emojiData])
+
+  const people = useSnapshot(() => {
+    if (!trigger || trigger.kind !== '@') return []
+    if (serverId) {
+      return c.serverMembers.filter((m) => m.id.server === serverId).flatMap((m) => {
+        const u = m.user
+        return u ? [{ id: u.id, name: m.nickname ?? u.displayName, username: u.username, avatar: m.avatar ? m.avatarURL : u.avatar ? u.avatarURL : undefined, colour: m.roleColour ?? undefined, online: u.online }] : []
+      })
+    }
+    return (c.channels.get(channelId)?.recipients ?? []).map((u) => ({ id: u.id, name: u.displayName, username: u.username, avatar: u.avatar ? u.avatarURL : undefined, colour: undefined, online: u.online }))
+  }, [trigger?.kind, serverId, channelId])
+  useEffect(() => { if (trigger?.kind === '@' && serverId) c.servers.get(serverId)?.syncMembers().catch(() => {}) }, [trigger?.kind, serverId, c])
+
+  const suggestions = useMemo((): Suggest[] => {
+    if (!trigger) return []
+    const q = trigger.q.toLowerCase()
+    if (trigger.kind === '@') {
+      const users = people
+        .filter((p) => p.id !== c.user?.id && (p.name.toLowerCase().includes(q) || p.username.toLowerCase().includes(q)))
+        .sort((a, b) => Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)) || Number(b.online) - Number(a.online))
+        .slice(0, 8)
+        .map((p): Suggest => ({ key: p.id, label: p.name, sub: '@' + p.username, icon: <Avatar id={p.id} name={p.name} src={p.avatar} size={26} />, insert: `@${p.name} `, token: [`@${p.name}`, `<@${p.id}>`] }))
+      const roles = serverId ? (c.servers.get(serverId)?.orderedRoles ?? []).filter((r) => r.name.toLowerCase().includes(q)).slice(0, 4)
+        .map((r): Suggest => ({ key: r.id, label: r.name, sub: '身份组', icon: <span className="grid size-[26px] place-items-center rounded-full bg-black/[0.05]" style={nameStyle(r.colour)}><Shield size={14} /></span>, insert: `@${r.name} `, token: [`@${r.name}`, `<%${r.id}>`] })) : []
+      return [...users, ...roles]
+    }
+    if (trigger.kind === '#') {
+      if (!serverId) return []
+      return (c.servers.get(serverId)?.channels ?? []).filter((x) => x && x.name.toLowerCase().includes(q)).slice(0, 8)
+        .map((x): Suggest => ({ key: x.id, label: x.name, icon: <span className="grid size-[26px] place-items-center rounded-lg bg-rose-soft text-rose"><Hash size={14} /></span>, insert: `#${x.name} `, token: [`#${x.name}`, `<#${x.id}>`] }))
+    }
+    const autumn = c.configuration?.features.autumn.url
+    const customs = c.emojis.toList().filter((e) => e.name.toLowerCase().includes(q)).slice(0, 5)
+      .map((e): Suggest => ({ key: e.id, label: `:${e.name}:`, icon: <img src={`${autumn}/emojis/${e.id}`} alt="" className="size-[26px] object-contain" />, insert: `:${e.name}: `, token: [`:${e.name}:`, `:${e.id}:`] }))
+    const uni = emojiData ? searchEmoji(emojiData, q, 8 - customs.length).map((e): Suggest => ({ key: e.u, label: e.label, icon: <span className="grid size-[26px] place-items-center text-[20px]">{e.u}</span>, insert: e.u })) : []
+    return [...customs, ...uni]
+  }, [trigger, people, c, serverId, emojiData])
+  useEffect(() => setSel(0), [trigger?.kind, trigger?.q])
+
+  const insertAt = (start: number, end: number, s: string) => {
+    const next = text.slice(0, start) + s + text.slice(end)
+    setText(next)
+    pendingCaret.current = start + s.length
+  }
+  const choose = (s: Suggest) => {
+    if (!trigger) return
+    if (s.token) tokens.current.set(s.token[0], s.token[1])
+    insertAt(trigger.start, caret, s.insert)
+  }
+  const onEmoji = (p: Picked, keepOpen: boolean) => {
+    const el = ref.current
+    const a = el?.selectionStart ?? text.length, b = el?.selectionEnd ?? text.length
+    if (p.kind === 'unicode') insertAt(a, b, p.char)
+    else { tokens.current.set(`:${p.name}:`, `:${p.id}:`); insertAt(a, b, `:${p.name}:`) }
+    if (!keepOpen) setEmojiOpen(false)
+  }
+
+  /* ---------- 发送 ---------- */
+  const uploading = files.some((f) => !f.id && !f.err)
+  const failed = files.some((f) => f.err)
+  const ready = (!!text.trim() || files.some((f) => f.id)) && !uploading && !failed && text.length <= maxLen
+
+  const send = async () => {
+    if (!ready || busy) return
+    const ch = c.channels.get(channelId)
+    if (!ch) return
+    let content = text.trim()
+    for (const [k, v] of [...tokens.current].sort((a, b) => b[0].length - a[0].length)) content = content.split(k).join(v)
+    const attachments = files.map((f) => f.id!).filter(Boolean)
+    const replies = chat.replies
+    const snapshot = { text, files }
+    setBusy(true); setErr(null)
+    setText(''); setFiles([]); chat.setReplies(() => [])
+    ch.stopTyping()
+    try {
+      await ch.sendMessage({ content: content || undefined, attachments: attachments.length ? attachments : undefined, replies: replies.length ? replies : undefined })
+      tokens.current.clear()
+      snapshot.files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview))
+    } catch (e) {
+      setText(snapshot.text); setFiles(snapshot.files); chat.setReplies(() => replies)
+      setErr(errorText(e))
+    } finally {
+      setBusy(false)
+      ref.current?.focus()
+    }
+  }
+
+  const editLast = () => {
+    const me = c.user?.id
+    const mine = c.messages.filter((m) => m.channelId === channelId && m.authorId === me && !m.systemMessage).sort((a, b) => (a.id < b.id ? 1 : -1))[0]
+    if (mine) chat.setEditing(mine.id)
+  }
+
+  if (!canSend) {
+    return <div className="mx-4 mb-4 grid h-[52px] place-items-center rounded-[18px] bg-black/[0.035] text-[13px] text-faint">你没有在这个频道发言的权限</div>
+  }
+  return (
+    <div className="relative px-4 pt-1 pb-4">
+      <AnimatePresence>
+        {suggestions.length > 0 && (
+          <motion.div key="suggest" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.14 }}
+            className="raised absolute bottom-full left-4 z-20 mb-2 w-[340px] rounded-[18px] p-1.5" role="listbox">
+            <div className="px-2.5 pt-1 pb-1.5 font-mono text-[10.5px] tracking-wider text-faint">
+              {trigger?.kind === '@' ? '提及' : trigger?.kind === '#' ? '频道' : '表情'} · ↑↓ 选择 · Tab 或回车确认 · Esc 关闭
+            </div>
+            {suggestions.map((s, i) => (
+              <button key={s.key} role="option" aria-selected={i === sel} onMouseDown={(e) => { e.preventDefault(); choose(s) }} onMouseEnter={() => setSel(i)}
+                className={cx('flex h-10 w-full items-center gap-2.5 rounded-[12px] px-2.5 text-left text-[13.5px]', i === sel ? 'bg-rose-soft text-rose-deep' : 'text-ink')}>
+                {s.icon}
+                <span className="min-w-0 flex-1 truncate font-semibold">{s.label}</span>
+                {s.sub && <span className="shrink-0 font-mono text-[11px] text-faint">{s.sub}</span>}
+              </button>
+            ))}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <motion.div layout transition={soft} className="well overflow-hidden rounded-[18px] transition-shadow focus-within:shadow-[0_0_0_1.5px_#e0567a,0_0_0_5px_rgb(224_86_122/.12)]">
+        <AnimatePresence initial={false}>
+          {chat.replies.map((r) => <ReplyBar key={r.id} id={r.id} mention={r.mention}
+            onToggle={() => chat.setReplies((rs) => rs.map((x) => (x.id === r.id ? { ...x, mention: !x.mention } : x)))}
+            onClose={() => chat.setReplies((rs) => rs.filter((x) => x.id !== r.id))} />)}
+        </AnimatePresence>
+        <AnimatePresence initial={false}>
+          {files.length > 0 && (
+            <motion.div key="files" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft}>
+              <div className="flex flex-wrap gap-2 px-3 pt-3">
+                {files.map((f) => <FileChip key={f.key} f={f} onRemove={() => removeFile(f.key)} />)}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <div className="flex items-end gap-1 px-2 py-2">
+          {canUpload && (
+            <>
+              <input ref={fileInput} type="file" multiple hidden aria-hidden onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
+              <Key label="上传文件（也可以粘贴或拖进来）" size={36} onClick={() => fileInput.current?.click()}><Paperclip size={17} /></Key>
+            </>
+          )}
+          <label className="flex min-w-0 flex-1"><span className="sr-only">消息</span>
+            <textarea ref={ref} rows={1} value={text} placeholder={`给 ${title} 发消息`}
+              onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(null); if (e.target.value) c.channels.get(channelId)?.startTyping() }}
+              onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+              onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); addFiles(fs) } }}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return
+                if (suggestions.length) {
+                  if (e.key === 'ArrowDown') { e.preventDefault(); setSel((i) => (i + 1) % suggestions.length); return }
+                  if (e.key === 'ArrowUp') { e.preventDefault(); setSel((i) => (i - 1 + suggestions.length) % suggestions.length); return }
+                  if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); choose(suggestions[sel]); return }
+                  if (e.key === 'Escape') { e.preventDefault(); setDismissed(`${trigger!.start}${trigger!.kind}`); return }
+                }
+                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); return }
+                if (e.key === 'ArrowUp' && !text) { e.preventDefault(); editLast(); return }
+                if (e.key === 'Escape' && chat.replies.length) { e.preventDefault(); chat.setReplies(() => []) }
+              }}
+              className="max-h-[40vh] min-h-[36px] flex-1 resize-none bg-transparent px-2 py-[7px] text-[14.5px] leading-[22px] outline-none placeholder:text-faint" />
+          </label>
+          {text.length > maxLen * 0.9 && <span className={cx('self-center font-mono text-[11px]', text.length > maxLen ? 'text-rose-deep' : 'text-faint')}>{maxLen - text.length}</span>}
+          <Key label="提及" size={36} onClick={() => { const el = ref.current; const a = el?.selectionStart ?? text.length; insertAt(a, el?.selectionEnd ?? a, (a && !/\s$/.test(text.slice(0, a)) ? ' ' : '') + '@') }}><AtSign size={17} /></Key>
+          <Popover.Root open={emojiOpen} onOpenChange={setEmojiOpen}>
+            <Popover.Trigger render={<span className="inline-flex" />}>
+              <Key label="表情" size={36} on={emojiOpen}><Smile size={17} /></Key>
+            </Popover.Trigger>
+            <Popover.Portal>
+              <Popover.Positioner side="top" align="end" sideOffset={14}>
+                <Popover.Popup className="raised origin-[var(--transform-origin)] rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0"
+                  finalFocus={ref}>
+                  <EmojiPicker serverId={serverId} onPick={onEmoji} />
+                </Popover.Popup>
+              </Popover.Positioner>
+            </Popover.Portal>
+          </Popover.Root>
+          <motion.div animate={{ scale: ready ? 1 : 0.85, opacity: ready ? 1 : 0.45 }} transition={spring}>
+            <Key label={uploading ? '等附件传完' : '发送（回车）'} tone="rose" size={36} onClick={send} className={cx(busy && 'animate-pulse')}><ArrowUp size={18} strokeWidth={2.4} /></Key>
+          </motion.div>
+        </div>
+      </motion.div>
+      <AnimatePresence>
+        {err && (
+          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
+            className="flex items-center gap-2 px-2 pt-2 text-[12.5px] text-rose-deep">
+            {err}<button className="ml-auto text-faint hover:text-ink" aria-label="关闭提示" onClick={() => setErr(null)}><X size={14} /></button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+function uploadError(e: unknown) {
+  const t = (e as { type?: string })?.type
+  if (t === 'FileTooLarge' || t === 'PayloadTooLarge') return '文件太大'
+  if (t === 'FileTypeNotAllowed') return '不支持这种文件'
+  if (e instanceof TypeError) return '网络断了'
+  return '上传失败'
+}
+
+function ReplyBar({ id, mention, onToggle, onClose }: { id: string; mention: boolean; onToggle: () => void; onClose: () => void }) {
+  const { client } = useClient()
+  const chat = useChat()
+  const r = useSnapshot(() => {
+    const m = client?.messages.get(id)
+    return m ? { name: m.username ?? '未知用户', text: plain(m.content, client, chat.serverId) || (m.attachments?.length ? '[附件]' : ''), colour: m.roleColour ?? undefined } : null
+  }, [id])
+  return (
+    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft}>
+      <div className="flex items-center gap-2 px-4 pt-2.5 text-[12.5px] text-faint">
+        <Reply size={13} className="shrink-0" />回复
+        <b className="shrink-0 font-semibold" style={nameStyle(r?.colour) ?? { color: '#6b6661' }}>{r?.name}</b>
+        <span className="min-w-0 flex-1 truncate">{r?.text}</span>
+        <button onClick={onToggle} title={mention ? '会通知对方，点一下改成不通知' : '不通知对方，点一下改成通知'}
+          className={cx('flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold', mention ? 'bg-rose-soft text-rose-deep' : 'bg-black/[0.05] text-faint')}>
+          <AtSign size={11} />{mention ? '开' : '关'}
+        </button>
+        <button aria-label="取消回复" onClick={onClose} className="shrink-0 rounded p-0.5 hover:bg-black/5 hover:text-ink"><X size={14} /></button>
+      </div>
+    </motion.div>
+  )
+}
+
+function FileChip({ f, onRemove }: { f: Up; onRemove: () => void }) {
+  return (
+    <motion.div layout initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="raised relative flex items-center gap-2.5 overflow-hidden rounded-[14px] py-2 pr-2 pl-2.5">
+      {f.preview ? <img src={f.preview} alt="" className="size-10 rounded-[9px] object-cover" /> : <span className="grid size-10 place-items-center rounded-[9px] bg-rose-soft text-rose"><FileText size={18} /></span>}
+      <div className="leading-tight">
+        <div className="max-w-[180px] truncate text-[12.5px] font-semibold">{f.file.name}</div>
+        <div className={cx('font-mono text-[10.5px]', f.err ? 'text-rose-deep' : 'text-faint')}>{f.err ?? (f.id ? humanSize(f.file.size) : `上传中 ${f.pct}%`)}</div>
+      </div>
+      <button aria-label={`移除 ${f.file.name}`} onClick={onRemove} className="grid size-6 place-items-center rounded-md text-faint hover:bg-black/5 hover:text-ink"><X size={14} /></button>
+      {!f.id && !f.err && <div className="absolute inset-x-0 bottom-0 h-[3px] bg-black/[0.04]"><motion.div className="h-full bg-rose" animate={{ width: f.pct + '%' }} transition={{ ease: 'easeOut', duration: 0.15 }} /></div>}
+    </motion.div>
+  )
+}

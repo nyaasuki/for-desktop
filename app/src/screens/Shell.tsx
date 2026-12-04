@@ -30,7 +30,12 @@ export function Shell() {
   useEffect(() => { localStorage.setItem('stoat:last-channel', JSON.stringify(channel)) }, [channel])
 
   return (
-    <div className="flex h-full flex-col bg-body" onContextMenu={(e) => e.preventDefault()}>
+    <div className="flex h-full flex-col bg-body" onContextMenu={(e) => {
+      // 不弹浏览器自带的右键菜单；输入框和选中的文字保留系统菜单，方便复制粘贴
+      const t = e.target as HTMLElement
+      if (t.closest('input, textarea, [contenteditable]') || window.getSelection()?.toString()) return
+      e.preventDefault()
+    }}>
       <TitleBar>
         <div className="flex items-center gap-3">
           <div className="well flex h-8 w-[min(420px,40vw)] items-center gap-2 rounded-[11px] px-3 text-[12.5px] text-faint">
