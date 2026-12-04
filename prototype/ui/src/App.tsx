@@ -6,9 +6,9 @@ import { Dialog } from '@base-ui/react/dialog'
 import {
   AtSign, Bell, Check, ChevronDown, Copy, Hash, Headphones, HeadphoneOff, Link2, MessageCircle, Mic, MicOff,
   Minus, MonitorUp, Paperclip, PhoneOff, Pin, Plus, Reply, Search, ArrowUp, Settings, Smile, SmilePlus,
-  Square, Trash2, Users, Volume2, X, Pencil,
+  Square, Trash2, Users, Volume2, X, Pencil, PanelLeftOpen, PanelLeftClose,
 } from 'lucide-react'
-import { categories, initialMessages, people, servers, type Msg, type Person } from './data'
+import { categories, initialMessages, people, serverIcons, servers, type Msg, type Person, type Server } from './data'
 
 const spring = { type: 'spring', stiffness: 500, damping: 34, mass: 0.8 } as const
 const soft = { type: 'spring', stiffness: 280, damping: 30 } as const
@@ -154,34 +154,62 @@ function TitleBar({ onSearch, ping }: { onSearch: () => void; ping: number }) {
 /* ---------- server rail ---------- */
 
 function ServerRail({ active, setActive }: { active: string; setActive: (id: string) => void }) {
-  const list = [{ id: 'home', name: '私信', initial: '' }, ...servers]
+  const [wide, setWide] = useState(false)
+  const list: Server[] = [{ id: 'home', name: '私信', initial: '' }, ...servers]
   return (
-    <nav aria-label="服务器" className="relative flex w-[76px] shrink-0 flex-col items-center gap-3 pt-2">
+    <motion.nav aria-label="服务器" animate={{ width: wide ? 208 : 76 }} transition={soft} className="relative flex shrink-0 flex-col gap-2 overflow-hidden pt-2 pb-3">
       <LayoutGroup id="rail">
-        {list.map((s, i) => {
+        {list.map((s) => {
           const on = active === s.id
+          const icon = serverIcons[s.id]
+          const mentions = s.mentions ?? 0
+          const unread = !!s.unread
+          const face = (
+            <div className="relative size-11 shrink-0">
+              <motion.div whileHover={{ scale: 1.06 }} transition={spring}
+                className={cx('grid size-full place-items-center overflow-hidden rounded-[15px] text-[16px] font-bold ring-1 ring-black/[0.06] transition-[filter,opacity] duration-200',
+                  !on && 'opacity-85 saturate-[.6] group-hover:opacity-100 group-hover:saturate-100',
+                  !icon && (on ? 'bg-rose-soft text-rose-deep' : 'bg-card text-sub'))}>
+                {s.id === 'home' ? <MessageCircle size={20} /> : icon ? <img src={icon} alt="" className="size-full object-cover" draggable={false} /> : s.initial}
+              </motion.div>
+              {mentions ? <span className="absolute -top-1.5 -right-1.5 grid size-[19px] place-items-center rounded-full bg-rose font-mono text-[10.5px] font-bold text-white ring-2 ring-body">{mentions}</span> : null}
+            </div>
+          )
           return (
-            <div key={s.id} className="relative flex h-[52px] w-full items-center justify-center">
+            <div key={s.id} className="relative flex h-[52px] items-center pl-4">
               {on && <motion.div layoutId="rail-tab" transition={spring} className="absolute inset-y-0 right-0 left-2 rounded-l-[20px] bg-shell" />}
-              <Tip label={s.name} side="right">
-                <motion.button aria-label={s.name} onClick={() => setActive(s.id)} whileTap={{ scale: 0.9 }} transition={spring}
-                  className={cx('relative grid size-11 place-items-center rounded-[15px] text-[16px] font-bold transition-colors', on ? 'text-rose' : 'bg-card text-sub ring-1 ring-black/[0.05] hover:text-ink')}>
-                  {i === 0 ? <MessageCircle size={20} /> : s.initial}
-                  {'mentions' in s && s.mentions ? <span className="absolute -top-1.5 -right-1.5 grid size-[19px] place-items-center rounded-full bg-rose font-mono text-[10.5px] font-bold text-white ring-2 ring-body">{s.mentions}</span> : null}
-                  {'unread' in s && s.unread && !on ? <span className="absolute -left-[9px] size-1.5 rounded-full bg-rose" /> : null}
-                </motion.button>
-              </Tip>
+              {unread && !on && <span className="absolute left-1.5 size-1.5 rounded-full bg-rose" />}
+              {wide ? (
+                <button onClick={() => setActive(s.id)} className="group relative flex w-full items-center gap-3 pr-3 text-left">
+                  {face}
+                  <motion.span initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} transition={soft}
+                    className={cx('truncate text-[14px]', on ? 'font-semibold text-ink' : unread || mentions ? 'font-semibold text-ink' : 'text-sub')}>{s.name}</motion.span>
+                </button>
+              ) : (
+                <Tip label={s.name} side="right">
+                  <button aria-label={s.name} onClick={() => setActive(s.id)} className="group relative">{face}</button>
+                </Tip>
+              )}
             </div>
           )
         })}
       </LayoutGroup>
-      <Tip label="添加服务器" side="right">
-        <motion.button aria-label="添加服务器" whileHover={{ rotate: 90 }} whileTap={{ scale: 0.9 }} transition={spring}
-          className="grid size-11 place-items-center rounded-[15px] border-[1.5px] border-dashed border-[#c9c5bf] text-faint hover:text-rose">
-          <Plus size={20} />
-        </motion.button>
-      </Tip>
-    </nav>
+      <div className="flex h-[52px] items-center gap-3 pl-4">
+        <Tip label="添加服务器" side="right">
+          <motion.button aria-label="添加服务器" whileHover={{ rotate: 90 }} whileTap={{ scale: 0.9 }} transition={spring}
+            className="grid size-11 shrink-0 place-items-center rounded-[15px] border-[1.5px] border-dashed border-[#c9c5bf] text-faint hover:text-rose">
+            <Plus size={20} />
+          </motion.button>
+        </Tip>
+        {wide && <motion.span initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="text-[13.5px] whitespace-nowrap text-faint">添加服务器</motion.span>}
+      </div>
+      <div className="flex-1" />
+      <div className="pl-4">
+        <Key label={wide ? '收起侧栏' : '展开侧栏，显示服务器名'} side="right" onClick={() => setWide(!wide)} size={44}>
+          {wide ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+        </Key>
+      </div>
+    </motion.nav>
   )
 }
 
