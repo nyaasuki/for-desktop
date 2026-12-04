@@ -63,15 +63,15 @@ function Key({ label, onClick, on, led, tone, size = 34, side, children, classNa
   )
 }
 
-function Avatar({ p, size = 36, speaking, quiet }: { p: Person; size?: number; speaking?: boolean; quiet?: boolean }) {
+function Avatar({ p, size = 36, speaking }: { p: Person; size?: number; speaking?: boolean }) {
   const dot = { online: '#3aa57a', idle: '#d99a2b', dnd: '#e0567a', offline: '#b5b0aa' }[p.status]
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <AnimatePresence>
         {speaking && (
           <motion.div key="ripple" className="pointer-events-none absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
-            {!quiet && <span className="ripple" />}
-            {!quiet && <span className="ripple" style={{ animationDelay: '0.6s' }} />}
+            <span className="ripple" />
+            <span className="ripple" style={{ animationDelay: '0.6s' }} />
             <span className="absolute -inset-[2px] rounded-full ring-[1.5px] ring-rose" />
           </motion.div>
         )}
@@ -234,11 +234,11 @@ function Live() {
   )
 }
 
-function VoiceRow({ id, speaking, muted, flat }: { id: string; speaking: boolean; muted: boolean; flat?: boolean }) {
+function VoiceRow({ id, speaking, muted }: { id: string; speaking: boolean; muted: boolean }) {
   const p = person(id)
   return (
     <motion.div layout="position" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 32 }} exit={{ opacity: 0, height: 0 }} transition={soft}
-      className={cx('flex items-center gap-2.5 rounded-[10px] px-2.5 text-[13px] transition-colors duration-300', speaking && (flat ? 'bg-rose-soft/70' : 'bg-rose-soft'))}>
+      className="flex items-center gap-2.5 rounded-[10px] px-2.5 text-[13px]">
       <Avatar p={p} size={22} speaking={speaking} />
       <span className={cx('flex-1 truncate transition-colors', speaking ? 'text-ink' : 'text-sub')}>{p.name}</span>
       {id === 'me' && muted && <MicOff size={13} className="text-rose" />}
@@ -247,12 +247,13 @@ function VoiceRow({ id, speaking, muted, flat }: { id: string; speaking: boolean
   )
 }
 
-function AvatarStack({ ids, speaking }: { ids: string[]; speaking: Set<string> }) {
+/** 没加入的频道：只显示头像，不显示说话特效 */
+function AvatarStack({ ids }: { ids: string[] }) {
   return (
     <span className="flex items-center">
       {ids.slice(0, 3).map((id, i) => (
-        <span key={id} className={cx('relative rounded-full ring-2 ring-shell', i > 0 && '-ml-1.5', speaking.has(id) && 'z-10')}>
-          <Avatar p={person(id)} size={20} speaking={speaking.has(id)} quiet />
+        <span key={id} className={cx('relative rounded-full ring-2 ring-shell', i > 0 && '-ml-1.5')}>
+          <Avatar p={person(id)} size={20} />
         </span>
       ))}
       {ids.length > 3 && <span className="relative -ml-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[#e4e1dc] px-1.5 font-mono text-[10px] font-semibold text-sub ring-2 ring-shell">+{ids.length - 3}</span>}
@@ -263,7 +264,7 @@ function AvatarStack({ ids, speaking }: { ids: string[]; speaking: Set<string> }
 /**
  * 语音频道：
  * - 自己在的频道是一张浮起的卡片（切换频道时卡片会滑过去）
- * - 别人的频道收成一行 + 头像堆叠；点开是平的浅框，最多列 5 人，可以加入
+ * - 别人的频道收成一行 + 头像堆叠；点开是平的浅框，最多列 5 人，可以加入；不显示说话特效
  * - 没人的频道是普通一行，点一下直接加入
  */
 function VoiceChannel(props: {
@@ -287,7 +288,7 @@ function VoiceChannel(props: {
         <AnimatePresence initial={false}>
           {!mine && busy && !open && (
             <motion.span key="stack" initial={{ opacity: 0, x: 6 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 6 }} transition={soft}>
-              <AvatarStack ids={ppl} speaking={props.speaking} />
+              <AvatarStack ids={ppl} />
             </motion.span>
           )}
         </AnimatePresence>
@@ -306,7 +307,7 @@ function VoiceChannel(props: {
             <div className="mt-0.5 mb-1.5 ml-[22px] rounded-xl bg-white/30 p-1 ring-1 ring-[#e1ddd8] ring-inset">
               <div className="px-2.5 pt-1 pb-0.5">{meta}</div>
               <AnimatePresence initial={false}>
-                {shown.map((id) => <VoiceRow key={id} id={id} speaking={props.speaking.has(id)} muted={props.muted} flat />)}
+                {shown.map((id) => <VoiceRow key={id} id={id} speaking={false} muted={props.muted} />)}
               </AnimatePresence>
               {!all && ppl.length > 5 && (
                 <button onClick={() => setAll(true)} className="flex h-7 w-full items-center rounded-lg px-2.5 font-mono text-[11.5px] text-rose-deep hover:bg-rose/[0.08]">+ 还有 {ppl.length - 5} 人</button>
