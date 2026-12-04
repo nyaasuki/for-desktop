@@ -22,12 +22,15 @@
         "center": true,
         "decorations": false,
         "shadow": true,
-        "dragDropEnabled": false
+        "dragDropEnabled": false,
+        "create": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --autoplay-policy=no-user-gesture-required"
       }
     ],
     "security": {
       "csp": {
         "default-src": "'self'",
+        "script-src": "'self' 'wasm-unsafe-eval'",
         "connect-src": "'self' ipc: http://ipc.localhost https: wss: http://localhost:* ws://localhost:*",
         "img-src": "'self' data: blob: https:",
         "media-src": "'self' blob: https:",

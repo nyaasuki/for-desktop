@@ -10,6 +10,11 @@ import { SettingsDialog } from './Settings'
 import { bindNotifications, setActiveChannel } from '../lib/notify'
 import { apply as applySettings, bindZoomKeys } from '../lib/settings'
 import { Avatar, Key, Label, Roll, Tip, cx, presenceText, soft, spring, type Presence } from '../ui'
+import { VoiceChannel } from './voice/VoiceChannel'
+import { VoiceCard } from './voice/VoiceCard'
+import { VoiceStage } from './voice/VoiceStage'
+import { bindPushToTalk } from '../lib/voice/ptt'
+import { resetVoice } from '../lib/voice/voice'
 
 /*
   阶段 0 的主界面：服务器栏、频道列表、用户卡都读真实数据（stoat.js 实时同步）。
@@ -35,6 +40,18 @@ export function Shell() {
   useEffect(() => bindNotifications(c), [c])
   useEffect(() => { applySettings(); return bindZoomKeys() }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // 语音频道在主区域显示语音画面还是文字聊天
+  const [voiceView, setVoiceView] = useState<Record<string, 'stage' | 'chat'>>({})
+  useEffect(() => bindPushToTalk(), [])
+  // 退出登录（Shell 卸载）时离开语音
+  useEffect(() => () => resetVoice(), [])
+  const open = (sid: string, id: string, view?: 'stage' | 'chat') => {
+    setServer(sid)
+    setChannel((m) => ({ ...m, [sid]: id }))
+    if (view) setVoiceView((m) => ({ ...m, [id]: view }))
+  }
+  const current = channel[server]
+  const currentVoice = useSnapshot(() => (current ? !!c.channels.get(current)?.isVoice : false), [current])
   // Ctrl + , 打开设置
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); setSettingsOpen(true) } }
@@ -69,11 +86,15 @@ export function Shell() {
         <div className="flex min-w-0 flex-1 rounded-tl-[26px] bg-shell pr-3">
           <aside className="flex w-[252px] shrink-0 flex-col gap-3 px-3 pt-2 pb-3">
             {server === HOME ? <DmList active={channel[HOME]} setActive={(id) => setChannel((m) => ({ ...m, [HOME]: id }))} />
-              : <ChannelList serverId={server} active={channel[server]} setActive={(id) => setChannel((m) => ({ ...m, [server]: id }))} />}
+              : <ChannelList serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} />}
+            <VoiceCard onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} />
             <UserCard openSettings={() => setSettingsOpen(true)} />
           </aside>
-          {channel[server] && c.channels.get(channel[server]) ? <Chat key={channel[server]} channelId={channel[server]} serverId={server === HOME ? undefined : server} />
-            : <Placeholder instance={instance} />}
+          {current && c.channels.get(current) ? (
+            currentVoice && voiceView[current] !== 'chat'
+              ? <VoiceStage key={current} channelId={current} serverId={server === HOME ? undefined : server} onChat={() => setVoiceView((m) => ({ ...m, [current]: 'chat' }))} />
+              : <Chat key={current} channelId={current} serverId={server === HOME ? undefined : server} onVoice={currentVoice ? () => setVoiceView((m) => ({ ...m, [current]: 'stage' })) : undefined} />
+          ) : <Placeholder instance={instance} />}
         </div>
       </div>
       <SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} />
@@ -122,7 +143,7 @@ function ServerRail({ servers, active, setActive, homeBadge }: {
 
 /* ---------- 频道列表 ---------- */
 
-function ChannelList({ serverId, active, setActive }: { serverId: string; active?: string; setActive: (id: string) => void }) {
+function ChannelList({ serverId, active, setActive }: { serverId: string; active?: string; setActive: (id: string, view?: 'stage' | 'chat') => void }) {
   const { client } = useClient()
   const c = client!
   const data = useSnapshot(() => {
@@ -173,6 +194,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
                   <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden px-0.5 pb-1">
                     {cat.channels.map((ch) => {
                       const on = active === ch.id
+                      if (ch.voice) return <VoiceChannel key={ch.id} id={ch.id} name={ch.name} serverId={serverId} active={on} onOpen={(view) => setActive(ch.id, view)} />
                       return (
                         <motion.button key={ch.id} whileTap={{ scale: 0.98 }} onClick={() => setActive(ch.id)}
                           className={cx('relative mt-1 flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',

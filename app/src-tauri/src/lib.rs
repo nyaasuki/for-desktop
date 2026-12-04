@@ -1,6 +1,9 @@
+use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::Manager;
 
 mod download;
+mod ptt;
+mod sysaudio;
 
 /// 登录会话存在系统钥匙串里（Windows 是「凭据管理器」），不放 localStorage。
 /// account 用实例地址区分，同一台电脑可以登录不同服务器。
@@ -34,7 +37,7 @@ mod secret {
     }
 }
 
-/// 界面全在 React 里，这里只放必须由系统做的事：窗口、单实例、外链、通知、钥匙串、下载附件。
+/// 界面全在 React 里，这里只放必须由系统做的事：窗口、单实例、外链、通知、钥匙串、下载附件、按键说话。
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -49,6 +52,31 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(download::Downloads::default())
+        .manage(sysaudio::SysAudio::default())
+        .setup(|app| {
+            // 主窗口在这里建（tauri.conf.json 里 create: false），为了能处理权限请求：
+            // 页面只有我们自己的界面，麦克风、摄像头、通知、自动播放直接允许，不弹 WebView2 的询问框。
+            // 屏幕共享不在这里放行，照样弹系统的选择窗口。
+            let cfg = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|w| w.label == "main")
+                .cloned()
+                .expect("tauri.conf.json 里缺少 main 窗口");
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?
+                .on_permission_request(|_, kind| match kind {
+                    PermissionKind::Microphone
+                    | PermissionKind::Camera
+                    | PermissionKind::Notifications
+                    | PermissionKind::ClipboardRead
+                    | PermissionKind::Autoplay => PermissionResponse::Allow,
+                    _ => PermissionResponse::Default,
+                })
+                .build()?;
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             secret::secret_get,
             secret::secret_set,
@@ -56,7 +84,12 @@ pub fn run() {
             download::download_start,
             download::download_cancel,
             download::download_open,
-            download::download_reveal
+            download::download_reveal,
+            ptt::ptt_watch,
+            ptt::ptt_stop,
+            sysaudio::sysaudio_supported,
+            sysaudio::sysaudio_start,
+            sysaudio::sysaudio_stop
         ])
         .run(tauri::generate_context!())
         .expect("启动 Stoat 失败");

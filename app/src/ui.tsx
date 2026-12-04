@@ -131,3 +131,27 @@ export function Roll({ value, className }: { value: string | number; className?:
   )
 }
 
+
+/** 直播中标记 */
+export function Live({ solid }: { solid?: boolean }) {
+  return (
+    <span className={cx('inline-flex items-center gap-1 rounded-[5px] px-1 pt-[3px] pb-[2px] font-mono text-[9.5px] leading-none font-bold',
+      solid ? 'bg-rose px-1.5 py-[5px] text-white' : 'text-rose-deep ring-1 ring-[#f0b7c6]')}>
+      <span className={cx('size-[5px] animate-pulse rounded-full', solid ? 'bg-white' : 'bg-rose')} />LIVE
+    </span>
+  )
+}
+
+/** 通话时长 03:25 / 1:02:03 */
+export const clock = (ms: number) => {
+  const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60
+  const p = (n: number) => String(n).padStart(2, '0')
+  return h ? `${h}:${p(m)}:${p(sec)}` : `${p(m)}:${p(sec)}`
+}
+
+/** 每秒刷新一次的当前时间，给通话时长用 */
+export function useNow(ms = 1000) {
+  const [t, setT] = useState(Date.now())
+  useEffect(() => { const i = setInterval(() => setT(Date.now()), ms); return () => clearInterval(i) }, [ms])
+  return t
+}

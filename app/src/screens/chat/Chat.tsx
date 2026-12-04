@@ -17,7 +17,7 @@ import { ChatContext, type ChatCtx } from './context'
 
 const GROUP_GAP = 7 * 60 * 1000
 
-export function Chat({ channelId, serverId }: { channelId: string; serverId?: string }) {
+export function Chat({ channelId, serverId, onVoice }: { channelId: string; serverId?: string; onVoice?: () => void }) {
   const { client } = useClient()
   const c = client!
   const head = useSnapshot(() => {
@@ -91,6 +91,7 @@ export function Chat({ channelId, serverId }: { channelId: string; serverId?: st
               {head.topic && <div className="truncate text-[12px] text-faint">{head.topic}</div>}
             </div>
             <div className="flex-1" />
+            {onVoice && <Key label="回到语音画面" side="bottom" onClick={onVoice}><Volume2 size={16} /></Key>}
             {membersAllowed && (
               <Key label={showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={showMembers} onClick={() => setShowMembers(!showMembers)}><Users size={16} /></Key>
             )}

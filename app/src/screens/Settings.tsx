@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { Bell, Camera, Info, Laptop, LogOut, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
+import { Bell, Camera, Info, Laptop, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
+import { VoiceSettings } from './VoiceSettings'
 import type { Session } from '../stoat'
 import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
@@ -14,7 +15,7 @@ import { Avatar, cx, presenceColor, presenceText, spring, type Presence } from '
 
 /*
   设置窗口：左边分组导航，右边内容（和原型同一个样子）。
-  阶段 1 做：我的账号、登录设备、通知、外观、关于。语音、隐私、快捷键等后面阶段补。
+  现在有：我的账号、登录设备、语音和视频、通知、外观、关于。隐私、快捷键等后面阶段补。
 */
 
 const nav = [
@@ -23,6 +24,7 @@ const nav = [
     { id: 'sessions', label: '登录设备', icon: Laptop },
   ] },
   { group: '应用设置', items: [
+    { id: 'voice', label: '语音和视频', icon: Mic },
     { id: 'notify', label: '通知', icon: Bell },
     { id: 'look', label: '外观', icon: Palette },
   ] },
@@ -40,7 +42,7 @@ export function Switch({ on, set, label }: { on: boolean; set: (v: boolean) => v
   )
 }
 
-function Seg<T extends string | number>({ value, set, options, id }: { value: T; set: (v: T) => void; options: { v: T; label: ReactNode }[]; id: string }) {
+export function Seg<T extends string | number>({ value, set, options, id }: { value: T; set: (v: T) => void; options: { v: T; label: ReactNode }[]; id: string }) {
   return (
     <LayoutGroup id={'seg-' + id}>
       <div className="well inline-flex flex-wrap gap-1 rounded-[13px] p-1">
@@ -56,7 +58,7 @@ function Seg<T extends string | number>({ value, set, options, id }: { value: T;
   )
 }
 
-function Row({ title, desc, children }: { title: string; desc?: ReactNode; children?: ReactNode }) {
+export function Row({ title, desc, children }: { title: string; desc?: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex items-center gap-6 py-3.5">
       <div className="min-w-0 flex-1">
@@ -68,7 +70,7 @@ function Row({ title, desc, children }: { title: string; desc?: ReactNode; child
   )
 }
 
-function Block({ title, children }: { title: string; children: ReactNode }) {
+export function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mb-6">
       <div className="mb-1 font-mono text-[11px] font-semibold tracking-wider text-faint">{title}</div>
@@ -77,8 +79,8 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-const btn = 'well h-9 shrink-0 rounded-[11px] px-3.5 text-[13px] font-semibold text-sub hover:text-ink disabled:opacity-50'
-const field = 'well h-10 w-full rounded-[12px] px-3 text-[13.5px] outline-none focus:shadow-[0_0_0_1.5px_#e0567a,0_0_0_5px_rgb(224_86_122/.12)]'
+export const btn = 'well h-9 shrink-0 rounded-[11px] px-3.5 text-[13px] font-semibold text-sub hover:text-ink disabled:opacity-50'
+export const field = 'well h-10 w-full rounded-[12px] px-3 text-[13.5px] outline-none focus:shadow-[0_0_0_1.5px_#e0567a,0_0_0_5px_rgb(224_86_122/.12)]'
 
 /* ---------- 我的账号 ---------- */
 
@@ -377,7 +379,7 @@ export function SettingsDialog({ open, setOpen }: { open: boolean; setOpen: (v: 
             <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
               <AnimatePresence mode="wait">
                 <motion.div key={page} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
-                  {page === 'account' ? <Account /> : page === 'sessions' ? <Sessions /> : page === 'notify' ? <Notify /> : page === 'look' ? <Look /> : <About />}
+                  {page === 'account' ? <Account /> : page === 'sessions' ? <Sessions /> : page === 'voice' ? <VoiceSettings /> : page === 'notify' ? <Notify /> : page === 'look' ? <Look /> : <About />}
                 </motion.div>
               </AnimatePresence>
             </div>
