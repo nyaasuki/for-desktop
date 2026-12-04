@@ -113,9 +113,10 @@ export function ClientProvider({ children }: { children: ReactNode }) {
 
   // 启动：有保存的会话就直接连
   useEffect(() => {
-    const s = getSession()
-    if (s) connect(s, getInstance())
-    else setPhase('login')
+    getSession().then((s) => {
+      if (s) connect(s, getInstance())
+      else setPhase('login')
+    })
   }, [connect])
 
   const finish = useCallback(async (s: StoredSession) => {

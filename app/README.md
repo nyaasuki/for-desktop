@@ -12,7 +12,17 @@ Tauri 2 + React 写的原生界面客户端，用来替代「外壳加载网页�
 - 记住登录：重开不用再登录，会话失效会自动回到登录页；断线会自动重连，标题栏显示「重连中」
 - 自绘标题栏：最小化、最大化（双击标题栏也行）、关闭、拖动
 
-消息、语音、设置这些在后面的阶段接上。
+阶段 1 加上了：
+- 消息：历史和实时消息、Markdown、附件、网页预览、回应、回复、未读分隔线、成员栏
+- 输入框：回复、编辑（↑ 编辑上一条）、删除、上传附件（按钮、粘贴、拖拽）、@ 成员 / # 频道 / : 表情 补全、表情面板（中文搜索）、右键菜单
+
+- 设置（Ctrl + ,）：头像、昵称、在线状态、状态文字、个人简介；登录设备（可踢下线）；通知；界面缩放（Ctrl + 加减号）和紧凑模式；关于
+- 系统通知：私信、@ 我；正在看的频道和静音频道不弹
+- 附件下载在客户端里完成：直接存进「下载」文件夹，有进度，下完可以打开或在文件夹中显示；图片点开是内置大图
+- 从网页复制带代码块的内容，粘贴时自动保留成 ``` 代码块
+- 登录信息存在 Windows 凭据管理器（「Windows 凭据」里的 com.nyaasuki.stoat），不在 localStorage
+
+语音和服务器管理在后面的阶段接上。
 
 ## 开发
 
@@ -36,13 +46,20 @@ app/
 │  ├─ stoat/          stoat.js（从 for-web 拷过来的 SDK，来源和更新方法见里面的 README）
 │  ├─ lib/
 │  │  ├─ client.tsx   登录状态机和 Client 实例（boot → login / onboard → connecting → ready）
-│  │  ├─ session.ts   服务器地址和登录会话的本地保存
+│  │  ├─ session.ts   服务器地址（localStorage）和登录会话（系统钥匙串）
+│  │  ├─ messages.ts  一个频道的消息列表（分页、实时、重连补拉）
+│  │  ├─ markdown.tsx 消息渲染（不用 innerHTML）
+│  │  ├─ notify.ts    系统通知
+│  │  ├─ downloads.ts 附件下载（Rust 端下载，进度和状态）
+│  │  ├─ paste.ts     粘贴时把网页里的代码块转回 Markdown
+│  │  ├─ settings.ts  本机设置（缩放、紧凑、通知开关）
 │  │  ├─ solid.ts     useSnapshot：把 stoat.js 的 Solid 响应式数据接到 React
 │  │  └─ native.ts    和 Tauri 打交道的地方（窗口控制、外部链接），浏览器里是空操作
-│  ├─ screens/        Login（登录、两步验证、起用户名）、Shell（三栏主界面）
+│  ├─ screens/        Login（登录、两步验证、起用户名）、Shell（三栏主界面）、Settings
+│  │  └─ chat/        聊天区：消息、输入框、表情面板、右键菜单、成员栏
 │  ├─ components/     TitleBar
 │  └─ ui.tsx          原型里沉淀下来的小组件：头像、提示、按键、点阵动画
-└─ src-tauri/         Rust 外壳（窗口、单实例、用系统浏览器开外链）
+└─ src-tauri/         Rust 外壳（窗口、单实例、外链、系统通知、钥匙串、下载）
 ```
 
 ## stoat.js 和 React
@@ -51,7 +68,6 @@ stoat.js 内部用 Solid 的响应式存数据。React 这边用 `useSnapshot(()
 
 ## 已知问题和待办
 
-- 登录会话现在存在 localStorage，之后换成系统钥匙串（Windows 凭据管理器）
 - 主包约 650 kB，后面按页面拆分
-- 窗口位置记忆、托盘、开机自启、通知、任务栏角标：从旧外壳（`claude/project-thread-wxyoq8` 分支的 `src-tauri/`）搬过来
-- Windows 上还没实机跑过，目前只在 Linux 上 `cargo check` 过，界面是在浏览器里对着模拟服务器测的
+- 点系统通知还不能直接跳到那条消息（Tauri 的 Windows 通知没有点击回调），现在会闪任务栏提醒
+- 窗口位置记忆、托盘、开机自启、任务栏角标：从旧外壳（`claude/project-thread-wxyoq8` 分支的 `src-tauri/`）搬过来

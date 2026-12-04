@@ -1,0 +1,299 @@
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { ArrowDown, Hash, MessageCircle, Paperclip, Users, Volume2 } from 'lucide-react'
+import { useClient } from '../../lib/client'
+import { useSnapshot } from '../../lib/solid'
+import { useMessages } from '../../lib/messages'
+import { Avatar, Key, spring, type Presence } from '../../ui'
+import { MessageItem, dayLabel, sameDay } from './Message'
+import { Members } from './Members'
+import { Composer } from './Composer'
+import { ChatContext, type ChatCtx } from './context'
+
+/*
+  中间的聊天区：标题栏、消息列表、输入框，右边可开成员栏。
+  外面用 key={channelId} 渲染，换频道时整个重建，状态不用手动清。
+*/
+
+const GROUP_GAP = 7 * 60 * 1000
+
+export function Chat({ channelId, serverId }: { channelId: string; serverId?: string }) {
+  const { client } = useClient()
+  const c = client!
+  const head = useSnapshot(() => {
+    const x = c.channels.get(channelId)
+    if (!x) return null
+    const u = x.type === 'DirectMessage' ? x.recipient : undefined
+    return {
+      name: u ? u.displayName : (x.name ?? ''), topic: u ? u.statusMessage() : x.description,
+      kind: u ? ('dm' as const) : x.type === 'Group' ? ('group' as const) : x.isVoice ? ('voice' as const) : ('text' as const),
+      uid: u?.id, avatar: u?.avatar ? u.avatarURL : undefined, presence: u ? (u.online ? u.presence : 'Invisible') as Presence : undefined,
+      canSend: x.havePermission('SendMessage'),
+      canUpload: x.havePermission('UploadFiles'),
+    }
+  }, [channelId])
+  const [replies, setReplies] = useState<{ id: string; mention: boolean }[]>([])
+  const [editing, setEditing] = useState<string | null>(null)
+  const addRef = useRef<(f: File[]) => void>(() => {})
+  const focusRef = useRef<() => void>(() => {})
+  const ctx = useMemo((): ChatCtx => ({
+    channelId, serverId, replies, editing, setEditing,
+    setReplies: (fn) => setReplies(fn),
+    reply: (id) => { setReplies((rs) => (rs.some((r) => r.id === id) ? rs : [...rs, { id, mention: true }].slice(-5))); focusRef.current() },
+    addFiles: (f) => addRef.current(f), bindAddFiles: (fn) => { addRef.current = fn },
+    focusComposer: () => focusRef.current(), bindFocus: (fn) => { focusRef.current = fn },
+  }), [channelId, serverId, replies, editing])
+  const [drag, setDrag] = useState(0)
+  // 在消息区随手打字直接进输入框（和 Discord 一样）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || t.closest('input, textarea, [contenteditable], [role="menu"], [role="dialog"]')) return
+      focusRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+  const [showMembers, setShowMembers] = useState(() => localStorage.getItem('stoat:members') !== '0')
+  useEffect(() => { localStorage.setItem('stoat:members', showMembers ? '1' : '0') }, [showMembers])
+
+  if (!head) return <main className="flex-1" />
+  const membersAllowed = head.kind !== 'dm'
+  const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes('Files')
+  return (
+    <ChatContext.Provider value={ctx}>
+      <main className="flex min-w-0 flex-1 flex-col py-2"
+        onDragEnter={(e) => { if (head.canUpload && hasFiles(e)) { e.preventDefault(); setDrag((d) => d + 1) } }}
+        onDragLeave={(e) => { if (hasFiles(e)) setDrag((d) => Math.max(0, d - 1)) }}
+        onDragOver={(e) => { if (head.canUpload && hasFiles(e)) e.preventDefault() }}
+        onDrop={(e) => { if (!hasFiles(e)) return; e.preventDefault(); setDrag(0); ctx.addFiles([...e.dataTransfer.files]) }}>
+        <div className="raised relative flex min-h-0 flex-1 flex-col rounded-[26px]">
+          <AnimatePresence>
+            {drag > 0 && (
+              <motion.div key="drop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}
+                className="pointer-events-none absolute inset-0 z-30 grid place-items-center rounded-[26px] bg-[#fbfaf8]/85 backdrop-blur-[3px]">
+                <motion.div initial={{ scale: 0.94 }} animate={{ scale: 1 }} transition={spring} className="relative grid h-[220px] w-[360px] place-items-center overflow-hidden rounded-[26px] border-2 border-dashed border-rose/60">
+                  <div className="dots-rose absolute inset-0 opacity-25" />
+                  <div className="relative text-center">
+                    <motion.div animate={{ y: [0, -6, 0] }} transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }} className="mx-auto grid size-14 place-items-center rounded-[18px] bg-rose text-white"><Paperclip size={24} /></motion.div>
+                    <div className="mt-3 text-[16px] font-bold">松手上传</div>
+                    <div className="mt-1 text-[12.5px] text-sub">发送到 {head.kind === 'dm' ? '@' + head.name : head.kind === 'group' ? head.name : '#' + head.name}</div>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+          <header className="flex h-16 shrink-0 items-center gap-3 px-6">
+            {head.kind === 'dm' ? <Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} />
+              : <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : <Hash size={18} />}</div>}
+            <div className="min-w-0 leading-tight">
+              <div className="truncate text-[16px] font-bold">{head.name}</div>
+              {head.topic && <div className="truncate text-[12px] text-faint">{head.topic}</div>}
+            </div>
+            <div className="flex-1" />
+            {membersAllowed && (
+              <Key label={showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={showMembers} onClick={() => setShowMembers(!showMembers)}><Users size={16} /></Key>
+            )}
+          </header>
+          <MessageList channelId={channelId} title={head.name} kind={head.kind} />
+          <Typing channelId={channelId} />
+          <Composer title={head.kind === 'dm' ? '@' + head.name : head.kind === 'group' ? head.name : '#' + head.name} canSend={head.canSend} canUpload={head.canUpload} />
+        </div>
+      </main>
+      <AnimatePresence initial={false}>
+        {membersAllowed && showMembers && <Members key="members" serverId={serverId} channelId={channelId} />}
+      </AnimatePresence>
+    </ChatContext.Provider>
+  )
+}
+
+/* ---------- 消息列表 ---------- */
+
+function MessageList({ channelId, title, kind }: { channelId: string; title: string; kind: 'dm' | 'group' | 'voice' | 'text' }) {
+  const { client } = useClient()
+  const c = client!
+  const list = useMessages(c, channelId)
+  const { ids, loading, atStart, loadingOlder, loadOlder } = list
+  const me = c.user?.id
+
+  // 打开频道那一刻的已读位置，用来画「新消息」分隔线
+  const [lastRead] = useState(() => c.channelUnreads.get(channelId)?.lastMessageId)
+  const meta = useSnapshot(() => ids.map((id) => {
+    const m = c.messages.get(id)
+    return { id, author: m?.authorId ?? m?.masquerade?.name ?? '', at: m?.createdAt ?? new Date(0), sys: !!m?.systemMessage, reply: !!m?.replyIds?.length, masq: m?.masquerade?.name }
+  }), [ids])
+  const unreadFrom = useMemo(() => (lastRead ? meta.find((x) => x.id > lastRead && x.author !== me)?.id : undefined), [meta, lastRead, me])
+
+  const box = useRef<HTMLDivElement>(null)
+  const inner = useRef<HTMLDivElement>(null)
+  const stick = useRef(true)
+  const [atBottom, setAtBottom] = useState(true)
+  const initial = useRef(true)
+  const knownIds = useRef(new Set<string>())
+  const prevFirst = useRef<string | undefined>(undefined)
+  const prevLast = useRef<string | undefined>(undefined)
+  const fromBottom = useRef(0)
+
+  // 列表变化后调整滚动：首次到未读或底部；往上加载时保持位置；在底部时跟着新消息
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el || !ids.length) return
+    if (initial.current) {
+      initial.current = false
+      const target = unreadFrom ? el.querySelector(`[data-divider]`) : null
+      if (target instanceof HTMLElement && target.offsetTop > el.clientHeight * 0.4) {
+        el.scrollTop = target.offsetTop - el.clientHeight * 0.3
+        stick.current = false
+      } else el.scrollTop = el.scrollHeight
+    } else if (prevFirst.current && ids[0] !== prevFirst.current) {
+      el.scrollTop = el.scrollHeight - fromBottom.current
+    } else {
+      // 自己刚发的消息：不管现在滚在哪都回到底部（发带附件的消息时，附件栏收起会触发一次滚动事件，把「贴底」误判成离开了底部）
+      const last = ids[ids.length - 1]
+      if (last !== prevLast.current && c.messages.get(last)?.authorId === me) stick.current = true
+      if (stick.current) el.scrollTop = el.scrollHeight
+    }
+    prevFirst.current = ids[0]
+    prevLast.current = ids[ids.length - 1]
+    // 下一帧之后出现的才算「新消息」，带入场动画
+    requestAnimationFrame(() => ids.forEach((id) => knownIds.current.add(id)))
+  }, [ids, unreadFrom])
+
+  // 图片加载完内容会变高；输入框变高（多行、附件栏、回复条）消息区会变矮：贴底时都继续贴底
+  useEffect(() => {
+    const el = box.current, content = inner.current
+    if (!el || !content) return
+    const ro = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight })
+    ro.observe(content)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+
+  const onScroll = useCallback(() => {
+    const el = box.current
+    if (!el) return
+    const gap = el.scrollHeight - el.scrollTop - el.clientHeight
+    stick.current = gap < 40
+    setAtBottom(gap < 120)
+    fromBottom.current = el.scrollHeight - el.scrollTop
+    if (el.scrollTop < 400 && !atStart && !loading) loadOlder()
+  }, [atStart, loading, loadOlder])
+
+  // 看到底了而且窗口在前台 → 标为已读
+  const unread = useSnapshot(() => c.channels.get(channelId)?.unread ?? false, [channelId])
+  useEffect(() => {
+    const ack = () => { if (atBottom && document.hasFocus() && c.channels.get(channelId)?.unread) c.channels.get(channelId)?.ack() }
+    ack()
+    window.addEventListener('focus', ack)
+    return () => window.removeEventListener('focus', ack)
+  }, [c, channelId, atBottom, unread, ids.length])
+
+  const toBottom = () => { const el = box.current; if (el) { stick.current = true; el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }) } }
+
+  return (
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div ref={box} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 [overflow-anchor:none] [mask-image:linear-gradient(180deg,transparent,#000_24px)]">
+        <div ref={inner} className="flex min-h-full flex-col">
+          <div className="flex-1" />
+          {loading ? <Skeleton /> : (
+            <>
+              {atStart ? <Welcome title={title} kind={kind} /> : <div className="grid h-12 place-items-center font-mono text-[11px] text-faint">{loadingOlder ? '加载更早的消息…' : ''}</div>}
+              {list.error && <div className="mx-4 my-2 rounded-xl bg-rose-soft px-3 py-2 text-[13px] text-rose-deep">{list.error} <button className="ml-2 font-bold underline" onClick={list.reload}>重试</button></div>}
+              {meta.map((x, i) => {
+                const prev = meta[i - 1]
+                const newDay = !prev || !sameDay(prev.at, x.at)
+                const divider = x.id === unreadFrom
+                const grouped = !!prev && !newDay && !divider && !x.sys && !prev.sys && !x.reply && prev.author === x.author && prev.masq === x.masq && x.at.getTime() - prev.at.getTime() < GROUP_GAP
+                return (
+                  <Fragment key={x.id}>
+                    {newDay && <DayLine label={dayLabel(x.at)} />}
+                    {divider && <UnreadLine />}
+                    <MessageItem id={x.id} grouped={grouped} fresh={!initial.current && !knownIds.current.has(x.id)} />
+                  </Fragment>
+                )
+              })}
+            </>
+          )}
+        </div>
+      </div>
+      <AnimatePresence>
+        {!atBottom && !loading && (
+          <motion.button key="jump" initial={{ opacity: 0, y: 10, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10, scale: 0.9 }} transition={spring}
+            onClick={toBottom} className="raised absolute right-5 bottom-3 flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[12.5px] font-semibold text-sub hover:text-ink">
+            <ArrowDown size={15} />{unread ? '有新消息' : '回到最新'}
+          </motion.button>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+function DayLine({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-3 px-5 pt-4 pb-1">
+      <span className="h-px flex-1 bg-[#e1ded9]" />
+      <span className="font-mono text-[11px] text-faint">{label}</span>
+      <span className="h-px flex-1 bg-[#e1ded9]" />
+    </div>
+  )
+}
+
+function UnreadLine() {
+  return (
+    <div data-divider className="flex items-center gap-3 px-5 pt-3 pb-1">
+      <span className="h-px flex-1 bg-[#e0567a]/50" />
+      <span className="rounded-md bg-rose px-1.5 py-px font-mono text-[10.5px] font-bold text-white">新消息</span>
+    </div>
+  )
+}
+
+function Welcome({ title, kind }: { title: string; kind: string }) {
+  return (
+    <div className="relative mx-4 mt-5 mb-2 overflow-hidden rounded-[20px] px-5 py-5">
+      <div className="dots-ink fade-l absolute inset-0" />
+      <div className="relative">
+        <div className="text-[30px] leading-none font-extrabold tracking-tight text-rose">{kind === 'dm' ? '@' : kind === 'group' ? '' : '#'}{title}</div>
+        <div className="mt-2 text-[13px] text-sub">{kind === 'dm' ? `这是你和 ${title} 私信的开始。` : kind === 'group' ? '这是群聊的开始。' : '频道从这里开始。'}</div>
+      </div>
+    </div>
+  )
+}
+
+function Skeleton() {
+  return (
+    <div className="px-4 pb-2" aria-label="加载中">
+      {[0.62, 0.38, 0.8, 0.5, 0.7].map((w, i) => (
+        <div key={i} className="mt-4 flex animate-pulse gap-3.5" style={{ animationDelay: i * 90 + 'ms' }}>
+          <div className="size-[38px] shrink-0 rounded-full bg-black/[0.06]" />
+          <div className="flex-1 pt-1">
+            <div className="h-3 w-24 rounded-full bg-black/[0.07]" />
+            <div className="mt-2 h-3 rounded-full bg-black/[0.05]" style={{ width: w * 100 + '%' }} />
+          </div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/* ---------- 正在输入 ---------- */
+
+function Typing({ channelId }: { channelId: string }) {
+  const { client } = useClient()
+  const c = client!
+  const names = useSnapshot(() => (c.channels.get(channelId)?.typing ?? []).filter((u) => u && u.id !== c.user?.id).map((u) => u.displayName), [channelId])
+  const text = names.length === 0 ? '' : names.length <= 3 ? names.join('、') : `${names.length} 个人`
+  return (
+    <div className="h-6 shrink-0">
+      <AnimatePresence>
+        {text && (
+          <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} className="flex h-6 items-center gap-2 px-6 text-[12.5px] text-faint">
+            <span className="flex gap-[3px]">
+              {[0, 1, 2].map((i) => <motion.i key={i} className="block size-[4px] rounded-full bg-rose" animate={{ opacity: [0.25, 1, 0.25] }} transition={{ duration: 0.9, repeat: Infinity, delay: i * 0.15 }} />)}
+            </span>
+            <b className="font-semibold text-sub">{text}</b>正在输入…
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
