@@ -45,11 +45,11 @@ function Key({ label, onClick, on, led, tone, size = 34, side, children, classNa
         aria-label={label}
         aria-pressed={on}
         onClick={onClick}
-        whileTap={{ scale: 0.92, y: 1 }}
+        whileTap={{ scale: 0.93 }}
         transition={spring}
         className={cx('relative grid place-items-center rounded-[11px] transition-[background,box-shadow,color] duration-150',
-          on ? 'pressed text-rose-deep' : tone === 'rose' ? 'text-white' : 'raised text-sub hover:text-ink', className)}
-        style={{ width: size, height: size, ...(tone === 'rose' && !on ? { background: 'linear-gradient(180deg,#e8708f,#d94a70)', boxShadow: 'inset 0 1px 0 rgb(255 255 255 / .35), 0 6px 12px -6px rgb(184 50 90 / .7)' } : {}) }}
+          on ? 'pressed text-rose-deep' : tone === 'rose' ? 'text-white hover:brightness-105' : 'text-sub hover:bg-black/[0.05] hover:text-ink', className)}
+        style={{ width: size, height: size, ...(tone === 'rose' && !on ? { background: '#e0567a' } : {}) }}
       >
         {children}
         {led && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-rose shadow-[0_0_6px_#e0567a]" />}
@@ -71,7 +71,7 @@ function Avatar({ p, size = 36, speaking }: { p: Person; size?: number; speaking
       </AnimatePresence>
       <div className="grid size-full place-items-center rounded-[34%] font-bold"
         style={{ background: `linear-gradient(180deg, ${tint[p.id]} , ${tint[p.id]}cc)`, color: '#3b3330', fontSize: size * 0.42, opacity: p.status === 'offline' ? 0.55 : 1,
-          boxShadow: 'inset 0 1px 0 rgb(255 255 255 / .6), 0 3px 8px -4px rgb(60 50 40 / .35)' }}>
+          }}>
         {p.initial}
       </div>
       {size >= 26 && <div className="absolute -right-0.5 -bottom-0.5 rounded-full" style={{ width: size * 0.3, height: size * 0.3, background: dot, boxShadow: '0 0 0 2.5px #eeece9' }} />}
@@ -134,7 +134,7 @@ function TitleBar({ onSearch, ping }: { onSearch: () => void; ping: number }) {
         <motion.button onClick={onSearch} whileTap={{ scale: 0.98 }} transition={spring}
           className="well flex h-8 w-[400px] items-center gap-2 rounded-xl px-3 text-[13px] text-faint">
           <Search size={15} />搜索频道、消息、成员
-          <span className="raised ml-auto rounded-md px-1.5 font-mono text-[10.5px] text-sub">Ctrl K</span>
+          <span className="ml-auto rounded-md bg-black/[0.05] px-1.5 font-mono text-[10.5px] text-sub">Ctrl K</span>
         </motion.button>
       </div>
       <div className="lcd flex h-7 items-center gap-2 rounded-lg px-2.5 font-mono text-[11px] text-rose-deep">
@@ -164,7 +164,7 @@ function ServerRail({ active, setActive }: { active: string; setActive: (id: str
               {on && <motion.div layoutId="rail-tab" transition={spring} className="absolute inset-y-0 right-0 left-2 rounded-l-[20px] bg-shell" />}
               <Tip label={s.name} side="right">
                 <motion.button aria-label={s.name} onClick={() => setActive(s.id)} whileTap={{ scale: 0.9 }} transition={spring}
-                  className={cx('relative grid size-11 place-items-center rounded-[15px] text-[16px] font-bold transition-colors', on ? 'text-rose' : 'raised text-sub hover:text-ink')}>
+                  className={cx('relative grid size-11 place-items-center rounded-[15px] text-[16px] font-bold transition-colors', on ? 'text-rose' : 'bg-card text-sub ring-1 ring-black/[0.05] hover:text-ink')}>
                   {i === 0 ? <MessageCircle size={20} /> : s.initial}
                   {'mentions' in s && s.mentions ? <span className="absolute -top-1.5 -right-1.5 grid size-[19px] place-items-center rounded-full bg-rose font-mono text-[10.5px] font-bold text-white ring-2 ring-body">{s.mentions}</span> : null}
                   {'unread' in s && s.unread && !on ? <span className="absolute -left-[9px] size-1.5 rounded-full bg-rose" /> : null}
@@ -331,8 +331,8 @@ function MessageMenu({ children, onReply, onDelete, onReact, mine }: { children:
 
 function Reaction({ r, onToggle }: { r: { emoji: string; count: number; mine?: boolean }; onToggle: () => void }) {
   return (
-    <motion.button layout onClick={onToggle} whileTap={{ scale: 0.88, y: 1 }} transition={spring}
-      className={cx('flex h-7 items-center gap-1.5 rounded-[10px] px-2.5 text-[12.5px] transition-[background,box-shadow]', r.mine ? 'pressed text-rose-deep' : 'raised text-sub')}>
+    <motion.button layout onClick={onToggle} whileTap={{ scale: 0.9 }} transition={spring}
+      className={cx('flex h-7 items-center gap-1.5 rounded-[10px] px-2.5 text-[12.5px] transition-[background,box-shadow]', r.mine ? 'pressed text-rose-deep ring-1 ring-rose/40' : 'bg-card text-sub ring-1 ring-black/[0.06] hover:ring-black/15')}>
       <span>{r.emoji}</span>
       <Roll value={r.count} className="font-mono text-[11.5px] font-bold" />
     </motion.button>
@@ -471,7 +471,7 @@ function Chat(props: { channelId: string; messages: Msg[]; setMessages: (fn: (m:
         <AnimatePresence>{props.typing && <Typing who={props.typing} />}</AnimatePresence>
 
         <div className="px-4 pt-1 pb-4">
-          <motion.div layout transition={soft} className="well overflow-hidden rounded-[18px] transition-shadow focus-within:shadow-[inset_0_2px_5px_rgb(60_50_40/.14),0_0_0_3px_rgb(224_86_122/.18)]">
+          <motion.div layout transition={soft} className="well overflow-hidden rounded-[18px] transition-shadow focus-within:shadow-[0_0_0_1.5px_#e0567a,0_0_0_5px_rgb(224_86_122/.12)]">
             <AnimatePresence initial={false}>
               {replyTo && (
                 <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft}>
@@ -516,7 +516,7 @@ function Members({ speaking }: { speaking: Set<string> }) {
               const p = people[id]
               return (
                 <motion.button key={id} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ ...soft, delay: 0.05 * i }} whileTap={{ scale: 0.97 }}
-                  className="flex h-12 w-full items-center gap-3 rounded-2xl px-2 text-left transition-[background,box-shadow] hover:bg-card hover:shadow-[inset_0_1px_0_#fff,0_4px_10px_-6px_rgb(60_50_40/.3)]" style={{ opacity: p.status === 'offline' ? 0.55 : 1 }}>
+                  className="flex h-12 w-full items-center gap-3 rounded-2xl px-2 text-left transition-[background,box-shadow] hover:bg-black/[0.04]" style={{ opacity: p.status === 'offline' ? 0.55 : 1 }}>
                   <Avatar p={p} size={32} speaking={speaking.has(id)} />
                   <div className="min-w-0 leading-tight">
                     <div className="truncate text-[13.5px] font-semibold" style={{ color: nameInk[id] }}>{p.name}</div>
@@ -557,7 +557,7 @@ function Palette({ open, setOpen, go }: { open: boolean; setOpen: (v: boolean) =
                 if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)) }
                 if (e.key === 'Enter' && items[sel]) pick(items[sel].id)
               }} className="h-12 flex-1 bg-transparent text-[15px] outline-none placeholder:text-faint" />
-            <span className="raised rounded-md px-1.5 font-mono text-[10.5px] text-sub">Esc</span>
+            <span className="rounded-md bg-black/[0.05] px-1.5 font-mono text-[10.5px] text-sub">Esc</span>
           </div>
           <div className="mt-2 max-h-80 overflow-y-auto px-0.5 pb-0.5">
             {items.length === 0 && <div className="py-10 text-center font-mono text-[12px] text-faint">NO MATCH · 没有找到</div>}

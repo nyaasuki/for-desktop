@@ -2,7 +2,7 @@
 
 /*
   VOICE  安静、实体、有手感：像一台做工讲究的桌面小设备
-  IDEA   浅色轻拟物（凸起的按键、凹陷的屏幕）+ 点阵（数字、波形、纹理）
+  IDEA   浅色平面卡片 + 点阵（数字、波形、纹理），按键扁平不下沉
   COLOUR 暖灰机身 #E9E7E3，樱粉强调 #E0567A，墨色文字 #2F2C2A
   TYPE   正文 Inter + 微软雅黑；数字与标签用 Doto 点阵 / Space Mono
 */
@@ -32,26 +32,21 @@ body { margin: 0; background: #d9d6d1; color: var(--color-ink); font-family: var
 ::selection { background: rgb(224 86 122 / 0.25); }
 button { cursor: default; }
 
-/* 凸起：顶部高光 + 底部投影 */
+/* 卡片：平面浅底 + 柔和投影（不做凸起/凹陷） */
 .raised {
-  background: linear-gradient(180deg, #f8f7f5 0%, #efeeeb 100%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.95), inset 0 -1px 0 rgb(0 0 0 / 0.04), 0 1px 2px rgb(60 50 40 / 0.10), 0 6px 14px -6px rgb(60 50 40 / 0.22);
+  background: #fbfaf8;
+  box-shadow: 0 0 0 1px rgb(60 50 40 / 0.05), 0 1px 2px rgb(60 50 40 / 0.06), 0 8px 20px -10px rgb(60 50 40 / 0.18);
 }
-/* 按下 / 凹陷 */
-.pressed {
-  background: #e7e5e1;
-  box-shadow: inset 0 2px 4px rgb(60 50 40 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.7);
-}
-.well {
-  background: var(--color-well);
-  box-shadow: inset 0 2px 5px rgb(60 50 40 / 0.14), inset 0 -1px 0 rgb(255 255 255 / 0.8), 0 1px 0 rgb(255 255 255 / 0.7);
-}
-/* 液晶屏：凹陷 + 细点阵 */
+/* 开启状态：樱粉底色 */
+.pressed { background: var(--color-rose-soft); }
+/* 输入框等：平面浅底 + 细边 */
+.well { background: #f6f5f2; box-shadow: 0 0 0 1px #e3e0db; }
+/* 屏幕区：平面 + 细点阵 */
 .lcd {
-  background-color: var(--color-lcd);
-  background-image: radial-gradient(rgb(60 50 40 / 0.07) 0.8px, transparent 0.9px);
+  background-color: #f3f1ee;
+  background-image: radial-gradient(rgb(60 50 40 / 0.08) 0.8px, transparent 0.9px);
   background-size: 4px 4px;
-  box-shadow: inset 0 2px 5px rgb(60 50 40 / 0.18), inset 0 -1px 0 rgb(255 255 255 / 0.85);
+  box-shadow: 0 0 0 1px #e6e3de;
 }
 /* 粉色点阵纹理，渐隐 */
 .dots-rose {
