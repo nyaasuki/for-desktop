@@ -1,25 +1,69 @@
 @import "tailwindcss";
 
+/*
+  VOICE  安静、实体、有手感：像一台做工讲究的桌面小设备
+  IDEA   浅色轻拟物（凸起的按键、凹陷的屏幕）+ 点阵（数字、波形、纹理）
+  COLOUR 暖灰机身 #E9E7E3，樱粉强调 #E0567A，墨色文字 #2F2C2A
+  TYPE   正文 Inter + 微软雅黑；数字与标签用 Doto 点阵 / Space Mono
+*/
+
 @theme {
   --font-sans: "Inter", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif;
-  --color-root: #09090b;
-  --color-panel: #0e0e11;
-  --color-main: #121215;
-  --color-raised: #19191d;
-  --color-hover: #1f1f24;
-  --color-line: rgb(255 255 255 / 0.07);
-  --color-fg: #ededef;
-  --color-dim: #a1a1aa;
-  --color-mute: #8a8a93;
-  --color-accent: #8b7bff;
-  --color-accent-soft: rgb(139 123 255 / 0.14);
-  --color-ok: #34d399;
-  --color-warn: #fbbf24;
-  --color-bad: #f43f5e;
+  --font-dot: "Doto", "Space Mono", monospace;
+  --font-mono: "Space Mono", "Cascadia Code", Consolas, monospace;
+  --color-body: #e6e4e0;
+  --color-shell: #eeece9;
+  --color-card: #f4f3f1;
+  --color-well: #e4e2de;
+  --color-ink: #2f2c2a;
+  --color-sub: #6b6661;
+  --color-faint: #8a847e;
+  --color-rose: #e0567a;
+  --color-rose-deep: #b8325a;
+  --color-rose-soft: #fbe4ea;
+  --color-mint: #3aa57a;
+  --color-amber: #d99a2b;
+  --color-lcd: #ebe9e5;
 }
 
 html, body, #root { height: 100%; }
-body { margin: 0; background: var(--color-root); color: var(--color-fg); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
-* { scrollbar-width: thin; scrollbar-color: #2a2a30 transparent; }
-::selection { background: rgb(139 123 255 / 0.35); }
+body { margin: 0; background: #d9d6d1; color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
+* { scrollbar-width: thin; scrollbar-color: #cfccc7 transparent; }
+::selection { background: rgb(224 86 122 / 0.25); }
 button { cursor: default; }
+
+/* 凸起：顶部高光 + 底部投影 */
+.raised {
+  background: linear-gradient(180deg, #f8f7f5 0%, #efeeeb 100%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.95), inset 0 -1px 0 rgb(0 0 0 / 0.04), 0 1px 2px rgb(60 50 40 / 0.10), 0 6px 14px -6px rgb(60 50 40 / 0.22);
+}
+/* 按下 / 凹陷 */
+.pressed {
+  background: #e7e5e1;
+  box-shadow: inset 0 2px 4px rgb(60 50 40 / 0.16), inset 0 -1px 0 rgb(255 255 255 / 0.7);
+}
+.well {
+  background: var(--color-well);
+  box-shadow: inset 0 2px 5px rgb(60 50 40 / 0.14), inset 0 -1px 0 rgb(255 255 255 / 0.8), 0 1px 0 rgb(255 255 255 / 0.7);
+}
+/* 液晶屏：凹陷 + 细点阵 */
+.lcd {
+  background-color: var(--color-lcd);
+  background-image: radial-gradient(rgb(60 50 40 / 0.07) 0.8px, transparent 0.9px);
+  background-size: 4px 4px;
+  box-shadow: inset 0 2px 5px rgb(60 50 40 / 0.18), inset 0 -1px 0 rgb(255 255 255 / 0.85);
+}
+/* 粉色点阵纹理，渐隐 */
+.dots-rose {
+  background-image: radial-gradient(rgb(224 86 122 / 0.55) 1.1px, transparent 1.3px);
+  background-size: 7px 7px;
+}
+.dots-ink {
+  background-image: radial-gradient(rgb(47 44 42 / 0.12) 1px, transparent 1.2px);
+  background-size: 6px 6px;
+}
+.fade-l { mask-image: linear-gradient(90deg, transparent, #000 70%); }
+.fade-b { mask-image: linear-gradient(180deg, #000 10%, transparent); }
+.engrave { color: #a7a19a; text-shadow: 0 1px 0 rgb(255 255 255 / 0.9); }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
