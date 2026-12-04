@@ -3,11 +3,12 @@ import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
 import { Popover } from '@base-ui/react/popover'
 import {
-  Ban, Bell, Check, ChevronDown, Copy, FolderPlus, Gavel, Hash, Image, Link2, LogOut, MoreHorizontal, Plus, Search, Settings2, Shield, Smile, Trash2, UserMinus, UserPlus, Users, X,
+  Award, Ban, Bell, Check, ChevronDown, Copy, FolderPlus, Gavel, Hash, Image, Link2, LogOut, MoreHorizontal, Plus, Search, Settings2, Shield, Smile, Trash2, UserMinus, UserPlus, Users, X,
 } from 'lucide-react'
 import { people, serverIcons } from './data'
 import { Avatar, cx, nameInk, spring } from './ui'
 import { Block, Dropdown, Row, Switch } from './Settings'
+import { BadgesPage } from './Badges'
 
 /*
   服务器管理：
@@ -15,7 +16,7 @@ import { Block, Dropdown, Row, Switch } from './Settings'
   - 服务器设置窗口：概览、角色与权限、邀请码、成员、封禁、自定义表情（占位）
 */
 
-type Page = 'overview' | 'roles' | 'invites' | 'members' | 'bans' | 'emoji'
+type Page = 'overview' | 'roles' | 'invites' | 'members' | 'bans' | 'badges' | 'emoji'
 
 const nav: { id: Page; label: string; icon: typeof Hash }[] = [
   { id: 'overview', label: '概览', icon: Settings2 },
@@ -23,6 +24,7 @@ const nav: { id: Page; label: string; icon: typeof Hash }[] = [
   { id: 'invites', label: '邀请码', icon: Link2 },
   { id: 'members', label: '成员', icon: Users },
   { id: 'bans', label: '封禁', icon: Gavel },
+  { id: 'badges', label: '徽章', icon: Award },
   { id: 'emoji', label: '自定义表情', icon: Smile },
 ]
 
@@ -334,7 +336,7 @@ export function ServerSettings({ open, setOpen, page, setPage }: { open: boolean
             <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
               <AnimatePresence mode="wait">
                 <motion.div key={page} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
-                  {page === 'overview' ? <Overview /> : page === 'roles' ? <Roles /> : page === 'invites' ? <Invites /> : page === 'members' ? <Members /> : page === 'bans' ? <Bans />
+                  {page === 'overview' ? <Overview /> : page === 'roles' ? <Roles /> : page === 'invites' ? <Invites /> : page === 'members' ? <Members /> : page === 'bans' ? <Bans /> : page === 'badges' ? <BadgesPage />
                     : <div className="lcd grid h-[220px] place-items-center rounded-[20px] font-mono text-[12.5px] text-faint">原型里先略过这一页</div>}
                 </motion.div>
               </AnimatePresence>

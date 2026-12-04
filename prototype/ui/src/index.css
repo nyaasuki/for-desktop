@@ -67,3 +67,7 @@ button { cursor: default; }
 /* 登录页点阵字：每个亮点各自随机闪烁 */
 .twinkle { animation: twinkle var(--d, 2.4s) ease-in-out var(--o, 0s) infinite; }
 @keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+/* 8bit 徽章：上下跳一格，用 steps 保持像素感 */
+.px-bob { animation: pxbob 1.2s steps(1) infinite; }
+@keyframes pxbob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
+@media (prefers-reduced-motion: reduce) { .px-bob { animation: none; } }

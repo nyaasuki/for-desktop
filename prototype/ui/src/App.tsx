@@ -1,4 +1,5 @@
 import { DotTwinkle } from './DotTwinkle'
+import { UserBadges } from './Badges'
 import { VoiceStage } from './VoiceStage'
 import { ProfilePopover } from './Profile'
 import { SettingsDialog } from './Settings'
@@ -409,10 +410,11 @@ function MessageRow({ m, onReact, onReply, onDelete }: { m: Msg; onReact: (emoji
           <Avatar p={p} size={38} />
           <div className="min-w-0 flex-1">
             {m.reply && <div className="mb-1 flex items-center gap-1.5 text-[12px] text-faint"><Reply size={12} className="-scale-x-100" />{m.reply}</div>}
-            <div className="flex items-baseline gap-2">
-              <span className="text-[14px] font-bold" style={{ color: nameInk[m.author] ?? '#2f2c2a' }}>{p.name}</span>
-              {p.role && <span className="rounded-md bg-rose-soft px-1.5 text-[10.5px] font-semibold text-rose-deep">{p.role}</span>}
-              <span className="font-mono text-[10.5px] text-faint">{m.time}</span>
+            <div className="flex h-5 items-center gap-2">
+              <span className="text-[14px] leading-5 font-bold" style={{ color: nameInk[m.author] ?? '#2f2c2a' }}>{p.name}</span>
+              <UserBadges id={m.author} />
+              {p.role && <span className="inline-flex h-[18px] items-center rounded-md bg-rose-soft px-1.5 text-[10.5px] leading-none font-semibold text-rose-deep">{p.role}</span>}
+              <span className="font-mono text-[10.5px] leading-none text-faint">{m.time}</span>
             </div>
             {m.text && <div className="mt-0.5 text-[14.5px] leading-relaxed text-[#3a3633]"><RichText text={m.text} /></div>}
             {m.code && <pre className="lcd mt-2 max-w-xl rounded-xl px-3.5 py-2.5 font-mono text-[12px] text-rose-deep">{m.code}</pre>}
@@ -708,7 +710,10 @@ function Members({ speaking }: { speaking: Set<string> }) {
                   className={cx('flex h-12 w-full items-center gap-3 rounded-2xl px-2 text-left transition-[background,box-shadow] outline-none hover:bg-black/[0.04] data-[popup-open]:bg-rose-soft/60', p.status === 'offline' && 'opacity-55')}>
                   <Avatar p={p} size={32} speaking={speaking.has(id)} />
                   <div className="min-w-0 leading-tight">
-                    <div className="truncate text-[13.5px] font-semibold" style={{ color: nameInk[id] }}>{p.name}</div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="truncate text-[13.5px] font-semibold" style={{ color: nameInk[id] }}>{p.name}</span>
+                      <UserBadges id={id} size={14} />
+                    </div>
                     {p.game ? (
                       <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-faint" title={`正在玩 ${p.game.name}`}>
                         <GameIcon id={p.game.id} size={14} />

@@ -3,6 +3,7 @@ import { Popover } from '@base-ui/react/popover'
 import { CalendarDays, MessageCircle, MoreHorizontal, Tv, UserPlus } from 'lucide-react'
 import type { Person } from './data'
 import { Avatar, GameIcon, Live, clock, nameInk, tint } from './ui'
+import { UserBadges } from './Badges'
 
 /*
   成员资料卡：点成员列表里的人弹出。
@@ -35,9 +36,10 @@ export function ProfileCard({ p, speaking }: { p: Person; speaking: boolean }) {
         <div className="-mt-10 mb-2 w-fit rounded-full p-1" style={{ background: '#fbfaf8' }}>
           <Avatar p={p} size={72} speaking={speaking} />
         </div>
-        <div className="flex items-baseline gap-2">
-          <span className="text-[19px] font-bold" style={{ color: ink }}>{p.name}</span>
-          <span className="font-mono text-[11.5px] text-faint">#{tag(p.id)}</span>
+        <div className="flex items-center gap-2">
+          <span className="text-[19px] leading-6 font-bold" style={{ color: ink }}>{p.name}</span>
+          <UserBadges id={p.id} size={18} />
+          <span className="font-mono text-[11.5px] leading-none text-faint">#{tag(p.id)}</span>
         </div>
         <div className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-sub">
           <span className="size-2 rounded-full" style={{ background: statusDot[p.status] }} />{statusText[p.status]}
