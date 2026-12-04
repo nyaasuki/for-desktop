@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Nothing for local pages. The instance origin gets its permissions at runtime (see lib.rs), because the server URL is only known at startup.",
+  "windows": [],
+  "permissions": []
+}
