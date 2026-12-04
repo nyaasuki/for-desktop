@@ -5,6 +5,7 @@ import { ChevronDown, Hash, LogOut, MessageCircle, Search, Volume2, WifiOff } fr
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
+import { Chat } from './chat/Chat'
 import { Avatar, Label, Roll, Tip, cx, presenceText, soft, spring, type Presence } from '../ui'
 
 /*
@@ -53,7 +54,8 @@ export function Shell() {
               : <ChannelList serverId={server} active={channel[server]} setActive={(id) => setChannel((m) => ({ ...m, [server]: id }))} />}
             <UserCard />
           </aside>
-          <Placeholder channelId={channel[server]} instance={instance} />
+          {channel[server] && c.channels.get(channel[server]) ? <Chat key={channel[server]} channelId={channel[server]} serverId={server === HOME ? undefined : server} />
+            : <Placeholder instance={instance} />}
         </div>
       </div>
     </div>
@@ -253,36 +255,18 @@ function UserCard() {
   )
 }
 
-/* ---------- 中间占位 ---------- */
+/* ---------- 没选中频道时 ---------- */
 
-function Placeholder({ channelId, instance }: { channelId?: string; instance: string }) {
-  const { client } = useClient()
-  const c = client!
-  const ch = useSnapshot(() => {
-    const x = channelId ? c.channels.get(channelId) : undefined
-    if (!x) return null
-    const u = x.type === 'DirectMessage' ? x.recipient : undefined
-    return { name: u ? u.displayName : x.name, topic: x.description, voice: x.isVoice && x.type === 'TextChannel', dm: !!u }
-  }, [channelId])
+function Placeholder({ instance }: { instance: string }) {
   const host = useMemo(() => instance.replace(/^https?:\/\//, ''), [instance])
   return (
     <main className="flex min-w-0 flex-1 flex-col py-2">
-      <div className="raised flex min-h-0 flex-1 flex-col rounded-[26px]">
-        <header className="flex h-16 shrink-0 items-center gap-3 px-6">
-          {ch && <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose">{ch.voice ? <Volume2 size={18} /> : ch.dm ? <MessageCircle size={18} /> : <Hash size={18} />}</div>}
-          <div className="min-w-0 leading-tight">
-            <div className="truncate text-[16px] font-bold">{ch?.name ?? '没有选中频道'}</div>
-            {ch?.topic && <div className="truncate text-[12px] text-faint">{ch.topic}</div>}
-          </div>
-        </header>
-        <div className="grid min-h-0 flex-1 place-items-center p-6">
-          <div className="lcd relative grid h-[240px] w-[min(520px,100%)] place-items-center overflow-hidden rounded-[22px]">
-            <div className="dots-rose absolute inset-0 opacity-20" />
-            <div className="relative text-center">
-              <div className="font-mono text-[11px] tracking-wider text-faint">已连接 {host}</div>
-              <div className="mt-2 text-[16px] font-bold">消息功能在下一阶段接上</div>
-              <div className="mt-1 text-[12.5px] text-sub">这一版先确认登录、服务器和频道列表都对。</div>
-            </div>
+      <div className="raised grid min-h-0 flex-1 place-items-center rounded-[26px] p-6">
+        <div className="lcd relative grid h-[220px] w-[min(480px,100%)] place-items-center overflow-hidden rounded-[22px]">
+          <div className="dots-rose absolute inset-0 opacity-20" />
+          <div className="relative text-center">
+            <div className="font-mono text-[11px] tracking-wider text-faint">已连接 {host}</div>
+            <div className="mt-2 text-[16px] font-bold">选一个频道或私信开始聊天</div>
           </div>
         </div>
       </div>

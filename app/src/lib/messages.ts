@@ -1,0 +1,122 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { Client } from '../stoat'
+
+/*
+  一个频道的消息列表。stoat.js 只缓存消息对象，不管「这个频道显示哪些消息」，
+  所以这里自己维护一份按时间排好的 id 列表：
+    - 打开频道拉最新 50 条
+    - 往上滚调 loadOlder 拉更早的
+    - 新消息 / 删除走 WebSocket 事件实时改列表；编辑不用管，消息对象本身是响应式的
+    - 断线重连后重新拉一次最新的，补上断线期间漏掉的
+*/
+
+const PAGE = 50
+
+export type MessageList = {
+  ids: string[]
+  /** 第一次加载中 */
+  loading: boolean
+  /** 已经到频道开头了 */
+  atStart: boolean
+  loadingOlder: boolean
+  error: string | null
+  loadOlder: () => Promise<void>
+  reload: () => void
+}
+
+export function useMessages(client: Client, channelId: string): MessageList {
+  const [ids, setIds] = useState<string[]>([])
+  const [loading, setLoading] = useState(true)
+  const [atStart, setAtStart] = useState(false)
+  const [loadingOlder, setLoadingOlder] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [nonce, setNonce] = useState(0)
+  const idsRef = useRef(ids)
+  idsRef.current = ids
+  const busy = useRef(false)
+
+  // 拉最新一页
+  useEffect(() => {
+    let alive = true
+    const ch = client.channels.get(channelId)
+    setIds([]); setLoading(true); setAtStart(false); setError(null)
+    if (!ch) return
+    ch.fetchMessagesWithUsers({ limit: PAGE, sort: 'Latest' })
+      .then(({ messages }) => {
+        if (!alive) return
+        const fresh = messages.map((m) => m.id).reverse()
+        setIds(fresh)
+        setAtStart(messages.length < PAGE)
+      })
+      .catch(() => alive && setError('消息加载失败'))
+      .finally(() => alive && setLoading(false))
+    return () => { alive = false }
+  }, [client, channelId, nonce])
+
+  // 实时事件
+  useEffect(() => {
+    const onCreate = (m: { id: string; channelId: string }) => {
+      if (m.channelId !== channelId) return
+      setIds((list) => (list.includes(m.id) ? list : insertSorted(list, m.id)))
+    }
+    const onDelete = (m: { id: string; channelId?: string; channel?: string }) => {
+      setIds((list) => (list.includes(m.id) ? list.filter((x) => x !== m.id) : list))
+    }
+    const onBulk = (ms: { id: string }[]) => {
+      const gone = new Set(ms.map((m) => m.id))
+      setIds((list) => (list.some((x) => gone.has(x)) ? list.filter((x) => !gone.has(x)) : list))
+    }
+    // 重连：补拉最新一页，和现有列表合并
+    let first = true
+    const onReady = () => {
+      if (first) { first = false; return }
+      client.channels.get(channelId)?.fetchMessagesWithUsers({ limit: PAGE, sort: 'Latest' })
+        .then(({ messages }) => setIds((list) => {
+          const set = new Set(list)
+          let next = list
+          for (const m of messages) if (!set.has(m.id)) next = insertSorted(next, m.id)
+          return next
+        }))
+        .catch(() => {})
+    }
+    client.on('messageCreate', onCreate as never)
+    client.on('messageDelete', onDelete as never)
+    client.on('messageDeleteBulk', onBulk as never)
+    client.on('ready', onReady)
+    return () => {
+      client.off('messageCreate', onCreate as never)
+      client.off('messageDelete', onDelete as never)
+      client.off('messageDeleteBulk', onBulk as never)
+      client.off('ready', onReady)
+    }
+  }, [client, channelId])
+
+  const loadOlder = useCallback(async () => {
+    const first = idsRef.current[0]
+    if (busy.current || !first) return
+    const ch = client.channels.get(channelId)
+    if (!ch) return
+    busy.current = true
+    setLoadingOlder(true)
+    try {
+      const { messages } = await ch.fetchMessagesWithUsers({ limit: PAGE, before: first, sort: 'Latest' })
+      const older = messages.map((m) => m.id).reverse()
+      setIds((list) => [...older.filter((x) => !list.includes(x)), ...list])
+      if (messages.length < PAGE) setAtStart(true)
+    } catch {
+      setError('更早的消息加载失败')
+    } finally {
+      busy.current = false
+      setLoadingOlder(false)
+    }
+  }, [client, channelId])
+
+  return { ids, loading, atStart, loadingOlder, error, loadOlder, reload: () => setNonce((n) => n + 1) }
+}
+
+/** ULID 按字符串比较就是按时间排序 */
+function insertSorted(list: string[], id: string) {
+  if (!list.length || id > list[list.length - 1]) return [...list, id]
+  const i = list.findIndex((x) => x > id)
+  return [...list.slice(0, i), id, ...list.slice(i)]
+}

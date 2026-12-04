@@ -1,0 +1,240 @@
+import { Fragment, cloneElement, isValidElement, useState, type ReactNode } from 'react'
+import { Check, Copy } from 'lucide-react'
+import { useClient } from './client'
+import { useSnapshot } from './solid'
+import { openExternal } from './native'
+import { cx } from '../ui'
+
+/*
+  Stoat 消息的 Markdown 渲染。不用 innerHTML，全部生成 React 节点，所以消息内容不会注入脚本。
+
+  支持：代码块 ```、行内代码、粗体、斜体、删除线、剧透 ||…|| 或 !!…!!、引用 >、标题 #、列表、
+  链接（自动识别和 [文字](地址)）、提及 <@用户> <%身份组> <#频道>、自定义表情 :ID:、时间戳 <t:秒:格式>。
+*/
+
+const ULID = '[0-9A-HJKMNP-TV-Z]{26}'
+
+/* ---------- 块级 ---------- */
+
+/** after：接在最后一段末尾的内容（比如「已编辑」），最后一块不是普通段落就另起一行 */
+export function Markdown({ text, className, after }: { text: string; className?: string; after?: ReactNode }) {
+  const big = emojiOnly(text)
+  const nodes = blocks(text)
+  const last = nodes[nodes.length - 1]
+  if (after) {
+    if (isValidElement<{ children?: ReactNode }>(last) && String(last.key).startsWith('p')) nodes[nodes.length - 1] = cloneElement(last, {}, last.props.children, after)
+    else nodes.push(<div key="after">{after}</div>)
+  }
+  return <div className={cx('md break-words', big && 'md-jumbo', className)}>{nodes}</div>
+}
+
+/** 回复预览、通知里用的纯文字：去掉 Markdown 符号，换行变空格 */
+export function plain(text: string) {
+  return text
+    .replace(/```[^\n`]*\n?([\s\S]*?)```/g, '$1')
+    .replace(/(\*\*|__|~~|\|\||!!|`)/g, '')
+    .replace(/^>\s?|^#{1,3}\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+function blocks(text: string): ReactNode[] {
+  const out: ReactNode[] = []
+  // 先切出代码块，代码块里面什么都不解析
+  const parts = text.split(/(```[^\n`]*\n?[\s\S]*?```)/g)
+  parts.forEach((part, pi) => {
+    const fence = /^```([^\n`]*)\n?([\s\S]*?)```$/.exec(part)
+    if (fence) { out.push(<CodeBlock key={'c' + pi} lang={fence[1].trim()} code={fence[2].replace(/\n$/, '')} />); return }
+    if (!part) return
+    const lines = part.replace(/^\n|\n$/g, '').split('\n')
+    let i = 0
+    while (i < lines.length) {
+      const line = lines[i]
+      // 引用：连续的 > 行合成一块
+      if (/^>\s?/.test(line)) {
+        const q: string[] = []
+        while (i < lines.length && /^>\s?/.test(lines[i])) q.push(lines[i++].replace(/^>\s?/, ''))
+        out.push(<blockquote key={`q${pi}-${i}`} className="my-1 border-l-[3px] border-rose/40 pl-3 text-sub">{blocks(q.join('\n'))}</blockquote>)
+        continue
+      }
+      const h = /^(#{1,3})\s+(.+)$/.exec(line)
+      if (h) {
+        const size = ['text-[20px]', 'text-[17.5px]', 'text-[15.5px]'][h[1].length - 1]
+        out.push(<div key={`h${pi}-${i}`} className={cx('mt-1 font-bold', size)}>{inline(h[2])}</div>)
+        i++; continue
+      }
+      // 列表
+      if (/^\s*([-*+]|\d+\.)\s+/.test(line)) {
+        const items: { n?: string; t: string }[] = []
+        while (i < lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i])) {
+          const m = /^\s*([-*+]|\d+\.)\s+(.*)$/.exec(lines[i++])!
+          items.push({ n: /\d/.test(m[1]) ? m[1] : undefined, t: m[2] })
+        }
+        out.push(
+          <ul key={`l${pi}-${i}`} className="my-0.5">
+            {items.map((it, k) => (
+              <li key={k} className="flex gap-2"><span className="shrink-0 text-faint">{it.n ?? '•'}</span><span className="min-w-0">{inline(it.t)}</span></li>
+            ))}
+          </ul>,
+        )
+        continue
+      }
+      // 普通段落：一直收到下一个特殊行
+      const para: string[] = []
+      while (i < lines.length && !/^>\s?/.test(lines[i]) && !/^(#{1,3})\s+/.test(lines[i]) && !/^\s*([-*+]|\d+\.)\s+/.test(lines[i])) para.push(lines[i++])
+      out.push(<div key={`p${pi}-${i}`} className="whitespace-pre-wrap">{inline(para.join('\n'))}</div>)
+    }
+  })
+  return out
+}
+
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="lcd group/code relative my-1.5 max-w-[720px] rounded-xl">
+      {lang && <div className="px-3.5 pt-2 font-mono text-[10.5px] tracking-wider text-faint uppercase">{lang}</div>}
+      <pre className="overflow-x-auto px-3.5 py-2.5 font-mono text-[12.5px] leading-relaxed text-[#3a3633]"><code>{code}</code></pre>
+      <button aria-label="复制代码" onClick={() => { navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1200) }}
+        className="absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-lg bg-white/80 text-faint opacity-0 transition-opacity group-hover/code:opacity-100 hover:text-ink">
+        {copied ? <Check size={14} className="text-mint" /> : <Copy size={14} />}
+      </button>
+    </div>
+  )
+}
+
+/* ---------- 行内 ---------- */
+
+const RULES: [string, RegExp][] = [
+  ['code', /`([^`\n]+)`/],
+  ['user', new RegExp(`<@(${ULID})>`)],
+  ['role', new RegExp(`<%(${ULID})>`)],
+  ['channel', new RegExp(`<#(${ULID})>`)],
+  ['emoji', new RegExp(`:(${ULID}):`)],
+  ['time', /<t:(-?\d{1,13})(?::([tTdDfFR]))?>/],
+  ['mlink', /\[([^\]\n]+)\]\(<?(https?:\/\/[^\s)>]+)>?\)/],
+  ['link', /<?(https?:\/\/[^\s<>]*[^\s<>.,:;"')\]!?])>?/],
+  ['bold', /\*\*([\s\S]+?)\*\*|__([\s\S]+?)__/],
+  ['strike', /~~([\s\S]+?)~~/],
+  ['spoiler', /\|\|([\s\S]+?)\|\||!!([\s\S]+?)!!/],
+  ['italic', /\*([^*\n]+?)\*|(?<![\w])_([^_\n]+?)_(?![\w])/],
+]
+
+function inline(text: string, depth = 0): ReactNode[] {
+  const out: ReactNode[] = []
+  let rest = text
+  let key = 0
+  while (rest) {
+    // 找最靠前的一个匹配；同一位置按 RULES 顺序优先
+    let best: { kind: string; m: RegExpExecArray } | null = null
+    for (const [kind, re] of RULES) {
+      const m = re.exec(rest)
+      if (m && (!best || m.index < best.m.index)) best = { kind, m }
+    }
+    if (!best || depth > 6) { out.push(rest); break }
+    const { kind, m } = best
+    if (m.index > 0) out.push(rest.slice(0, m.index))
+    const g = m[1] ?? m[2]
+    const k = key++
+    switch (kind) {
+      case 'code': out.push(<code key={k} className="rounded-md bg-black/[0.06] px-1.5 py-px font-mono text-[0.88em] text-rose-deep">{g}</code>); break
+      case 'user': out.push(<UserMention key={k} id={g} />); break
+      case 'role': out.push(<RoleMention key={k} id={g} />); break
+      case 'channel': out.push(<ChannelMention key={k} id={g} />); break
+      case 'emoji': out.push(<CustomEmoji key={k} id={g} />); break
+      case 'time': out.push(<Timestamp key={k} unix={Number(m[1])} fmt={m[2]} />); break
+      case 'mlink': out.push(<Link key={k} href={m[2]}>{inline(m[1], depth + 1)}</Link>); break
+      case 'link': out.push(<Link key={k} href={g}>{g}</Link>); break
+      case 'bold': out.push(<strong key={k} className="font-bold">{inline(g, depth + 1)}</strong>); break
+      case 'strike': out.push(<s key={k}>{inline(g, depth + 1)}</s>); break
+      case 'spoiler': out.push(<Spoiler key={k}>{inline(g, depth + 1)}</Spoiler>); break
+      case 'italic': out.push(<em key={k}>{inline(g, depth + 1)}</em>); break
+    }
+    rest = rest.slice(m.index + m[0].length)
+  }
+  return out.map((n, i) => (typeof n === 'string' ? <Fragment key={'t' + i}>{n}</Fragment> : n))
+}
+
+function Link({ href, children }: { href: string; children: ReactNode }) {
+  return (
+    <a href={href} title={href} onClick={(e) => { e.preventDefault(); openExternal(href) }}
+      className="text-[#2f6fd6] underline-offset-2 hover:underline">{children}</a>
+  )
+}
+
+function Spoiler({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <span role="button" tabIndex={0} aria-label={open ? undefined : '剧透，点击显示'} onClick={() => setOpen(true)} onKeyDown={(e) => e.key === 'Enter' && setOpen(true)}
+      className={cx('rounded-md px-0.5 transition-colors', open ? 'bg-black/[0.06]' : 'cursor-pointer bg-[#57524d] text-transparent select-none [&_*]:invisible')}>
+      {children}
+    </span>
+  )
+}
+
+const pill = 'rounded-md bg-rose-soft px-1 font-semibold text-rose-deep'
+
+function UserMention({ id }: { id: string }) {
+  const { client } = useClient()
+  const name = useSnapshot(() => client?.users.get(id)?.displayName, [id])
+  return <span className={pill}>@{name ?? '未知用户'}</span>
+}
+
+function RoleMention({ id }: { id: string }) {
+  const { client } = useClient()
+  const role = useSnapshot(() => {
+    for (const s of client?.servers.toList() ?? []) {
+      const r = s.roles?.get(id)
+      if (r) return { name: r.name, colour: r.colour }
+    }
+    return null
+  }, [id])
+  return <span className={pill} style={role?.colour && !role.colour.includes('gradient') ? { color: role.colour, background: 'rgb(0 0 0 / .05)' } : undefined}>@{role?.name ?? '未知身份组'}</span>
+}
+
+function ChannelMention({ id }: { id: string }) {
+  const { client } = useClient()
+  const name = useSnapshot(() => client?.channels.get(id)?.name, [id])
+  return <span className={pill}>#{name ?? '未知频道'}</span>
+}
+
+function CustomEmoji({ id }: { id: string }) {
+  const { client } = useClient()
+  const info = useSnapshot(() => ({ url: `${client?.configuration?.features.autumn.url}/emojis/${id}`, name: client?.emojis.get(id)?.name }), [id])
+  return <img src={info.url} alt={`:${info.name ?? id}:`} title={info.name ? `:${info.name}:` : undefined} draggable={false} className="emoji inline-block size-[1.375em] object-contain align-[-0.3em]" />
+}
+
+const timeFmt: Record<string, Intl.DateTimeFormatOptions> = {
+  t: { hour: '2-digit', minute: '2-digit' },
+  T: { hour: '2-digit', minute: '2-digit', second: '2-digit' },
+  d: { year: 'numeric', month: '2-digit', day: '2-digit' },
+  D: { year: 'numeric', month: 'long', day: 'numeric' },
+  f: { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' },
+  F: { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long', hour: '2-digit', minute: '2-digit' },
+}
+
+function Timestamp({ unix, fmt = 'f' }: { unix: number; fmt?: string }) {
+  const d = new Date(unix * 1000)
+  const text = fmt === 'R' ? relative(d) : d.toLocaleString('zh-CN', timeFmt[fmt] ?? timeFmt.f)
+  return <span title={d.toLocaleString('zh-CN', timeFmt.F)} className="rounded-md bg-black/[0.05] px-1">{text}</span>
+}
+
+export function relative(d: Date) {
+  const s = Math.round((d.getTime() - Date.now()) / 1000)
+  const rtf = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' })
+  const abs = Math.abs(s)
+  if (abs < 60) return rtf.format(s, 'second')
+  if (abs < 3600) return rtf.format(Math.round(s / 60), 'minute')
+  if (abs < 86400) return rtf.format(Math.round(s / 3600), 'hour')
+  if (abs < 86400 * 30) return rtf.format(Math.round(s / 86400), 'day')
+  if (abs < 86400 * 365) return rtf.format(Math.round(s / 86400 / 30), 'month')
+  return rtf.format(Math.round(s / 86400 / 365), 'year')
+}
+
+/** 只有 1～6 个表情、没有别的字时放大显示 */
+function emojiOnly(text: string) {
+  const t = text.trim()
+  if (!t || t.length > 200) return false
+  const stripped = t.replace(new RegExp(`:${ULID}:`, 'g'), '\u{1F600}').replace(/\s+/g, '')
+  const seg = [...new Intl.Segmenter('zh', { granularity: 'grapheme' }).segment(stripped)]
+  return seg.length <= 6 && seg.every((s) => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(s.segment))
+}

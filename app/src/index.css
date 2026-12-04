@@ -73,3 +73,7 @@ button { cursor: default; }
 .px-bob { animation: pxbob 1.2s steps(1) infinite; }
 @keyframes pxbob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.5px); } }
 @media (prefers-reduced-motion: reduce) { .px-bob { animation: none; } }
+
+/* 只有表情的消息放大 */
+.md-jumbo { font-size: 2.1em; line-height: 1.25; }
+.md-jumbo .emoji { width: 1.2em; height: 1.2em; vertical-align: -0.2em; }

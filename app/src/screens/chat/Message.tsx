@@ -1,0 +1,286 @@
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { motion, useReducedMotion } from 'motion/react'
+import { Download, FileText, Reply } from 'lucide-react'
+import type { Client, Message as SMessage } from '../../stoat'
+import { useClient } from '../../lib/client'
+import { useSnapshot } from '../../lib/solid'
+import { Markdown, plain } from '../../lib/markdown'
+import { openExternal } from '../../lib/native'
+import { Avatar, cx, spring } from '../../ui'
+
+/* 一条消息。所有显示用的字段都在 snapshot 里一次取出来，消息被编辑、加回应时自动刷新。 */
+
+type Att = { id: string; name: string; url: string; preview: string; kind: 'image' | 'video' | 'audio' | 'file'; w?: number; h?: number; size: string; spoiler: boolean }
+type Embed =
+  | { t: 'image'; url: string; w: number; h: number }
+  | { t: 'video'; url: string; w: number; h: number }
+  | { t: 'site'; url?: string; site?: string; title?: string; desc?: string; icon?: string; colour?: string; image?: { url: string; w: number; h: number }; large: boolean }
+
+export type MsgView = ReturnType<typeof view>
+
+function view(c: Client, m: SMessage) {
+  const me = c.user?.id
+  const u = m.author
+  const hasAvatar = !!(m.masquerade?.avatar || m.webhook?.avatar || m.member?.avatar || u?.avatar)
+  return {
+    id: m.id,
+    channelId: m.channelId,
+    authorId: m.authorId ?? m.webhook?.id ?? m.id,
+    name: m.username ?? '未知用户',
+    colour: m.roleColour ?? undefined,
+    avatar: hasAvatar ? m.avatarURL : undefined,
+    bot: !!u?.bot || !!m.webhook,
+    content: m.content,
+    edited: m.editedAt,
+    at: m.createdAt,
+    mentioned: m.mentioned,
+    replyIds: m.replyIds ?? [],
+    system: m.systemMessage ? systemText(m) : null,
+    attachments: (m.attachments ?? []).map((f): Att => {
+      const md = f.metadata as { type: string; width?: number; height?: number }
+      const kind = md.type === 'Image' ? 'image' : md.type === 'Video' ? 'video' : md.type === 'Audio' ? 'audio' : 'file'
+      return { id: f.id, name: f.filename ?? '文件', url: f.originalUrl, preview: f.previewUrl, kind, w: md.width, h: md.height, size: f.humanReadableSize.replace('Unknown size', ''), spoiler: f.isSpoiler }
+    }),
+    embeds: (m.embeds ?? []).flatMap((e): Embed[] => {
+      const x = e as unknown as Record<string, unknown> & { type: string }
+      if (x.type === 'Image') return [{ t: 'image', url: (x.proxiedURL as string) ?? (x.url as string), w: x.width as number, h: x.height as number }]
+      if (x.type === 'Video') return [{ t: 'video', url: (x.proxiedURL as string) ?? (x.url as string), w: x.width as number, h: x.height as number }]
+      if (x.type === 'Website' || x.type === 'Text') {
+        const img = x.image as { proxiedURL?: string; url: string; width: number; height: number; size: string } | undefined
+        const media = x.media as { previewUrl: string; metadata: { width?: number; height?: number } } | undefined
+        return [{
+          t: 'site', url: x.url as string | undefined, site: x.siteName as string | undefined, title: x.title as string | undefined, desc: x.description as string | undefined,
+          icon: x.proxiedIconURL as string | undefined, colour: x.colour as string | undefined,
+          image: img ? { url: img.proxiedURL ?? img.url, w: img.width, h: img.height } : media ? { url: media.previewUrl, w: media.metadata.width ?? 400, h: media.metadata.height ?? 300 } : undefined,
+          large: img?.size === 'Large',
+        }]
+      }
+      return []
+    }),
+    reactions: [...m.reactions.entries()].map(([emoji, users]) => ({ emoji, count: users.size, mine: !!me && users.has(me) })).filter((r) => r.count > 0),
+  }
+}
+
+function systemText(m: SMessage): string {
+  const s = m.systemMessage as unknown as Record<string, unknown> & { type: string }
+  const who = (k: string) => (s[k] as { displayName?: string } | undefined)?.displayName ?? '有人'
+  switch (s.type) {
+    case 'text': return String(s.content ?? '')
+    case 'user_added': return `${who('user')} 被 ${who('by')} 拉进了群`
+    case 'user_remove': return `${who('user')} 被 ${who('by')} 移出了群`
+    case 'user_joined': return `${who('user')} 加入了服务器`
+    case 'user_left': return `${who('user')} 离开了`
+    case 'user_kicked': return `${who('user')} 被踢出了服务器`
+    case 'user_banned': return `${who('user')} 被封禁了`
+    case 'channel_renamed': return `${who('by')} 把频道改名为「${String(s.name)}」`
+    case 'channel_description_changed': return `${who('by')} 修改了频道说明`
+    case 'channel_icon_changed': return `${who('by')} 修改了频道图标`
+    case 'channel_ownership_changed': return `${who('from')} 把群主转给了 ${who('to')}`
+    case 'message_pinned': return `${who('by')} 置顶了一条消息`
+    case 'message_unpinned': return `${who('by')} 取消置顶了一条消息`
+    case 'call_started': return `${who('by')} 发起了通话`
+    default: return m.content || s.type
+  }
+}
+
+export const clock = (d: Date) => d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+const fullTime = (d: Date) => d.toLocaleString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long', hour: '2-digit', minute: '2-digit' })
+
+/** 名字颜色：身份组颜色可能是 CSS 渐变 */
+export function nameStyle(colour?: string): CSSProperties | undefined {
+  if (!colour) return undefined
+  if (colour.includes('gradient')) return { backgroundImage: colour, WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }
+  return { color: colour }
+}
+
+export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boolean; fresh: boolean }) {
+  const { client } = useClient()
+  const c = client!
+  const v = useSnapshot(() => {
+    const m = c.messages.get(id)
+    return m ? view(c, m) : null
+  }, [id])
+  const reduce = useReducedMotion()
+  if (!v) return null
+
+  if (v.system) {
+    return (
+      <div className="flex items-center gap-3 px-4 py-1.5 text-[12.5px] text-faint">
+        <span className="w-[38px] shrink-0 text-center font-mono text-[10.5px]">{clock(v.at)}</span>
+        <span className="min-w-0"><Markdown text={v.system} className="inline" /></span>
+      </div>
+    )
+  }
+
+  const body = (
+    <>
+      {v.content && (
+        <div className="text-[14.5px] leading-relaxed text-[#3a3633]">
+          <Markdown text={v.content} after={v.edited && <span title={'编辑于 ' + fullTime(v.edited)} className="ml-1.5 align-baseline font-mono text-[10.5px] text-faint">(已编辑)</span>} />
+        </div>
+      )}
+      {v.attachments.length > 0 && <div className="mt-1.5 flex flex-wrap gap-2">{v.attachments.map((a) => <Attachment key={a.id} a={a} />)}</div>}
+      {v.embeds.map((e, i) => <EmbedView key={i} e={e} />)}
+      {v.reactions.length > 0 && (
+        <div className="mt-1.5 flex flex-wrap gap-1.5">
+          {v.reactions.map((r) => <Reaction key={r.emoji} r={r} onToggle={() => { const m = c.messages.get(id); if (m) (r.mine ? m.unreact(r.emoji) : m.react(r.emoji)).catch(() => {}) }} />)}
+        </div>
+      )}
+    </>
+  )
+
+  return (
+    <motion.div data-mid={id} initial={fresh && !reduce ? { opacity: 0, y: 12 } : false} animate={{ opacity: 1, y: 0 }} transition={spring}
+      className={cx('group relative flex gap-3.5 rounded-2xl px-4 transition-colors hover:bg-white/45',
+        grouped ? 'py-0.5' : 'mt-2 pt-2 pb-1',
+        v.mentioned && 'bg-rose-soft/50 shadow-[inset_3px_0_0_#e0567a] hover:bg-rose-soft/70')}>
+      {grouped ? (
+        <span title={fullTime(v.at)} className="w-[38px] shrink-0 pt-[5px] text-center font-mono text-[10px] text-faint opacity-0 group-hover:opacity-100">{clock(v.at)}</span>
+      ) : (
+        <div className="pt-0.5"><Avatar id={v.authorId} name={v.name} src={v.avatar} size={38} /></div>
+      )}
+      <div className="min-w-0 flex-1">
+        {!grouped && v.replyIds.length > 0 && v.replyIds.map((r) => <ReplyLine key={r} id={r} channelId={v.channelId} />)}
+        {!grouped && (
+          <div className="flex h-5 items-center gap-2">
+            <span className="truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: '#2f2c2a' }}>{v.name}</span>
+            {v.bot && <span className="rounded-md bg-[#dfe8f7] px-1.5 font-mono text-[10px] font-bold text-[#3a64a8]">BOT</span>}
+            <span title={fullTime(v.at)} className="font-mono text-[10.5px] leading-none text-faint">{dayLabel(v.at, true)}{clock(v.at)}</span>
+          </div>
+        )}
+        <div className={grouped ? '' : 'mt-0.5'}>{body}</div>
+      </div>
+    </motion.div>
+  )
+}
+
+/** 回复引用：被回复的消息不在缓存里就去拉一次 */
+function ReplyLine({ id, channelId }: { id: string; channelId: string }) {
+  const { client } = useClient()
+  const c = client!
+  const r = useSnapshot(() => {
+    const m = c.messages.get(id)
+    return m ? { name: m.username ?? '未知用户', text: m.content || (m.attachments?.length ? '[附件]' : ''), colour: m.roleColour ?? undefined, avatar: m.author?.avatar ? m.avatarURL : undefined, uid: m.authorId ?? id } : null
+  }, [id])
+  const [missing, setMissing] = useState(false)
+  useEffect(() => {
+    if (c.messages.get(id)) return
+    c.channels.get(channelId)?.fetchMessage(id).catch(() => setMissing(true))
+  }, [c, id, channelId])
+  return (
+    <div className="mb-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] text-faint">
+      <Reply size={12} className="shrink-0 -scale-x-100" />
+      {r ? (
+        <>
+          <Avatar id={r.uid} name={r.name} src={r.avatar} size={16} />
+          <span className="shrink-0 font-semibold" style={nameStyle(r.colour)}>{r.name}</span>
+          <span className="truncate">{plain(r.text)}</span>
+        </>
+      ) : <span className="italic">{missing ? '原消息已删除' : '加载中…'}</span>}
+    </div>
+  )
+}
+
+function Reaction({ r, onToggle }: { r: { emoji: string; count: number; mine: boolean }; onToggle: () => void }) {
+  const { client } = useClient()
+  const custom = /^[0-9A-Z]{26}$/.test(r.emoji)
+  return (
+    <motion.button layout onClick={onToggle} whileTap={{ scale: 0.9 }} transition={spring}
+      className={cx('flex h-7 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] transition-[background,box-shadow]',
+        r.mine ? 'pressed text-rose-deep ring-1 ring-rose/40' : 'bg-card text-sub ring-1 ring-black/[0.06] hover:ring-black/15')}>
+      {custom ? <img src={`${client?.configuration?.features.autumn.url}/emojis/${r.emoji}`} alt="" className="size-[18px] object-contain" /> : <span>{r.emoji}</span>}
+      <span className="font-mono text-[11.5px] font-bold tabular-nums">{r.count}</span>
+    </motion.button>
+  )
+}
+
+/* ---------- 附件 ---------- */
+
+/** 按比例缩到盒子里 */
+function fit(w = 400, h = 300, maxW = 420, maxH = 320) {
+  const s = Math.min(1, maxW / w, maxH / h)
+  return { width: Math.max(60, Math.round(w * s)), height: Math.max(40, Math.round(h * s)) }
+}
+
+function Attachment({ a }: { a: Att }) {
+  const [hidden, setHidden] = useState(a.spoiler)
+  const [loaded, setLoaded] = useState(false)
+  if (a.kind === 'image') {
+    const box = fit(a.w, a.h)
+    return (
+      <button onClick={() => (hidden ? setHidden(false) : openExternal(a.url))} title={a.name}
+        className="raised relative overflow-hidden rounded-[16px]" style={box}>
+        {!loaded && <div className="dots-ink absolute inset-0 animate-pulse" />}
+        <img src={a.preview} alt={a.name} draggable={false} onLoad={() => setLoaded(true)}
+          className={cx('absolute inset-0 size-full object-cover transition-[opacity,filter] duration-300', loaded ? 'opacity-100' : 'opacity-0', hidden && 'blur-2xl')} />
+        {hidden && <span className="absolute inset-0 grid place-items-center"><span className="rounded-lg bg-black/55 px-2.5 py-1 text-[12px] font-bold text-white">剧透 · 点击查看</span></span>}
+      </button>
+    )
+  }
+  if (a.kind === 'video') {
+    return <video src={a.url} controls preload="metadata" className="raised rounded-[16px]" style={fit(a.w, a.h)} />
+  }
+  if (a.kind === 'audio') {
+    return (
+      <div className="raised flex w-[340px] flex-col gap-2 rounded-[16px] p-3">
+        <FileLine a={a} />
+        <audio src={a.url} controls preload="none" className="h-9 w-full" />
+      </div>
+    )
+  }
+  return <div className="raised w-[340px] rounded-[16px] p-3"><FileLine a={a} /></div>
+}
+
+function FileLine({ a }: { a: Att }) {
+  return (
+    <div className="flex items-center gap-3">
+      <span className="grid size-10 shrink-0 place-items-center rounded-[11px] bg-rose-soft text-rose"><FileText size={19} /></span>
+      <div className="min-w-0 flex-1 leading-tight">
+        <div className="truncate text-[13.5px] font-semibold">{a.name}</div>
+        <div className="font-mono text-[11px] text-faint">{a.size}</div>
+      </div>
+      <button aria-label="下载" onClick={() => openExternal(a.url)} className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] hover:text-ink"><Download size={16} /></button>
+    </div>
+  )
+}
+
+function EmbedView({ e }: { e: Embed }) {
+  if (e.t === 'image') return <img src={e.url} alt="" draggable={false} className="raised mt-1.5 rounded-[16px] object-cover" style={fit(e.w, e.h)} />
+  if (e.t === 'video') return <video src={e.url} controls muted loop preload="metadata" className="raised mt-1.5 rounded-[16px]" style={fit(e.w, e.h)} />
+  if (!e.title && !e.desc && !e.image) return null
+  return (
+    <div className="raised relative mt-1.5 flex max-w-[440px] flex-col gap-1.5 overflow-hidden rounded-[16px] p-3 pl-4">
+      <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: e.colour || '#e0567a' }} />
+      {(e.site || e.icon) && (
+        <div className="flex items-center gap-1.5 text-[11.5px] text-faint">
+          {e.icon && <img src={e.icon} alt="" className="size-4 rounded" />}{e.site}
+        </div>
+      )}
+      {e.title && (e.url ? <Linkish href={e.url}><span className="text-[14px] font-bold text-[#2f6fd6]">{e.title}</span></Linkish> : <div className="text-[14px] font-bold">{e.title}</div>)}
+      {e.desc && <div className="line-clamp-4 text-[13px] text-sub"><Markdown text={e.desc} /></div>}
+      {e.image && <img src={e.image.url} alt="" draggable={false} className="mt-1 rounded-[12px] object-cover" style={e.large ? fit(e.image.w, e.image.h, 410, 260) : { width: 80, height: 80 }} />}
+    </div>
+  )
+}
+
+function Linkish({ href, children }: { href: string; children: ReactNode }) {
+  return <a href={href} onClick={(ev) => { ev.preventDefault(); openExternal(href) }} className="hover:underline">{children}</a>
+}
+
+/* ---------- 日期 ---------- */
+
+export function sameDay(a: Date, b: Date) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
+}
+
+/** 今天 / 昨天 / 12月3日 / 2025年12月3日 */
+export function dayLabel(d: Date, prefixOnly = false) {
+  const today = new Date()
+  const y = new Date(); y.setDate(today.getDate() - 1)
+  if (sameDay(d, today)) return prefixOnly ? '' : '今天'
+  if (sameDay(d, y)) return prefixOnly ? '昨天 ' : '昨天'
+  const s = d.getFullYear() === today.getFullYear()
+    ? d.toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })
+    : d.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
+  return prefixOnly ? s + ' ' : s
+}
