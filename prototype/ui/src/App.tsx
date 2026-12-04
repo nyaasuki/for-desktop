@@ -693,7 +693,22 @@ function Chat(props: { channelId: string; messages: Msg[]; setMessages: (fn: (m:
 
 /* ---------- members ---------- */
 
+/** 游戏图标占位：真实客户端里用 Steam / 游戏库的图标 */
+const gameArt: Record<string, [string, string]> = { elden: ['#d8b46a', '#6b5530'], stardew: ['#9fd17a', '#4f8ac9'] }
+function GameIcon({ id, size = 16 }: { id: string; size?: number }) {
+  const [a, b] = gameArt[id] ?? ['#d8d5d0', '#a7a19a']
+  return (
+    <span className="relative shrink-0 overflow-hidden rounded-[4px] ring-1 ring-black/5" style={{ width: size, height: size, background: `linear-gradient(135deg, ${a}, ${b})` }}>
+      <span className="dots-ink absolute inset-0 opacity-60" style={{ backgroundSize: '3px 3px' }} />
+    </span>
+  )
+}
+const played = (sec: number) => (sec < 3600 ? `${Math.floor(sec / 60)} 分` : `${Math.floor(sec / 3600)}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}`)
+
 function Members({ speaking }: { speaking: Set<string> }) {
+  const [t0] = useState(Date.now())
+  const [nowMs, setNowMs] = useState(Date.now())
+  useEffect(() => { const t = setInterval(() => setNowMs(Date.now()), 15000); return () => clearInterval(t) }, [])
   const groups = [{ t: '管理员', ids: ['me'] }, { t: '在线', ids: ['yuki', 'shigure', 'yuudachi'] }, { t: '离线', ids: ['hibiki', 'ikazuchi'] }]
   return (
     <motion.aside aria-label="成员" initial={{ width: 0, opacity: 0 }} animate={{ width: 236, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={soft} className="shrink-0 overflow-hidden">
@@ -709,7 +724,13 @@ function Members({ speaking }: { speaking: Set<string> }) {
                   <Avatar p={p} size={32} speaking={speaking.has(id)} />
                   <div className="min-w-0 leading-tight">
                     <div className="truncate text-[13.5px] font-semibold" style={{ color: nameInk[id] }}>{p.name}</div>
-                    {p.activity && <div className="truncate text-[11.5px] text-faint">{p.activity}</div>}
+                    {p.game ? (
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[11.5px] text-faint" title={`正在玩 ${p.game.name}`}>
+                        <GameIcon id={p.game.id} size={14} />
+                        <span className="truncate">正在玩 <span className="font-semibold text-sub">{p.game.name}</span></span>
+                        <span className="shrink-0 font-mono text-[10.5px] tabular-nums">{played(p.game.ago + (nowMs - t0) / 1000)}</span>
+                      </div>
+                    ) : p.activity && <div className="truncate text-[11.5px] text-faint">{p.activity}</div>}
                   </div>
                 </motion.button>
               )

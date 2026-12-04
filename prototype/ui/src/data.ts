@@ -1,9 +1,11 @@
-export type Person = { id: string; name: string; initial: string; color: string; status: 'online' | 'idle' | 'dnd' | 'offline'; activity?: string; role?: string }
+/** game：桌面端检测到的正在玩的游戏（ago = 已经玩了多少秒） */
+export type Game = { id: string; name: string; ago: number }
+export type Person = { id: string; name: string; initial: string; color: string; status: 'online' | 'idle' | 'dnd' | 'offline'; activity?: string; role?: string; game?: Game }
 
 export const people: Record<string, Person> = {
   me: { id: 'me', name: '岛风', initial: '岛', color: '#8b7bff', status: 'online', activity: '正在开黑', role: '管理员' },
-  yuki: { id: 'yuki', name: '雪风', initial: '雪', color: '#f59e0b', status: 'online', activity: '直播：艾尔登法环' },
-  shigure: { id: 'shigure', name: '时雨', initial: '时', color: '#ec4899', status: 'idle' },
+  yuki: { id: 'yuki', name: '雪风', initial: '雪', color: '#f59e0b', status: 'online', game: { id: 'elden', name: '艾尔登法环', ago: 72 * 60 + 4 } },
+  shigure: { id: 'shigure', name: '时雨', initial: '时', color: '#ec4899', status: 'idle', game: { id: 'stardew', name: '星露谷物语', ago: 23 * 60 } },
   yuudachi: { id: 'yuudachi', name: '夕立', initial: '夕', color: '#22d3ee', status: 'dnd', activity: '请勿打扰' },
   hibiki: { id: 'hibiki', name: '响', initial: '响', color: '#71717a', status: 'offline' },
   ikazuchi: { id: 'ikazuchi', name: '雷', initial: '雷', color: '#71717a', status: 'offline' },
