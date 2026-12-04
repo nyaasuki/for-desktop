@@ -145,13 +145,13 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
     <motion.div data-mid={id} initial={fresh && !reduce ? { opacity: 0, y: 12 } : false} animate={{ opacity: 1, y: 0 }} transition={spring}>
       <MessageMenu id={id} perms={perms} onDelete={del}>
         <div className={cx('group relative flex gap-3.5 rounded-2xl px-4 transition-colors hover:bg-white/45',
-          grouped ? 'py-0.5' : 'mt-2 pt-2 pb-1',
+          grouped ? 'py-0.5' : 'msg-head mt-2 pt-2 pb-1',
           editing && 'bg-white/45',
           v.mentioned && 'bg-rose-soft/50 shadow-[inset_3px_0_0_#e0567a] hover:bg-rose-soft/70')}>
           {grouped ? (
-            <span title={fullTime(v.at)} className="w-[38px] shrink-0 pt-[5px] text-center font-mono text-[10px] text-faint opacity-0 group-hover:opacity-100">{clock(v.at)}</span>
+            <span title={fullTime(v.at)} className="msg-gutter w-[38px] shrink-0 pt-[5px] text-center font-mono text-[10px] text-faint opacity-0 group-hover:opacity-100">{clock(v.at)}</span>
           ) : (
-            <div className="pt-0.5"><Avatar id={v.authorId} name={v.name} src={v.avatar} size={38} /></div>
+            <div className="msg-avatar pt-0.5"><Avatar id={v.authorId} name={v.name} src={v.avatar} size={38} /></div>
           )}
           <div className="min-w-0 flex-1">
             {!grouped && v.replyIds.length > 0 && v.replyIds.map((r) => <ReplyLine key={r} id={r} channelId={v.channelId} />)}

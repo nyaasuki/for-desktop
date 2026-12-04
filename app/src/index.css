@@ -77,3 +77,9 @@ button { cursor: default; }
 /* 只有表情的消息放大 */
 .md-jumbo { font-size: 2.1em; line-height: 1.25; }
 .md-jumbo .emoji { width: 1.2em; height: 1.2em; vertical-align: -0.2em; }
+
+/* 紧凑模式：消息间距和头像都小一点 */
+[data-compact] .msg-head { margin-top: 2px; padding-top: 4px; padding-bottom: 2px; }
+[data-compact] .msg-avatar > div { width: 28px !important; height: 28px !important; }
+[data-compact] .msg-avatar { padding-top: 2px; }
+[data-compact] .msg-gutter { width: 28px; }

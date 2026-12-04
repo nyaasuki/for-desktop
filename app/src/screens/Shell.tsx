@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
-import { ChevronDown, Hash, LogOut, MessageCircle, Search, Volume2, WifiOff } from 'lucide-react'
+import { ChevronDown, Hash, LogOut, MessageCircle, Search, Settings as Gear, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
 import { Chat } from './chat/Chat'
-import { Avatar, Label, Roll, Tip, cx, presenceText, soft, spring, type Presence } from '../ui'
+import { SettingsDialog } from './Settings'
+import { bindNotifications, setActiveChannel } from '../lib/notify'
+import { apply as applySettings, bindZoomKeys } from '../lib/settings'
+import { Avatar, Key, Label, Roll, Tip, cx, presenceText, soft, spring, type Presence } from '../ui'
 
 /*
   阶段 0 的主界面：服务器栏、频道列表、用户卡都读真实数据（stoat.js 实时同步）。
@@ -28,6 +31,16 @@ export function Shell() {
   useEffect(() => { if (server !== HOME && servers.length && !servers.some((s) => s.id === server)) setServer(HOME) }, [servers, server])
   useEffect(() => { localStorage.setItem('stoat:last-server', server) }, [server])
   useEffect(() => { localStorage.setItem('stoat:last-channel', JSON.stringify(channel)) }, [channel])
+  useEffect(() => { setActiveChannel(channel[server] ?? null) }, [channel, server])
+  useEffect(() => bindNotifications(c), [c])
+  useEffect(() => { applySettings(); return bindZoomKeys() }, [])
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  // Ctrl + , 打开设置
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); setSettingsOpen(true) } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   return (
     <div className="flex h-full flex-col bg-body" onContextMenu={(e) => {
@@ -57,12 +70,13 @@ export function Shell() {
           <aside className="flex w-[252px] shrink-0 flex-col gap-3 px-3 pt-2 pb-3">
             {server === HOME ? <DmList active={channel[HOME]} setActive={(id) => setChannel((m) => ({ ...m, [HOME]: id }))} />
               : <ChannelList serverId={server} active={channel[server]} setActive={(id) => setChannel((m) => ({ ...m, [server]: id }))} />}
-            <UserCard />
+            <UserCard openSettings={() => setSettingsOpen(true)} />
           </aside>
           {channel[server] && c.channels.get(channel[server]) ? <Chat key={channel[server]} channelId={channel[server]} serverId={server === HOME ? undefined : server} />
             : <Placeholder instance={instance} />}
         </div>
       </div>
+      <SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} />
     </div>
   )
 }
@@ -225,7 +239,7 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
 
 /* ---------- 用户卡 ---------- */
 
-function UserCard() {
+function UserCard({ openSettings }: { openSettings: () => void }) {
   const { client, logout } = useClient()
   const c = client!
   const me = useSnapshot(() => {
@@ -234,8 +248,9 @@ function UserCard() {
   })
   if (!me) return null
   return (
+    <div className="flex shrink-0 items-center gap-1">
     <Popover.Root>
-      <Popover.Trigger className="flex shrink-0 items-center gap-2.5 rounded-[14px] px-1 py-1 text-left outline-none hover:bg-white/45 data-[popup-open]:bg-white/60">
+      <Popover.Trigger className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[14px] px-1 py-1 text-left outline-none hover:bg-white/45 data-[popup-open]:bg-white/60">
         <Avatar id={me.id} name={me.name} src={me.avatar} size={34} presence={me.presence} />
         <div className="min-w-0 flex-1 leading-tight">
           <div className="truncate text-[13.5px] font-semibold">{me.name}</div>
@@ -250,6 +265,9 @@ function UserCard() {
               <div className="font-mono text-[11px] text-faint">{me.username}#{me.disc}</div>
             </div>
             <div className="my-1 h-px bg-[#ebe8e3]" />
+            <Popover.Close onClick={openSettings} className="flex h-9 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[13.5px] outline-none hover:bg-rose-soft hover:text-rose-deep">
+              <Gear size={16} />设置<span className="ml-auto font-mono text-[10.5px] text-faint">Ctrl ,</span>
+            </Popover.Close>
             <Popover.Close onClick={() => logout()} className="flex h-9 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[13.5px] text-rose-deep outline-none hover:bg-rose-soft">
               <LogOut size={16} />退出登录
             </Popover.Close>
@@ -257,6 +275,8 @@ function UserCard() {
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
+    <Key label="设置" size={34} onClick={openSettings}><Gear size={17} /></Key>
+    </div>
   )
 }
 
