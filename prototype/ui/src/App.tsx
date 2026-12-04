@@ -60,19 +60,22 @@ function Key({ label, onClick, on, led, tone, size = 34, side, children, classNa
 
 function Avatar({ p, size = 36, speaking }: { p: Person; size?: number; speaking?: boolean }) {
   const dot = { online: '#3aa57a', idle: '#d99a2b', dnd: '#e0567a', offline: '#b5b0aa' }[p.status]
-  const w = size < 28 ? 1.5 : 2
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
-      <motion.div
-        className="grid size-full place-items-center rounded-[32%] font-bold"
-        style={{ background: tint[p.id], color: '#3b3330', fontSize: size * 0.42, opacity: p.status === 'offline' ? 0.55 : 1, outlineStyle: 'solid', outlineWidth: w, outlineOffset: w }}
-        initial={false}
-        animate={{ outlineColor: speaking ? ['rgba(224,86,122,1)', 'rgba(224,86,122,0.35)', 'rgba(224,86,122,1)'] : 'rgba(224,86,122,0)' }}
-        transition={speaking ? { duration: 1.2, repeat: Infinity, ease: 'easeInOut' } : { duration: 0.25 }}
-      >
+      <AnimatePresence>
+        {speaking && (
+          <motion.div key="ripple" className="pointer-events-none absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
+            <span className="ripple" />
+            <span className="ripple" style={{ animationDelay: '0.6s' }} />
+            <span className="absolute -inset-[2px] rounded-full ring-[1.5px] ring-rose" />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <div className="relative grid size-full place-items-center rounded-full font-bold"
+        style={{ background: tint[p.id], color: '#3b3330', fontSize: size * 0.42, opacity: p.status === 'offline' ? 0.55 : 1 }}>
         {p.initial}
-      </motion.div>
-      {size >= 26 && <div className="absolute -right-0.5 -bottom-0.5 rounded-full" style={{ width: size * 0.3, height: size * 0.3, background: dot, boxShadow: '0 0 0 2px #eeece9' }} />}
+      </div>
+      {size >= 26 && <div className="absolute right-0 bottom-0 rounded-full" style={{ width: size * 0.28, height: size * 0.28, background: dot, boxShadow: '0 0 0 2px #eeece9' }} />}
     </div>
   )
 }
@@ -232,7 +235,7 @@ function ChannelPanel(props: {
                             <div className="ml-8 flex flex-col">
                               <AnimatePresence initial={false}>
                                 {['me', 'yuki', 'shigure'].filter((id) => id !== 'me' || props.voice === 'v-game').map((id) => (
-                                  <motion.div key={id} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 30 }} exit={{ opacity: 0, height: 0 }} transition={soft}
+                                  <motion.div key={id} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 34 }} exit={{ opacity: 0, height: 0 }} transition={soft}
                                     className="flex items-center gap-2 overflow-hidden px-1 text-[13px] text-sub">
                                     <Avatar p={people[id]} size={20} speaking={props.speaking.has(id)} />
                                     <span className="flex-1">{people[id].name}</span>
