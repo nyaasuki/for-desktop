@@ -264,7 +264,7 @@ function ChannelPanel(props: {
                               <AnimatePresence initial={false}>
                                 {['me', 'yuki', 'shigure'].filter((id) => id !== 'me' || props.voice === 'v-game').map((id) => (
                                   <motion.div key={id} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 34 }} exit={{ opacity: 0, height: 0 }} transition={soft}
-                                    className="flex items-center gap-2 overflow-hidden px-1 text-[13px] text-sub">
+                                    className="flex items-center gap-2 px-1 text-[13px] text-sub">
                                     <Avatar p={people[id]} size={20} speaking={props.speaking.has(id)} />
                                     <span className="flex-1">{people[id].name}</span>
                                     {id === 'me' && props.muted && <MicOff size={12} className="text-rose" />}
