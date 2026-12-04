@@ -30,7 +30,7 @@ const nav: { id: Page; label: string; icon: typeof Hash }[] = [
 
 /* ---------- 顶部菜单 ---------- */
 
-export function ServerMenu({ children, onOpen }: { children: ReactNode; onOpen: (p: Page) => void }) {
+export function ServerMenu({ children, onOpen, onAction }: { children: ReactNode; onOpen: (p: Page) => void; onAction: (a: 'channel' | 'category' | 'notify' | 'leave') => void }) {
   const [hideMuted, setHideMuted] = useState(false)
   const item = 'flex h-9 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[13.5px] outline-none transition-colors'
   return (
@@ -43,13 +43,13 @@ export function ServerMenu({ children, onOpen }: { children: ReactNode; onOpen: 
           <Popover.Popup className="raised w-[228px] origin-[var(--transform-origin)] rounded-[18px] p-1.5 outline-none transition-[scale,opacity] duration-200 ease-[cubic-bezier(.2,.9,.3,1.2)] data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
             <Popover.Close onClick={() => onOpen('invites')} className={cx(item, 'text-rose-deep hover:bg-rose-soft')}><UserPlus size={16} />邀请好友</Popover.Close>
             <Popover.Close onClick={() => onOpen('overview')} className={cx(item, 'text-ink hover:bg-black/[0.04]')}><Settings2 size={16} className="text-faint" />服务器设置</Popover.Close>
-            <Popover.Close className={cx(item, 'text-ink hover:bg-black/[0.04]')}><Plus size={16} className="text-faint" />创建频道</Popover.Close>
-            <Popover.Close className={cx(item, 'text-ink hover:bg-black/[0.04]')}><FolderPlus size={16} className="text-faint" />创建分类</Popover.Close>
+            <Popover.Close onClick={() => onAction('channel')} className={cx(item, 'text-ink hover:bg-black/[0.04]')}><Plus size={16} className="text-faint" />创建频道</Popover.Close>
+            <Popover.Close onClick={() => onAction('category')} className={cx(item, 'text-ink hover:bg-black/[0.04]')}><FolderPlus size={16} className="text-faint" />创建分类</Popover.Close>
             <div className="my-1 h-px bg-[#ebe8e3]" />
-            <Popover.Close className={cx(item, 'text-ink hover:bg-black/[0.04]')}><Bell size={16} className="text-faint" />通知设置</Popover.Close>
+            <Popover.Close onClick={() => onAction('notify')} className={cx(item, 'text-ink hover:bg-black/[0.04]')}><Bell size={16} className="text-faint" />通知设置</Popover.Close>
             <div className={cx(item, 'text-ink')}><span className="flex-1">隐藏静音的频道</span><span className="scale-[.8]"><Switch on={hideMuted} set={setHideMuted} /></span></div>
             <div className="my-1 h-px bg-[#ebe8e3]" />
-            <Popover.Close className={cx(item, 'text-rose-deep hover:bg-rose-soft')}><LogOut size={16} />离开服务器</Popover.Close>
+            <Popover.Close onClick={() => onAction('leave')} className={cx(item, 'text-rose-deep hover:bg-rose-soft')}><LogOut size={16} />离开服务器</Popover.Close>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -57,12 +57,12 @@ export function ServerMenu({ children, onOpen }: { children: ReactNode; onOpen: 
   )
 }
 
-export function ServerHeader() {
+export function ServerHeader({ name = '岛风的小窝' }: { name?: string }) {
   return (
     <>
       <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[60%] opacity-70" />
       <div className="relative flex h-full flex-col justify-center">
-        <div className="flex items-center gap-1 text-[16px] font-bold">岛风的小窝<ChevronDown size={15} className="chev text-faint transition-transform duration-200" /></div>
+        <div className="flex items-center gap-1 text-[16px] font-bold">{name}<ChevronDown size={15} className="chev text-faint transition-transform duration-200" /></div>
         <div className="mt-1 font-mono text-[11px] text-faint">6 成员 · <span className="text-mint">4 在线</span></div>
       </div>
     </>

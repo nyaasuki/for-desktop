@@ -1,5 +1,6 @@
 import { DotTwinkle } from './DotTwinkle'
 import { UserBadges } from './Badges'
+import { CreateDialog, LeaveDialog, NotifyDialog, SavedPage, toggleSaved, useSaved } from './Extras'
 import { VoiceStage } from './VoiceStage'
 import { ProfilePopover } from './Profile'
 import { SettingsDialog } from './Settings'
@@ -15,7 +16,7 @@ import { Dialog } from '@base-ui/react/dialog'
 import {
   AtSign, Bell, Check, ChevronDown, Copy, Hash, Headphones, HeadphoneOff, Link2, MessageCircle, Mic, MicOff,
   Minus, MonitorUp, Paperclip, PhoneOff, Pin, Plus, Reply, Search, ArrowUp, Settings, Smile, SmilePlus,
-  Square, Trash2, Users, Volume2, X, Pencil, PanelLeftOpen, PanelLeftClose,
+  Square, Trash2, Users, Volume2, X, Pencil, PanelLeftOpen, PanelLeftClose, Bookmark,
 } from 'lucide-react'
 import { categories, dms, initialMessages, people, person, serverIcons, servers, voiceRooms, type Msg, type Person, type Server } from './data'
 import { Avatar, DotWave, GameIcon, Key, Label, Live, Roll, Tip, clock, cx, nameInk, now, played, scene, soft, spring } from './ui'
@@ -50,9 +51,9 @@ function TitleBar({ onSearch, ping }: { onSearch: () => void; ping: number }) {
 
 /* ---------- server rail ---------- */
 
-function ServerRail({ active, setActive, homeBadge }: { active: string; setActive: (id: string) => void; homeBadge: number }) {
+function ServerRail({ active, setActive, homeBadge, left }: { active: string; setActive: (id: string) => void; homeBadge: number; left: string[] }) {
   const [wide, setWide] = useState(false)
-  const list: Server[] = [{ id: 'home', name: '私信', initial: '', mentions: homeBadge }, ...servers]
+  const list: Server[] = [{ id: 'home', name: '私信', initial: '', mentions: homeBadge }, ...servers.filter((s) => !left.includes(s.id))]
   return (
     <motion.nav aria-label="服务器" animate={{ width: wide ? 208 : 76 }} transition={soft} className="relative flex shrink-0 flex-col gap-2 overflow-hidden pt-2 pb-3">
       <LayoutGroup id="rail">
@@ -215,6 +216,7 @@ function ChannelPanel(props: {
   muted: boolean; setMuted: (v: boolean) => void; deaf: boolean; setDeaf: (v: boolean) => void; speaking: Set<string>
   starts: Record<string, number>; markStart: (id: string) => void; openStage: () => void; stage: boolean
   sharing: boolean; setSharing: (v: boolean) => void; openSettings: () => void; openServer: (p: ServerPage) => void
+  serverName: string; onAction: (a: 'channel' | 'category' | 'notify' | 'leave') => void
 }) {
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   const [openVoice, setOpenVoice] = useState<Record<string, boolean>>({})
@@ -228,7 +230,7 @@ function ChannelPanel(props: {
   const voiceCount = props.voice ? voiceRooms[props.voice].ppl.length + 1 : 0
   return (
     <aside className="flex w-[252px] shrink-0 flex-col gap-3 px-3 pt-2 pb-3">
-      <ServerMenu onOpen={props.openServer}><ServerHeader /></ServerMenu>
+      <ServerMenu onOpen={props.openServer} onAction={props.onAction}><ServerHeader name={props.serverName} /></ServerMenu>
 
       <div className="-mx-1 flex-1 overflow-y-auto px-1">
         <LayoutGroup id="channels">
@@ -322,7 +324,7 @@ function ChannelPanel(props: {
 
 const item = 'flex h-9 cursor-default items-center gap-2.5 rounded-xl px-2.5 text-[13.5px] text-ink outline-none select-none transition-colors data-highlighted:bg-rose-soft data-highlighted:text-rose-deep'
 
-function MessageMenu({ children, onReply, onDelete, onReact, mine }: { children: ReactNode; onReply: () => void; onDelete: () => void; onReact: (e: string) => void; mine: boolean }) {
+function MessageMenu({ children, onReply, onDelete, onReact, mine, saved, onSave }: { children: ReactNode; onReply: () => void; onDelete: () => void; onReact: (e: string) => void; mine: boolean; saved: boolean; onSave: () => void }) {
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger render={<div />}>{children}</ContextMenu.Trigger>
@@ -337,6 +339,7 @@ function MessageMenu({ children, onReply, onDelete, onReact, mine }: { children:
             <ContextMenu.Item className={item} onClick={onReply}><Reply size={15} />回复</ContextMenu.Item>
             {mine && <ContextMenu.Item className={item}><Pencil size={15} />编辑</ContextMenu.Item>}
             <ContextMenu.Item className={item}><Copy size={15} />复制文字</ContextMenu.Item>
+            <ContextMenu.Item className={item} onClick={onSave}><Bookmark size={15} className={saved ? 'fill-current' : ''} />{saved ? '取消保存' : '保存消息'}</ContextMenu.Item>
             <ContextMenu.Item className={item}><Pin size={15} />置顶消息</ContextMenu.Item>
             <ContextMenu.Item className={item}><Link2 size={15} />复制消息链接</ContextMenu.Item>
             <ContextMenu.Separator className="mx-2 my-1.5 h-px bg-[#dcd9d4]" />
@@ -399,13 +402,15 @@ function ImageCard({ label, seed }: { label: string; seed: string }) {
   )
 }
 
-function MessageRow({ m, onReact, onReply, onDelete }: { m: Msg; onReact: (emoji: string) => void; onReply: () => void; onDelete: () => void }) {
+function MessageRow({ m, onReact, onReply, onDelete, where, channel }: { m: Msg; onReact: (emoji: string) => void; onReply: () => void; onDelete: () => void; where: string; channel: string }) {
   const p = people[m.author]
+  const isSaved = useSaved().some((s) => s.msg.id === m.id)
+  const save = () => toggleSaved(m, where, channel)
   const reduce = useReducedMotion()
   return (
     <motion.div layout="position" initial={reduce ? false : { opacity: 0, y: 16, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, scale: 0.96, filter: 'blur(4px)', transition: { duration: 0.2 } }} transition={spring}>
-      <MessageMenu onReply={onReply} onDelete={onDelete} onReact={onReact} mine={m.author === 'me'}>
+      <MessageMenu onReply={onReply} onDelete={onDelete} onReact={onReact} mine={m.author === 'me'} saved={isSaved} onSave={save}>
         <div className="group relative flex gap-3.5 rounded-2xl px-4 py-2.5 transition-colors hover:bg-white/45">
           <Avatar p={p} size={38} />
           <div className="min-w-0 flex-1">
@@ -414,6 +419,7 @@ function MessageRow({ m, onReact, onReply, onDelete }: { m: Msg; onReact: (emoji
               <span className="text-[14px] leading-5 font-bold" style={{ color: nameInk[m.author] ?? '#2f2c2a' }}>{p.name}</span>
               <UserBadges id={m.author} />
               <span className="font-mono text-[10.5px] leading-none text-faint">{m.time}</span>
+              {isSaved && <Bookmark size={12} className="fill-rose text-rose" />}
             </div>
             {m.text && <div className="mt-0.5 text-[14.5px] leading-relaxed text-[#3a3633]"><RichText text={m.text} /></div>}
             {m.code && <pre className="lcd mt-2 max-w-xl rounded-xl px-3.5 py-2.5 font-mono text-[12px] text-rose-deep">{m.code}</pre>}
@@ -427,6 +433,7 @@ function MessageRow({ m, onReact, onReply, onDelete }: { m: Msg; onReact: (emoji
           <div className="raised pointer-events-none absolute -top-3.5 right-4 flex translate-y-1 gap-1 rounded-[13px] p-1 opacity-0 transition-all duration-200 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100">
             <Key label="添加回应" size={28} onClick={() => onReact('👍')}><SmilePlus size={15} /></Key>
             <Key label="回复" size={28} onClick={onReply}><Reply size={15} /></Key>
+            <Key label={isSaved ? '取消保存' : '保存'} size={28} on={isSaved} onClick={save}><Bookmark size={15} className={isSaved ? 'fill-current' : ''} /></Key>
             <Key label="置顶" size={28}><Pin size={15} /></Key>
           </div>
         </div>
@@ -512,7 +519,7 @@ function RichText({ text }: { text: string }) {
   return <>{text.split(/(@\S+)/).map((part, i) => part.startsWith('@') ? <span key={i} className="rounded-md bg-rose-soft px-1 font-semibold text-rose-deep">{part}</span> : part)}</>
 }
 
-function Chat(props: { channelId: string; messages: Msg[]; setMessages: (fn: (m: Msg[]) => Msg[]) => void; showMembers: boolean; setShowMembers: (v: boolean) => void; typing: string | null; dm?: Person }) {
+function Chat(props: { channelId: string; messages: Msg[]; setMessages: (fn: (m: Msg[]) => Msg[]) => void; showMembers: boolean; setShowMembers: (v: boolean) => void; typing: string | null; dm?: Person; onNotify?: (target: string) => void }) {
   const ch = categories.flatMap((c) => c.channels).find((c) => c.id === props.channelId)
   const dm = props.dm
   const title = dm ? dm.name : ch!.name
@@ -577,7 +584,7 @@ function Chat(props: { channelId: string; messages: Msg[]; setMessages: (fn: (m:
           </AnimatePresence>
           <div className="flex-1" />
           <Segmented value={tab} set={setTab} options={['消息', '文件', '置顶']} />
-          <Key label="通知设置" side="bottom"><Bell size={16} /></Key>
+          <Key label="通知设置" side="bottom" onClick={() => props.onNotify?.(dm ? '@' + title : '#' + title)}><Bell size={16} /></Key>
           <Key label={props.showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={props.showMembers} onClick={() => props.setShowMembers(!props.showMembers)}><Users size={16} /></Key>
         </header>
         
@@ -605,7 +612,7 @@ function Chat(props: { channelId: string; messages: Msg[]; setMessages: (fn: (m:
               <div className="px-4"><Label>今天</Label></div>
               <AnimatePresence initial={false}>
                 {props.messages.map((m) => (
-                  <MessageRow key={m.id} m={m} onReact={(e) => react(m.id, e)} onReply={() => { setReplyTo(m); inputRef.current?.focus() }}
+                  <MessageRow key={m.id} m={m} where={dm ? '@' + dm.name : title} channel={props.channelId} onReact={(e) => react(m.id, e)} onReply={() => { setReplyTo(m); inputRef.current?.focus() }}
                     onDelete={() => props.setMessages((ms) => ms.filter((x) => x.id !== m.id))} />
                 ))}
               </AnimatePresence>
@@ -823,6 +830,24 @@ export default function App() {
   const [authed, setAuthed] = useState(false)
   const [home, setHome] = useState('friends')
   const [srvOpen, setSrvOpen] = useState(false)
+  const [create, setCreate] = useState<'channel' | 'category' | null>(null)
+  const [notify, setNotify] = useState<string | null>(null)
+  const [leaveOpen, setLeaveOpen] = useState(false)
+  const [left, setLeft] = useState<string[]>([])
+  const [, setVer] = useState(0)
+  const serverName = servers.find((s) => s.id === server)?.name ?? ''
+  const onAction = (a: 'channel' | 'category' | 'notify' | 'leave') => a === 'notify' ? setNotify(serverName) : a === 'leave' ? setLeaveOpen(true) : setCreate(a)
+  const onCreate = ({ kind, name, cat }: { kind: 'text' | 'voice' | 'category'; name: string; cat: string }) => {
+    const id = 'c' + Date.now()
+    if (kind === 'category') categories.push({ id, name, channels: [] })
+    else {
+      const c = categories.find((x) => x.name === cat) ?? categories[1]
+      c.channels.push({ id, name, kind, topic: kind === 'text' ? '新建的频道' : undefined })
+      if (kind === 'voice') voiceRooms[id] = { ppl: [], ago: 0 }
+      else { setMsgs((m) => ({ ...m, [id]: [] })); goChannel(id) }
+    }
+    setVer((v) => v + 1)
+  }
   const [srvPage, setSrvPage] = useState<ServerPage>('overview')
   const [dmUnread, setDmUnread] = useState<Record<string, number>>(() => Object.fromEntries(dms.map((d) => [d.id, d.unread ?? 0])))
   const openHome = (v: string) => { setHome(v); setDmUnread((u) => ({ ...u, [v]: 0 })) }
@@ -871,15 +896,15 @@ export default function App() {
         <div className="flex h-full flex-col overflow-hidden rounded-[30px] bg-body shadow-[0_20px_60px_-20px_rgb(60_50_40/.45),inset_0_1px_0_rgb(255_255_255/.7)] ring-1 ring-black/5">
           <TitleBar onSearch={() => setPalette(true)} ping={ping} />
           <div className="flex min-h-0 flex-1">
-            <ServerRail active={server} setActive={setServer} homeBadge={Object.values(dmUnread).reduce((a, b) => a + b, 0)} />
+            <ServerRail active={server} setActive={setServer} left={left} homeBadge={Object.values(dmUnread).reduce((a, b) => a + b, 0)} />
             <div className="flex min-w-0 flex-1 rounded-tl-[26px] bg-shell pr-3">
               {server === 'home' ? (
                 <>
                   <HomePanel view={home} setView={openHome} unread={dmUnread} openSettings={() => setSettings(true)} speaking={speaking} />
                   {dmPerson ? (
                     <Chat channelId={home} dm={dmPerson} messages={msgs[home] ?? []} setMessages={(fn) => setMsgs((m) => ({ ...m, [home]: fn(m[home] ?? []) }))}
-                      showMembers={showMembers} setShowMembers={setShowMembers} typing={null} />
-                  ) : <FriendsPage openDm={openHome} />}
+                      showMembers={showMembers} setShowMembers={setShowMembers} typing={null} onNotify={setNotify} />
+                  ) : home === 'saved' ? <SavedPage go={(id) => { setServer('nest'); goChannel(id) }} /> : <FriendsPage openDm={openHome} />}
                   {dmPerson ? (
                     <AnimatePresence initial={false}>
                       {showMembers && (
@@ -895,14 +920,15 @@ export default function App() {
               <ChannelPanel channel={stage ? '' : channel} setChannel={goChannel} unread={unread} voice={voice} joinVoice={(id) => { setVoice(id); setStage(true) }} leaveVoice={leave}
                 muted={muted} setMuted={setMuted} deaf={deaf} setDeaf={setDeaf} speaking={speaking}
                 starts={starts} markStart={(id) => setStarts((s) => ({ ...s, [id]: Date.now() }))} openStage={() => setStage(true)} stage={stage}
-                sharing={sharing} setSharing={setSharing} openSettings={() => setSettings(true)} openServer={(p) => { setSrvPage(p); setSrvOpen(true) }} />
+                sharing={sharing} setSharing={setSharing} openSettings={() => setSettings(true)} openServer={(p) => { setSrvPage(p); setSrvOpen(true) }}
+                serverName={serverName} onAction={onAction} />
               {stage && voice ? (
                 <VoiceStage name={voiceName} ppl={['me', ...voiceRooms[voice].ppl]} start={starts[voice]} speaking={speaking}
                   muted={muted} setMuted={setMuted} deaf={deaf} setDeaf={setDeaf} sharing={sharing} setSharing={setSharing}
                   onLeave={leave} onChat={() => setStage(false)} showMembers={showMembers} setShowMembers={setShowMembers} />
               ) : (
                 <Chat channelId={channel} messages={msgs[channel] ?? []} setMessages={(fn) => setMsgs((m) => ({ ...m, [channel]: fn(m[channel] ?? []) }))}
-                  showMembers={showMembers} setShowMembers={setShowMembers} typing={channel === 'general' ? typing : null} />
+                  showMembers={showMembers} setShowMembers={setShowMembers} typing={channel === 'general' ? typing : null} onNotify={setNotify} />
               )}
               <AnimatePresence initial={false}>{showMembers && <Members key="m" speaking={speaking} />}</AnimatePresence>
                 </>
@@ -912,6 +938,9 @@ export default function App() {
         </div>
       </motion.div>
       <Palette open={palette} setOpen={setPalette} go={goChannel} />
+      <CreateDialog open={!!create} setOpen={(v) => !v && setCreate(null)} mode={create ?? 'channel'} onCreate={onCreate} />
+      <NotifyDialog open={!!notify} setOpen={(v) => !v && setNotify(null)} target={notify ?? ''} />
+      <LeaveDialog open={leaveOpen} setOpen={setLeaveOpen} name={serverName} owner={server === 'nest'} onLeave={() => { setLeft((l) => [...l, server]); setServer('home') }} />
       <ServerSettings open={srvOpen} setOpen={setSrvOpen} page={srvPage} setPage={setSrvPage} />
       <SettingsDialog open={settings} setOpen={setSettings} onLogout={() => { setSettings(false); setAuthed(false) }} />
       <NativeToast show={toast} onOpen={() => goChannel('shots')} onClose={() => setToast(false)} />
