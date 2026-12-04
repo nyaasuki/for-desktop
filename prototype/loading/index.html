@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>点阵加载样式</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
+<style>
+/*
+  VOICE  对比页：安静，只让动效说话
+  IDEA   同一张图片卡片，八种点阵加载方式并排
+  PICTURE 卡片本身就是画面
+  COLOUR 暖灰底 #eeece9，卡片 #fbfaf8，樱粉 #e0567a
+  TYPE   Inter + 微软雅黑；字母编号与百分比用 JetBrains Mono
+*/
+:root{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#eeece9;color:#2f2c2a;font:15px/1.55 Inter,"Microsoft YaHei UI","PingFang SC",sans-serif}
+main{max-width:1120px;margin:0 auto;padding:clamp(24px,4vw,48px) max(4vw,16px)}
+h1{font-size:28px;line-height:1.1;margin:0 0 6px;font-weight:700}
+.lead{color:#6b6661;margin:0 0 28px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(312px,1fr));gap:28px 24px}
+.item h2{display:flex;align-items:baseline;gap:10px;margin:0 0 4px;font-size:15px;font-weight:650}
+.item h2 b{font:700 13px "JetBrains Mono",monospace;color:#fff;background:#e0567a;border-radius:6px;padding:1px 7px}
+.item p{margin:0 0 10px;color:#6b6661;font-size:13.5px;min-height:42px}
+.card{position:relative;height:176px;border-radius:18px;background:#fbfaf8;overflow:hidden;
+  box-shadow:0 0 0 1px rgb(60 50 40/.05),0 1px 2px rgb(60 50 40/.06),0 8px 20px -10px rgb(60 50 40/.18)}
+.card canvas{position:absolute;inset:0;width:100%;height:100%}
+.tag{position:absolute;left:12px;bottom:12px;font:11px "JetBrains Mono",monospace;color:#6b6661;background:#f3f1ee;
+  box-shadow:0 0 0 1px #e6e3de;border-radius:8px;padding:3px 8px}
+.tag span{color:#b8325a;display:inline-block;width:3.2ch;text-align:right}
+.bar{position:absolute;left:0;bottom:0;height:3px;background:#e0567a}
+@media (prefers-reduced-motion: reduce){.note{display:block}}
+.note{display:none;color:#b8325a;font-size:13px;margin-bottom:16px}
+</style>
+</head>
+<body>
+<main>
+  <h1>点阵加载样式，选一个</h1>
+  <p class="lead">八张卡片都是“图片加载中”的状态，点阵的位置全部固定，只有每个点的亮度、大小或阴影在变。告诉我字母，或者说哪两个混一下。</p>
+  <p class="note">你的系统开启了“减少动态效果”，动画可能不会播放。</p>
+  <div class="grid" id="grid"></div>
+</main>
+<script>
+{
+const MODES = [
+  ['A', '亮带扫光', '一道亮带从右往左扫过，经过的点变亮再暗回去。（现在原型里的样子）'],
+  ['B', '中心涟漪', '亮度像水波一样从中心一圈圈往外扩散。'],
+  ['C', '斜向波浪', '亮度沿对角线起伏流动，亮的点同时稍微变大，像 LED 屏。'],
+  ['D', '随机闪烁', '每个点各自随机亮起又熄灭，像星空或屏幕噪点。'],
+  ['E', '逐列点亮', '按加载进度一列一列点亮，最前面那一列最亮，像进度条。'],
+  ['F', '光影掠过', '每个点是一颗小凸点，一束光从左往右移动，点的高光和阴影跟着光转。'],
+  ['F2', '光影掠过 · 加强', '在 F 的基础上：点凸起更高，靠近光时高光散得更开、投影拉得更长，光照范围更大，光束斜着从左上往右下走。'],
+  ['G', '雷达扫描', '一条扫描线绕中心旋转，扫过的点亮起后慢慢变暗。'],
+];
+const grid = document.getElementById('grid');
+const cards = MODES.map(([k, name, desc], i) => {
+  const el = document.createElement('section');
+  el.className = 'item';
+  el.innerHTML = `<h2><b>${k}</b>${name}</h2><p>${desc}</p><div class="card"><canvas></canvas><div class="tag">加载中 <span>0%</span></div><div class="bar"></div></div>`;
+  grid.appendChild(el);
+  const cv = el.querySelector('canvas');
+  return { mode: k, cv, ctx: cv.getContext('2d'), pct: el.querySelector('.tag span'), bar: el.querySelector('.bar'), seeds: null, w: 0, h: 0, offset: i * 0.37 };
+});
+
+function resize(c) {
+  const GAP = c.mode === 'F2' ? 9 : 7;
+  const r = c.cv.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, 2);
+  c.w = r.width; c.h = r.height;
+  c.cv.width = Math.round(r.width * d); c.cv.height = Math.round(r.height * d);
+  c.ctx.setTransform(d, 0, 0, d, 0, 0);
+  const cols = Math.floor(c.w / GAP), rows = Math.floor(c.h / GAP);
+  c.cols = cols; c.rows = rows; c.gap = GAP;
+  c.ox = (c.w - (cols - 1) * GAP) / 2; c.oy = (c.h - (rows - 1) * GAP) / 2;
+  c.seeds = Array.from({ length: cols * rows }, () => [Math.random() * 6.28, 0.6 + Math.random() * 1.6]);
+}
+const ro = new ResizeObserver(() => cards.forEach(resize));
+cards.forEach((c) => ro.observe(c.cv));
+
+const g = (x, s) => Math.exp(-(x * x) / (2 * s * s));
+function bright(c, x, y, i, t, p) {
+  const nx = x / c.w, ny = y / c.h, cx = 0.5, cy = 0.5;
+  switch (c.mode) {
+    case 'A': { const pos = 1.25 - ((t * 0.62) % 1.5); return g(nx - pos, 0.09); }
+    case 'B': { const d = Math.hypot((nx - cx) * c.w, (ny - cy) * c.h) / 60; const ph = (d - t * 1.6) % 1; return g(ph < 0 ? ph + 1 - 0.5 : ph - 0.5, 0.12); }
+    case 'C': { const v = 0.5 + 0.5 * Math.sin((x + y) * 0.045 - t * 3.2); return v ** 3; }
+    case 'D': { const [ph, sp] = c.seeds[i]; return Math.max(0, Math.sin(t * sp * 2 + ph)) ** 6; }
+    case 'E': { const edge = p * 1.04; if (nx > edge) return 0; const lead = g(nx - edge, 0.03); return Math.max(0.35, lead); }
+    case 'G': { let a = Math.atan2(y - c.h / 2, x - c.w / 2) / (Math.PI * 2) + 0.5; const sweep = (t * 0.45) % 1; let d = sweep - a; if (d < 0) d += 1; return Math.exp(-d * 7); }
+  }
+  return 0;
+}
+
+let t0 = performance.now();
+function frame(now) {
+  const t = (now - t0) / 1000;
+  for (const c of cards) {
+    if (!c.seeds) continue;
+    const cycle = (t + c.offset * 4) % 5.2, p = Math.min(1, cycle / 4.4);
+    c.pct.textContent = Math.round(p * 100) + '%';
+    c.bar.style.width = (p * 100) + '%';
+    const ctx = c.ctx; ctx.clearRect(0, 0, c.w, c.h);
+    if (c.mode === 'F') { drawEmboss(c, t); continue; }
+    if (c.mode === 'F2') { drawEmboss2(c.ctx, c, t); continue; }
+    let i = 0;
+    for (let r = 0; r < c.rows; r++) for (let q = 0; q < c.cols; q++, i++) {
+      const x = c.ox + q * c.gap, y = c.oy + r * c.gap;
+      const b = Math.min(1, bright(c, x, y, i, t + c.offset, p));
+      const rad = c.mode === 'C' || c.mode === 'D' ? 1.0 + b * 1.1 : 1.25 + b * 0.35;
+      ctx.fillStyle = `rgba(224,86,122,${0.16 + b * 0.8})`;
+      ctx.beginPath(); ctx.arc(x, y, rad, 0, 6.2832); ctx.fill();
+    }
+  }
+  requestAnimationFrame(frame);
+}
+function drawEmboss(c, t) {
+  const ctx = c.ctx, lx = ((t * 0.35) % 1.4 - 0.2) * c.w, ly = c.h * 0.35;
+  for (let r = 0; r < c.rows; r++) for (let q = 0; q < c.cols; q++) {
+    const x = c.ox + q * c.gap, y = c.oy + r * c.gap;
+    const dx = x - lx, dy = y - ly, d = Math.hypot(dx, dy) || 1;
+    const near = g(d / c.w, 0.22), ux = dx / d, uy = dy / d;
+    ctx.fillStyle = `rgba(90,40,55,${0.05 + near * 0.28})`;
+    ctx.beginPath(); ctx.arc(x + ux * 1.2, y + uy * 1.2, 1.7, 0, 6.2832); ctx.fill();
+    ctx.fillStyle = `rgba(224,86,122,${0.22 + near * 0.55})`;
+    ctx.beginPath(); ctx.arc(x, y, 1.7, 0, 6.2832); ctx.fill();
+    ctx.fillStyle = `rgba(255,255,255,${near * 0.95})`;
+    ctx.beginPath(); ctx.arc(x - ux * 0.7, y - uy * 0.7, 0.75, 0, 6.2832); ctx.fill();
+  }
+}
+requestAnimationFrame(frame);
+}
+// 加强版：凸起更高、高光随凸起散开、范围更大、光束斜向下
+function drawEmboss2(ctx, c, t) {
+  const { w, h } = c;
+  const s = (t * 0.3 + 0.3) % 1.6 - 0.3;           // -0.3 → 1.3 循环
+  const lx = s * w, ly = -0.45 * h + s * 1.9 * h; // 左上 → 右下
+  const R = Math.max(w, h) * 0.36;            // 光照范围
+  for (let r = 0; r < c.rows; r++) for (let q = 0; q < c.cols; q++) {
+    const x = c.ox + q * c.gap, y = c.oy + r * c.gap;
+    const dx = x - lx, dy = y - ly, d = Math.hypot(dx, dy) || 1;
+    const lift = Math.exp(-(d * d) / (2 * R * R * 0.32));
+    const ux = dx / d, uy = dy / d, lean = Math.min(1, d / R);
+    const rad = 1.45 + lift * 1.55;
+    if (lift < 0.03) {
+      ctx.fillStyle = 'rgba(224,86,122,0.2)';
+      ctx.beginPath(); ctx.arc(x, y, rad, 0, 6.2832); ctx.fill();
+      continue;
+    }
+    // 投影：背光方向，凸起越高拉得越长越虚
+    const so = 0.5 + lift * 2.8;
+    const sh = ctx.createRadialGradient(x + ux * so, y + uy * so, 0, x + ux * so, y + uy * so, rad * (1.05 + lift * 0.45));
+    sh.addColorStop(0, `rgba(110,35,55,${lift * 0.3})`); sh.addColorStop(1, 'rgba(110,35,55,0)');
+    ctx.fillStyle = sh; ctx.beginPath(); ctx.arc(x + ux * so, y + uy * so, rad * (1.05 + lift * 0.45), 0, 6.2832); ctx.fill();
+    // 本体：球面明暗，亮面朝向光
+    const hx = x - ux * rad * 0.5 * lean, hy = y - uy * rad * 0.5 * lean;
+    const body = ctx.createRadialGradient(hx, hy, 0, x, y, rad);
+    const a = 0.2 + lift * 0.8;
+    body.addColorStop(0, `rgba(240,130,158,${a})`);
+    body.addColorStop(1, `rgba(196,52,92,${a})`);
+    ctx.fillStyle = body; ctx.beginPath(); ctx.arc(x, y, rad, 0, 6.2832); ctx.fill();
+    // 高光：凸起越高，光点越大越散
+    const hr = rad * (0.35 + lift * 0.75);
+    const hl = ctx.createRadialGradient(hx, hy, 0, hx, hy, hr);
+    hl.addColorStop(0, `rgba(255,255,255,${lift * 0.95})`);
+    hl.addColorStop(0.45, `rgba(255,255,255,${lift * 0.45})`);
+    hl.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = hl; ctx.beginPath(); ctx.arc(hx, hy, hr, 0, 6.2832); ctx.fill();
+  }
+}
+</script>
+</body>
+</html>

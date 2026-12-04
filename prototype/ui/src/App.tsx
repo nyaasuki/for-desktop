@@ -1,3 +1,4 @@
+import { DotEmboss } from './DotEmboss'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react'
 import { ContextMenu } from '@base-ui/react/context-menu'
@@ -388,7 +389,7 @@ function ImageCard({ label, seed }: { label: string; seed: string }) {
     setPct(0)
     let v = 0
     const t = setInterval(() => {
-      v = Math.min(100, v + 3 + Math.random() * 9)
+      v = Math.min(100, v + 1.5 + Math.random() * 4)
       setPct(Math.round(v))
       if (v >= 100) clearInterval(t)
     }, 120)
@@ -399,7 +400,7 @@ function ImageCard({ label, seed }: { label: string; seed: string }) {
       <AnimatePresence>
         {!done && (
           <motion.div key="loading" className="absolute inset-0" exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
-            <div className="dot-shine absolute inset-0" />
+            <DotEmboss className="absolute inset-0 size-full" />
           </motion.div>
         )}
       </AnimatePresence>
