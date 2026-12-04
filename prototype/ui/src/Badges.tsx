@@ -121,6 +121,8 @@ function addBadge(b: Badge, to: string) {
 
 /* ---------- 渲染 ---------- */
 
+const GOLD = '#f5b40a'
+
 export function PixelBadge({ b, size = 16 }: { b: Badge; size?: number }) {
   const uid = useId().replace(/:/g, '')
   const cells: { x: number; y: number; c: string }[] = []
@@ -146,11 +148,16 @@ export function PixelBadge({ b, size = 16 }: { b: Badge; size?: number }) {
         </g>
       )}
       {b.fx === 'twinkle' && (
-        <g fill="#fff">
-          <rect x={10} y={0} width={1} height={1} opacity="0"><animate attributeName="opacity" values="0;1;0;0" dur="1.6s" repeatCount="indefinite" calcMode="discrete" /></rect>
-          <rect x={9} y={1} width={3} height={1} opacity="0"><animate attributeName="opacity" values="0;1;0;0" dur="1.6s" repeatCount="indefinite" calcMode="discrete" /></rect>
-          <rect x={10} y={2} width={1} height={1} opacity="0"><animate attributeName="opacity" values="0;1;0;0" dur="1.6s" repeatCount="indefinite" calcMode="discrete" /></rect>
-          <rect x={1} y={10} width={1} height={1} opacity="0"><animate attributeName="opacity" values="0;0;1;0" dur="1.6s" repeatCount="indefinite" calcMode="discrete" /></rect>
+        <g>
+          {/* 右上角四角星：先亮中心，再展开成十字，再收回 */}
+          <rect x={10} y={1} width={1} height={1} fill={GOLD} opacity="0"><animate attributeName="opacity" values="0;1;1;1;0;0;0;0" dur="1.8s" repeatCount="indefinite" calcMode="discrete" /></rect>
+          <g fill={GOLD} opacity="0">
+            <rect x={10} y={0} width={1} height={1} /><rect x={9} y={1} width={1} height={1} /><rect x={11} y={1} width={1} height={1} /><rect x={10} y={2} width={1} height={1} />
+            <animate attributeName="opacity" values="0;0;1;0;0;0;0;0" dur="1.8s" repeatCount="indefinite" calcMode="discrete" />
+          </g>
+          <rect x={10} y={1} width={1} height={1} fill="#fff" opacity="0"><animate attributeName="opacity" values="0;0;1;0;0;0;0;0" dur="1.8s" repeatCount="indefinite" calcMode="discrete" /></rect>
+          {/* 左下角小星，错开半拍 */}
+          <rect x={0} y={10} width={1} height={1} fill={GOLD} opacity="0"><animate attributeName="opacity" values="0;0;0;0;0;1;1;0" dur="1.8s" repeatCount="indefinite" calcMode="discrete" /></rect>
         </g>
       )}
     </svg>
