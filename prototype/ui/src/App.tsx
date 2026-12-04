@@ -368,6 +368,59 @@ function Reaction({ r, onToggle }: { r: { emoji: string; count: number; mine?: b
   )
 }
 
+/** 图片：加载中点阵滚动 + 扫光 + 百分比，加载完淡入 */
+const scenes = [
+  ['#ffd1dc', '#f48fab', '#7cc6c9', '#5c8f5a'],
+  ['#ffb86b', '#ff7a59', '#6b3f5f', '#4a2a44'],
+  ['#bfe3f2', '#8fb8e8', '#5a7bb8', '#2f4a80'],
+]
+function scene(seed: string) {
+  const [a, b, c, d] = scenes[[...seed].reduce((n, ch) => n + ch.charCodeAt(0), 0) % scenes.length]
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="320" height="180" fill="url(#g)"/><circle cx="226" cy="74" r="26" fill="#fff6e6" opacity=".9"/><path d="M0 128 60 86l46 30 58-52 70 58 38-24 48 32v50H0z" fill="${c}"/><path d="M0 150 74 118l58 22 64-28 64 26 60-18v60H0z" fill="${d}"/></svg>`
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(svg)
+}
+
+function ImageCard({ label, seed }: { label: string; seed: string }) {
+  const [pct, setPct] = useState(0)
+  const [run, setRun] = useState(0)
+  const done = pct >= 100
+  useEffect(() => {
+    setPct(0)
+    let v = 0
+    const t = setInterval(() => {
+      v = Math.min(100, v + 3 + Math.random() * 9)
+      setPct(Math.round(v))
+      if (v >= 100) clearInterval(t)
+    }, 120)
+    return () => clearInterval(t)
+  }, [run])
+  return (
+    <motion.div whileHover={{ y: -2 }} transition={soft} className="raised group/img relative mt-2 h-[176px] w-[312px] overflow-hidden rounded-[18px]">
+      <AnimatePresence>
+        {!done && (
+          <motion.div key="loading" className="absolute inset-0" exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
+            <div className="dots-rose dot-scroll absolute inset-0 opacity-45" />
+            <div className="sweep absolute inset-0" />
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {done && (
+        <motion.img src={scene(seed)} alt={label} draggable={false} className="absolute inset-0 size-full object-cover"
+          initial={{ opacity: 0, scale: 1.04, filter: 'blur(8px)' }} animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }} transition={{ duration: 0.5, ease: [0.2, 0.8, 0.2, 1] }} />
+      )}
+      <div className="absolute inset-x-3 bottom-3 flex items-center justify-between">
+        <span className="lcd rounded-lg px-2 py-1 font-mono text-[10.5px] text-sub">
+          {done ? <>IMG · {label}</> : <>加载中 <span className="inline-block w-[3ch] text-right text-rose-deep tabular-nums">{pct}%</span></>}
+        </span>
+        {done && (
+          <button onClick={() => setRun((r) => r + 1)} className="rounded-lg bg-white/85 px-2 py-1 font-mono text-[10.5px] text-sub opacity-0 transition-opacity group-hover/img:opacity-100">重新加载</button>
+        )}
+      </div>
+      {!done && <div className="absolute inset-x-0 bottom-0 h-[3px] bg-black/[0.04]"><motion.div className="h-full bg-rose" animate={{ width: pct + '%' }} transition={{ ease: 'easeOut', duration: 0.15 }} /></div>}
+    </motion.div>
+  )
+}
+
 function MessageRow({ m, onReact, onReply, onDelete }: { m: Msg; onReact: (emoji: string) => void; onReply: () => void; onDelete: () => void }) {
   const p = people[m.author]
   const reduce = useReducedMotion()
@@ -386,14 +439,7 @@ function MessageRow({ m, onReact, onReply, onDelete }: { m: Msg; onReact: (emoji
             </div>
             <div className="mt-0.5 text-[14.5px] leading-relaxed text-[#3a3633]">{m.text}</div>
             {m.code && <pre className="lcd mt-2 max-w-xl rounded-xl px-3.5 py-2.5 font-mono text-[12px] text-rose-deep">{m.code}</pre>}
-            {m.image && (
-              <motion.div whileHover={{ y: -2 }} transition={soft} className="raised relative mt-2 h-[176px] w-[312px] overflow-hidden rounded-[18px]">
-                <div className="dots-rose fade-b absolute inset-0 opacity-40" />
-                <div className="absolute inset-x-3 bottom-3 flex items-center justify-between">
-                  <span className="lcd rounded-lg px-2 py-1 font-mono text-[10.5px] text-sub">IMG · {m.image}</span>
-                </div>
-              </motion.div>
-            )}
+            {m.image && <ImageCard label={m.image} seed={m.id} />}
             {m.reactions && m.reactions.length > 0 && (
               <motion.div layout className="mt-2 flex flex-wrap gap-1.5">
                 {m.reactions.map((r) => <Reaction key={r.emoji} r={r} onToggle={() => onReact(r.emoji)} />)}
