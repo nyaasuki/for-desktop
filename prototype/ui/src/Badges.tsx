@@ -7,7 +7,7 @@ import { Dropdown, Seg } from './Settings'
 
 /*
   8bit 像素徽章：每个徽章是 12×12 的像素图（字符矩阵 + 调色板）+ 一种小特效。
-  特效：shine 一道白光扫过 / twinkle 角上星星闪 / blink 标了 r 的像素闪烁 / bob 上下跳一格 / none
+  特效：shine 一道白光扫过 / twinkle 角上星星闪 / blink 指定颜色的像素闪烁 / bob 上下跳一格 / none
   真实客户端里：徽章定义存在服务器上（像素数据很小，一个徽章不到 200 字节），管理员可以画、可以发给成员。
 */
 
@@ -45,34 +45,6 @@ const builtin: Badge[] = [
     '....bbbb....',
     '............',
   ]),
-  B('live', '主播', '经常开直播', 'blink', { k: '#4a4240', s: '#f4b3c3', w: '#fbe4ea', r: '#ff3b5c' }, [
-    '...k....k...',
-    '....k..k....',
-    '.....kk.....',
-    '.kkkkkkkkkk.',
-    '.kwssssskkk.',
-    '.ksssssskrrk',
-    '.kssssssskk.',
-    '.ksssssskkk.',
-    '.kkkkkkkkkk.',
-    '..k......k..',
-    '............',
-    '............',
-  ]),
-  B('star', '开服元老', '2024 年就在了', 'shine', { y: '#ffcf3f', o: '#f2902f' }, [
-    '.....yy.....',
-    '.....yy.....',
-    '....yyyy....',
-    'yyyyyyyyyyyy',
-    '.yyyyyyyyyy.',
-    '..yyyooyyy..',
-    '..yyyyyyyy..',
-    '.yyyy..yyyy.',
-    '.yyy....yyy.',
-    '.yy......yy.',
-    '............',
-    '............',
-  ]),
   B('ship', '驱逐舰', '舰队一员', 'bob', { k: '#5b5550', r: '#e0567a', w: '#ffffff', b: '#7cc6e8' }, [
     '............',
     '.....k......',
@@ -101,13 +73,41 @@ const builtin: Badge[] = [
     '............',
     '............',
   ]),
+  B('sakura', '樱花', '为粉红糖设计的专属徽章', 'twinkle', { l: '#f7aec4', p: '#e8789a', d: '#e0567a', y: '#ffcf3f' }, [
+    '....l..l....',
+    '...llllll...',
+    '.l..lppl..l.',
+    '.lll.pp.lll.',
+    '..lllyylll..',
+    '...pydyyp...',
+    '..llpyypll..',
+    '.lllp..plll.',
+    '.lll....lll.',
+    '..l......l..',
+    '............',
+    '............',
+  ]),
+  B('shiba', '柴犬', '为狗子设计的专属徽章', 'bob', { o: '#e8964a', i: '#f6b8c6', w: '#fff6ea', k: '#3a2f2b', c: '#f7a6b9' }, [
+    '............',
+    '.oo......oo.',
+    '.oio....oio.',
+    '.oiioooooio.',
+    '.oooooooooo.',
+    'oooooooooooo',
+    'oowkoooowkoo',
+    'owwwwwwwwwwo',
+    'owcwwkkwwcwo',
+    '.owwwwwwwwo.',
+    '..oowwwwoo..',
+    '............',
+  ]),
 ]
 
 /* ---------- 简单的全局状态：管理员画的徽章、谁戴了哪些徽章 ---------- */
 
 let state = {
   badges: builtin,
-  owned: { me: ['crown', 'star'], yuki: ['anchor', 'live'], shigure: ['ship'], yuudachi: ['moon', 'ship'], hibiki: ['ship'], ikazuchi: [] } as Record<string, string[]>,
+  owned: { me: ['crown'], yuki: ['anchor', 'sakura'], shigure: ['ship'], yuudachi: ['moon', 'shiba'], hibiki: ['ship'], ikazuchi: [] } as Record<string, string[]>,
 }
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
@@ -252,7 +252,7 @@ export function BadgesPage() {
               <div className="lcd grid size-14 place-items-center rounded-[12px]"><PixelBadge b={b} size={36} /></div>
               <div className="min-w-0 flex-1 leading-tight">
                 <div className="text-[13.5px] font-bold">{b.name}</div>
-                <div className="mt-0.5 truncate text-[11.5px] text-faint">{b.desc} · {fxLabel[b.fx]}</div>
+                <div className="mt-0.5 line-clamp-2 text-[11.5px] text-faint">{b.desc} · {fxLabel[b.fx]}</div>
                 <div className="mt-1.5 flex">{holders.map((p, i) => <span key={p.id} className={cx('rounded-full ring-2 ring-[#fbfaf8]', i > 0 && '-ml-1.5')}><Avatar p={p} size={18} /></span>)}</div>
               </div>
             </motion.div>
