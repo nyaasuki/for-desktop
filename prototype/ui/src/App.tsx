@@ -234,14 +234,19 @@ function Live() {
   )
 }
 
-function VoiceRow({ id, speaking, muted }: { id: string; speaking: boolean; muted: boolean }) {
+function VoiceRow({ id, speaking, muted, deaf }: { id: string; speaking: boolean; muted: boolean; deaf?: boolean }) {
   const p = person(id)
   return (
     <motion.div layout="position" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 32 }} exit={{ opacity: 0, height: 0 }} transition={soft}
       className="flex items-center gap-2.5 rounded-[10px] px-2.5 text-[13px]">
       <Avatar p={p} size={22} speaking={speaking} />
       <span className={cx('flex-1 truncate transition-colors', speaking ? 'text-ink' : 'text-sub')}>{p.name}</span>
-      {id === 'me' && muted && <MicOff size={13} className="text-rose" />}
+      {id === 'me' && (muted || deaf) && (
+        <span className="flex items-center gap-1.5 text-rose">
+          {muted && <span title="已静音"><MicOff size={13} /></span>}
+          {deaf && <span title="已关闭声音"><HeadphoneOff size={13} /></span>}
+        </span>
+      )}
       {id === 'yuki' && <Live />}
     </motion.div>
   )
@@ -268,7 +273,7 @@ function AvatarStack({ ids }: { ids: string[] }) {
  * - 没人的频道是普通一行，点一下直接加入
  */
 function VoiceChannel(props: {
-  name: string; mine: boolean; ppl: string[]; start: number; now: number; speaking: Set<string>; muted: boolean
+  name: string; mine: boolean; ppl: string[]; start: number; now: number; speaking: Set<string>; muted: boolean; deaf: boolean
   open: boolean; onToggle: () => void; onJoin: () => void
 }) {
   const { mine, ppl, open } = props
@@ -297,7 +302,7 @@ function VoiceChannel(props: {
         <div className="relative px-1">
           <div className="-mt-1.5 pb-1 pl-[38px]">{meta}</div>
           <AnimatePresence initial={false}>
-            {ppl.map((id) => <VoiceRow key={id} id={id} speaking={props.speaking.has(id)} muted={props.muted} />)}
+            {ppl.map((id) => <VoiceRow key={id} id={id} speaking={props.speaking.has(id)} muted={props.muted} deaf={props.deaf} />)}
           </AnimatePresence>
         </div>
       )}
@@ -364,7 +369,7 @@ function ChannelPanel(props: {
                       if (ch.kind === 'voice') {
                         const mine = props.voice === ch.id
                         return <VoiceChannel key={ch.id} name={ch.name} mine={mine} ppl={mine ? ['me', ...voiceRooms[ch.id].ppl] : voiceRooms[ch.id].ppl}
-                          start={starts[ch.id]} now={nowMs} speaking={props.speaking} muted={props.muted}
+                          start={starts[ch.id]} now={nowMs} speaking={props.speaking} muted={props.muted} deaf={props.deaf}
                           open={!!openVoice[ch.id]} onToggle={() => setOpenVoice((o) => ({ ...o, [ch.id]: !o[ch.id] }))} onJoin={() => join(ch.id)} />
                       }
                       const on = props.channel === ch.id
@@ -415,7 +420,7 @@ function ChannelPanel(props: {
                 <Key label={props.muted ? '取消静音' : '静音'} on={props.muted} led={props.muted} onClick={() => props.setMuted(!props.muted)} size={36}>
                   {props.muted ? <MicOff size={17} /> : <Mic size={17} />}
                 </Key>
-                <Key label={props.deaf ? '取消闭麦' : '闭麦'} on={props.deaf} led={props.deaf} onClick={() => props.setDeaf(!props.deaf)} size={36}>
+                <Key label={props.deaf ? '开启声音' : '关闭声音'} on={props.deaf} led={props.deaf} onClick={() => props.setDeaf(!props.deaf)} size={36}>
                   {props.deaf ? <HeadphoneOff size={17} /> : <Headphones size={17} />}
                 </Key>
                 <Key label="共享屏幕" size={36}><MonitorUp size={17} /></Key>
@@ -814,12 +819,12 @@ export default function App() {
   useEffect(() => {
     const t = setInterval(() => {
       const s = new Set<string>()
-      if (Math.random() > 0.4) s.add('yuki'); if (Math.random() > 0.6) s.add('shigure'); if (voice && !muted && Math.random() > 0.65) s.add('me')
+      if (Math.random() > 0.4) s.add('yuki'); if (Math.random() > 0.6) s.add('shigure'); if (voice && !muted && !deaf && Math.random() > 0.65) s.add('me')
       for (const id of ['inazuma', 'kongou', 'akatsuki', 'haruna', 'mutsuki', 'yayoi', 'satsuki']) if (Math.random() > 0.75) s.add(id)
       setSpeaking(s); setPing(28 + Math.round(Math.random() * 9))
     }, 1500)
     return () => clearInterval(t)
-  }, [voice, muted])
+  }, [voice, muted, deaf])
   useEffect(() => {
     const a = setTimeout(() => setTyping('时雨'), 2500)
     const b = setTimeout(() => { setTyping(null); setMsgs((m) => ({ ...m, general: [...m.general, { id: 'g-live', author: 'shigure', time: now(), text: '今晚九点老地方集合，记得开降噪 😆', reactions: [{ emoji: '👌', count: 1 }] }] })) }, 5200)
