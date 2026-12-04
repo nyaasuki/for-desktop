@@ -7,7 +7,7 @@ import { Dropdown, Seg } from './Settings'
 
 /*
   8bit 像素徽章：每个徽章是 12×12 的像素图（字符矩阵 + 调色板）+ 一种小特效。
-  特效：shine 一道白光扫过 / twinkle 角上星星闪 / blink 指定颜色的像素闪烁 / bob 上下跳一格 / none
+  特效：shine 一道白光扫过 / twinkle 角上白芯金边的十字星 / blink 指定颜色的像素闪烁 / bob 上下跳一格 / none
   真实客户端里：徽章定义存在服务器上（像素数据很小，一个徽章不到 200 字节），管理员可以画、可以发给成员。
 */
 
@@ -73,19 +73,22 @@ const builtin: Badge[] = [
     '............',
     '............',
   ]),
-  B('sakura', '樱花', '为粉红糖设计的专属徽章', 'twinkle', { l: '#f7aec4', p: '#e8789a', d: '#e0567a', y: '#ffcf3f' }, [
-    '....l..l....',
-    '...llllll...',
-    '.l..lppl..l.',
-    '.lll.pp.lll.',
-    '..lllyylll..',
-    '...pydyyp...',
-    '..llpyypll..',
-    '.lllp..plll.',
-    '.lll....lll.',
-    '..l......l..',
-    '............',
-    '............',
+  B('sakura', '樱花', '为粉红糖设计的专属徽章', 'twinkle', { o: '#f08cab', l: '#fff4f7', m: '#ffc9d8', d: '#e0567a' }, [
+    '...............',
+    '......o.o......',
+    '.....ololo.....',
+    '.....olllo.....',
+    '..oo.olllo.oo..',
+    '..ololllllolo..',
+    '.ollllmmmllllo.',
+    '.olllmdddmlllo.',
+    '..oolmmdmmloo..',
+    '....olmmmlo....',
+    '...olllolllo...',
+    '..olllo.olllo..',
+    '...ollo.ollo...',
+    '....oo...oo....',
+    '...............',
   ]),
   B('shiba', '柴犬', '为狗子设计的专属徽章', 'bob', { o: '#e8964a', i: '#f6b8c6', w: '#fff6ea', k: '#3a2f2b', c: '#f7a6b9' }, [
     '............',
@@ -122,9 +125,25 @@ function addBadge(b: Badge, to: string) {
 /* ---------- 渲染 ---------- */
 
 const GOLD = '#f5b40a'
+const GOLD_D = '#c98a00'
+
+/** 十字星：白芯金边，从一个点长成大十字再收回，然后停一会儿（11 帧，2.2 秒） */
+function Sparkle({ c, r }: { c: number; r: number }) {
+  const P = (x: number, y: number, fill: string) => <rect key={x + '-' + y + fill} x={x} y={y} width={1.02} height={1.02} fill={fill} />
+  const frame = (on: number[]) => <animate attributeName="opacity" values={on.join(';')} dur="2.2s" repeatCount="indefinite" calcMode="discrete" />
+  const plus = (d: number, fill: string) => [P(c - d, r, fill), P(c + d, r, fill), P(c, r - d, fill), P(c, r + d, fill)]
+  return (
+    <g>
+      <g opacity="0">{P(c, r, '#fff')}{plus(1, GOLD)}{frame([1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0])}</g>
+      <g opacity="0">{P(c, r, '#fff')}{plus(1, '#fff')}{plus(2, GOLD)}{[P(c - 1, r - 1, GOLD), P(c + 1, r - 1, GOLD), P(c - 1, r + 1, GOLD), P(c + 1, r + 1, GOLD)]}{frame([0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0])}</g>
+      <g opacity="0">{P(c, r, '#fff')}{plus(1, '#fff')}{plus(2, GOLD)}{plus(3, GOLD_D)}{frame([0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])}</g>
+    </g>
+  )
+}
 
 export function PixelBadge({ b, size = 16 }: { b: Badge; size?: number }) {
   const uid = useId().replace(/:/g, '')
+  const N = b.rows.length // 一般 12×12，樱花这种细节多的用 15×15
   const cells: { x: number; y: number; c: string }[] = []
   b.rows.forEach((row, y) => [...row].forEach((ch, x) => { if (b.pal[ch]) cells.push({ x, y, c: ch }) }))
   const rects = cells.map(({ x, y, c }) => (
@@ -133,7 +152,7 @@ export function PixelBadge({ b, size = 16 }: { b: Badge; size?: number }) {
     </rect>
   ))
   return (
-    <svg viewBox="0 0 12 12" width={size} height={size} shapeRendering="crispEdges" className={cx('inline-block shrink-0', b.fx === 'bob' && 'px-bob')} aria-label={b.name}>
+    <svg viewBox={`0 0 ${N} ${N}`} width={size} height={size} shapeRendering="crispEdges" className={cx('inline-block shrink-0', b.fx === 'bob' && 'px-bob')} aria-label={b.name}>
       <defs>
         <clipPath id={'c' + uid}>{cells.map(({ x, y }) => <rect key={x + '-' + y} x={x} y={y} width={1.02} height={1.02} />)}</clipPath>
       </defs>
@@ -147,19 +166,7 @@ export function PixelBadge({ b, size = 16 }: { b: Badge; size?: number }) {
           </polygon>
         </g>
       )}
-      {b.fx === 'twinkle' && (
-        <g>
-          {/* 右上角四角星：先亮中心，再展开成十字，再收回 */}
-          <rect x={10} y={1} width={1} height={1} fill={GOLD} opacity="0"><animate attributeName="opacity" values="0;1;1;1;0;0;0;0" dur="1.8s" repeatCount="indefinite" calcMode="discrete" /></rect>
-          <g fill={GOLD} opacity="0">
-            <rect x={10} y={0} width={1} height={1} /><rect x={9} y={1} width={1} height={1} /><rect x={11} y={1} width={1} height={1} /><rect x={10} y={2} width={1} height={1} />
-            <animate attributeName="opacity" values="0;0;1;0;0;0;0;0" dur="1.8s" repeatCount="indefinite" calcMode="discrete" />
-          </g>
-          <rect x={10} y={1} width={1} height={1} fill="#fff" opacity="0"><animate attributeName="opacity" values="0;0;1;0;0;0;0;0" dur="1.8s" repeatCount="indefinite" calcMode="discrete" /></rect>
-          {/* 左下角小星，错开半拍 */}
-          <rect x={0} y={10} width={1} height={1} fill={GOLD} opacity="0"><animate attributeName="opacity" values="0;0;0;0;0;1;1;0" dur="1.8s" repeatCount="indefinite" calcMode="discrete" /></rect>
-        </g>
-      )}
+      {b.fx === 'twinkle' && <Sparkle c={N - 3} r={2} />}
     </svg>
   )
 }
