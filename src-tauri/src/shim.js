@@ -8,6 +8,7 @@
 // `__STOAT_INIT__` is prepended by `lib.rs` and holds:
 //   origin, config, configStamp, versions { desktop, tauri, webview },
 //   sysAudio { supported, mode }
+/* global __STOAT_INIT__, window, document, navigator, location, localStorage, console, getComputedStyle, AudioContext, AudioWorkletNode, URL, Blob */
 (function () {
   "use strict";
 
@@ -240,7 +241,10 @@ registerProcessor("stoat-pcm-player", StoatPcmPlayer);
       push = (samples) => node.port.postMessage(samples, [samples.buffer]);
     } catch (err) {
       // e.g. a Content-Security-Policy that blocks blob: worklets
-      console.warn("[stoat-desktop] AudioWorklet unavailable, using ScriptProcessor", err);
+      console.warn(
+        "[stoat-desktop] AudioWorklet unavailable, using ScriptProcessor",
+        err,
+      );
       const queue = [];
       let offset = 0;
       const node = ctx.createScriptProcessor(2048, 0, 2);
@@ -249,17 +253,27 @@ registerProcessor("stoat-pcm-player", StoatPcmPlayer);
         const r = e.outputBuffer.getChannelData(1);
         for (let i = 0; i < l.length; i++) {
           const chunk = queue[0];
-          if (!chunk) { l[i] = 0; r[i] = 0; continue; }
+          if (!chunk) {
+            l[i] = 0;
+            r[i] = 0;
+            continue;
+          }
           l[i] = chunk[offset];
           r[i] = chunk[offset + 1];
           offset += 2;
-          if (offset >= chunk.length) { queue.shift(); offset = 0; }
+          if (offset >= chunk.length) {
+            queue.shift();
+            offset = 0;
+          }
         }
       };
       node.connect(dest);
       push = (samples) => {
         queue.push(samples);
-        while (queue.length > 12) { queue.shift(); offset = 0; }
+        while (queue.length > 12) {
+          queue.shift();
+          offset = 0;
+        }
       };
     }
 
@@ -268,7 +282,8 @@ registerProcessor("stoat-pcm-player", StoatPcmPlayer);
     const early = new Map();
     const deliver = (data) => {
       if (data instanceof ArrayBuffer) push(new Float32Array(data));
-      else if (Array.isArray(data)) push(new Float32Array(new Uint8Array(data).buffer));
+      else if (Array.isArray(data))
+        push(new Float32Array(new Uint8Array(data).buffer));
     };
     const channelId = window.__TAURI_INTERNALS__.transformCallback((msg) => {
       if (msg.end) return;
@@ -300,7 +315,8 @@ registerProcessor("stoat-pcm-player", StoatPcmPlayer);
 
   const mediaDevices = navigator.mediaDevices;
   if (mediaDevices && mediaDevices.getDisplayMedia) {
-    const originalGetDisplayMedia = mediaDevices.getDisplayMedia.bind(mediaDevices);
+    const originalGetDisplayMedia =
+      mediaDevices.getDisplayMedia.bind(mediaDevices);
 
     mediaDevices.getDisplayMedia = async function (options) {
       const stream = await originalGetDisplayMedia(options);
