@@ -9,14 +9,18 @@ import {
   Minus, MonitorUp, Paperclip, PhoneOff, Pin, Plus, Reply, Search, ArrowUp, Settings, Smile, SmilePlus,
   Square, Trash2, Users, Volume2, X, Pencil, PanelLeftOpen, PanelLeftClose,
 } from 'lucide-react'
-import { categories, initialMessages, people, serverIcons, servers, type Msg, type Person, type Server } from './data'
+import { categories, initialMessages, people, person, serverIcons, servers, voiceRooms, type Msg, type Person, type Server } from './data'
 
 const spring = { type: 'spring', stiffness: 500, damping: 34, mass: 0.8 } as const
 const soft = { type: 'spring', stiffness: 280, damping: 30 } as const
 const cx = (...a: (string | false | undefined | null)[]) => a.filter(Boolean).join(' ')
 const now = () => new Date().toTimeString().slice(0, 5)
 
-const tint: Record<string, string> = { me: '#f4b3c3', yuki: '#f3d29a', shigure: '#d6c6f2', yuudachi: '#acdcd5', hibiki: '#d8d5d0', ikazuchi: '#d8d5d0' }
+const tint: Record<string, string> = {
+  me: '#f4b3c3', yuki: '#f3d29a', shigure: '#d6c6f2', yuudachi: '#acdcd5', hibiki: '#d8d5d0', ikazuchi: '#d8d5d0',
+  inazuma: '#f7e0a8', akatsuki: '#d9c9e8', kongou: '#f0c4cf', haruna: '#c7e3c9', mutsuki: '#f3d9b5', kisaragi: '#e6cbe0',
+  yayoi: '#cde0e8', uzuki: '#f1d1c5', satsuki: '#d6e2b8', nagatsuki: '#c9d8f2', fumizuki: '#f2c9b8', minazuki: '#d2e6df',
+}
 const nameInk: Record<string, string> = { me: '#b8325a', yuki: '#a4681a', shigure: '#7350b8', yuudachi: '#1f7f72' }
 
 /* ---------- primitives ---------- */
@@ -59,15 +63,15 @@ function Key({ label, onClick, on, led, tone, size = 34, side, children, classNa
   )
 }
 
-function Avatar({ p, size = 36, speaking }: { p: Person; size?: number; speaking?: boolean }) {
+function Avatar({ p, size = 36, speaking, quiet }: { p: Person; size?: number; speaking?: boolean; quiet?: boolean }) {
   const dot = { online: '#3aa57a', idle: '#d99a2b', dnd: '#e0567a', offline: '#b5b0aa' }[p.status]
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <AnimatePresence>
         {speaking && (
           <motion.div key="ripple" className="pointer-events-none absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
-            <span className="ripple" />
-            <span className="ripple" style={{ animationDelay: '0.6s' }} />
+            {!quiet && <span className="ripple" />}
+            {!quiet && <span className="ripple" style={{ animationDelay: '0.6s' }} />}
             <span className="absolute -inset-[2px] rounded-full ring-[1.5px] ring-rose" />
           </motion.div>
         )}
@@ -214,6 +218,109 @@ function ServerRail({ active, setActive }: { active: string; setActive: (id: str
   )
 }
 
+/* ---------- voice channels ---------- */
+
+const clock = (ms: number) => {
+  const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), sec = t % 60
+  const p = (n: number) => String(n).padStart(2, '0')
+  return h ? `${h}:${p(m)}:${p(sec)}` : `${p(m)}:${p(sec)}`
+}
+
+function Live() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-[5px] px-1 pt-[3px] pb-[2px] font-mono text-[9.5px] leading-none font-bold text-rose-deep ring-1 ring-[#f0b7c6]">
+      <span className="size-[5px] animate-pulse rounded-full bg-rose" />LIVE
+    </span>
+  )
+}
+
+function VoiceRow({ id, speaking, muted, flat }: { id: string; speaking: boolean; muted: boolean; flat?: boolean }) {
+  const p = person(id)
+  return (
+    <motion.div layout="position" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 32 }} exit={{ opacity: 0, height: 0 }} transition={soft}
+      className={cx('flex items-center gap-2.5 rounded-[10px] px-2.5 text-[13px] transition-colors duration-300', speaking && (flat ? 'bg-rose-soft/70' : 'bg-rose-soft'))}>
+      <Avatar p={p} size={22} speaking={speaking} />
+      <span className={cx('flex-1 truncate transition-colors', speaking ? 'text-ink' : 'text-sub')}>{p.name}</span>
+      {id === 'me' && muted && <MicOff size={13} className="text-rose" />}
+      {id === 'yuki' && <Live />}
+    </motion.div>
+  )
+}
+
+function AvatarStack({ ids, speaking }: { ids: string[]; speaking: Set<string> }) {
+  return (
+    <span className="flex items-center">
+      {ids.slice(0, 3).map((id, i) => (
+        <span key={id} className={cx('relative rounded-full ring-2 ring-shell', i > 0 && '-ml-1.5', speaking.has(id) && 'z-10')}>
+          <Avatar p={person(id)} size={20} speaking={speaking.has(id)} quiet />
+        </span>
+      ))}
+      {ids.length > 3 && <span className="relative -ml-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[#e4e1dc] px-1.5 font-mono text-[10px] font-semibold text-sub ring-2 ring-shell">+{ids.length - 3}</span>}
+    </span>
+  )
+}
+
+/**
+ * 语音频道：
+ * - 自己在的频道是一张浮起的卡片（切换频道时卡片会滑过去）
+ * - 别人的频道收成一行 + 头像堆叠；点开是平的浅框，最多列 5 人，可以加入
+ * - 没人的频道是普通一行，点一下直接加入
+ */
+function VoiceChannel(props: {
+  name: string; mine: boolean; ppl: string[]; start: number; now: number; speaking: Set<string>; muted: boolean
+  open: boolean; onToggle: () => void; onJoin: () => void
+}) {
+  const { mine, ppl, open } = props
+  const [all, setAll] = useState(false)
+  useEffect(() => { if (!open) setAll(false) }, [open])
+  const busy = ppl.length > 0
+  const shown = all ? ppl : ppl.slice(0, 5)
+  const meta = <span className="font-mono text-[11px] text-faint tabular-nums">{ppl.length} 人 · {clock(props.now - props.start)}</span>
+  return (
+    <div className={cx('relative mt-1', mine && 'pb-1.5')}>
+      {mine && <motion.div layoutId="voice-card" transition={spring} className="raised absolute inset-0 rounded-[14px]" />}
+      <motion.button whileTap={mine ? undefined : { scale: 0.98 }} onClick={mine ? undefined : busy ? props.onToggle : props.onJoin}
+        className={cx('relative flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
+          mine ? 'font-semibold text-ink' : busy ? 'text-ink hover:bg-white/50' : 'text-sub hover:text-ink')}>
+        <span className={mine ? 'text-rose' : 'text-faint'}><Volume2 size={16} /></span>
+        <span className="flex-1 text-left">{props.name}</span>
+        <AnimatePresence initial={false}>
+          {!mine && busy && !open && (
+            <motion.span key="stack" initial={{ opacity: 0, x: 6 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 6 }} transition={soft}>
+              <AvatarStack ids={ppl} speaking={props.speaking} />
+            </motion.span>
+          )}
+        </AnimatePresence>
+      </motion.button>
+      {mine && (
+        <div className="relative px-1">
+          <div className="-mt-1.5 pb-1 pl-[38px]">{meta}</div>
+          <AnimatePresence initial={false}>
+            {ppl.map((id) => <VoiceRow key={id} id={id} speaking={props.speaking.has(id)} muted={props.muted} />)}
+          </AnimatePresence>
+        </div>
+      )}
+      <AnimatePresence initial={false}>
+        {!mine && busy && open && (
+          <motion.div key="flat" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden">
+            <div className="mt-0.5 mb-1.5 ml-[22px] rounded-xl bg-white/30 p-1 ring-1 ring-[#e1ddd8] ring-inset">
+              <div className="px-2.5 pt-1 pb-0.5">{meta}</div>
+              <AnimatePresence initial={false}>
+                {shown.map((id) => <VoiceRow key={id} id={id} speaking={props.speaking.has(id)} muted={props.muted} flat />)}
+              </AnimatePresence>
+              {!all && ppl.length > 5 && (
+                <button onClick={() => setAll(true)} className="flex h-7 w-full items-center rounded-lg px-2.5 font-mono text-[11.5px] text-rose-deep hover:bg-rose/[0.08]">+ 还有 {ppl.length - 5} 人</button>
+              )}
+              <motion.button whileTap={{ scale: 0.97 }} onClick={props.onJoin}
+                className="mt-1 flex h-7 w-full items-center justify-center rounded-[9px] bg-rose-soft text-[12px] font-semibold text-rose-deep hover:bg-[#f8d5de]">加入</motion.button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
 /* ---------- channels ---------- */
 
 function ChannelPanel(props: {
@@ -222,6 +329,16 @@ function ChannelPanel(props: {
   muted: boolean; setMuted: (v: boolean) => void; deaf: boolean; setDeaf: (v: boolean) => void; speaking: Set<string>
 }) {
   const [closed, setClosed] = useState<Record<string, boolean>>({})
+  const [openVoice, setOpenVoice] = useState<Record<string, boolean>>({})
+  const [starts, setStarts] = useState(() => Object.fromEntries(Object.entries(voiceRooms).map(([id, r]) => [id, Date.now() - r.ago * 1000])))
+  const [nowMs, setNowMs] = useState(Date.now())
+  useEffect(() => { const t = setInterval(() => setNowMs(Date.now()), 1000); return () => clearInterval(t) }, [])
+  const join = (id: string) => {
+    if (!voiceRooms[id].ppl.length) setStarts((s) => ({ ...s, [id]: Date.now() }))
+    setOpenVoice((o) => ({ ...o, [id]: false })); props.joinVoice(id)
+  }
+  const voiceName = categories.flatMap((c) => c.channels).find((c) => c.id === props.voice)?.name
+  const voiceCount = props.voice ? voiceRooms[props.voice].ppl.length + 1 : 0
   return (
     <aside className="flex w-[252px] shrink-0 flex-col gap-3 px-3 pt-2 pb-3">
       <button className="raised relative h-[76px] shrink-0 overflow-hidden rounded-[20px] px-4 text-left">
@@ -243,15 +360,21 @@ function ChannelPanel(props: {
                 {!closed[cat.id] && (
                   <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden px-0.5 pb-1">
                     {cat.channels.map((ch) => {
-                      const on = props.channel === ch.id || props.voice === ch.id
+                      if (ch.kind === 'voice') {
+                        const mine = props.voice === ch.id
+                        return <VoiceChannel key={ch.id} name={ch.name} mine={mine} ppl={mine ? ['me', ...voiceRooms[ch.id].ppl] : voiceRooms[ch.id].ppl}
+                          start={starts[ch.id]} now={nowMs} speaking={props.speaking} muted={props.muted}
+                          open={!!openVoice[ch.id]} onToggle={() => setOpenVoice((o) => ({ ...o, [ch.id]: !o[ch.id] }))} onJoin={() => join(ch.id)} />
+                      }
+                      const on = props.channel === ch.id
                       const n = props.unread[ch.id] ?? 0
                       return (
                         <div key={ch.id}>
-                          <motion.button whileTap={{ scale: 0.98 }} onClick={() => (ch.kind === 'voice' ? props.joinVoice(ch.id) : props.setChannel(ch.id))}
+                          <motion.button whileTap={{ scale: 0.98 }} onClick={() => props.setChannel(ch.id)}
                             className={cx('relative mt-1 flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
                               on ? 'font-semibold text-ink' : n ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
                             {props.channel === ch.id && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
-                            <span className={cx('relative', on ? 'text-rose' : 'text-faint')}>{ch.kind === 'voice' ? <Volume2 size={16} /> : <Hash size={16} />}</span>
+                            <span className={cx('relative', on ? 'text-rose' : 'text-faint')}><Hash size={16} /></span>
                             <span className="relative flex-1 text-left">{ch.name}</span>
                             <AnimatePresence>
                               {n > 0 && (
@@ -260,21 +383,6 @@ function ChannelPanel(props: {
                               )}
                             </AnimatePresence>
                           </motion.button>
-                          {ch.id === 'v-game' && (
-                            <div className="ml-8 flex flex-col">
-                              <AnimatePresence initial={false}>
-                                {['me', 'yuki', 'shigure'].filter((id) => id !== 'me' || props.voice === 'v-game').map((id) => (
-                                  <motion.div key={id} layout initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 34 }} exit={{ opacity: 0, height: 0 }} transition={soft}
-                                    className="flex items-center gap-2 px-1 text-[13px] text-sub">
-                                    <Avatar p={people[id]} size={20} speaking={props.speaking.has(id)} />
-                                    <span className="flex-1">{people[id].name}</span>
-                                    {id === 'me' && props.muted && <MicOff size={12} className="text-rose" />}
-                                    {id === 'yuki' && <span className="rounded bg-rose px-1 font-mono text-[9.5px] font-bold text-white">LIVE</span>}
-                                  </motion.div>
-                                ))}
-                              </AnimatePresence>
-                            </div>
-                          )}
                         </div>
                       )
                     })}
@@ -298,8 +406,8 @@ function ChannelPanel(props: {
                 </div>
                 <DotWave live={!props.muted && props.speaking.size > 0} />
                 <div className="mt-2 flex items-baseline justify-between">
-                  <span className="text-[13px] font-semibold">开黑语音</span>
-                  <span className="font-mono text-[18px] leading-none font-bold text-rose">3<span className="text-[11px]">人</span></span>
+                  <span className="text-[13px] font-semibold">{voiceName}</span>
+                  <span className="font-mono text-[18px] leading-none font-bold text-rose"><Roll value={voiceCount} /><span className="text-[11px]">人</span></span>
                 </div>
               </div>
               <div className="mt-2.5 flex justify-between gap-1.5">
@@ -706,6 +814,7 @@ export default function App() {
     const t = setInterval(() => {
       const s = new Set<string>()
       if (Math.random() > 0.4) s.add('yuki'); if (Math.random() > 0.6) s.add('shigure'); if (voice && !muted && Math.random() > 0.65) s.add('me')
+      for (const id of ['inazuma', 'kongou', 'akatsuki', 'haruna', 'mutsuki', 'yayoi', 'satsuki']) if (Math.random() > 0.75) s.add(id)
       setSpeaking(s); setPing(28 + Math.round(Math.random() * 9))
     }, 1500)
     return () => clearInterval(t)

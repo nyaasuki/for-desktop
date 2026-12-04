@@ -9,6 +9,23 @@ export const people: Record<string, Person> = {
   ikazuchi: { id: 'ikazuchi', name: '雷', initial: '雷', color: '#71717a', status: 'offline' },
 }
 
+/** 只出现在语音频道里的其他人（不进成员列表） */
+const g = (id: string, name: string): Person => ({ id, name, initial: name[0], color: '', status: 'online' })
+export const guests: Record<string, Person> = Object.fromEntries([
+  g('inazuma', '电'), g('akatsuki', '晓'), g('kongou', '金刚'), g('haruna', '榛名'),
+  g('mutsuki', '睦月'), g('kisaragi', '如月'), g('yayoi', '弥生'), g('uzuki', '卯月'),
+  g('satsuki', '皋月'), g('nagatsuki', '长月'), g('fumizuki', '文月'), g('minazuki', '水无月'),
+].map((p) => [p.id, p]))
+export const person = (id: string): Person => people[id] ?? guests[id]
+
+/** 语音频道里已经在的人（不含自己），ago = 已经聊了多少秒 */
+export const voiceRooms: Record<string, { ppl: string[]; ago: number }> = {
+  'v-game': { ppl: ['yuki', 'shigure'], ago: 42 * 60 + 13 },
+  'v-radio': { ppl: ['inazuma', 'akatsuki', 'kongou', 'haruna'], ago: 68 * 60 + 40 },
+  'v-study': { ppl: ['mutsuki', 'kisaragi', 'yayoi', 'uzuki', 'satsuki', 'nagatsuki', 'fumizuki', 'minazuki'], ago: 151 * 60 + 5 },
+  'v-afk': { ppl: [], ago: 0 },
+}
+
 export type Server = { id: string; name: string; initial: string; color?: string; unread?: boolean; mentions?: number }
 export const servers: Server[] = [
   { id: 'nest', name: '岛风的小窝', initial: '窝', color: '#8b7bff' },
@@ -30,6 +47,8 @@ export const categories: { id: string; name: string; channels: Channel[] }[] = [
   ] },
   { id: 'voice', name: '语音', channels: [
     { id: 'v-game', name: '开黑语音', kind: 'voice' },
+    { id: 'v-radio', name: '摸鱼电台', kind: 'voice' },
+    { id: 'v-study', name: '自习室', kind: 'voice' },
     { id: 'v-afk', name: '挂机', kind: 'voice' },
   ] },
 ]
