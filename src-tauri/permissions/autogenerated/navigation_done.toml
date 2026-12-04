@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-navigation-done"
+description = "Enables the navigation_done command without any pre-configured scope."
+commands.allow = ["navigation_done"]
+
+[[permission]]
+identifier = "deny-navigation-done"
+description = "Denies the navigation_done command without any pre-configured scope."
+commands.deny = ["navigation_done"]
