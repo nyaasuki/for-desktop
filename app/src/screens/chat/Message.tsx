@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
-import { Download, FileText, Reply } from 'lucide-react'
+import { FileText, Reply } from 'lucide-react'
+import { ImageViewer, useDownloadUi } from './Download'
 import type { Client, Message as SMessage } from '../../stoat'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
@@ -225,20 +226,30 @@ function fit(w = 400, h = 300, maxW = 420, maxH = 320) {
 function Attachment({ a }: { a: Att }) {
   const [hidden, setHidden] = useState(a.spoiler)
   const [loaded, setLoaded] = useState(false)
+  const [viewing, setViewing] = useState(false)
+  const dl = useDownloadUi(a)
   if (a.kind === 'image') {
     const box = fit(a.w, a.h)
     return (
-      <button onClick={() => (hidden ? setHidden(false) : openExternal(a.url))} title={a.name}
-        className="raised relative overflow-hidden rounded-[16px]" style={box}>
-        {!loaded && <div className="dots-ink absolute inset-0 animate-pulse" />}
-        <img src={a.preview} alt={a.name} draggable={false} onLoad={() => setLoaded(true)}
-          className={cx('absolute inset-0 size-full object-cover transition-[opacity,filter] duration-300', loaded ? 'opacity-100' : 'opacity-0', hidden && 'blur-2xl')} />
-        {hidden && <span className="absolute inset-0 grid place-items-center"><span className="rounded-lg bg-black/55 px-2.5 py-1 text-[12px] font-bold text-white">剧透 · 点击查看</span></span>}
-      </button>
+      <>
+        <button onClick={() => (hidden ? setHidden(false) : setViewing(true))} title={a.name}
+          className="raised relative overflow-hidden rounded-[16px]" style={box}>
+          {!loaded && <div className="dots-ink absolute inset-0 animate-pulse" />}
+          <img src={a.preview} alt={a.name} draggable={false} onLoad={() => setLoaded(true)}
+            className={cx('absolute inset-0 size-full object-cover transition-[opacity,filter] duration-300', loaded ? 'opacity-100' : 'opacity-0', hidden && 'blur-2xl')} />
+          {hidden && <span className="absolute inset-0 grid place-items-center"><span className="rounded-lg bg-black/55 px-2.5 py-1 text-[12px] font-bold text-white">剧透 · 点击查看</span></span>}
+        </button>
+        <ImageViewer f={a} open={viewing} setOpen={setViewing} w={a.w} h={a.h} />
+      </>
     )
   }
   if (a.kind === 'video') {
-    return <video src={a.url} controls preload="metadata" className="raised rounded-[16px]" style={fit(a.w, a.h)} />
+    return (
+      <div className="group/vid relative w-fit">
+        <video src={a.url} controls preload="metadata" className="raised rounded-[16px]" style={fit(a.w, a.h)} />
+        <div className={cx('raised absolute top-2 right-2 rounded-[12px] p-0.5 transition-opacity group-hover/vid:opacity-100', dl.busy ? 'opacity-100' : 'opacity-0')}>{dl.buttons}</div>
+      </div>
+    )
   }
   if (a.kind === 'audio') {
     return (
@@ -252,14 +263,15 @@ function Attachment({ a }: { a: Att }) {
 }
 
 function FileLine({ a }: { a: Att }) {
+  const ui = useDownloadUi(a)
   return (
     <div className="flex items-center gap-3">
       <span className="grid size-10 shrink-0 place-items-center rounded-[11px] bg-rose-soft text-rose"><FileText size={19} /></span>
       <div className="min-w-0 flex-1 leading-tight">
-        <div className="truncate text-[13.5px] font-semibold">{a.name}</div>
-        <div className="font-mono text-[11px] text-faint">{a.size}</div>
+        <div className="truncate text-[13.5px] font-semibold" title={a.name}>{a.name}</div>
+        <div className="truncate font-mono text-[11px] text-faint">{ui.sub}</div>
       </div>
-      <button aria-label="下载" onClick={() => openExternal(a.url)} className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] hover:text-ink"><Download size={16} /></button>
+      {ui.buttons}
     </div>
   )
 }

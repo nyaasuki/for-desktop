@@ -18,6 +18,8 @@ Tauri 2 + React 写的原生界面客户端，用来替代「外壳加载网页�
 
 - 设置（Ctrl + ,）：头像、昵称、在线状态、状态文字、个人简介；登录设备（可踢下线）；通知；界面缩放（Ctrl + 加减号）和紧凑模式；关于
 - 系统通知：私信、@ 我；正在看的频道和静音频道不弹
+- 附件下载在客户端里完成：直接存进「下载」文件夹，有进度，下完可以打开或在文件夹中显示；图片点开是内置大图
+- 从网页复制带代码块的内容，粘贴时自动保留成 ``` 代码块
 - 登录信息存在 Windows 凭据管理器（「Windows 凭据」里的 com.nyaasuki.stoat），不在 localStorage
 
 语音和服务器管理在后面的阶段接上。
@@ -48,6 +50,8 @@ app/
 │  │  ├─ messages.ts  一个频道的消息列表（分页、实时、重连补拉）
 │  │  ├─ markdown.tsx 消息渲染（不用 innerHTML）
 │  │  ├─ notify.ts    系统通知
+│  │  ├─ downloads.ts 附件下载（Rust 端下载，进度和状态）
+│  │  ├─ paste.ts     粘贴时把网页里的代码块转回 Markdown
 │  │  ├─ settings.ts  本机设置（缩放、紧凑、通知开关）
 │  │  ├─ solid.ts     useSnapshot：把 stoat.js 的 Solid 响应式数据接到 React
 │  │  └─ native.ts    和 Tauri 打交道的地方（窗口控制、外部链接），浏览器里是空操作
@@ -55,7 +59,7 @@ app/
 │  │  └─ chat/        聊天区：消息、输入框、表情面板、右键菜单、成员栏
 │  ├─ components/     TitleBar
 │  └─ ui.tsx          原型里沉淀下来的小组件：头像、提示、按键、点阵动画
-└─ src-tauri/         Rust 外壳（窗口、单实例、外链、系统通知、钥匙串）
+└─ src-tauri/         Rust 外壳（窗口、单实例、外链、系统通知、钥匙串、下载）
 ```
 
 ## stoat.js 和 React

@@ -52,7 +52,7 @@ export function Tip({ label, side = 'top', children }: { label: string; side?: '
     <Tooltip.Root>
       <Tooltip.Trigger render={<span className="inline-flex" />}>{children}</Tooltip.Trigger>
       <Tooltip.Portal>
-        <Tooltip.Positioner side={side} sideOffset={10}>
+        <Tooltip.Positioner side={side} sideOffset={10} className="z-[80]">
           <Tooltip.Popup className="raised origin-[var(--transform-origin)] rounded-xl px-3 py-1.5 text-[13px] font-semibold text-sub transition-[scale,opacity] duration-200 ease-[cubic-bezier(.2,.9,.3,1.3)] data-starting-style:scale-75 data-starting-style:opacity-0 data-ending-style:scale-90 data-ending-style:opacity-0">
             {label}
           </Tooltip.Popup>

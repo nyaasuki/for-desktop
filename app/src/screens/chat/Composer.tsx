@@ -5,6 +5,7 @@ import { ArrowUp, AtSign, FileText, Hash, Paperclip, Reply, Shield, Smile, X } f
 import { errorText, useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { humanSize, uploadFile } from '../../lib/upload'
+import { codeAwarePaste } from '../../lib/paste'
 import { loadEmoji, searchEmoji, type EmojiItem } from '../../lib/emoji'
 import { plain } from '../../lib/markdown'
 import { Avatar, Key, cx, soft, spring } from '../../ui'
@@ -242,7 +243,13 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
             <textarea ref={ref} rows={1} value={text} placeholder={`给 ${title} 发消息`}
               onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(null); if (e.target.value) c.channels.get(channelId)?.startTyping() }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-              onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); addFiles(fs) } }}
+              onPaste={(e) => {
+                const fs = [...e.clipboardData.files]
+                if (fs.length) { e.preventDefault(); addFiles(fs); return }
+                // 复制来的内容带代码块时，保留成 ``` 代码块
+                const md = codeAwarePaste(e.clipboardData.getData('text/html'))
+                if (md) { e.preventDefault(); const el = e.currentTarget; insertAt(el.selectionStart, el.selectionEnd, md) }
+              }}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing) return
                 if (suggestions.length) {

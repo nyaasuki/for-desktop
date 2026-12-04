@@ -18,6 +18,10 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
+# 下载附件：Windows 上走系统自带的 TLS（schannel），不用额外装构建工具
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "system-proxy"] }
+tokio = { version = "1", features = ["fs", "io-util"] }
+serde = { version = "1", features = ["derive"] }
 
 [profile.release]
 codegen-units = 1

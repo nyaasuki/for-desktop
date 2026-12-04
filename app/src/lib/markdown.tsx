@@ -55,7 +55,10 @@ function blocks(text: string): ReactNode[] {
     const fence = /^```([^\n`]*)\n?([\s\S]*?)```$/.exec(part)
     if (fence) { out.push(<CodeBlock key={'c' + pi} lang={fence[1].trim()} code={fence[2].replace(/\n$/, '')} />); return }
     if (!part) return
-    const lines = part.replace(/^\n|\n$/g, '').split('\n')
+    // 代码块前后的空行不算内容，不然代码块上下会多出一大块空白
+    const trimmed = part.replace(/^\n+|\n+$/g, '')
+    if (!trimmed) return
+    const lines = trimmed.split('\n')
     let i = 0
     while (i < lines.length) {
       const line = lines[i]

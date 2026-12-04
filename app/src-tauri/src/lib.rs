@@ -1,5 +1,7 @@
 use tauri::Manager;
 
+mod download;
+
 /// 登录会话存在系统钥匙串里（Windows 是「凭据管理器」），不放 localStorage。
 /// account 用实例地址区分，同一台电脑可以登录不同服务器。
 mod secret {
@@ -32,7 +34,7 @@ mod secret {
     }
 }
 
-/// 界面全在 React 里，这里只放必须由系统做的事：窗口、单实例、外链、通知、钥匙串。
+/// 界面全在 React 里，这里只放必须由系统做的事：窗口、单实例、外链、通知、钥匙串、下载附件。
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -46,10 +48,15 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
+        .manage(download::Downloads::default())
         .invoke_handler(tauri::generate_handler![
             secret::secret_get,
             secret::secret_set,
-            secret::secret_delete
+            secret::secret_delete,
+            download::download_start,
+            download::download_cancel,
+            download::download_open,
+            download::download_reveal
         ])
         .run(tauri::generate_context!())
         .expect("启动 Stoat 失败");
