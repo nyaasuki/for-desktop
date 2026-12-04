@@ -399,8 +399,7 @@ function ImageCard({ label, seed }: { label: string; seed: string }) {
       <AnimatePresence>
         {!done && (
           <motion.div key="loading" className="absolute inset-0" exit={{ opacity: 0 }} transition={{ duration: 0.35 }}>
-            <div className="dots-rose dot-scroll absolute inset-0 opacity-45" />
-            <div className="sweep absolute inset-0" />
+            <div className="dot-shine absolute inset-0" />
           </motion.div>
         )}
       </AnimatePresence>
