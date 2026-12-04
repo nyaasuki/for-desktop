@@ -69,7 +69,7 @@ export function EmojiPicker({ serverId, onPick, autoFocus = true }: { serverId?:
     <div className="flex w-[370px] flex-col">
       <label className="well mb-2 flex h-9 items-center gap-2 rounded-[11px] px-3 text-[13px]">
         <Search size={14} className="text-faint" />
-        <input autoFocus={autoFocus} value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索表情，比如「笑」「猫」" className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint" />
+        <input autoFocus={autoFocus} value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索表情，比如「笑」「猫」或 smile" className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint" />
       </label>
       <LayoutGroup id="emoji-tabs">
         <div className="mb-1 flex gap-0.5 overflow-x-auto px-0.5">
