@@ -3,6 +3,9 @@ import { VoiceStage } from './VoiceStage'
 import { ProfilePopover } from './Profile'
 import { SettingsDialog } from './Settings'
 import { Login } from './Login'
+import { ActiveNow, FriendsPage, HomePanel } from './Home'
+import { ProfileCard } from './Profile'
+import { ServerHeader, ServerMenu, ServerSettings, type ServerPage } from './ServerSettings'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react'
 import { ContextMenu } from '@base-ui/react/context-menu'
@@ -13,7 +16,7 @@ import {
   Minus, MonitorUp, Paperclip, PhoneOff, Pin, Plus, Reply, Search, ArrowUp, Settings, Smile, SmilePlus,
   Square, Trash2, Users, Volume2, X, Pencil, PanelLeftOpen, PanelLeftClose,
 } from 'lucide-react'
-import { categories, initialMessages, people, person, serverIcons, servers, voiceRooms, type Msg, type Server } from './data'
+import { categories, dms, initialMessages, people, person, serverIcons, servers, voiceRooms, type Msg, type Person, type Server } from './data'
 import { Avatar, DotWave, GameIcon, Key, Label, Live, Roll, Tip, clock, cx, nameInk, now, played, scene, soft, spring } from './ui'
 
 /* ---------- title bar ---------- */
@@ -46,9 +49,9 @@ function TitleBar({ onSearch, ping }: { onSearch: () => void; ping: number }) {
 
 /* ---------- server rail ---------- */
 
-function ServerRail({ active, setActive }: { active: string; setActive: (id: string) => void }) {
+function ServerRail({ active, setActive, homeBadge }: { active: string; setActive: (id: string) => void; homeBadge: number }) {
   const [wide, setWide] = useState(false)
-  const list: Server[] = [{ id: 'home', name: '私信', initial: '' }, ...servers]
+  const list: Server[] = [{ id: 'home', name: '私信', initial: '', mentions: homeBadge }, ...servers]
   return (
     <motion.nav aria-label="服务器" animate={{ width: wide ? 208 : 76 }} transition={soft} className="relative flex shrink-0 flex-col gap-2 overflow-hidden pt-2 pb-3">
       <LayoutGroup id="rail">
@@ -210,7 +213,7 @@ function ChannelPanel(props: {
   voice: string | null; joinVoice: (id: string) => void; leaveVoice: () => void
   muted: boolean; setMuted: (v: boolean) => void; deaf: boolean; setDeaf: (v: boolean) => void; speaking: Set<string>
   starts: Record<string, number>; markStart: (id: string) => void; openStage: () => void; stage: boolean
-  sharing: boolean; setSharing: (v: boolean) => void; openSettings: () => void
+  sharing: boolean; setSharing: (v: boolean) => void; openSettings: () => void; openServer: (p: ServerPage) => void
 }) {
   const [closed, setClosed] = useState<Record<string, boolean>>({})
   const [openVoice, setOpenVoice] = useState<Record<string, boolean>>({})
@@ -224,13 +227,7 @@ function ChannelPanel(props: {
   const voiceCount = props.voice ? voiceRooms[props.voice].ppl.length + 1 : 0
   return (
     <aside className="flex w-[252px] shrink-0 flex-col gap-3 px-3 pt-2 pb-3">
-      <button className="raised relative h-[76px] shrink-0 overflow-hidden rounded-[20px] px-4 text-left">
-        <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[60%] opacity-70" />
-        <div className="relative flex h-full flex-col justify-center">
-          <div className="flex items-center gap-1 text-[16px] font-bold">岛风的小窝<ChevronDown size={15} className="text-faint" /></div>
-          <div className="mt-1 font-mono text-[11px] text-faint">6 成员 · <span className="text-mint">4 在线</span></div>
-        </div>
-      </button>
+      <ServerMenu onOpen={props.openServer}><ServerHeader /></ServerMenu>
 
       <div className="-mx-1 flex-1 overflow-y-auto px-1">
         <LayoutGroup id="channels">
@@ -417,7 +414,7 @@ function MessageRow({ m, onReact, onReply, onDelete }: { m: Msg; onReact: (emoji
               {p.role && <span className="rounded-md bg-rose-soft px-1.5 text-[10.5px] font-semibold text-rose-deep">{p.role}</span>}
               <span className="font-mono text-[10.5px] text-faint">{m.time}</span>
             </div>
-            <div className="mt-0.5 text-[14.5px] leading-relaxed text-[#3a3633]">{m.text}</div>
+            {m.text && <div className="mt-0.5 text-[14.5px] leading-relaxed text-[#3a3633]"><RichText text={m.text} /></div>}
             {m.code && <pre className="lcd mt-2 max-w-xl rounded-xl px-3.5 py-2.5 font-mono text-[12px] text-rose-deep">{m.code}</pre>}
             {m.image && <ImageCard label={m.image} seed={m.id} />}
             {m.reactions && m.reactions.length > 0 && (
@@ -463,19 +460,83 @@ function Segmented({ value, set, options }: { value: string; set: (v: string) =>
   )
 }
 
-function Chat(props: { channelId: string; messages: Msg[]; setMessages: (fn: (m: Msg[]) => Msg[]) => void; showMembers: boolean; setShowMembers: (v: boolean) => void; typing: string | null }) {
-  const ch = categories.flatMap((c) => c.channels).find((c) => c.id === props.channelId)!
+/* ---------- emoji panel ---------- */
+
+const emojiSets: { k: string; label: string; list: string[] }[] = [
+  { k: 'recent', label: '常用', list: ['👍', '😆', '🔥', '🎮', '👌', '😭', '🥳', '❤️', '😎', '🤔', '🙏', '✨'] },
+  { k: 'face', label: '表情', list: ['😀', '😃', '😄', '😁', '😆', '🥹', '😅', '😂', '🤣', '😊', '😇', '🙂', '😉', '😌', '😍', '🥰', '😘', '😋', '😛', '😜', '🤪', '🤨', '🧐', '🤓', '😎', '🥸', '🤩', '🥳', '😏', '😒', '😞', '😔', '😟', '😕', '🙁', '😣', '😖', '😫', '😩', '🥺', '😢', '😭', '😤', '😠', '😡', '🤯', '😳', '🥵', '🥶', '😱', '😨', '😰', '😥', '😓', '🤗', '🤭', '🫡', '🤫', '🫠', '😴'] },
+  { k: 'hand', label: '手势', list: ['👍', '👎', '👌', '🤌', '✌️', '🤞', '🫰', '🤟', '🤘', '🤙', '👈', '👉', '👆', '👇', '☝️', '👋', '🤚', '🖐️', '✋', '👏', '🙌', '🫶', '👐', '🤝', '🙏', '💪'] },
+  { k: 'thing', label: '物品', list: ['🎮', '🕹️', '🎧', '🎤', '📷', '💻', '⌨️', '🖱️', '📱', '🔋', '💡', '🔥', '✨', '⭐', '🌙', '☕', '🍜', '🍰', '🍺', '🎉', '🎁', '🏆', '⚓', '🚢'] },
+]
+
+function EmojiPanel({ onPick, onClose }: { onPick: (e: string) => void; onClose: () => void }) {
+  const [k, setK] = useState('recent')
+  const [hover, setHover] = useState('👍')
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const off = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node) && !(e.target as HTMLElement).closest('[aria-label="表情"]')) onClose() }
+    window.addEventListener('mousedown', off); return () => window.removeEventListener('mousedown', off)
+  }, [onClose])
+  const set = emojiSets.find((s) => s.k === k)!
+  return (
+    <motion.div ref={ref} initial={{ opacity: 0, y: 8, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 8, scale: 0.97 }} transition={{ duration: 0.16 }}
+      className="raised absolute right-4 bottom-full z-10 mb-2 w-[352px] origin-bottom-right rounded-[22px] p-2">
+      <div className="well mb-2 flex h-9 items-center gap-2 rounded-[11px] px-3 text-[12.5px] text-faint"><Search size={14} />搜索表情</div>
+      <LayoutGroup id="emoji-tabs">
+        <div className="mb-1.5 flex gap-1 px-0.5">
+          {emojiSets.map((s) => (
+            <button key={s.k} onMouseDown={(e) => e.preventDefault()} onClick={() => setK(s.k)} className={cx('relative h-7 rounded-[9px] px-2.5 text-[12px] font-semibold', k === s.k ? 'text-rose-deep' : 'text-sub hover:text-ink')}>
+              {k === s.k && <motion.span layoutId="emoji-tab" transition={spring} className="absolute inset-0 rounded-[9px] bg-rose-soft" />}
+              <span className="relative">{s.label}</span>
+            </button>
+          ))}
+        </div>
+      </LayoutGroup>
+      <div className="grid h-[200px] grid-cols-8 content-start gap-0.5 overflow-y-auto">
+        {set.list.map((e, i) => (
+          <motion.button key={k + i} onMouseDown={(ev) => ev.preventDefault()} onClick={() => onPick(e)} onMouseEnter={() => setHover(e)} whileHover={{ scale: 1.2 }} whileTap={{ scale: 0.9 }} transition={spring}
+            className="grid size-10 place-items-center rounded-[10px] text-[22px] hover:bg-rose-soft/60">{e}</motion.button>
+        ))}
+      </div>
+      <div className="lcd mt-2 flex h-10 items-center gap-2.5 rounded-[12px] px-3">
+        <span className="text-[20px]">{hover}</span>
+        <span className="font-mono text-[11px] text-faint">点一下插入 · 输入框里按 Esc 关闭</span>
+      </div>
+    </motion.div>
+  )
+}
+
+/** 消息正文：@提及 显示成樱粉小标签 */
+function RichText({ text }: { text: string }) {
+  return <>{text.split(/(@\S+)/).map((part, i) => part.startsWith('@') ? <span key={i} className="rounded-md bg-rose-soft px-1 font-semibold text-rose-deep">{part}</span> : part)}</>
+}
+
+function Chat(props: { channelId: string; messages: Msg[]; setMessages: (fn: (m: Msg[]) => Msg[]) => void; showMembers: boolean; setShowMembers: (v: boolean) => void; typing: string | null; dm?: Person }) {
+  const ch = categories.flatMap((c) => c.channels).find((c) => c.id === props.channelId)
+  const dm = props.dm
+  const title = dm ? dm.name : ch!.name
+  const topic = dm ? (dm.game ? `正在玩 ${dm.game.name}` : dm.activity ?? '') : ch!.topic
+  const [panel, setPanel] = useState(false)
+  const [files, setFiles] = useState<{ name: string; size: string }[]>([])
+  const [drag, setDrag] = useState(0)
+  const [mSel, setMSel] = useState(0)
+
   const [text, setText] = useState('')
   const [tab, setTab] = useState('消息')
   const [replyTo, setReplyTo] = useState<Msg | null>(null)
+  const mention = /(^|\s)@(\S*)$/.exec(text)
+  const mList = mention ? [{ id: 'all', name: '所有人', initial: '@' }, ...Object.values(people).filter((p) => p.id !== 'me')].filter((p) => p.name.includes(mention[2])).slice(0, 6) : []
+  useEffect(() => setMSel(0), [mention?.[2]])
+  const pickMention = (name: string) => { setText((t) => t.replace(/@(\S*)$/, '@' + name + ' ')); inputRef.current?.focus() }
+  useEffect(() => { setPanel(false); setFiles([]); setReplyTo(null) }, [props.channelId])
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' }) }, [props.messages.length, props.typing])
 
   const send = () => {
-    const t = text.trim(); if (!t) return
-    props.setMessages((ms) => [...ms, { id: crypto.randomUUID(), author: 'me', time: now(), text: t, reply: replyTo ? `${people[replyTo.author].name}：${replyTo.text.slice(0, 14)}…` : undefined }])
-    setText(''); setReplyTo(null)
+    const t = text.trim(); if (!t && !files.length) return
+    props.setMessages((ms) => [...ms, { id: crypto.randomUUID(), author: 'me', time: now(), text: t, image: files[0]?.name, reply: replyTo ? `${people[replyTo.author].name}：${replyTo.text.slice(0, 14)}…` : undefined }])
+    setText(''); setReplyTo(null); setFiles([]); setPanel(false)
   }
   const react = (id: string, emoji: string) => props.setMessages((ms) => ms.map((m) => {
     if (m.id !== id) return m
@@ -485,14 +546,32 @@ function Chat(props: { channelId: string; messages: Msg[]; setMessages: (fn: (m:
   }))
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col py-2">
-      <div className="raised flex min-h-0 flex-1 flex-col rounded-[26px]">
+    <main className="flex min-w-0 flex-1 flex-col py-2"
+      onDragEnter={(e) => { e.preventDefault(); setDrag((d) => d + 1) }} onDragLeave={() => setDrag((d) => Math.max(0, d - 1))}
+      onDragOver={(e) => e.preventDefault()}
+      onDrop={(e) => { e.preventDefault(); setDrag(0); const f = [...e.dataTransfer.files].map((x) => ({ name: x.name, size: (x.size / 1048576).toFixed(1) + ' MB' })); setFiles((fs) => [...fs, ...(f.length ? f : [{ name: '拖进来的文件.png', size: '1.2 MB' }])]) }}>
+      <div className="raised relative flex min-h-0 flex-1 flex-col rounded-[26px]">
+        <AnimatePresence>
+          {drag > 0 && (
+            <motion.div key="drop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}
+              className="pointer-events-none absolute inset-0 z-20 grid place-items-center rounded-[26px] bg-[#fbfaf8]/85 backdrop-blur-[3px]">
+              <motion.div initial={{ scale: 0.94 }} animate={{ scale: 1 }} transition={spring} className="relative grid h-[220px] w-[360px] place-items-center overflow-hidden rounded-[26px] border-2 border-dashed border-rose/60">
+                <div className="dots-rose absolute inset-0 opacity-25" />
+                <div className="relative text-center">
+                  <motion.div animate={{ y: [0, -6, 0] }} transition={{ duration: 1.4, repeat: Infinity, ease: 'easeInOut' }} className="mx-auto grid size-14 place-items-center rounded-[18px] bg-rose text-white"><Paperclip size={24} /></motion.div>
+                  <div className="mt-3 text-[16px] font-bold">松手上传</div>
+                  <div className="mt-1 text-[12.5px] text-sub">发送到 {dm ? '@' + dm.name : '#' + title}</div>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <header className="flex h-16 shrink-0 items-center gap-3 px-6">
-          <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose"><Hash size={18} /></div>
+          {dm ? <Avatar p={dm} size={36} /> : <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose"><Hash size={18} /></div>}
           <AnimatePresence mode="wait">
-            <motion.div key={ch.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.16 }} className="leading-tight">
-              <div className="text-[16px] font-bold">{ch.name}</div>
-              <div className="text-[12px] text-faint">{ch.topic}</div>
+            <motion.div key={props.channelId} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.16 }} className="leading-tight">
+              <div className="text-[16px] font-bold">{title}</div>
+              <div className="text-[12px] text-faint">{topic}</div>
             </motion.div>
           </AnimatePresence>
           <div className="flex-1" />
@@ -504,12 +583,22 @@ function Chat(props: { channelId: string; messages: Msg[]; setMessages: (fn: (m:
         <div ref={listRef} className="flex flex-1 flex-col overflow-y-auto px-2 pb-2 [mask-image:linear-gradient(180deg,transparent,#000_28px)]">
           <div className="flex-1" />
           <AnimatePresence mode="wait">
-            <motion.div key={ch.id} initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -18 }} transition={{ duration: 0.2 }}>
+            <motion.div key={props.channelId} initial={{ opacity: 0, x: 18 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -18 }} transition={{ duration: 0.2 }}>
               <div className="relative mx-4 mt-5 mb-3 overflow-hidden rounded-[20px] px-5 py-5">
                 <div className="dots-ink fade-l absolute inset-0" />
                 <div className="relative">
-                  <div className="text-[34px] leading-none font-extrabold tracking-tight text-rose">#{ch.name}</div>
-                  <div className="mt-2 text-[13px] text-sub">频道从这里开始。右键消息试试新菜单，Ctrl K 快速跳转。</div>
+                  {dm ? (
+                    <>
+                      <Avatar p={dm} size={64} />
+                      <div className="mt-3 text-[26px] leading-none font-extrabold tracking-tight" style={{ color: nameInk[dm.id] }}>{dm.name}</div>
+                      <div className="mt-2 text-[13px] text-sub">这是你和 {dm.name} 私信的开始。</div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="text-[34px] leading-none font-extrabold tracking-tight text-rose">#{title}</div>
+                      <div className="mt-2 text-[13px] text-sub">频道从这里开始。右键消息试试新菜单，Ctrl K 快速跳转。</div>
+                    </>
+                  )}
                 </div>
               </div>
               <div className="px-4"><Label>今天</Label></div>
@@ -525,7 +614,24 @@ function Chat(props: { channelId: string; messages: Msg[]; setMessages: (fn: (m:
 
         <AnimatePresence>{props.typing && <Typing who={props.typing} />}</AnimatePresence>
 
-        <div className="px-4 pt-1 pb-4">
+        <div className="relative px-4 pt-1 pb-4">
+          <AnimatePresence>
+            {mList.length > 0 && (
+              <motion.div key="mention" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.14 }}
+                className="raised absolute bottom-full left-4 z-10 mb-2 w-[300px] rounded-[18px] p-1.5">
+                <div className="px-2.5 pt-1 pb-1.5 font-mono text-[10.5px] tracking-wider text-faint">提及成员 · ↑↓ 选择 · Tab 确认</div>
+                {mList.map((p, i) => (
+                  <button key={p.id} onMouseDown={(e) => { e.preventDefault(); pickMention(p.name) }} onMouseEnter={() => setMSel(i)}
+                    className={cx('flex h-10 w-full items-center gap-2.5 rounded-[12px] px-2.5 text-left text-[13.5px]', i === mSel ? 'bg-rose-soft text-rose-deep' : 'text-ink')}>
+                    {p.id === 'all' ? <span className="grid size-7 place-items-center rounded-full bg-rose text-[13px] font-bold text-white">@</span> : <Avatar p={people[p.id]} size={28} />}
+                    <span className="flex-1 font-semibold">{p.name}</span>
+                    <span className="font-mono text-[11px] text-faint">{p.id === 'all' ? '通知频道里所有人' : '@' + p.id}</span>
+                  </button>
+                ))}
+              </motion.div>
+            )}
+            {panel && <EmojiPanel key="emoji" onPick={(e) => { setText((t) => t + e); inputRef.current?.focus() }} onClose={() => setPanel(false)} />}
+          </AnimatePresence>
           <motion.div layout transition={soft} className="well overflow-hidden rounded-[18px] transition-shadow focus-within:shadow-[0_0_0_1.5px_#e0567a,0_0_0_5px_rgb(224_86_122/.12)]">
             <AnimatePresence initial={false}>
               {replyTo && (
@@ -537,16 +643,40 @@ function Chat(props: { channelId: string; messages: Msg[]; setMessages: (fn: (m:
                 </motion.div>
               )}
             </AnimatePresence>
+            <AnimatePresence initial={false}>
+              {files.length > 0 && (
+                <motion.div key="files" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft}>
+                  <div className="flex flex-wrap gap-2 px-3 pt-3">
+                    {files.map((f, i) => (
+                      <motion.div key={f.name + i} layout initial={{ scale: 0.9, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} className="raised flex items-center gap-2.5 rounded-[14px] py-2 pr-2 pl-2.5">
+                        <img src={scene(f.name)} alt="" className="size-10 rounded-[9px] object-cover" />
+                        <div className="leading-tight"><div className="max-w-[180px] truncate text-[12.5px] font-semibold">{f.name}</div><div className="font-mono text-[10.5px] text-faint">{f.size}</div></div>
+                        <button aria-label="移除" onClick={() => setFiles((fs) => fs.filter((_, j) => j !== i))} className="grid size-6 place-items-center rounded-md text-faint hover:bg-black/5 hover:text-ink"><X size={14} /></button>
+                      </motion.div>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
             <div className="flex min-h-[52px] items-center gap-1.5 px-2">
-              <Key label="上传文件" size={34}><Paperclip size={16} /></Key>
+              <Key label="上传文件（也可以直接拖进来）" size={34} onClick={() => setFiles((fs) => [...fs, { name: `截图_${fs.length + 1}.png`, size: '2.4 MB' }])}><Paperclip size={16} /></Key>
               <label className="flex flex-1"><span className="sr-only">消息</span>
                 <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) send() }}
-                  placeholder={`给 #${ch.name} 发消息`} className="h-[52px] flex-1 bg-transparent px-2 text-[14.5px] outline-none placeholder:text-faint" />
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing) return
+                    if (mList.length) {
+                      if (e.key === 'ArrowDown') { e.preventDefault(); setMSel((i) => (i + 1) % mList.length); return }
+                      if (e.key === 'ArrowUp') { e.preventDefault(); setMSel((i) => (i - 1 + mList.length) % mList.length); return }
+                      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pickMention(mList[mSel].name); return }
+                    }
+                    if (e.key === 'Escape') setPanel(false)
+                    if (e.key === 'Enter') send()
+                  }}
+                  placeholder={dm ? `给 @${dm.name} 发消息` : `给 #${title} 发消息`} className="h-[52px] flex-1 bg-transparent px-2 text-[14.5px] outline-none placeholder:text-faint" />
               </label>
-              <Key label="提及" size={34}><AtSign size={16} /></Key>
-              <Key label="表情" size={34}><Smile size={16} /></Key>
-              <motion.div animate={{ scale: text.trim() ? 1 : 0.85, opacity: text.trim() ? 1 : 0.45 }} transition={spring}>
+              <Key label="提及" size={34} onClick={() => { setText((t) => t + (t && !t.endsWith(' ') ? ' ' : '') + '@'); inputRef.current?.focus() }}><AtSign size={16} /></Key>
+              <Key label="表情" size={34} on={panel} onClick={() => setPanel(!panel)}><Smile size={16} /></Key>
+              <motion.div animate={{ scale: text.trim() || files.length ? 1 : 0.85, opacity: text.trim() || files.length ? 1 : 0.45 }} transition={spring}>
                 <Key label="发送" tone="rose" size={36} onClick={send}><ArrowUp size={18} strokeWidth={2.4} /></Key>
               </motion.div>
             </div>
@@ -687,6 +817,12 @@ export default function App() {
   const [speaking, setSpeaking] = useState<Set<string>>(new Set(['yuki']))
   const [ping, setPing] = useState(32)
   const [authed, setAuthed] = useState(false)
+  const [home, setHome] = useState('friends')
+  const [srvOpen, setSrvOpen] = useState(false)
+  const [srvPage, setSrvPage] = useState<ServerPage>('overview')
+  const [dmUnread, setDmUnread] = useState<Record<string, number>>(() => Object.fromEntries(dms.map((d) => [d.id, d.unread ?? 0])))
+  const openHome = (v: string) => { setHome(v); setDmUnread((u) => ({ ...u, [v]: 0 })) }
+  const dmPerson = home.startsWith('dm-') ? people[home.slice(3)] : undefined
   const [stage, setStage] = useState(false)
   const [sharing, setSharing] = useState(false)
   const [settings, setSettings] = useState(false)
@@ -731,12 +867,31 @@ export default function App() {
         <div className="flex h-full flex-col overflow-hidden rounded-[30px] bg-body shadow-[0_20px_60px_-20px_rgb(60_50_40/.45),inset_0_1px_0_rgb(255_255_255/.7)] ring-1 ring-black/5">
           <TitleBar onSearch={() => setPalette(true)} ping={ping} />
           <div className="flex min-h-0 flex-1">
-            <ServerRail active={server} setActive={setServer} />
+            <ServerRail active={server} setActive={setServer} homeBadge={Object.values(dmUnread).reduce((a, b) => a + b, 0)} />
             <div className="flex min-w-0 flex-1 rounded-tl-[26px] bg-shell pr-3">
+              {server === 'home' ? (
+                <>
+                  <HomePanel view={home} setView={openHome} unread={dmUnread} openSettings={() => setSettings(true)} speaking={speaking} />
+                  {dmPerson ? (
+                    <Chat channelId={home} dm={dmPerson} messages={msgs[home] ?? []} setMessages={(fn) => setMsgs((m) => ({ ...m, [home]: fn(m[home] ?? []) }))}
+                      showMembers={showMembers} setShowMembers={setShowMembers} typing={null} />
+                  ) : <FriendsPage openDm={openHome} />}
+                  {dmPerson ? (
+                    <AnimatePresence initial={false}>
+                      {showMembers && (
+                        <motion.aside key="pc" initial={{ width: 0, opacity: 0 }} animate={{ width: 316, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={soft} className="shrink-0 overflow-hidden">
+                          <div className="w-[316px] py-2 pl-3"><div className="raised overflow-hidden rounded-[24px]"><ProfileCard p={dmPerson} speaking={speaking.has(dmPerson.id)} /></div></div>
+                        </motion.aside>
+                      )}
+                    </AnimatePresence>
+                  ) : <ActiveNow joinVoice={(id) => { setVoice(id); setServer('nest'); setStage(true) }} />}
+                </>
+              ) : (
+                <>
               <ChannelPanel channel={stage ? '' : channel} setChannel={goChannel} unread={unread} voice={voice} joinVoice={(id) => { setVoice(id); setStage(true) }} leaveVoice={leave}
                 muted={muted} setMuted={setMuted} deaf={deaf} setDeaf={setDeaf} speaking={speaking}
                 starts={starts} markStart={(id) => setStarts((s) => ({ ...s, [id]: Date.now() }))} openStage={() => setStage(true)} stage={stage}
-                sharing={sharing} setSharing={setSharing} openSettings={() => setSettings(true)} />
+                sharing={sharing} setSharing={setSharing} openSettings={() => setSettings(true)} openServer={(p) => { setSrvPage(p); setSrvOpen(true) }} />
               {stage && voice ? (
                 <VoiceStage name={voiceName} ppl={['me', ...voiceRooms[voice].ppl]} start={starts[voice]} speaking={speaking}
                   muted={muted} setMuted={setMuted} deaf={deaf} setDeaf={setDeaf} sharing={sharing} setSharing={setSharing}
@@ -746,11 +901,14 @@ export default function App() {
                   showMembers={showMembers} setShowMembers={setShowMembers} typing={channel === 'general' ? typing : null} />
               )}
               <AnimatePresence initial={false}>{showMembers && <Members key="m" speaking={speaking} />}</AnimatePresence>
+                </>
+              )}
             </div>
           </div>
         </div>
       </motion.div>
       <Palette open={palette} setOpen={setPalette} go={goChannel} />
+      <ServerSettings open={srvOpen} setOpen={setSrvOpen} page={srvPage} setPage={setSrvPage} />
       <SettingsDialog open={settings} setOpen={setSettings} onLogout={() => { setSettings(false); setAuthed(false) }} />
       <NativeToast show={toast} onOpen={() => goChannel('shots')} onClose={() => setToast(false)} />
     </Tooltip.Provider>

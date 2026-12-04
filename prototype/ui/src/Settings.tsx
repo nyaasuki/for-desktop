@@ -39,7 +39,7 @@ export function Switch({ on, set }: { on: boolean; set: (v: boolean) => void }) 
   )
 }
 
-function Seg({ value, set, options }: { value: string; set: (v: string) => void; options: { v: string; label: ReactNode; hint?: string }[] }) {
+export function Seg({ value, set, options }: { value: string; set: (v: string) => void; options: { v: string; label: ReactNode; hint?: string }[] }) {
   return (
     <LayoutGroup id={'seg-' + options.map((o) => o.v).join()}>
       <div className="well inline-flex gap-1 rounded-[13px] p-1">
@@ -54,7 +54,7 @@ function Seg({ value, set, options }: { value: string; set: (v: string) => void;
   )
 }
 
-function Dropdown({ value, set, options }: { value: string; set: (v: string) => void; options: string[] }) {
+export function Dropdown({ value, set, options }: { value: string; set: (v: string) => void; options: string[] }) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -84,7 +84,7 @@ function Dropdown({ value, set, options }: { value: string; set: (v: string) => 
   )
 }
 
-function Slider({ value, set, suffix = '%' }: { value: number; set: (v: number) => void; suffix?: string }) {
+export function Slider({ value, set, suffix = '%' }: { value: number; set: (v: number) => void; suffix?: string }) {
   return (
     <div className="flex items-center gap-3">
       <input type="range" min={0} max={200} value={value} onChange={(e) => set(+e.target.value)} className="h-1.5 flex-1 cursor-pointer accent-rose" />
@@ -93,7 +93,7 @@ function Slider({ value, set, suffix = '%' }: { value: number; set: (v: number) 
   )
 }
 
-function Row({ title, desc, children }: { title: string; desc?: string; children: ReactNode }) {
+export function Row({ title, desc, children }: { title: string; desc?: string; children: ReactNode }) {
   return (
     <div className="flex items-center gap-6 py-3.5">
       <div className="min-w-0 flex-1">
@@ -105,7 +105,7 @@ function Row({ title, desc, children }: { title: string; desc?: string; children
   )
 }
 
-function Block({ title, children }: { title: string; children: ReactNode }) {
+export function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mb-6">
       <div className="mb-1 font-mono text-[11px] font-semibold tracking-wider text-faint">{title}</div>

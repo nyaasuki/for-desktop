@@ -15,13 +15,13 @@ const tag = (id: string) => String([...id].reduce((n, c) => n * 31 + c.charCodeA
 const roles: Record<string, string[]> = { me: ['管理员', '舰长'], yuki: ['舰长', '主播'], shigure: ['驱逐舰'], yuudachi: ['驱逐舰', '夜战'], hibiki: ['驱逐舰'], ikazuchi: ['驱逐舰'] }
 const joined: Record<string, string> = { me: '2024-03-18', yuki: '2024-03-18', shigure: '2024-05-02', yuudachi: '2024-07-21', hibiki: '2025-01-09', ikazuchi: '2025-01-09' }
 
-function Card({ p, speaking }: { p: Person; speaking: boolean }) {
+export function ProfileCard({ p, speaking }: { p: Person; speaking: boolean }) {
   const [t0] = useState(Date.now())
   const [nowMs, setNowMs] = useState(Date.now())
   useEffect(() => { const t = setInterval(() => setNowMs(Date.now()), 1000); return () => clearInterval(t) }, [])
   const ink = nameInk[p.id] ?? '#2f2c2a'
   return (
-    <div className="w-[300px] overflow-hidden rounded-[24px]">
+    <div className="w-full min-w-[300px] overflow-hidden rounded-[24px]">
       <div className="relative h-[92px]" style={{ background: tint[p.id] }}>
         <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" />
         {p.id !== 'me' && (
@@ -105,7 +105,7 @@ export function ProfilePopover({ p, speaking, children, className }: { p: Person
       <Popover.Portal>
         <Popover.Positioner side="left" align="start" sideOffset={12} collisionPadding={12}>
           <Popover.Popup className="raised origin-[var(--transform-origin)] rounded-[24px] outline-none transition-[scale,opacity] duration-200 ease-[cubic-bezier(.2,.9,.3,1.2)] data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
-            <Card p={p} speaking={speaking} />
+            <ProfileCard p={p} speaking={speaking} />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

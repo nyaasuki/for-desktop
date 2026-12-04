@@ -70,7 +70,32 @@ export const initialMessages: Record<string, Msg[]> = {
     { id: 's1', author: 'yuudachi', time: '19:40', text: '今天的晚霞', image: '晚霞照片 4032×3024', reactions: [{ emoji: '😍', count: 3 }] },
   ],
   help: [],
+  'dm-yuki': [
+    { id: 'dy1', author: 'yuki', time: '19:40', text: '今晚还打吗？我把 DLC 的 boss 打到二阶段了' },
+    { id: 'dy2', author: 'me', time: '19:42', text: '打！九点上线，我先把新客户端的语音测一下' },
+    { id: 'dy3', author: 'yuki', time: '19:43', text: '好嘞，开直播给你们看 😎', reactions: [{ emoji: '🔥', count: 1, mine: true }] },
+  ],
+  'dm-shigure': [
+    { id: 'ds1', author: 'shigure', time: '昨天', text: '星露谷的存档发你了，记得帮我浇水 🌱' },
+    { id: 'ds2', author: 'me', time: '昨天', text: '收到～' },
+  ],
+  'dm-yuudachi': [
+    { id: 'du1', author: 'yuudachi', time: '周一', text: 'poi！照片拍得怎么样？' },
+  ],
 }
+
+/** 私信会话列表（unread = 未读条数） */
+export const dms: { id: string; with: string; last: string; time: string; unread?: number }[] = [
+  { id: 'dm-yuki', with: 'yuki', last: '好嘞，开直播给你们看 😎', time: '19:43', unread: 2 },
+  { id: 'dm-shigure', with: 'shigure', last: '收到～', time: '昨天' },
+  { id: 'dm-yuudachi', with: 'yuudachi', last: 'poi！照片拍得怎么样？', time: '周一' },
+]
+
+/** 好友：待处理的好友请求 */
+export const pendingFriends: { id: string; name: string; initial: string; incoming: boolean }[] = [
+  { id: 'kongou', name: '金刚', initial: '金', incoming: true },
+  { id: 'akatsuki', name: '晓', initial: '晓', incoming: false },
+]
 
 export const serverIcons: Record<string, string> = {
   nest: 'data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Cdefs%3E%3ClinearGradient%20id%3D%22a%22%20x1%3D%220%22%20y1%3D%220%22%20x2%3D%220%22%20y2%3D%221%22%3E%3Cstop%20offset%3D%220%22%20stop-color%3D%22%23ffd1dc%22/%3E%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23f48fab%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20fill%3D%22url%28%23a%29%22/%3E%3Ccircle%20cx%3D%2242%22%20cy%3D%2222%22%20r%3D%228%22%20fill%3D%22%23fff6e8%22/%3E%3Cpath%20d%3D%22M0%2046c10-4%2022-4%2032%200s22%204%2032%200v18H0z%22%20fill%3D%22%237cc6c9%22/%3E%3Cpath%20d%3D%22M14%2046c2-10%2010-14%2018-14s14%206%2016%2014z%22%20fill%3D%22%235c8f5a%22/%3E%3Cpath%20d%3D%22M30%2032v-8m0%200c-5%200-8%203-9%205m9-5c5%200%208%203%209%205%22%20stroke%3D%22%233e6b3d%22%20stroke-width%3D%222.5%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22/%3E%3C/svg%3E',
