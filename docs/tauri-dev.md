@@ -28,7 +28,7 @@ git checkout claude/project-thread-wxyoq8
 
 ## 3. 开发模式运行
 
-客户端默认加载 `https://stoat.chat/app`。改成自己的实例有两种方法，任选一种：
+客户端默认加载 `https://chat2.nyaasuki.com/`（自建实例的网页端在根路径）。要临时连别的实例有两种方法，任选一种：
 
 ```powershell
 # 方法一：环境变量（推荐，编译安装包时也会写进去当默认值）

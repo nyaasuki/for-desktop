@@ -36,7 +36,7 @@ const MAIN: &str = "main";
 const PROTOCOL: &str = "stoat";
 const DEFAULT_SERVER: &str = match option_env!("STOAT_WEB_URL") {
     Some(url) => url,
-    None => "https://stoat.chat/app",
+    None => "https://chat2.nyaasuki.com/",
 };
 
 /* ---------------------------------------------------------------------- */
