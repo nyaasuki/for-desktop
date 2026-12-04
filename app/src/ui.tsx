@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Tooltip } from '@base-ui/react/tooltip'
 
@@ -62,16 +62,19 @@ export function Tip({ label, side = 'top', children }: { label: string; side?: '
   )
 }
 
-/** 实体按键：按下有下沉感，激活时保持凹陷并亮起 LED */
-export function Key({ label, onClick, on, led, tone, size = 34, side, children, className }: {
-  label: string; onClick?: () => void; on?: boolean; led?: boolean; tone?: 'rose'; size?: number; side?: 'top' | 'bottom' | 'right' | 'left'; children: ReactNode; className?: string
-}) {
+/** 实体按键：按下有下沉感，激活时保持凹陷并亮起 LED。
+ *  其余属性和 ref 直接给里面的 <button>，所以可以当 Base UI 的 Trigger 用：<Popover.Trigger render={<Key …/>} /> */
+type KeyProps = {
+  label: string; on?: boolean; led?: boolean; tone?: 'rose'; size?: number; side?: 'top' | 'bottom' | 'right' | 'left'; children: ReactNode; className?: string
+  ref?: Ref<HTMLButtonElement>
+} & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'className' | 'style' | 'onDrag' | 'onDragStart' | 'onDragEnd' | 'onAnimationStart'>
+export function Key({ label, on, led, tone, size = 34, side, children, className, ...rest }: KeyProps) {
   return (
     <Tip label={label} side={side}>
       <motion.button
+        {...rest}
         aria-label={label}
         aria-pressed={on}
-        onClick={onClick}
         whileTap={{ scale: 0.93 }}
         transition={spring}
         className={cx('relative grid place-items-center rounded-[11px] transition-[background,box-shadow,color] duration-150',

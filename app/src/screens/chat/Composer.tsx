@@ -70,19 +70,22 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   }, [text])
 
   /* ---------- 附件 ---------- */
+  // 上传是副作用，不能放进 setFiles 的更新函数里（StrictMode 会把更新函数跑两遍，每个文件就传两次）
+  const filesRef = useRef(files)
+  filesRef.current = files
   const addFiles = useCallback((list: File[]) => {
     if (!canUpload || !list.length) return
-    setFiles((cur) => {
-      const room = Math.max(0, maxFiles - cur.length)
-      if (list.length > room) setErr(`一条消息最多 ${maxFiles} 个附件`)
-      const add = list.slice(0, room).map((file): Up => ({ key: crypto.randomUUID(), file, pct: 0, ctrl: new AbortController(), preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined }))
-      for (const u of add) {
-        uploadFile(c, u.file, { signal: u.ctrl.signal, onProgress: (pct) => setFiles((fs) => fs.map((f) => (f.key === u.key ? { ...f, pct } : f))) })
-          .then((id) => setFiles((fs) => fs.map((f) => (f.key === u.key ? { ...f, id, pct: 100 } : f))))
-          .catch((e) => { if ((e as { type?: string })?.type !== 'Aborted') setFiles((fs) => fs.map((f) => (f.key === u.key ? { ...f, err: uploadError(e) } : f))) })
-      }
-      return [...cur, ...add]
-    })
+    const room = Math.max(0, maxFiles - filesRef.current.length)
+    if (list.length > room) setErr(`一条消息最多 ${maxFiles} 个附件`)
+    const add = list.slice(0, room).map((file): Up => ({ key: crypto.randomUUID(), file, pct: 0, ctrl: new AbortController(), preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined }))
+    if (!add.length) return
+    filesRef.current = [...filesRef.current, ...add]
+    setFiles((cur) => [...cur, ...add])
+    for (const u of add) {
+      uploadFile(c, u.file, { signal: u.ctrl.signal, onProgress: (pct) => setFiles((fs) => fs.map((f) => (f.key === u.key ? { ...f, pct } : f))) })
+        .then((id) => setFiles((fs) => fs.map((f) => (f.key === u.key ? { ...f, id, pct: 100 } : f))))
+        .catch((e) => { if ((e as { type?: string })?.type !== 'Aborted') setFiles((fs) => fs.map((f) => (f.key === u.key ? { ...f, err: uploadError(e) } : f))) })
+    }
     ref.current?.focus()
   }, [c, canUpload, maxFiles])
   useEffect(() => { chat.bindAddFiles(addFiles) }, [chat, addFiles])
@@ -267,9 +270,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
           {text.length > maxLen * 0.9 && <span className={cx('self-center font-mono text-[11px]', text.length > maxLen ? 'text-rose-deep' : 'text-faint')}>{maxLen - text.length}</span>}
           <Key label="提及" size={36} onClick={() => { const el = ref.current; const a = el?.selectionStart ?? text.length; insertAt(a, el?.selectionEnd ?? a, (a && !/\s$/.test(text.slice(0, a)) ? ' ' : '') + '@') }}><AtSign size={17} /></Key>
           <Popover.Root open={emojiOpen} onOpenChange={setEmojiOpen}>
-            <Popover.Trigger render={<span className="inline-flex" />}>
-              <Key label="表情" size={36} on={emojiOpen}><Smile size={17} /></Key>
-            </Popover.Trigger>
+            <Popover.Trigger render={<Key label="表情" size={36} on={emojiOpen}><Smile size={17} /></Key>} />
             <Popover.Portal>
               <Popover.Positioner side="top" align="end" sideOffset={14}>
                 <Popover.Popup className="raised origin-[var(--transform-origin)] rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0"

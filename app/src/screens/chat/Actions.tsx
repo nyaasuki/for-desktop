@@ -74,7 +74,7 @@ export function HoverBar({ id, perms, onDelete }: { id: string; perms: Perms; on
       open ? 'opacity-100' : 'pointer-events-none translate-y-1 opacity-0 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100')}>
       {perms.canReact && (
         <Popover.Root open={open} onOpenChange={setOpen}>
-          <Popover.Trigger render={<span className="inline-flex" />}><Key label="添加回应" size={28}><SmilePlus size={15} /></Key></Popover.Trigger>
+          <Popover.Trigger render={<Key label="添加回应" size={28}><SmilePlus size={15} /></Key>} />
           <Popover.Portal>
             <Popover.Positioner side="left" align="start" sideOffset={8} className="z-50">
               <Popover.Popup className="raised origin-[var(--transform-origin)] rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">

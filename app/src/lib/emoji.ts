@@ -20,12 +20,14 @@ export const GROUPS: { id: number; label: string; icon: string }[] = [
 let cache: Promise<EmojiItem[]> | null = null
 
 export function loadEmoji(): Promise<EmojiItem[]> {
-  cache ??= import('emojibase-data/zh/data.json').then((m) => {
+  // 英文短码（GitHub / Discord 那套：smile、thumbsup、+1、heart）也当关键词，习惯打 :smile 的人也能搜到
+  cache ??= Promise.all([import('emojibase-data/zh/data.json'), import('emojibase-data/en/shortcodes/github.json')]).then(([m, sc]) => {
     const max = maxSupportedVersion()
-    return (m.default as { emoji: string; label: string; tags?: string[]; group?: number; order?: number; version: number }[])
+    const codes = sc.default as Record<string, string | string[]>
+    return (m.default as { hexcode: string; emoji: string; label: string; tags?: string[]; group?: number; order?: number; version: number }[])
       .filter((e) => e.group !== undefined && e.group !== 2 && e.version <= max)
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0))
-      .map((e) => ({ u: e.emoji, label: e.label, tags: e.tags ?? [], group: e.group! }))
+      .map((e) => ({ u: e.emoji, label: e.label, tags: [...(e.tags ?? []), ...[codes[e.hexcode] ?? []].flat()], group: e.group! }))
   })
   return cache
 }
