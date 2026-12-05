@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { CheckCheck, Copy, Pencil, Plus, Trash2 } from 'lucide-react'
+import { CheckCheck, Copy, Pencil, Plus, Shield, Trash2 } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { cx } from '../../ui'
 import { Confirm, CreateChannel, Field, FormDialog, copyText, input } from './dialogs'
+import { ChannelPerms } from './ChannelPerms'
 
-/* 频道和分类的右键菜单：标为已读、编辑、删除；分类里可以直接建频道 */
+/* 频道和分类的右键菜单：标为已读、编辑、频道权限、删除；分类里可以直接建频道 */
 
 const popup = 'raised w-52 origin-[var(--transform-origin)] rounded-[16px] p-1.5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
 const item = 'flex h-9 cursor-default items-center gap-2.5 rounded-xl px-2.5 text-[13.5px] outline-none select-none data-highlighted:bg-rose-soft data-highlighted:text-rose-deep'
@@ -16,9 +17,9 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
   const c = client!
   const ch = useSnapshot(() => {
     const x = c.channels.get(channelId)
-    return x ? { name: x.name ?? '', desc: x.description ?? '', manage: x.havePermission('ManageChannel'), voice: x.isVoice } : null
+    return x ? { name: x.name ?? '', desc: x.description ?? '', manage: x.havePermission('ManageChannel'), perms: x.havePermission('ManagePermissions'), voice: x.isVoice } : null
   }, [channelId])
-  const [dlg, setDlg] = useState<'' | 'edit' | 'delete'>('')
+  const [dlg, setDlg] = useState<'' | 'edit' | 'perms' | 'delete'>('')
   const [name, setName] = useState('')
   const [desc, setDesc] = useState('')
   useEffect(() => { if (dlg === 'edit' && ch) { setName(ch.name); setDesc(ch.desc) } }, [dlg]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -34,11 +35,10 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
               <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{ch.voice ? '🔊' : '#'} {ch.name}</div>
               <ContextMenu.Item onClick={() => channel().ack()} className={item}><CheckCheck size={15} />标为已读</ContextMenu.Item>
               <ContextMenu.Item onClick={() => copyText(channelId)} className={item}><Copy size={15} />复制频道 ID</ContextMenu.Item>
-              {ch.manage && <>
-                <div className="my-1 h-px bg-[#ebe8e3]" />
-                <ContextMenu.Item onClick={() => setDlg('edit')} className={item}><Pencil size={15} />编辑频道</ContextMenu.Item>
-                <ContextMenu.Item onClick={() => setDlg('delete')} className={cx(item, 'text-rose-deep')}><Trash2 size={15} />删除频道</ContextMenu.Item>
-              </>}
+              {(ch.manage || ch.perms) && <div className="my-1 h-px bg-[#ebe8e3]" />}
+              {ch.manage && <ContextMenu.Item onClick={() => setDlg('edit')} className={item}><Pencil size={15} />编辑频道</ContextMenu.Item>}
+              {ch.perms && <ContextMenu.Item onClick={() => setDlg('perms')} className={item}><Shield size={15} />频道权限</ContextMenu.Item>}
+              {ch.manage && <ContextMenu.Item onClick={() => setDlg('delete')} className={cx(item, 'text-rose-deep')}><Trash2 size={15} />删除频道</ContextMenu.Item>}
             </ContextMenu.Popup>
           </ContextMenu.Positioner>
         </ContextMenu.Portal>
@@ -50,6 +50,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
           <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={3} maxLength={1024} className={cx(input, 'h-auto resize-none py-2 text-[13.5px] leading-relaxed')} />
         </Field>
       </FormDialog>
+      {ch.perms && <ChannelPerms channelId={channelId} open={dlg === 'perms'} setOpen={(v) => setDlg(v ? 'perms' : '')} />}
       <Confirm open={dlg === 'delete'} setOpen={(v) => setDlg(v ? 'delete' : '')} title={`删除「${ch.name}」？`} desc="频道里的消息都会被删除，找不回来。" action="删除"
         onConfirm={() => channel().delete()} />
     </>
