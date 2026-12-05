@@ -222,7 +222,7 @@ function Notify() {
       <Block title="什么时候提醒我">
         <Row title="私信和群聊" desc="收到私信或群聊消息时弹系统通知"><Switch label="私信通知" on={s.notifyDM} set={(v) => setSettings({ notifyDM: v })} /></Row>
         <Row title="有人 @ 我" desc="包括 @ 我所在的身份组"><Switch label="提及通知" on={s.notifyMention} set={(v) => setSettings({ notifyMention: v })} /></Row>
-        <Row title="服务器里的所有消息" desc="消息多的时候会很吵，一般不用开"><Switch label="全部消息通知" on={s.notifyAll} set={(v) => setSettings({ notifyAll: v })} /></Row>
+        <Row title="服务器里的所有消息" desc="我不推荐你打开"><Switch label="全部消息通知" on={s.notifyAll} set={(v) => setSettings({ notifyAll: v })} /></Row>
       </Block>
       <Block title="声音">
         <Row title="提示音" desc="弹通知时响一下"><Switch label="提示音" on={s.notifySound} set={(v) => setSettings({ notifySound: v })} /></Row>
@@ -251,7 +251,7 @@ function DesktopSettings() {
     <>
       {!isTauri && <p className="mb-5 rounded-[12px] bg-rose-soft px-3.5 py-2.5 text-[12.5px] text-rose-deep">这一页只在桌面版里有用，浏览器里改了不生效。</p>}
       <Block title="关闭窗口">
-        <Row title="关闭时缩到托盘" desc="点右上角的 × 不退出，Stoat 留在任务栏右下角的托盘里，消息和通知照收。要退出就在托盘图标上点右键 → 退出">
+        <Row title="关闭时缩到托盘" desc="保持在线喵">
           <Switch label="关闭时缩到托盘" on={s.closeToTray} set={(v) => setSettings({ closeToTray: v })} />
         </Row>
       </Block>
@@ -269,7 +269,7 @@ function DesktopSettings() {
           <Switch label="任务栏未读数" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} />
         </Row>
       </Block>
-      <p className="mt-2 text-[12.5px] leading-relaxed text-faint">窗口的位置、大小和是否最大化会自动记住，下次打开还在原来的地方。</p>
+      <p className="mt-2 text-[12.5px] leading-relaxed text-faint">窗口位置会被自动记忆</p>
     </>
   )
 }
@@ -342,12 +342,12 @@ function Lang() {
                 <span className={cx('block text-[14px] font-semibold', l.ready && 'text-ink')}>{l.native}</span>
                 {l.native !== l.name && <span className="text-[11.5px] text-faint">{l.name}</span>}
               </span>
-              {l.ready ? <Check size={16} className="text-rose" /> : <span className="font-mono text-[11px]">还没有翻译</span>}
+              {l.ready ? <Check size={16} className="text-rose" /> : <span className="font-mono text-[11px]">没翻译喵</span>}
             </button>
           ))}
         </div>
       </Block>
-      <div className="px-1 text-[12.5px] leading-relaxed text-faint">别人发的消息不会被翻译，只改界面上的文字。</div>
+      <div className="px-1 text-[12.5px] leading-relaxed text-faint">UI语言设置</div>
     </>
   )
 }

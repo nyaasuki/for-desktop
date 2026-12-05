@@ -36,10 +36,10 @@ export function GameSettings() {
   return (
     <>
       <Block title="正在玩">
-        <Row title="显示正在玩的游戏" desc="认出正在运行的游戏后，别人会在成员栏和资料卡里看到「正在玩 XXX」。只看程序的名字，不读别的东西；隐身时不会显示。">
+        <Row title="显示正在玩的游戏" desc="隐身时不会显示喵">
           <Switch on={s.gameDetect} set={(v) => setSettings({ gameDetect: v })} label="显示正在玩的游戏" />
         </Row>
-        <Row title="现在" desc={!isTauri ? '只有桌面版能识别游戏。' : !s.gameDetect ? '已关闭。' : game ? `认出了 ${game.exe}${game.custom ? '（自己加的）' : ''}，大约 15 秒看一次。` : '没认出正在玩的游戏，大约 15 秒看一次。'}>
+        <Row title="现在" desc={!isTauri ? '只有桌面版能识别游戏。' : !s.gameDetect ? '已关闭。' : game ? `认出了 ${game.exe}${game.custom ? '（自己加的）' : ''}，大约 15 秒看一次。` : '没有认出你在玩什么。'}>
           {game && (
             <div className="flex shrink-0 items-center gap-2">
               <span className="well flex h-9 items-center gap-1.5 rounded-[11px] px-3 text-[13px] font-semibold"><Gamepad2 size={15} className="text-rose" />{game.name}</span>
@@ -50,7 +50,7 @@ export function GameSettings() {
       </Block>
 
       <Block title="自己加的游戏">
-        <Row title="添加" desc="表里没有的游戏（比如国服客户端、独立小游戏）：先把游戏打开，在这里选它的程序，再起个名字。">
+        <Row title="添加" desc="自定义游戏状态">
         </Row>
         <div className="flex items-center gap-2 pb-3.5">
           <select aria-label="正在运行的程序" value={exe} onChange={(e) => setExe(e.target.value)} className={field.replace('w-full', '') + ' min-w-0 flex-1'} disabled={!running.length}>

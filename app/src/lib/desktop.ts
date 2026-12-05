@@ -31,6 +31,11 @@ export function bindDesktop() {
     })
     const { listen } = await import('@tauri-apps/api/event')
     await listen('quit-requested', async () => { await beforeQuit(); await invoke('quit_app') })
+    // 开机自启默认打开：每台电脑第一次启动时开一次，之后听用户的（开发版不动，免得指向开发版）
+    if (import.meta.env.PROD && !localStorage.getItem('stoat:autostart-default')) {
+      await invoke('autostart_set', { on: true }).catch((e) => console.error('[autostart]', e))
+      localStorage.setItem('stoat:autostart-default', '1')
+    }
     // 开机自启：窗口先不显示，没开「只待在托盘里」就显示出来
     if (await invoke<boolean>('launched_by_autostart') && !getSettings().startHidden) await invoke('show_window')
   }).catch((e) => console.error('[desktop]', e))
