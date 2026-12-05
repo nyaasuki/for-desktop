@@ -25,6 +25,15 @@ const day = (d?: Date) => (d && !Number.isNaN(d.getTime()) ? d.toLocaleDateStrin
 
 /* ---------- 概览 ---------- */
 
+type SysKey = 'user_joined' | 'user_left' | 'user_kicked' | 'user_banned'
+/** 系统消息的四种事件：服务器上可以各发到一个频道 */
+const SYS_EVENTS: [SysKey, string, string][] = [
+  ['user_joined', '新成员加入', '每次换一句欢迎语，大家可以点一下打个招呼'],
+  ['user_left', '成员离开', '有人自己退出服务器时'],
+  ['user_kicked', '成员被踢出', '被管理员请出去时'],
+  ['user_banned', '成员被封禁', '可以单独发到管理员频道留个记录'],
+]
+
 function Overview({ serverId }: { serverId: string }) {
   const { client } = useClient()
   const c = client!
@@ -38,19 +47,21 @@ function Overview({ serverId }: { serverId: string }) {
   }, [serverId])
   const [name, setName] = useState(s.name)
   const [desc, setDesc] = useState(s.desc)
-  const [sys, setSys] = useState(s.sys.user_joined ?? '')
+  const sysOf = (x: Partial<Record<SysKey, string | null>>) => Object.fromEntries(SYS_EVENTS.map(([k]) => [k, x[k] ?? ''])) as Record<SysKey, string>
+  const [sys, setSys] = useState(() => sysOf(s.sys))
+  const sysChanged = SYS_EVENTS.some(([k]) => sys[k] !== (s.sys[k] ?? ''))
   const { busy, err, run } = useAction()
   const [saved, setSaved] = useState(false)
-  const dirty = name.trim() !== s.name || desc !== s.desc || sys !== (s.sys.user_joined ?? '')
+  const dirty = name.trim() !== s.name || desc !== s.desc || sysChanged
   const server = () => c.servers.get(serverId)!
   const save = () => run(async () => {
-    // 系统消息频道只在这里改过才提交：服务器可能逐个事件配过（比如只配了封禁记录），改名不该把它们盖掉
-    const sysChanged = sys !== (s.sys.user_joined ?? '')
-    const sysAll = sysChanged && sys ? { user_joined: sys, user_left: sys, user_kicked: sys, user_banned: sys } : undefined
+    // 系统消息频道只在这里改过才提交，改名不会动它们。四种事件分开设；全都「不发送」就整个去掉
+    const set = Object.fromEntries(SYS_EVENTS.filter(([k]) => sys[k]).map(([k]) => [k, sys[k]]))
+    const any = Object.keys(set).length > 0
     await server().edit({
-      name: name.trim(), ...(desc.trim() ? { description: desc } : {}), ...(sysAll ? { system_messages: sysAll } : {}),
-      remove: [...(desc.trim() ? [] : ['Description' as const]), ...(sysChanged && !sys ? ['SystemMessages' as const] : [])],
-    })
+      name: name.trim(), ...(desc.trim() ? { description: desc } : {}), ...(sysChanged && any ? { system_messages: set } : {}),
+      remove: [...(desc.trim() ? [] : ['Description' as const]), ...(sysChanged && !any ? ['SystemMessages' as const] : [])],
+    } as never)
     setSaved(true); setTimeout(() => setSaved(false), 1500)
   })
   const iconRef = useRef<HTMLInputElement>(null)
@@ -86,13 +97,19 @@ function Overview({ serverId }: { serverId: string }) {
         </div>
         <input ref={bannerRef} type="file" accept="image/*" hidden onChange={upload('banners')} />
       </div>
-      <Block title="系统消息">
-        <Row title="有人加入、离开、被踢出或封禁时发消息到" desc="选「不发送」就不提示。">
-          <select value={sys} onChange={(e) => setSys(e.target.value)} className="well h-10 w-[220px] shrink-0 rounded-[12px] px-3 text-[13.5px] outline-none">
-            <option value="">不发送</option>
-            {s.texts.map((ch) => <option key={ch.id} value={ch.id}># {ch.name}</option>)}
-          </select>
-        </Row>
+      <Block title="欢迎和系统消息">
+        {SYS_EVENTS.map(([k, title, desc]) => (
+          <Row key={k} title={title} desc={desc}>
+            <select value={sys[k]} onChange={(e) => setSys((cur) => ({ ...cur, [k]: e.target.value }))} aria-label={title} className="well h-10 w-[220px] shrink-0 rounded-[12px] px-3 text-[13.5px] outline-none">
+              <option value="">不发送</option>
+              {s.texts.map((ch) => <option key={ch.id} value={ch.id}># {ch.name}</option>)}
+            </select>
+          </Row>
+        ))}
+        <div className="flex justify-end px-1 pt-1">
+          <button type="button" onClick={() => setSys((cur) => Object.fromEntries(SYS_EVENTS.map(([k]) => [k, cur.user_joined])) as Record<SysKey, string>)}
+            disabled={SYS_EVENTS.every(([k]) => sys[k] === sys.user_joined)} className="text-[12.5px] font-semibold text-rose-deep hover:underline disabled:opacity-0">都用「新成员加入」的频道</button>
+        </div>
       </Block>
       <div className="flex items-center justify-end gap-3">
         {err && <span className="text-[12.5px] font-semibold text-rose-deep">{err}</span>}

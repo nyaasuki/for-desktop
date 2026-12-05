@@ -52,6 +52,8 @@ fn check_url(url: &str) -> Result<(), &'static str> {
 }
 
 fn main() {
+    // 换了图标要重新嵌进 exe：tauri-build 不会替 icons/ 打这个标记，没有它 cargo 一直用旧的资源（exe 还是旧图标）
+    println!("cargo:rerun-if-changed=icons");
     let url = update_url();
     println!("cargo:rustc-env=STOAT_UPDATE_BASE={url}");
     // 构建标记里用十六进制，什么字符都不会和分隔符撞上
