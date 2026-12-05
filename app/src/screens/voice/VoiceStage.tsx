@@ -18,7 +18,7 @@ import { PersonMenu } from './PersonMenu'
 */
 
 /** 屏幕共享画面：订阅轨道、挂到 <video> 上；还没出画面时用点阵闪烁占位 */
-function Stream({ identity, big }: { identity: string; big?: boolean }) {
+export function Stream({ identity, big }: { identity: string; big?: boolean }) {
   const ref = useRef<HTMLVideoElement>(null)
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   useEffect(() => {
@@ -47,7 +47,7 @@ function Stream({ identity, big }: { identity: string; big?: boolean }) {
   )
 }
 
-function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: VoicePerson; speaking: boolean; live?: boolean; focused?: boolean; compact?: boolean; onClick?: () => void; me?: boolean }) {
+export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: VoicePerson; speaking: boolean; live?: boolean; focused?: boolean; compact?: boolean; onClick?: () => void; me?: boolean }) {
   const showStream = live && focused
   const localMuted = !!useSettings().userMutes[p.id]
   const box = useRef<HTMLDivElement>(null)

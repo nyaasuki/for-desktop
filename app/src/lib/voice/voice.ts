@@ -66,6 +66,9 @@ function set(patch: Partial<VoiceSnap>) {
 export function getVoice() { return snap }
 export function getRoom() { return room }
 
+/** 通话状态变了就调用 fn（来电铃声用来判断自己是不是已经进了这个通话） */
+export function subscribeVoice(fn: () => void) { subs.add(fn); return () => { subs.delete(fn) } }
+
 export function useVoice(): VoiceSnap {
   return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => snap)
 }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
-import { ChevronDown, Hash, LogOut, MessageCircle, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
+import { ChevronDown, Hash, LogOut, MessageCircle, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
@@ -13,6 +13,8 @@ import { Avatar, Key, Label, Roll, Tip, cx, presenceText, soft, spring, type Pre
 import { VoiceChannel } from './voice/VoiceChannel'
 import { VoiceCard } from './voice/VoiceCard'
 import { VoiceStage } from './voice/VoiceStage'
+import { IncomingCall } from './voice/IncomingCall'
+import { bindRinging, fakeIncoming } from '../lib/voice/ring'
 import { bindPushToTalk } from '../lib/voice/ptt'
 import { resetVoice } from '../lib/voice/voice'
 import { clearActivity, startGameDetect } from '../lib/games/detect'
@@ -59,6 +61,9 @@ export function Shell() {
   // 退出登录（Shell 卸载）时离开语音
   useEffect(() => () => resetVoice(), [])
   useEffect(() => startGameDetect(c), [c])
+  // 私信、群聊来电
+  useEffect(() => bindRinging(c), [c])
+  useEffect(() => { if (import.meta.env.DEV) Object.assign(window, { __fakeCall: fakeIncoming }) }, [])
   // 退出前清掉「正在玩」（服务器也会在断线时清，这里让别人马上看到）
   useEffect(() => onBeforeQuit(clearActivity), [])
   // 任务栏角标：服务器里 @ 我的数量 + 有未读的私信
@@ -128,6 +133,7 @@ export function Shell() {
         </div>
       </div>
       <SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} />
+      <IncomingCall />
     </div>
     </NavContext.Provider>
   )
@@ -273,6 +279,7 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
       return {
         id: ch.id, name: u ? u.displayName : ch.name, uid: u?.id ?? ch.id, avatar: u?.avatar ? u.avatarURL : ch.iconURL,
         presence: u ? (u.presence as Presence) : undefined, unread: ch.unread, last: ch.lastMessageId ?? '',
+        inCall: ch.voiceParticipants.size,
       }
     })
     .sort((a, b) => (a.last < b.last ? 1 : -1)))
@@ -305,6 +312,7 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
                 {on && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
                 <span className="relative"><Avatar id={d.uid} name={d.name} src={d.avatar} size={32} presence={d.presence} /></span>
                 <span className={cx('relative min-w-0 flex-1 truncate text-[13.5px]', on || d.unread ? 'font-semibold text-ink' : 'text-sub')}>{d.name}</span>
+                {d.inCall > 0 && <span className="relative flex items-center gap-1 rounded-md bg-mint/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-mint" title="正在通话"><Phone size={11} />{d.inCall}</span>}
                 {d.unread && <span className="relative size-2 rounded-full bg-rose" />}
               </button>
             )

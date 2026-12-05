@@ -4,7 +4,9 @@ import { ProfilePopover } from '../Profile'
 import { activityOf } from '../../lib/games'
 import { ActivityLine } from '../../lib/games/ui'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDown, Hash, MessageCircle, Paperclip, Users, Volume2 } from 'lucide-react'
+import { ArrowDown, Hash, MessageCircle, Paperclip, Phone, Users, Volume2 } from 'lucide-react'
+import { joinVoice, useVoice } from '../../lib/voice/voice'
+import { DmCall } from '../voice/DmCall'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { useMessages } from '../../lib/messages'
@@ -16,6 +18,7 @@ import { ChatContext, type ChatCtx } from './context'
 
 /*
   中间的聊天区：标题栏、消息列表、输入框，右边可开成员栏。
+  私信和群聊的标题栏有通话按钮，通话中标题下面多一块通话面板（DmCall）。
   外面用 key={channelId} 渲染，换频道时整个重建，状态不用手动清。
 */
 
@@ -58,6 +61,8 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
+  const voice = useVoice()
+  const inCall = voice.channelId === channelId && voice.status !== 'idle'
   const [showMembers, setShowMembers] = useState(() => localStorage.getItem('stoat:members') !== '0')
   useEffect(() => { localStorage.setItem('stoat:members', showMembers ? '1' : '0') }, [showMembers])
 
@@ -97,10 +102,14 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
             </div>
             <div className="flex-1" />
             {onVoice && <Key label="回到语音画面" side="bottom" onClick={onVoice}><Volume2 size={16} /></Key>}
+            {(head.kind === 'dm' || head.kind === 'group') && !inCall && (
+              <Key label={head.kind === 'dm' ? '语音通话' : '发起群通话'} side="bottom" onClick={() => joinVoice(c, channelId)}><Phone size={16} /></Key>
+            )}
             {membersAllowed && (
               <Key label={showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={showMembers} onClick={() => setShowMembers(!showMembers)}><Users size={16} /></Key>
             )}
           </header>
+          {(head.kind === 'dm' || head.kind === 'group') && <DmCall channelId={channelId} />}
           <MessageList channelId={channelId} title={head.name} kind={head.kind} />
           <Typing channelId={channelId} />
           <Composer title={head.kind === 'dm' ? '@' + head.name : head.kind === 'group' ? head.name : '#' + head.name} canSend={head.canSend} canUpload={head.canUpload} />

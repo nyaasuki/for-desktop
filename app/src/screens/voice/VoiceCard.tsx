@@ -16,7 +16,7 @@ export function VoiceCard({ onOpen }: { onOpen: (channelId: string) => void }) {
   const now = useNow()
   const ch = useSnapshot(() => {
     const x = v.channelId ? c.channels.get(v.channelId) : undefined
-    return x ? { name: x.name, server: x.server?.name, count: x.voiceParticipants.size } : null
+    return x ? { name: x.type === 'DirectMessage' ? (x.recipient?.displayName ?? '私信') : x.name, server: x.type === 'DirectMessage' ? '私信通话' : x.type === 'Group' ? '群通话' : x.server?.name, count: x.voiceParticipants.size } : null
   }, [v.channelId])
   const meId = c.user?.id ?? ''
   const on = v.status !== 'idle' && ch
