@@ -8,6 +8,7 @@ import { hydrate } from '../stoat/hydration'
 import { uploadFile } from '../lib/upload'
 import { Avatar, cx, soft } from '../ui'
 import { Confirm, Field, FormDialog, copyText, input } from './server/dialogs'
+import { cropImage } from '../components/Crop'
 
 /*
   设置 → 我的机器人：建机器人、拿令牌、改名字 / 头像 / 公开、加到服务器、删除。
@@ -104,7 +105,8 @@ function BotDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
     setBusy(true); setMsg(null)
     try { await fn(); setMsg({ ok: true, text: ok }) } catch (e) { setMsg({ ok: false, text: errorText(e) }) } finally { setBusy(false) }
   }
-  const pickAvatar = async (f?: File) => {
+  const pickAvatar = async (pick?: File) => {
+    const f = pick && await cropImage(pick, 'avatar')
     if (!f) return
     setPct(0)
     await run(async () => {

@@ -12,6 +12,7 @@ import { apply as applySettings, bindZoomKeys, useSettings } from '../lib/settin
 import { Avatar, Key, Label, Roll, Tip, cx, soft, spring, type Presence } from '../ui'
 import { VoiceChannel } from './voice/VoiceChannel'
 import { VoiceCard } from './voice/VoiceCard'
+import { VoicePeek } from './voice/VoicePeek'
 import { OverlayFeed } from './overlay/OverlayFeed'
 import { VoiceStage } from './voice/VoiceStage'
 import { IncomingCall } from './voice/IncomingCall'
@@ -31,6 +32,7 @@ import { bindOrdering } from '../lib/ordering'
 import { CreateGroup, DmMenu } from './chat/Group'
 import { InviteJoin } from './chat/InviteCard'
 import { ReportHost } from './Report'
+import { CropHost } from '../components/Crop'
 import { ForwardHost } from './chat/Forward'
 import { UpdateChip, UpdateHost } from './Update'
 import { MeCard } from './MeCard'
@@ -106,7 +108,9 @@ export function Shell() {
   const { taskbarBadge } = useSettings()
   const badge = servers.reduce((n, s) => n + s.mentions, 0) + dmMentions
   const anyUnread = servers.some((s) => s.unread && !s.muted)
-  const inVoice = useVoice().status !== 'idle'
+  // 真连上了才算在语音里（还在拿凭据、建立连接时不亮）；已经连上后掉线重连，绿点保留
+  const vs = useVoice().status
+  const inVoice = vs === 'connected' || vs === 'reconnecting'
   useEffect(() => {
     const tip = ['Stoat', badge ? `${badge} 条新消息` : anyUnread ? '有未读消息' : '', inVoice ? '语音中' : ''].filter(Boolean).join(' · ')
     setBadge(!taskbarBadge ? 0 : badge || (anyUnread ? -1 : inVoice ? -2 : 0), tip)
@@ -206,6 +210,7 @@ export function Shell() {
       <QuickSwitch open={switchOpen} setOpen={setSwitchOpen} openServer={setServer} />
       <InviteJoin />
       <ReportHost />
+      <CropHost />
       <ForwardHost />
       <UpdateHost />
     </div>
@@ -228,7 +233,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
       cats: s.orderedChannels.map((cat) => ({
         id: cat.id, title: cat.title,
         channels: cat.channels.filter(Boolean).map((ch) => ({
-          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: mentionCount(c, ch), inVoice: ch.voiceParticipants.size,
+          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: mentionCount(c, ch), inVoice: ch.voiceParticipants.size, voiceUsers: ch.isVoice ? [...ch.voiceParticipants.keys()] : [],
         })),
       })),
     }
@@ -257,6 +262,10 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
     if (first) setActive(first.id)
   }, [data, active, setActive])
 
+  // 有人的语音频道（按列表顺序），给「N 人在语音中」小胶囊用
+  const voiceRooms = useMemo(() => (data?.cats ?? []).flatMap((k) => k.channels.filter((ch) => ch.voice && ch.voiceUsers.length && !hidden(ch)).map((ch) => ({ id: ch.id, cat: k.id, users: ch.voiceUsers }))),
+    [data, hideMuted, active]) // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!data) return <div className="flex-1" />
   return (
     <>
@@ -270,6 +279,8 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
           <span className={cx('mt-1 font-mono text-[11px]', data.banner ? 'text-white/80' : 'text-faint')}>{data.channels} 个频道</span>
         </span>
       </ServerMenu>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      <VoicePeek c={c} box={dnd.box} rooms={voiceRooms} closed={closed} open={(cat) => setClosed((m) => ({ ...m, [cat]: false }))} />
       <div ref={(el) => { dnd.box.current = el }} onClickCapture={dnd.onClickCapture} className="relative -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
         <LayoutGroup id={'ch-' + serverId}>
           {data.cats.map((cat) => (
@@ -278,7 +289,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
               {it?.kind === 'channel' && it.cat === cat.id && !it.before && <DropLine className="-bottom-[3px]" />}
               {cat.id !== 'default' && (
                 <CategoryMenu serverId={serverId} categoryId={cat.id} title={cat.title}>
-                  <button ref={dnd.reg(cat.id, 'cat', cat.id)} onPointerDown={dnd.press(cat.id, 'cat', cat.title)} onClick={() => setClosed((m) => ({ ...m, [cat.id]: !m[cat.id] }))} className="w-full touch-none">
+                  <button data-cat={cat.id} ref={dnd.reg(cat.id, 'cat', cat.id)} onPointerDown={dnd.press(cat.id, 'cat', cat.title)} onClick={() => setClosed((m) => ({ ...m, [cat.id]: !m[cat.id] }))} className="w-full touch-none">
                     <Label right={<motion.span animate={{ rotate: closed[cat.id] ? -90 : 0 }} transition={spring} className="text-faint"><ChevronDown size={13} /></motion.span>}>{cat.title}</Label>
                   </button>
                 </CategoryMenu>
@@ -289,7 +300,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
                     {cat.channels.filter((ch) => !hidden(ch)).map((ch) => {
                       const on = active === ch.id
                       const wrap = (node: React.ReactNode) => (
-                        <div key={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
+                        <div key={ch.id} data-ch={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
                           {it?.kind === 'channel' && it.before === ch.id && <DropLine className="top-[1px]" />}
                           {node}
                         </div>
@@ -324,6 +335,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
           </button>
         )}
         {dnd.ghost}
+      </div>
       </div>
     </>
   )

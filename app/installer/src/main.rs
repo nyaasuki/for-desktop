@@ -103,7 +103,7 @@ fn copy_and_start(folder: &Path, own: &Path, dir: &Path) -> std::io::Result<std:
 /// 只给临时文件夹里那份卸载程序用；安装文件夹里那份由卸载过程在锁里改名后再删（install.rs remove_listed）
 fn remove_self_later() {
     if let Ok(own) = std::env::current_exe() {
-        system::delete_later(&own, own.parent());
+        let _ = system::delete_later(&own, own.parent());
     }
 }
 

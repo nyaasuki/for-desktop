@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, Ban, Crown, Hand, Image, Info, Pencil, Phone, Pin, PinOff, UserMinus, UserPlus, type LucideIcon } from 'lucide-react'
 import type { Client, Message as SMessage } from '../../stoat'
 import { useClient } from '../../lib/client'
@@ -6,7 +6,7 @@ import { useSnapshot } from '../../lib/solid'
 import { Markdown } from '../../lib/markdown'
 import { ProfilePopover } from '../Profile'
 import { cx } from '../../ui'
-import { enqueue } from './outbox'
+import { enqueue, useOutbox, wasSent } from './outbox'
 import { useChat } from './context'
 import { clock, nameStyle } from './format'
 
@@ -39,7 +39,8 @@ export function welcomeLine(id: string) {
 }
 
 type Who = { id?: string; name: string; colour?: string }
-type Line = { icon: LucideIcon; tone: 'mint' | 'rose' | 'faint'; text: string; who: Record<string, Who>; target?: string; joined?: string }
+/** text 是固定的模板：{user} 之类换成可点的名字，{name} 之类（lit）原样当文字放进去，不再解析（群名里写 {by} 也只是文字） */
+type Line = { icon: LucideIcon; tone: 'mint' | 'rose' | 'faint'; text: string; who: Record<string, Who>; lit?: Record<string, string>; target?: string; joined?: string }
 
 function line(c: Client, m: SMessage, serverId?: string): Line {
   const s = m.systemMessage as unknown as Record<string, unknown> & { type: string }
@@ -60,7 +61,7 @@ function line(c: Client, m: SMessage, serverId?: string): Line {
     case 'user_added': return one(UserPlus, 'mint', '{by} 把 {user} 拉进了群', 'user', 'by')
     case 'user_remove': return one(UserMinus, 'rose', '{by} 把 {user} 移出了群', 'user', 'by')
     // 这几种只有群聊会发（服务器频道改名不发系统消息）
-    case 'channel_renamed': return one(Pencil, 'faint', `{by} 把群名改成了「${String(s.name)}」`, 'by')
+    case 'channel_renamed': return { ...one(Pencil, 'faint', '{by} 把群名改成了「{name}」', 'by'), lit: { name: String(s.name ?? '') } }
     case 'channel_description_changed': return one(Pencil, 'faint', '{by} 修改了群简介', 'by')
     case 'channel_icon_changed': return one(Image, 'faint', '{by} 换了群图标', 'by')
     case 'channel_ownership_changed': return one(Crown, 'faint', '{from} 把群主转给了 {to}', 'from', 'to')
@@ -71,8 +72,11 @@ function line(c: Client, m: SMessage, serverId?: string): Line {
   }
 }
 
+// 打过招呼的欢迎消息：按「账号:消息」记，换账号不会继承；确实发出去了才记
 const K_WAVED = 'stoat:waved'
 const waved = new Set<string>((() => { try { return JSON.parse(localStorage.getItem(K_WAVED) ?? '[]') as string[] } catch { return [] } })())
+/** 正在发的招呼：「账号:消息」→ 发件箱里那条的 key（列表滚出去再回来也还在） */
+const waving = new Map<string, string>()
 function rememberWave(id: string) {
   waved.add(id)
   localStorage.setItem(K_WAVED, JSON.stringify([...waved].slice(-200)))
@@ -93,25 +97,37 @@ export function SystemLine({ id }: { id: string }) {
     const l = line(c, m, chat.serverId)
     return { ...l, at: m.createdAt, channelId: m.channelId, me: c.user?.id, canSend: !!m.channel?.havePermission('SendMessage') }
   }, [id, chat.serverId])
-  const [didWave, setWaved] = useState(() => waved.has(id))
+  const wk = `${c.user?.id ?? ''}:${id}`
+  const out = useOutbox(c, v?.channelId ?? '')
+  const [, bump] = useState(0)
+  // 发件箱里那条没了：确实发出去了才记成「已打招呼」；被删掉了就把按钮还回来。还在、但失败了：提示去下面重试
+  const pendingKey = waving.get(wk)
+  const pendingItem = pendingKey ? out.find((x) => x.key === pendingKey) : undefined
+  useEffect(() => {
+    if (!pendingKey || pendingItem) return
+    waving.delete(wk)
+    if (wasSent(pendingKey)) rememberWave(wk)
+    bump((n) => n + 1)
+  }, [pendingKey, pendingItem, wk])
   if (!v) return null
   const Icon = v.icon
+  const didWave = waved.has(wk)
   // 文字里的 {user} 换成可以点的名字；纯文字的系统消息照样按 Markdown 显示
   const parts: ReactNode[] = []
   if (Object.keys(v.who).length) {
     v.text.split(/(\{\w+\})/).forEach((p, i) => {
       const k = /^\{(\w+)\}$/.exec(p)?.[1]
-      parts.push(k && v.who[k] ? <Name key={i} who={v.who[k]} serverId={chat.serverId} /> : <span key={i}>{p}</span>)
+      parts.push(k && v.who[k] ? <Name key={i} who={v.who[k]} serverId={chat.serverId} /> : <span key={i}>{k && v.lit?.[k] !== undefined ? v.lit[k] : p}</span>)
     })
   } else {
     parts.push(<Markdown key="t" text={v.text} className="inline" />)
   }
   const canWave = !!v.joined && v.joined !== v.me && v.canSend
   const wave = () => {
-    if (!v.joined || didWave) return
-    rememberWave(id); setWaved(true)
+    if (!v.joined || didWave || waving.has(wk)) return
     const text = `<@${v.joined}> 👋`
-    enqueue(c, { channelId: v.channelId, text, files: 0, draft: { text, files: [], replies: [], marks: [] }, payload: { content: text } })
+    waving.set(wk, enqueue(c, { channelId: v.channelId, text, files: 0, draft: { text, files: [], replies: [], marks: [] }, payload: { content: text } }))
+    bump((n) => n + 1)
   }
   return (
     <div data-mid={id} className="group flex items-center gap-3 rounded-2xl px-4 py-1.5 text-[13px] text-sub transition-colors hover:bg-paper/45">
@@ -124,6 +140,8 @@ export function SystemLine({ id }: { id: string }) {
       {v.target && <button onClick={() => chat.jumpTo(v.target!)} className="shrink-0 text-[12.5px] font-semibold text-rose-deep hover:underline">看看是哪条</button>}
       {canWave && (didWave
         ? <span className="shrink-0 text-[12px] text-faint">已打招呼</span>
+        : pendingItem
+        ? <span className={cx('shrink-0 text-[12px]', pendingItem.status === 'failed' ? 'font-semibold text-rose-deep' : 'text-faint')}>{pendingItem.status === 'failed' ? '没发出去，在下面重试' : '发送中…'}</span>
         : <button onClick={wave} className="flex shrink-0 items-center gap-1 rounded-[10px] bg-rose-soft px-2.5 py-1 text-[12.5px] font-semibold text-rose-deep opacity-0 transition-opacity hover:brightness-[0.97] focus-visible:opacity-100 group-hover:opacity-100">
             <Hand size={13} />打个招呼
           </button>)}

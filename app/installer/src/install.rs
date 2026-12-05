@@ -334,9 +334,9 @@ fn remove_listed(dir: &Path, files: &[String]) -> Result<(), Stop> {
             // 等它退出后按新名字删。还拿着锁，紧接着的重装写出的新 uninstall.exe 不会被误删
             Err(_) if file == UNINSTALLER => {
                 let name = format!(".stoat-uninstall-{:016x}.exe", random_seed());
-                if std::fs::rename(&path, dir.join(&name)).is_ok() {
-                    system::delete_later(&plain.join(&name), Some(&plain));
-                }
+                // 改不了名就停下说清楚：留着原名的话，之后重装写的新 uninstall.exe 会和它撞
+                std::fs::rename(&path, dir.join(&name)).map_err(|error| failed("删不了正在运行的卸载程序", error))?;
+                system::delete_later(&plain.join(&name), Some(&plain));
             }
             Err(error) => return Err(failed(&format!("删不了 {file}"), error)),
         }

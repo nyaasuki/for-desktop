@@ -214,3 +214,7 @@ html.dark[data-accent] {
 .marquee { animation: marquee 8s ease-in-out infinite alternate; will-change: transform; }
 .marquee:hover { animation-play-state: paused; }
 .marquee-mask { mask-image: linear-gradient(90deg, transparent 0, #000 6px, #000 calc(100% - 10px), transparent); }
+
+/* 裁剪窗口的缩放滑块（components/Crop.tsx） */
+.crop-range { appearance: none; border-radius: 999px; background: var(--color-rose-pale); outline: none; }
+.crop-range::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; border-radius: 999px; background: var(--color-rose); box-shadow: 0 0 0 3px var(--color-paper), 0 1px 4px rgb(0 0 0 / .25); cursor: pointer; }

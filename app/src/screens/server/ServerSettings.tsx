@@ -16,6 +16,7 @@ import { useSaveQueue } from './savequeue'
 import { TriSwitch, type Tri } from './TriSwitch'
 import { ColourPicker } from './ColourPicker'
 import { allowed, hasPerm, pages, permGroups, withPerm, type PermKey, type ServerPage } from './perms'
+import { cropImage } from '../../components/Crop'
 export type { ServerPage } from './perms'
 
 /*
@@ -49,21 +50,31 @@ function Overview({ serverId }: { serverId: string }) {
   }, [serverId])
   const [name, setName] = useState(s.name)
   const [desc, setDesc] = useState(s.desc)
-  const sysOf = (x: Partial<Record<SysKey, string | null>>) => Object.fromEntries(SYS_EVENTS.map(([k]) => [k, x[k] ?? ''])) as Record<SysKey, string>
-  const [sys, setSys] = useState(() => sysOf(s.sys))
-  const sysChanged = SYS_EVENTS.some(([k]) => sys[k] !== (s.sys[k] ?? ''))
+  // 系统消息频道：只记这里动过的事件，没动的照服务器现在的值显示和提交（别的管理员刚改的不会被这里的旧值盖掉）
+  const [sysEdit, setSysEdit] = useState<Partial<Record<SysKey, string>>>({})
+  const sysNow = (k: SysKey) => s.sys[k] ?? ''
+  const sys = Object.fromEntries(SYS_EVENTS.map(([k]) => [k, sysEdit[k] ?? sysNow(k)])) as Record<SysKey, string>
+  const setSys = (f: (cur: Record<SysKey, string>) => Record<SysKey, string>) => {
+    const next = f(sys)
+    setSysEdit((e) => ({ ...e, ...Object.fromEntries(SYS_EVENTS.filter(([k]) => next[k] !== sys[k]).map(([k]) => [k, next[k]])) }))
+  }
+  const sysChanged = SYS_EVENTS.some(([k]) => sysEdit[k] !== undefined && sysEdit[k] !== sysNow(k))
   const { busy, err, run } = useAction()
   const [saved, setSaved] = useState(false)
   const dirty = name.trim() !== s.name || desc !== s.desc || sysChanged
   const server = () => c.servers.get(serverId)!
   const save = () => run(async () => {
-    // 系统消息频道只在这里改过才提交，改名不会动它们。四种事件分开设；全都「不发送」就整个去掉
-    const set = Object.fromEntries(SYS_EVENTS.filter(([k]) => sys[k]).map(([k]) => [k, sys[k]]))
+    // 系统消息频道只在这里改过才提交，改名不会动它们。四种事件分开设；全都「不发送」就整个去掉。
+    // 以服务器上最新的值为底，只换这里动过的
+    const latest = server().systemMessages ?? {}
+    const merged = Object.fromEntries(SYS_EVENTS.map(([k]) => [k, sysEdit[k] ?? latest[k] ?? '']))
+    const set = Object.fromEntries(SYS_EVENTS.filter(([k]) => merged[k]).map(([k]) => [k, merged[k]]))
     const any = Object.keys(set).length > 0
     await server().edit({
       name: name.trim(), ...(desc.trim() ? { description: desc } : {}), ...(sysChanged && any ? { system_messages: set } : {}),
       remove: [...(desc.trim() ? [] : ['Description' as const]), ...(sysChanged && !any ? ['SystemMessages' as const] : [])],
     } as never)
+    setSysEdit({})
     setSaved(true); setTimeout(() => setSaved(false), 1500)
   })
   const iconRef = useRef<HTMLInputElement>(null)
@@ -71,7 +82,12 @@ function Overview({ serverId }: { serverId: string }) {
   const upload = (tag: 'icons' | 'banners') => (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]
     e.target.value = ''
-    if (f) void run(async () => { const id = await uploadFile(c, f, { tag }); await server().edit(tag === 'icons' ? { icon: id } : { banner: id }) })
+    if (f) void run(async () => {
+      const cut = await cropImage(f, tag === 'icons' ? 'icon' : 'banner')
+      if (!cut) return
+      const id = await uploadFile(c, cut, { tag })
+      await server().edit(tag === 'icons' ? { icon: id } : { banner: id })
+    })
   }
   return (
     <>

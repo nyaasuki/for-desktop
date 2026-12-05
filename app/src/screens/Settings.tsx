@@ -20,6 +20,7 @@ import { Bots } from './Bots'
 import { BadgeSettings } from './BadgeSettings'
 import { UpdateBlock } from './Update'
 import { Avatar, Tip, cx, presenceColor, presenceText, spring, type Presence } from '../ui'
+import { cropImage } from '../components/Crop'
 
 /*
   设置窗口：左边分组导航，右边内容（和原型同一个样子）。
@@ -85,7 +86,8 @@ function Account() {
     await c.user!.edit(data as never)
   })
   const setPresence = (p: Presence) => run(() => c.user!.edit({ status: { presence: p, text: me.status || undefined } } as never), '状态已更新')
-  const pickAvatar = async (f?: File) => {
+  const pickAvatar = async (pick?: File) => {
+    const f = pick && await cropImage(pick, 'avatar')
     if (!f) return
     setAvatarPct(0)
     await run(async () => {
@@ -95,7 +97,8 @@ function Account() {
     setAvatarPct(null)
   }
   // 资料卡顶上的背景图（服务器会裁到 1280×720 以内，最大 6 MB）
-  const pickBanner = async (f?: File) => {
+  const pickBanner = async (pick?: File) => {
+    const f = pick && await cropImage(pick, 'background')
     if (!f) return
     setBannerPct(0)
     await run(async () => {

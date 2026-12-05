@@ -104,7 +104,8 @@ function variants(path: string) {
   return [...new Set(out)]
 }
 
-export type Detected = { name: string; exe: string; steam?: string; custom?: boolean }
+/** path：识别到的那个进程的完整路径（拿不到完整路径时没有），查游戏什么时候开的用 */
+export type Detected = { name: string; exe: string; path?: string; steam?: string; custom?: boolean }
 
 /** 程序路径的文件名（小写） */
 export const exeName = (path: string) => path.toLowerCase().replace(/\\/g, '/').split('/').pop() ?? ''
@@ -113,6 +114,8 @@ export const exeName = (path: string) => path.toLowerCase().replace(/\\/g, '/').
 /** 「不显示」里按程序隐藏的一项：`exe:<程序名>`（别的项是游戏名） */
 export const HIDE_EXE = 'exe:'
 
+const fullPath = (p: string) => (/[\\/]/.test(p) ? p : undefined)
+
 export async function matchGame(paths: string[], custom: { exe: string; name: string }[], hidden: string[]): Promise<Detected | undefined> {
   // 按程序隐藏的，自己加的和内置的都不认
   const hiddenExe = new Set(hidden.filter((h) => h.startsWith(HIDE_EXE)).map((h) => h.slice(HIDE_EXE.length)))
@@ -120,7 +123,7 @@ export async function matchGame(paths: string[], custom: { exe: string; name: st
   for (const p of paths) {
     const exe = exeName(p)
     const c = custom.find((g) => g.exe === exe)
-    if (c && !hidden.includes(c.name)) return { name: c.name, exe, custom: true }
+    if (c && !hidden.includes(c.name)) return { name: c.name, exe, path: fullPath(p), custom: true }
   }
   const map = await load()
   for (const p of paths) {
@@ -131,7 +134,7 @@ export async function matchGame(paths: string[], custom: { exe: string; name: st
         if (!hit) continue
         const name = ZH[e[0]] ?? e[0]
         if (hidden.includes(name)) continue
-        return { name, exe: exeName(p), steam: e[2] }
+        return { name, exe: exeName(p), path: fullPath(p), steam: e[2] }
       }
     }
   }
