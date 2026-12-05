@@ -16,33 +16,62 @@ export type SoundName =
 const VOLUME = 0.6
 
 let ctx: AudioContext | undefined
+// 提示音不在乎那几十毫秒延迟：要大一点的缓冲，CPU 忙的时候（进语音、开降噪）也不容易断断续续
+const newContext = () => new AudioContext({ latencyHint: 'playback' })
 const buffers = new Map<SoundName, Promise<AudioBuffer | null>>()
 
 function load(name: SoundName) {
   let p = buffers.get(name)
   if (!p) {
-    p = fetch(url(name)).then((r) => r.arrayBuffer()).then((b) => (ctx ??= new AudioContext()).decodeAudioData(b)).catch(() => null)
+    p = fetch(url(name)).then((r) => r.arrayBuffer()).then((b) => (ctx ??= newContext()).decodeAudioData(b)).catch(() => null)
     buffers.set(name, p)
   }
   return p
 }
+export function rewarm(c: AudioContext) { warm.delete(c); void warmedUp(c) }
 
-/** 放一次。返回停止函数（铃声要能马上停） */
-export function play(name: SoundName, volume = 1): () => void {
+/** 时钟从开始等的时候连续走过 0.6 秒才算输出稳定了（最多等 3 秒）。同一路输出重新开始时（又进了一次语音）用 rewarm 重新等 */
+const warm = new WeakMap<AudioContext, Promise<void>>()
+function warmedUp(c: AudioContext) {
+  let p = warm.get(c)
+  if (!p) {
+    p = new Promise<void>((done) => {
+      const t0 = c.currentTime
+      const start = performance.now()
+      const tick = () => {
+        if (c.currentTime - t0 >= 0.6 || performance.now() - start > 3000 || c.state === 'closed') return done()
+        setTimeout(tick, 50)
+      }
+      tick()
+    })
+    warm.set(c, p)
+  }
+  return p
+}
+
+/**
+  放一次。返回停止函数（铃声要能马上停）。
+  on：用哪个 AudioContext 放；语音里用通话自己的那个（见 lib/voice/sounds.ts），不另开一路输出
+*/
+export function play(name: SoundName, volume = 1, on?: AudioContext): () => void {
   let source: AudioBufferSourceNode | undefined
   let stopped = false
   void (async () => {
     try {
       const buffer = await load(name)
       if (!buffer || stopped) return
-      ctx ??= new AudioContext()
-      if (ctx.state === 'suspended') await ctx.resume().catch(() => {})
-      source = ctx.createBufferSource()
+      const out = on && on.state !== 'closed' ? on : (ctx ??= newContext())
+      if (out.state === 'suspended') await out.resume().catch(() => {})
+      // 借用通话那一路时，它可能刚建好、扬声器那边还没真正开始出声，开头会被吞掉：
+      // 等它的时钟稳稳走过一段（说明在持续往扬声器送声音）再放
+      if (on) await warmedUp(out)
+      if (stopped) return
+      source = out.createBufferSource()
       source.buffer = buffer
-      const gain = ctx.createGain()
+      const gain = out.createGain()
       gain.gain.value = VOLUME * volume
-      source.connect(gain).connect(ctx.destination)
-      source.start()
+      source.connect(gain).connect(out.destination)
+      source.start(out.currentTime + (on ? 0.08 : 0))
     } catch { /* 没有声卡也不影响 */ }
   })()
   return () => { stopped = true; try { source?.stop() } catch { /* 已经停了 */ } }

@@ -50,7 +50,7 @@ function Slider({ value, set, max = 2, label }: { value: number; set: (v: number
   return (
     <div className="flex w-[260px] shrink-0 items-center gap-3">
       <input type="range" aria-label={label} min={0} max={max} step={0.01} value={value} onChange={(e) => set(+e.target.value)}
-        className="h-1.5 flex-1 cursor-pointer accent-[#e0567a]" />
+        className="h-1.5 flex-1 cursor-pointer accent-[var(--color-rose)]" />
       <span className="w-11 text-right font-mono text-[12px] text-sub tabular-nums">{Math.round(value * 100)}%</span>
     </div>
   )
@@ -118,12 +118,12 @@ function MicTest() {
     <div className="py-3.5">
       <div className="flex items-center gap-3">
         <button className={cx(btn, on && '!text-rose-deep')} onClick={() => setOn(!on)}>{on ? '停止测试' : '测试麦克风'}</button>
-        {on && <label className="flex items-center gap-2 text-[12.5px] text-sub"><input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} className="accent-[#e0567a]" />把声音放给我听（戴耳机）</label>}
+        {on && <label className="flex items-center gap-2 text-[12.5px] text-sub"><input type="checkbox" checked={loop} onChange={(e) => setLoop(e.target.checked)} className="accent-[var(--color-rose)]" />把声音放给我听（戴耳机）</label>}
         {note && <span className="text-[12px] text-faint">{note}</span>}
       </div>
       <div className="lcd mt-3 flex h-9 items-center gap-[3px] rounded-[12px] px-3" aria-hidden="true">
         {Array.from({ length: cols }).map((_, i) => (
-          <i key={i} className="block h-3 flex-1 rounded-full transition-colors duration-75" style={{ background: i / cols < level ? (i / cols > 0.8 ? '#e0567a' : '#e88aa3') : 'color-mix(in srgb, var(--color-ink) 10%, transparent)' }} />
+          <i key={i} className="block h-3 flex-1 rounded-full transition-colors duration-75" style={{ background: i / cols < level ? (i / cols > 0.8 ? 'var(--color-rose)' : 'var(--color-rose-pale)') : 'color-mix(in srgb, var(--color-ink) 10%, transparent)' }} />
         ))}
       </div>
     </div>
@@ -176,7 +176,7 @@ function KeyRecorder() {
     return () => { pausePtt(false); window.removeEventListener('keydown', kd, true); window.removeEventListener('mousedown', md, true) }
   }, [rec])
   return (
-    <button onClick={() => setRec(true)} className={cx('well h-9 min-w-[140px] rounded-[11px] px-3.5 font-mono text-[13px] font-semibold outline-none', rec ? 'text-rose-deep shadow-[0_0_0_1.5px_#e0567a]' : 'text-ink')}>
+    <button onClick={() => setRec(true)} className={cx('well h-9 min-w-[140px] rounded-[11px] px-3.5 font-mono text-[13px] font-semibold outline-none', rec ? 'text-rose-deep shadow-[0_0_0_1.5px_var(--color-rose)]' : 'text-ink')}>
       {rec ? '按下一个键…（Esc 取消）' : keyName(s.pttKey)}
     </button>
   )
@@ -207,7 +207,7 @@ export function VoiceSettings() {
       </Block>
 
       <Block title="降噪">
-        <Row title="降噪方式" desc={s.noise === 'deepfilter' ? <>DeepFilterNet 用 AI 去掉键盘声、风扇声，效果最好，占一点 CPU{v.dfn === 'failed' && <span className="text-rose-deep">；这台电脑上没能启动，现在是原声</span>}</> : s.noise === 'browser' ? 'WebView2 自带的降噪，轻量但效果一般' : '不处理，原声发出去'}>
+        <Row title="降噪方式" desc={s.noise === 'deepfilter' ? <>AI降噪，开我就对了{v.dfn === 'failed' && <span className="text-rose-deep">；这台电脑上没能启动，现在是原声</span>}</> : s.noise === 'browser' ? 'WebView2 自带的降噪，轻量但效果一般' : '不处理，原声发出去'}>
           <Seg<NoiseMode> id="noise" value={s.noise} set={(x) => setSettings({ noise: x })} options={[{ v: 'off', label: '关闭' }, { v: 'browser', label: '系统自带' }, { v: 'deepfilter', label: 'DeepFilterNet' }]} />
         </Row>
         <Row title="回声消除" desc="用外放时开着，不然别人会听到自己的回声"><Switch label="回声消除" on={s.echoCancellation} set={(x) => setSettings({ echoCancellation: x })} /></Row>
@@ -223,7 +223,7 @@ export function VoiceSettings() {
             <Row title="按键" desc={isTauri ? '窗口在后台、在游戏里也能用，这个键在别的程序里照常起作用' : '浏览器里只有窗口在前台时有效'}><KeyRecorder /></Row>
             <Row title="松开后延迟" desc="松开键后再过这么久才关麦，免得最后一个字被吃掉">
               <div className="flex w-[260px] items-center gap-3">
-                <input type="range" aria-label="松开后延迟" min={0} max={1000} step={20} value={s.pttRelease} onChange={(e) => setSettings({ pttRelease: +e.target.value })} className="h-1.5 flex-1 cursor-pointer accent-[#e0567a]" />
+                <input type="range" aria-label="松开后延迟" min={0} max={1000} step={20} value={s.pttRelease} onChange={(e) => setSettings({ pttRelease: +e.target.value })} className="h-1.5 flex-1 cursor-pointer accent-[var(--color-rose)]" />
                 <span className="w-14 text-right font-mono text-[12px] text-sub tabular-nums">{s.pttRelease} ms</span>
               </div>
             </Row>

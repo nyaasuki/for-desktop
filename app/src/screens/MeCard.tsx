@@ -11,7 +11,7 @@ import { Avatar, cx, presenceColor, presenceText, tintFor, type Presence } from 
 /*
   左下角自己的卡片：点头像弹出，样子参考 Discord 的个人卡片（去掉付费的东西）。
   横幅、头像、状态气泡（点了直接改）、名字和徽章、正在玩；
-  下面是编辑个人资料、在线状态（右边弹出选择）、复制用户 ID、退出登录。设置在旁边的齿轮里，这里不再放。
+  下面是在线状态（右边弹出选择）、徽章、编辑个人资料、复制用户 ID、退出登录。设置在旁边的齿轮里，这里不再放。
 */
 
 /** 自己的状态用的叫法：Invisible 对自己是「隐身」，别人看到的是「离线」 */
@@ -103,9 +103,9 @@ function Card({ me, openPage, logout }: { me: Me; openPage: (page: string) => vo
         {me.activity && <div className="mt-3"><ActivityCard a={me.activity} /></div>}
 
         <Group>
-          <Item icon={<Pencil size={15} />} onClick={editProfile}>编辑个人资料</Item>
           <PresencePicker value={me.presence} set={setPresence} />
           <Item icon={<Award size={15} />} onClick={() => openPage('badges')}>徽章</Item>
+          <Item icon={<Pencil size={15} />} onClick={editProfile}>编辑个人资料</Item>
         </Group>
         <Group>
           <Item icon={copied ? <Check size={15} className="text-mint" /> : <IdCard size={15} />} onClick={copyId}>{copied ? '已复制用户 ID' : '复制用户 ID'}</Item>

@@ -7,7 +7,7 @@ import { cx } from '../../ui'
 import { Confirm, CreateCategory, CreateChannel, InviteDialog } from './dialogs'
 import { canOpenSettings, type ServerPage } from './perms'
 import { useOnce } from '../../lib/lazy'
-import { muteUntil, serverLevel, serverMuted, setLevel, setMute, untilText, type Level } from '../../lib/notifyPrefs'
+import { muteUntil, serverFlag, serverLevel, serverMuted, setLevel, setMute, setServerFlag, untilText, type Level, type ServerFlag } from '../../lib/notifyPrefs'
 
 const ServerSettings = lazy(() => import('./ServerSettings').then((m) => ({ default: m.ServerSettings })))
 
@@ -27,6 +27,7 @@ export function ServerMenu({ serverId, children }: { serverId: string; children:
       channels: !!s?.havePermission('ManageChannel'),
       settings: !!s && canOpenSettings(s),
       level: serverLevel(serverId), muted: serverMuted(serverId), until: muteUntil('server', serverId),
+      flags: { everyone: serverFlag(serverId, 'everyone'), roles: serverFlag(serverId, 'roles'), hideMuted: serverFlag(serverId, 'hideMuted') } as Record<ServerFlag, boolean>,
     }
   }, [serverId])
   const [dlg, setDlg] = useState<'' | 'invite' | 'channel' | 'category' | 'leave' | 'settings'>('')
@@ -63,6 +64,15 @@ export function ServerMenu({ serverId, children }: { serverId: string; children:
                 {p.muted ? <Bell size={16} className="text-faint" /> : <BellOff size={16} className="text-faint" />}
                 {p.muted ? <span className="flex min-w-0 flex-col leading-tight">取消静音<span className="truncate font-mono text-[10.5px] text-faint">{untilText(p.until)}</span></span> : '静音服务器'}
               </Popover.Close>
+              {([['everyone', '屏蔽 @所有人 和 @在线', '不算提到我，不弹通知'], ['roles', '屏蔽身份组提及', '@ 我的身份组不算提到我'], ['hideMuted', '隐藏静音的频道', '自己静音的频道不显示']] as [ServerFlag, string, string][]).map(([k, label, hint]) => (
+                <button key={k} role="switch" aria-checked={p.flags[k]} onClick={() => setServerFlag(serverId, k, !p.flags[k])} title={hint}
+                  className={cx(item, 'text-ink hover:bg-black/[0.04]')}>
+                  <span className="min-w-0 flex-1 truncate text-[13px]">{label}</span>
+                  <span className={cx('relative h-[18px] w-[30px] shrink-0 rounded-full transition-colors', p.flags[k] ? 'bg-rose' : 'bg-dim')}>
+                    <span className={cx('absolute top-[2px] size-[14px] rounded-full bg-white shadow transition-[left]', p.flags[k] ? 'left-[14px]' : 'left-[2px]')} />
+                  </span>
+                </button>
+              ))}
               {!p.owner && <>
                 <div className="my-1 h-px bg-line" />
                 <Popover.Close onClick={() => setDlg('leave')} className={cx(item, 'text-rose-deep hover:bg-rose-soft')}><LogOut size={16} />离开服务器</Popover.Close>

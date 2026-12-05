@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "游戏内语音覆盖层：只能收主窗口推过来的语音状态，再告诉主窗口自己准备好了；别的命令（钥匙串等）都调不了",
+  "windows": [
+    "overlay"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-overlay-ready"
+  ]
+}

@@ -27,6 +27,15 @@ const [now, setNow] = createSignal(Date.now())
 let ts = 0
 let client: Client | null = null
 
+// 按服务器的几个开关：屏蔽 @所有人 和 @在线、屏蔽身份组提及、隐藏静音的频道。
+// 单独存一个同步设置（网页端的 notifications 不认这些字段，放进去会被它改设置时丢掉）
+export type ServerFlag = 'everyone' | 'roles' | 'hideMuted'
+const FLAGS: ServerFlag[] = ['everyone', 'roles', 'hideMuted']
+type Suppress = Record<string, Partial<Record<ServerFlag, boolean>>>
+const KEY2 = 'desktop_mentions'
+const [suppress, setSuppressSig] = createSignal<Suppress>({})
+let ts2 = 0
+
 /** 从服务器拿到的 JSON 整理一下，丢掉不认识的值和已经过期的静音（跟网页端一样，也认旧版的 'muted'） */
 export function clean(input: Partial<Record<keyof Prefs, Record<string, unknown>>>): Prefs {
   const out = empty()
@@ -65,16 +74,20 @@ export function levelFor(ch: Channel): Level {
   return 'all'
 }
 
+// 本地改了还没发出去（dirty）时，不让服务器推来的旧值盖掉，包括自己上一次保存的回执
 let saveTimer: ReturnType<typeof setTimeout> | undefined
+let dirty = false
 function update(fn: (p: Prefs) => void) {
   const next = structuredClone(prefs())
   fn(next)
   setPrefs(next)
+  dirty = true
   clearTimeout(saveTimer)
   saveTimer = setTimeout(save, 400)
 }
 async function save() {
   if (!client) return
+  dirty = false
   ts = Date.now()
   await client.api.post('/sync/settings/set' as never, { timestamp: ts, [KEY]: JSON.stringify(prefs()) } as never).catch(() => {})
 }
@@ -90,25 +103,64 @@ export function setMute(kind: 'server' | 'channel', id: string, mute: boolean, m
   })
 }
 
+/** 所有服务器的屏蔽开关（变了要重新判断哪些 @ 算数） */
+export const allServerFlags = () => suppress()
+export function serverFlag(serverId: string, flag: ServerFlag) { return !!suppress()[serverId]?.[flag] }
+/** 这个服务器里 @所有人 和 @在线（everyone）/ 身份组提及（roles）是不是屏蔽了 */
+export function mentionSuppressed(serverId: string, kind: 'everyone' | 'roles') { return serverFlag(serverId, kind) }
+let saveTimer2: ReturnType<typeof setTimeout> | undefined
+let dirty2 = false
+export function setServerFlag(serverId: string, kind: ServerFlag, on: boolean) {
+  const next = structuredClone(suppress())
+  const e = { ...(next[serverId] ?? {}) }
+  if (on) e[kind] = true; else delete e[kind]
+  if (Object.keys(e).length) next[serverId] = e; else delete next[serverId]
+  setSuppressSig(next)
+  dirty2 = true
+  clearTimeout(saveTimer2)
+  saveTimer2 = setTimeout(() => {
+    if (!client) return
+    dirty2 = false
+    ts2 = Date.now()
+    void client.api.post('/sync/settings/set' as never, { timestamp: ts2, [KEY2]: JSON.stringify(suppress()) } as never).catch(() => {})
+  }, 400)
+}
+function apply2(remoteTs: number, json: string) {
+  if (dirty2 || remoteTs < ts2) return
+  try {
+    const v = JSON.parse(json) as Suppress
+    const out: Suppress = {}
+    for (const [id, e] of Object.entries(v ?? {})) {
+      if (!e || typeof e !== 'object') continue
+      const f = Object.fromEntries(FLAGS.filter((k) => e[k] === true).map((k) => [k, true]))
+      if (Object.keys(f).length) out[id] = f
+    }
+    ts2 = remoteTs; setSuppressSig(out)
+  } catch { /* 坏数据不管 */ }
+}
+
 function apply(remoteTs: number, json: string) {
-  if (remoteTs < ts) return
+  if (dirty || remoteTs < ts) return
   try { ts = remoteTs; setPrefs(clean(JSON.parse(json))) } catch { /* 坏数据不管 */ }
 }
 
 /** 连上以后拉一次，之后听别的设备改动 */
 export function bindNotifyPrefs(c: Client) {
   client = c
-  void (c.api.post('/sync/settings/fetch' as never, { keys: [KEY] } as never) as Promise<Record<string, [number, string]>>)
-    .then((r) => { if (r?.[KEY]) apply(r[KEY][0], r[KEY][1]) })
+  void (c.api.post('/sync/settings/fetch' as never, { keys: [KEY, KEY2] } as never) as Promise<Record<string, [number, string]>>)
+    .then((r) => { if (r?.[KEY]) apply(r[KEY][0], r[KEY][1]); if (r?.[KEY2]) apply2(r[KEY2][0], r[KEY2][1]) })
     .catch(() => {})
-  const onUpdate = (_id: string, u: Record<string, [number, string]>) => { if (u[KEY]) apply(u[KEY][0], u[KEY][1]) }
+  const onUpdate = (_id: string, u: Record<string, [number, string]>) => { if (u[KEY]) apply(u[KEY][0], u[KEY][1]); if (u[KEY2]) apply2(u[KEY2][0], u[KEY2][1]) }
   c.on('userSettingsUpdate', onUpdate)
   const tick = setInterval(() => setNow(Date.now()), 30_000)
   return () => { c.off('userSettingsUpdate', onUpdate); clearInterval(tick); if (client === c) client = null }
 }
 
 /** 退出登录时清掉，免得下个账号看到 */
-export function resetNotifyPrefs() { setPrefs(empty()); ts = 0 }
+export function resetNotifyPrefs() {
+  clearTimeout(saveTimer); clearTimeout(saveTimer2); dirty = false; dirty2 = false
+  setPrefs(empty()); ts = 0; setSuppressSig({}); ts2 = 0
+}
 
 /** 「静音到…」的文字 */
 export function untilText(until?: number) {

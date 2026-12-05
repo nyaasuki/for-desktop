@@ -145,11 +145,11 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
   const body = (
     <>
       {editing ? <EditBox id={id} initial={v.content} onDeleteAsk={() => setConfirm(true)} /> : v.content && (
-        <div className="text-[14.5px] leading-relaxed text-text">
+        <div className="msg-text leading-relaxed text-text">
           <Markdown text={v.content} after={v.edited && <span title={'编辑于 ' + fullTime(v.edited)} className="ml-1.5 align-baseline font-mono text-[10.5px] text-faint">(已编辑)</span>} />
         </div>
       )}
-      {v.attachments.length > 0 && <div className="mt-1.5 flex flex-wrap gap-2">{v.attachments.map((a) => <Attachment key={a.id} a={a} mid={id} />)}</div>}
+      {v.attachments.length > 0 && <div className="mt-1.5 flex flex-wrap items-start gap-2">{v.attachments.map((a) => <Attachment key={a.id} a={a} mid={id} />)}</div>}
       {v.embeds.map((e, i) => <EmbedView key={i} e={e} />)}
       {v.invites.map((code) => <InviteCard key={code} code={code} />)}
       {v.reactions.length > 0 && (
@@ -167,10 +167,10 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
           aria-selected={selecting ? selected : undefined}
           className={cx('group relative flex gap-3.5 rounded-2xl px-4 transition-colors hover:bg-paper/45',
           selecting && 'cursor-pointer select-none',
-          selected && '!bg-rose-soft/70 shadow-[inset_3px_0_0_#e0567a]',
+          selected && '!bg-rose-soft/70 shadow-[inset_3px_0_0_var(--color-rose)]',
           grouped ? 'py-0.5' : 'msg-head mt-2 pt-2 pb-1',
           editing && 'bg-paper/45',
-          v.mentioned && 'bg-rose-soft/50 shadow-[inset_3px_0_0_#e0567a] hover:bg-rose-soft/70')}>
+          v.mentioned && 'bg-rose-soft/50 shadow-[inset_3px_0_0_var(--color-rose)] hover:bg-rose-soft/70')}>
           {selecting && (
             <span className={cx('mt-2.5 grid size-[18px] shrink-0 place-items-center rounded-md ring-1 transition-colors', selected ? 'bg-rose text-white ring-rose' : 'bg-paper/70 ring-black/15')}>
               {selected && <Check size={12} strokeWidth={3} />}
@@ -361,7 +361,7 @@ function EmbedView({ e }: { e: Embed }) {
   if (!e.title && !e.desc && !e.image) return null
   return (
     <div className="raised relative mt-1.5 flex max-w-[440px] flex-col gap-1.5 overflow-hidden rounded-[16px] p-3 pl-4">
-      <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: e.colour || '#e0567a' }} />
+      <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: e.colour || 'var(--color-rose)' }} />
       {(e.site || e.icon) && (
         <div className="flex items-center gap-1.5 text-[11.5px] text-faint">
           {e.icon && <img src={e.icon} alt="" className="size-4 rounded" />}{e.site}

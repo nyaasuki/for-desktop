@@ -201,10 +201,12 @@ export class EventClient<
       if (this.#socket !== socket) return; // stale, a newer socket exists
       this.#heartbeatIntervalReference = setInterval(() => {
         this.send({ type: "Ping", data: +new Date() });
-        this.#pongTimeoutReference = setTimeout(
-          () => this.disconnect(),
-          this.options.pongTimeout * 1e3,
-        ) as never;
+        // 已经有一个在等回应的就不再起新的，免得前一个计时器丢了引用（心跳间隔可以比超时短）
+        if (this.#pongTimeoutReference === undefined)
+          this.#pongTimeoutReference = setTimeout(
+            () => this.disconnect(),
+            this.options.pongTimeout * 1e3,
+          ) as never;
       }, this.options.heartbeatInterval * 1e3) as never;
     };
 
@@ -288,6 +290,7 @@ export class EventClient<
         return;
       case "Pong":
         clearTimeout(this.#pongTimeoutReference);
+        this.#pongTimeoutReference = undefined;
         this.#setPing(+new Date() - event.data);
         if (this.options.debug) console.debug(`[ping] ${this.ping()}ms`);
         return;

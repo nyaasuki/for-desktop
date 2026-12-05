@@ -1,13 +1,17 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
-import { Check, Copy, Hash, Link2, Volume2 } from 'lucide-react'
+import { Check, Copy, Hash, Link2, Lock, Volume2 } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { useNav } from '../../lib/nav'
 import { getInstance } from '../../lib/session'
 import { cx } from '../../ui'
 import { moveChannel } from './channelDrag'
+import { RolePicker } from './RolePicker'
+import { categorySet, setPendingCat, zero, type OvSet } from './catperms'
+import { hasPerm, withPerm } from './perms'
+import { Switch } from '../../components/form'
 
 /* 服务器管理用到的小弹窗：确认、表单、建频道、建分类、邀请、创建或加入服务器 */
 
@@ -66,13 +70,14 @@ export function FormDialog({ open, setOpen, title, desc, action, disabled, onSub
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Backdrop className={backdrop} />
-        <Dialog.Popup className={popup} style={{ width }}>
-          <Dialog.Title className="text-[17px] font-bold">{title}</Dialog.Title>
-          {desc && <Dialog.Description className="mt-1 text-[13px] leading-relaxed text-sub">{desc}</Dialog.Description>}
-          <form className="mt-4" onSubmit={async (e) => { e.preventDefault(); if (!disabled && !busy && await run(onSubmit)) setOpen(false) }}>
-            {children}
-            {err && <div className="mt-3 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
-            <div className="mt-5 flex justify-end gap-2">
+        {/* 内容多（比如身份组很多）时中间滚动，按钮始终在窗口里 */}
+        <Dialog.Popup className={cx(popup, 'flex max-h-[90vh] flex-col')} style={{ width }}>
+          <Dialog.Title className="shrink-0 text-[17px] font-bold">{title}</Dialog.Title>
+          {desc && <Dialog.Description className="mt-1 shrink-0 text-[13px] leading-relaxed text-sub">{desc}</Dialog.Description>}
+          <form className="mt-4 flex min-h-0 flex-col" onSubmit={async (e) => { e.preventDefault(); if (!disabled && !busy && await run(onSubmit)) setOpen(false) }}>
+            <div className="-mx-1 min-h-0 overflow-y-auto px-1">{children}</div>
+            {err && <div className="mt-3 shrink-0 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
+            <div className="mt-5 flex shrink-0 justify-end gap-2">
               <Dialog.Close type="button" className={cancel}>取消</Dialog.Close>
               <button type="submit" disabled={disabled || busy} className={primary}>{busy ? '请稍等…' : action}</button>
             </div>
@@ -95,6 +100,39 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 
 /* ---------- 建频道 / 建分类 ---------- */
 
+/** 「私密」开关 + 选身份组；有管理权限的人才显示 */
+function PrivateBox({ serverId, cat, priv, setPriv, roles, setRoles }: { serverId: string; cat?: boolean; priv: boolean; setPriv: (v: boolean) => void; roles: string[]; setRoles: (v: string[]) => void }) {
+  const { client } = useClient()
+  const c = client!
+  const list = useSnapshot(() => c.servers.get(serverId)?.orderedRoles.map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined })) ?? [], [serverId])
+  return (
+    <div className="well mt-1 rounded-[14px] p-3">
+      <div className="flex items-center gap-2.5">
+        <Lock size={16} className={priv ? 'text-rose' : 'text-faint'} />
+        <span className="min-w-0 flex-1 leading-tight">
+          <span className="block text-[13.5px] font-semibold">{cat ? '私密分类' : '私密频道'}</span>
+          <span className="mt-0.5 block text-[11.5px] text-faint">{priv ? '选哪些身份组能看到，服主始终能看到' : cat ? '里面的频道默认跟着分类的权限走' : '只有选中的身份组能看到'}</span>
+        </span>
+        <Switch on={priv} set={setPriv} label={cat ? '私密分类' : '私密频道'} />
+      </div>
+      {priv && <div className="mt-3"><RolePicker roles={list} value={roles} toggle={(id, on) => setRoles(on ? [...roles, id] : roles.filter((x) => x !== id))} /></div>}
+    </div>
+  )
+}
+
+/** 在一套覆盖上把「谁能看到」改成想要的：私密 = @所有人 拒绝查看，选中的身份组允许查看；不私密就只去掉 @所有人 的拒绝 */
+function withVisibility(base: OvSet, priv: boolean, roles: string[], allRoles: string[]): OvSet {
+  const out: OvSet = { ...base }
+  const d = out.default ?? zero
+  out.default = { a: withPerm(d.a, 'ViewChannel', false), d: withPerm(d.d, 'ViewChannel', priv) }
+  if (priv) for (const r of allRoles) {
+    const x = out[r] ?? zero
+    const on = roles.includes(r)
+    out[r] = { a: withPerm(x.a, 'ViewChannel', on), d: on ? withPerm(x.d, 'ViewChannel', false) : x.d }
+  }
+  return out
+}
+
 export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverId: string; categoryId?: string; open: boolean; setOpen: (v: boolean) => void }) {
   const { client } = useClient()
   const c = client!
@@ -107,16 +145,42 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
   const [name, setName] = useState('')
   const [type, setType] = useState<'Text' | 'Voice'>('Text')
   const [cat, setCat] = useState(categoryId ?? '')
+  const canPerms = useSnapshot(() => !!c.servers.get(serverId)?.havePermission('ManagePermissions'), [serverId])
+  const [priv, setPriv] = useState(false)
+  const [roles, setRoles] = useState<string[]>([])
   useEffect(() => { if (open) { setName(''); setType('Text'); setPicked(!!categoryId); setCat(categoryId ?? guess('Text')) } }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!picked) setCat(guess(type)) }, [type]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 放进哪个分类，「私密」就先照那个分类的设置
+  const catBase = (): OvSet => {
+    const k = c.servers.get(serverId)?.orderedChannels.find((x) => x.id === cat)
+    return k && cat ? categorySet(k.channels.filter(Boolean), cat) : {}
+  }
+  useEffect(() => {
+    if (!open) return
+    const b = catBase()
+    setPriv(hasPerm(b.default?.d ?? 0, 'ViewChannel'))
+    setRoles(Object.keys(b).filter((r) => r !== 'default' && hasPerm(b[r].a, 'ViewChannel')))
+  }, [open, cat]) // eslint-disable-line react-hooks/exhaustive-deps
   const submit = async () => {
     const s = c.servers.get(serverId)!
+    const base = catBase()
+    // 后端建频道时不能带权限，只能建好马上改。私密的话第一件事就是写「@所有人 不能查看」，
+    // 之后任何一步失败都把这个频道删掉，不留下一个大家都看得到、权限只改了一半的频道
+    const want = canPerms ? withVisibility(base, priv, roles, s.orderedRoles.map((r) => r.id)) : {}
     const ch = await s.createChannel({ type, name: name.trim() })
-    if (cat) {
-      // 用服务器上原始的分类列表，看不到的频道也留在原处
-      const raw = (s.categories ?? []).map((k) => ({ id: k.id, title: k.title, channels: [...k.channels] }))
-      await s.edit({ categories: moveChannel(raw, ch.id, cat) })
+    try {
+      const order = Object.entries(want).filter(([, o]) => o.a || o.d).sort(([a], [b]) => (a === 'default' ? -1 : b === 'default' ? 1 : 0))
+      for (const [r, o] of order) await ch.setPermissions(r, { allow: o.a, deny: o.d } as never)
+      if (cat) {
+        // 用服务器上原始的分类列表，看不到的频道也留在原处
+        const raw = (s.categories ?? []).map((k) => ({ id: k.id, title: k.title, channels: [...k.channels] }))
+        await s.edit({ categories: moveChannel(raw, ch.id, cat) })
+      }
+    } catch (e) {
+      await ch.delete().catch(() => {})
+      throw e
     }
+    if (canPerms && cat) setPendingCat(cat, null)
     nav.openChannel(serverId, ch.id, type === 'Voice' ? 'stage' : 'chat')
   }
   return (
@@ -139,6 +203,7 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
           </select>
         </Field>
       )}
+      {canPerms && <PrivateBox serverId={serverId} priv={priv} setPriv={setPriv} roles={roles} setRoles={setRoles} />}
     </FormDialog>
   )
 }
@@ -149,14 +214,21 @@ export function CreateCategory({ serverId, open, setOpen }: { serverId: string; 
   const { client } = useClient()
   const c = client!
   const [name, setName] = useState('')
-  useEffect(() => { if (open) setName('') }, [open])
+  const canPerms = useSnapshot(() => !!c.servers.get(serverId)?.havePermission('ManagePermissions'), [serverId])
+  const [priv, setPriv] = useState(false)
+  const [roles, setRoles] = useState<string[]>([])
+  useEffect(() => { if (open) { setName(''); setPriv(false); setRoles([]) } }, [open])
   const submit = async () => {
     const s = c.servers.get(serverId)!
-    await s.edit({ categories: [...(s.categories ?? []), { id: newId(), title: name.trim(), channels: [] }] })
+    const id = newId()
+    await s.edit({ categories: [...(s.categories ?? []), { id, title: name.trim(), channels: [] }] })
+    // 分类还没有频道，私密设置先存在本机，之后建进来的频道照着用
+    if (priv) setPendingCat(id, withVisibility({}, true, roles, s.orderedRoles.map((r) => r.id)))
   }
   return (
     <FormDialog open={open} setOpen={setOpen} title="创建分类" desc="分类用来把频道分组，可以折叠。" action="创建" disabled={!name.trim()} onSubmit={submit}>
       <Field label="分类名称"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} placeholder="聊天" className={input} /></Field>
+      {canPerms && <PrivateBox serverId={serverId} cat priv={priv} setPriv={setPriv} roles={roles} setRoles={setRoles} />}
     </FormDialog>
   )
 }

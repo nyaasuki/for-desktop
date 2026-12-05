@@ -4,6 +4,7 @@ import { HeadphoneOff, Headphones, Mic, MicOff, MonitorUp, MonitorX, Phone, Phon
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { joinVoice, leaveVoice, toggleDeafen, toggleMute, toggleShare, useVoice } from '../../lib/voice/voice'
+import { useWatchRequest } from '../../lib/voice/watch'
 import { Avatar, Key, Live, clock, cx, soft, spring, useNow } from '../../ui'
 import { useVoicePeople, type VoicePerson } from './people'
 import { loop } from '../../lib/sounds'
@@ -53,6 +54,8 @@ export function DmCall({ channelId }: { channelId: string }) {
   const [focus, setFocus] = useState<string | null>(null)
   useEffect(() => { if (focus && !visual.includes(focus)) setFocus(streamers[0] ?? null) }, [visual.join(), focus])
   useEffect(() => { if (!focus && streamers.length) setFocus(streamers.find((id) => id !== meId) ?? streamers[0]) }, [streamers.join()])
+  // 资料卡上点了「观看直播」：那个人出现了就放大他
+  useWatchRequest(visual, setFocus)
   const fp = ppl.find((p) => p.id === focus)
   const show = joined || ppl.length > 0
 

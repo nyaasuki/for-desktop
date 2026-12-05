@@ -172,6 +172,11 @@ export type ClientOptions = Partial<EventClientOptions> & {
    * @default false
    */
   channelExclusiveMuted(channel: Channel): boolean;
+
+  /**
+   * 这个服务器里是否屏蔽了 @所有人 / @在线（everyone）或身份组提及（roles）；屏蔽了就不算提到我
+   */
+  mentionSuppressed?(serverId: string, kind: "everyone" | "roles"): boolean;
 };
 
 /**

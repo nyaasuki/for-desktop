@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { AppWindow, Award, Bell, Bot as BotIcon, Camera, Gamepad2, ImagePlus, Info, Keyboard, Laptop, ShieldCheck, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
+import { AppWindow, Award, Bell, Bot as BotIcon, Camera, Check, Gamepad2, Globe, ImagePlus, Info, Keyboard, Laptop, ShieldCheck, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
 import { Block, Row, Seg, Switch, btn, field } from '../components/form'
 import { VoiceSettings } from './VoiceSettings'
 import { GameSettings } from './GameSettings'
@@ -10,7 +10,7 @@ import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { uploadFile } from '../lib/upload'
 import { isTauri, openExternal } from '../lib/native'
-import { SCALES, setSettings, useSettings, type Theme } from '../lib/settings'
+import { ACCENTS, FONT_SIZES, SCALES, setSettings, useSettings, type Theme } from '../lib/settings'
 import { autostart } from '../lib/desktop'
 import { ding, ensurePermission, show } from '../lib/notify'
 import { relative } from '../lib/markdown'
@@ -19,11 +19,11 @@ import { ConfirmIdentity, Security } from './Security'
 import { Bots } from './Bots'
 import { BadgeSettings } from './BadgeSettings'
 import { UpdateBlock } from './Update'
-import { Avatar, cx, presenceColor, presenceText, spring, type Presence } from '../ui'
+import { Avatar, Tip, cx, presenceColor, presenceText, spring, type Presence } from '../ui'
 
 /*
   设置窗口：左边分组导航，右边内容（和原型同一个样子）。
-  现在有：我的账号、徽章、账号安全、登录设备、我的机器人、语音和视频、游戏、通知、窗口和启动、外观、快捷键、关于。隐私、快捷键等后面阶段补。
+  现在有：我的账号、徽章、账号安全、登录设备、我的机器人、语音和视频、游戏、通知、窗口和启动、外观、语言、快捷键、关于。
 */
 
 const nav = [
@@ -40,6 +40,7 @@ const nav = [
     { id: 'notify', label: '通知', icon: Bell },
     { id: 'desktop', label: '窗口和启动', icon: AppWindow },
     { id: 'look', label: '外观', icon: Palette },
+    { id: 'lang', label: '语言', icon: Globe },
     { id: 'keys', label: '快捷键', icon: Keyboard },
   ] },
   { group: '', items: [{ id: 'about', label: '关于', icon: Info }] },
@@ -221,7 +222,7 @@ function Notify() {
       <Block title="什么时候提醒我">
         <Row title="私信和群聊" desc="收到私信或群聊消息时弹系统通知"><Switch label="私信通知" on={s.notifyDM} set={(v) => setSettings({ notifyDM: v })} /></Row>
         <Row title="有人 @ 我" desc="包括 @ 我所在的身份组"><Switch label="提及通知" on={s.notifyMention} set={(v) => setSettings({ notifyMention: v })} /></Row>
-        <Row title="服务器里的所有消息" desc="消息多的时候会很吵，一般不用开"><Switch label="全部消息通知" on={s.notifyAll} set={(v) => setSettings({ notifyAll: v })} /></Row>
+        <Row title="服务器里的所有消息" desc="我不推荐你打开"><Switch label="全部消息通知" on={s.notifyAll} set={(v) => setSettings({ notifyAll: v })} /></Row>
       </Block>
       <Block title="声音">
         <Row title="提示音" desc="弹通知时响一下"><Switch label="提示音" on={s.notifySound} set={(v) => setSettings({ notifySound: v })} /></Row>
@@ -250,7 +251,7 @@ function DesktopSettings() {
     <>
       {!isTauri && <p className="mb-5 rounded-[12px] bg-rose-soft px-3.5 py-2.5 text-[12.5px] text-rose-deep">这一页只在桌面版里有用，浏览器里改了不生效。</p>}
       <Block title="关闭窗口">
-        <Row title="关闭时缩到托盘" desc="点右上角的 × 不退出，Stoat 留在任务栏右下角的托盘里，消息和通知照收。要退出就在托盘图标上点右键 → 退出">
+        <Row title="关闭时缩到托盘" desc="保持在线喵">
           <Switch label="关闭时缩到托盘" on={s.closeToTray} set={(v) => setSettings({ closeToTray: v })} />
         </Row>
       </Block>
@@ -268,7 +269,7 @@ function DesktopSettings() {
           <Switch label="任务栏未读数" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} />
         </Row>
       </Block>
-      <p className="mt-2 text-[12.5px] leading-relaxed text-faint">窗口的位置、大小和是否最大化会自动记住，下次打开还在原来的地方。</p>
+      <p className="mt-2 text-[12.5px] leading-relaxed text-faint">窗口位置会被自动记忆</p>
     </>
   )
 }
@@ -284,14 +285,69 @@ function Look() {
           <Seg<Theme> id="theme" value={s.theme} set={(v) => setSettings({ theme: v })} options={[{ v: 'light', label: '浅色' }, { v: 'dark', label: '深色' }, { v: 'system', label: '跟随系统' }]} />
         </Row>
       </Block>
+      <Block title="强调色">
+        <Row title="颜色" desc="按钮、未读、@ 提醒、说话波纹都用这个颜色">
+          <div role="radiogroup" aria-label="强调色" className="flex shrink-0 gap-2">
+            {ACCENTS.map((a) => (
+              <Tip key={a.id} label={a.name}>
+                <button role="radio" aria-checked={s.accent === a.id} aria-label={a.name} onClick={() => setSettings({ accent: a.id })}
+                  className={cx('grid size-8 place-items-center rounded-full text-white ring-offset-2 ring-offset-card transition-shadow', s.accent === a.id ? 'ring-2 ring-ink/40' : 'hover:ring-2 hover:ring-ink/15')}
+                  style={{ background: a.hex }}>
+                  {s.accent === a.id && <Check size={15} strokeWidth={2.6} />}
+                </button>
+              </Tip>
+            ))}
+          </div>
+        </Row>
+      </Block>
       <Block title="缩放">
         <Row title="界面大小" desc="也可以用 Ctrl + 加号 / 减号 调，Ctrl + 0 恢复">
           <Seg id="scale" value={s.scale} set={(v) => setSettings({ scale: v })} options={SCALES.map((v) => ({ v, label: v + '%' }))} />
         </Row>
       </Block>
       <Block title="消息">
+        <Row title="字号" desc="聊天消息的文字大小，只改消息，不改界面">
+          <Seg id="fontSize" value={s.fontSize} set={(v) => setSettings({ fontSize: v })} options={FONT_SIZES.map((v) => ({ v, label: v === 14.5 ? '默认' : v < 14.5 ? '小' : v === 16 ? '大' : '特大' }))} />
+        </Row>
+        <div className="well mb-3 rounded-[14px] px-4 py-3 leading-relaxed text-text"><span className="msg-text">预览：今晚九点老地方集合，记得开降噪 😆</span></div>
         <Row title="紧凑模式" desc="消息之间更紧，头像更小，一屏能看到更多"><Switch label="紧凑模式" on={s.compact} set={(v) => setSettings({ compact: v })} /></Row>
       </Block>
+      <Block title="动效">
+        <Row title="界面动画" desc={s.reduceMotion ? '已关掉：切换和弹出都没有动画，直接出现' : '切换频道、弹出菜单时的滑动和缩放'}>
+          <Switch label="界面动画" on={!s.reduceMotion} set={(v) => setSettings({ reduceMotion: !v })} />
+        </Row>
+      </Block>
+    </>
+  )
+}
+
+/* ---------- 语言 ---------- */
+
+const LANGS = [
+  { id: 'zh-CN', name: '简体中文', native: '简体中文', ready: true },
+  { id: 'zh-TW', name: '繁体中文', native: '繁體中文', ready: false },
+  { id: 'en', name: '英语', native: 'English', ready: false },
+  { id: 'ja', name: '日语', native: '日本語', ready: false },
+]
+
+function Lang() {
+  return (
+    <>
+      <Block title="界面语言">
+        <div role="radiogroup" aria-label="界面语言" className="space-y-1.5 py-2">
+          {LANGS.map((l) => (
+            <button key={l.id} role="radio" aria-checked={l.id === 'zh-CN'} disabled={!l.ready}
+              className={cx('flex h-12 w-full items-center gap-3 rounded-[14px] px-4 text-left transition-colors', l.id === 'zh-CN' ? 'raised' : 'text-faint')}>
+              <span className="flex-1 leading-tight">
+                <span className={cx('block text-[14px] font-semibold', l.ready && 'text-ink')}>{l.native}</span>
+                {l.native !== l.name && <span className="text-[11.5px] text-faint">{l.name}</span>}
+              </span>
+              {l.ready ? <Check size={16} className="text-rose" /> : <span className="font-mono text-[11px]">没翻译喵</span>}
+            </button>
+          ))}
+        </div>
+      </Block>
+      <div className="px-1 text-[12.5px] leading-relaxed text-faint">UI语言设置</div>
     </>
   )
 }
@@ -393,7 +449,7 @@ export function SettingsDialog({ open, setOpen, page: start }: { open: boolean; 
             <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
               <AnimatePresence mode="wait">
                 <motion.div key={page} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
-                  {page === 'account' ? <Account /> : page === 'badges' ? <BadgeSettings /> : page === 'security' ? <Security /> : page === 'sessions' ? <Sessions /> : page === 'bots' ? <Bots /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : page === 'keys' ? <Keys /> : <About />}
+                  {page === 'account' ? <Account /> : page === 'badges' ? <BadgeSettings /> : page === 'security' ? <Security /> : page === 'sessions' ? <Sessions /> : page === 'bots' ? <Bots /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : page === 'lang' ? <Lang /> : page === 'keys' ? <Keys /> : <About />}
                 </motion.div>
               </AnimatePresence>
             </div>

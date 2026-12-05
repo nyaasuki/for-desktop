@@ -79,7 +79,7 @@ export function Key({ label, on, led, tone, size = 34, side, children, className
         transition={spring}
         className={cx('relative grid place-items-center rounded-[11px] transition-[background,box-shadow,color] duration-150',
           on ? 'pressed text-rose-deep' : tone === 'rose' ? 'text-white hover:brightness-105' : 'text-sub hover:bg-black/[0.05] hover:text-ink', className)}
-        style={{ width: size, height: size, ...(tone === 'rose' && !on ? { background: '#e0567a' } : {}) }}
+        style={{ width: size, height: size, ...(tone === 'rose' && !on ? { background: 'var(--color-rose)' } : {}) }}
       >
         {children}
         {led && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-rose" />}

@@ -1,6 +1,8 @@
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { Camera, CheckCheck, Copy, Hash, Pencil, Plus, Shield, Trash2, Volume2, Webhook } from 'lucide-react'
+import { Camera, CheckCheck, Copy, Eye, Hash, LogIn, Pencil, PhoneOff, Plus, Shield, Trash2, Volume2, Webhook } from 'lucide-react'
+import { joinVoice, leaveVoice, useVoice } from '../../lib/voice/voice'
+import { useNav } from '../../lib/nav'
 import { errorText, useClient } from '../../lib/client'
 import { uploadFile } from '../../lib/upload'
 import { useSnapshot } from '../../lib/solid'
@@ -11,6 +13,7 @@ import { Switch } from '../../components/form'
 import { NotifyItems, menuItem as item, menuPopup as popup } from './NotifyMenu'
 
 const ChannelPerms = lazy(() => import('./ChannelPerms').then((m) => ({ default: m.ChannelPerms })))
+const CategoryPerms = lazy(() => import('./ChannelPerms').then((m) => ({ default: m.CategoryPerms })))
 const Webhooks = lazy(() => import('./Webhooks').then((m) => ({ default: m.Webhooks })))
 
 /* 频道和分类的右键菜单：标为已读、静音、通知设置、编辑、频道权限、删除；分类里可以直接建频道 */
@@ -25,6 +28,9 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
   }, [channelId])
   const [dlg, setDlg] = useState<'' | 'edit' | 'perms' | 'hooks' | 'delete'>('')
   const permsMounted = useOnce(dlg === 'perms')
+  const v = useVoice()
+  const nav = useNav()
+  const inThis = v.channelId === channelId && v.status !== 'idle'
   const hooksMounted = useOnce(dlg === 'hooks')
   const [name, setName] = useState('')
   const [desc, setDesc] = useState('')
@@ -45,6 +51,10 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
           <ContextMenu.Positioner className="z-50 outline-none">
             <ContextMenu.Popup className={popup}>
               <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{ch.voice ? '🔊' : '#'} {ch.name}</div>
+              {ch.voice && (inThis
+                ? <ContextMenu.Item onClick={() => leaveVoice()} className={cx(item, 'text-rose-deep')}><PhoneOff size={15} />断开语音</ContextMenu.Item>
+                : <ContextMenu.Item onClick={() => { void joinVoice(c, channelId) }} className={cx(item, 'font-semibold text-rose-deep')}><LogIn size={15} />加入语音</ContextMenu.Item>)}
+              {ch.voice && ch.server && <ContextMenu.Item onClick={() => nav.openChannel(ch.server!, channelId, 'stage')} className={item}><Eye size={15} />查看频道</ContextMenu.Item>}
               <ContextMenu.Item onClick={() => channel().ack()} className={item}><CheckCheck size={15} />标为已读</ContextMenu.Item>
               <NotifyItems kind="channel" id={channelId} serverId={ch.server} what="频道" />
               <ContextMenu.Item onClick={() => copyText(channelId)} className={item}><Copy size={15} />复制频道 ID</ContextMenu.Item>
@@ -106,7 +116,9 @@ export function CategoryMenu({ serverId, categoryId, title, children }: { server
   const { client } = useClient()
   const c = client!
   const manage = useSnapshot(() => !!c.servers.get(serverId)?.havePermission('ManageChannel'), [serverId])
-  const [dlg, setDlg] = useState<'' | 'channel' | 'rename' | 'delete'>('')
+  const perms = useSnapshot(() => !!c.servers.get(serverId)?.havePermission('ManagePermissions'), [serverId])
+  const [dlg, setDlg] = useState<'' | 'channel' | 'rename' | 'delete' | 'perms'>('')
+  const permsMounted = useOnce(dlg === 'perms')
   const [name, setName] = useState(title)
   useEffect(() => { if (dlg === 'rename') setName(title) }, [dlg, title])
   if (!manage) return <>{children}</>
@@ -122,12 +134,14 @@ export function CategoryMenu({ serverId, categoryId, title, children }: { server
               <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{title}</div>
               <ContextMenu.Item onClick={() => setDlg('channel')} className={item}><Plus size={15} />在这里创建频道</ContextMenu.Item>
               <ContextMenu.Item onClick={() => setDlg('rename')} className={item}><Pencil size={15} />重命名分类</ContextMenu.Item>
+              {perms && <ContextMenu.Item onClick={() => setDlg('perms')} className={item}><Shield size={15} />分类权限</ContextMenu.Item>}
               <ContextMenu.Item onClick={() => setDlg('delete')} className={cx(item, 'text-rose-deep')}><Trash2 size={15} />删除分类</ContextMenu.Item>
             </ContextMenu.Popup>
           </ContextMenu.Positioner>
         </ContextMenu.Portal>
       </ContextMenu.Root>
       <CreateChannel serverId={serverId} categoryId={categoryId} open={dlg === 'channel'} setOpen={(v) => setDlg(v ? 'channel' : '')} />
+      {perms && permsMounted && <Suspense fallback={null}><CategoryPerms serverId={serverId} categoryId={categoryId} open={dlg === 'perms'} setOpen={(v) => setDlg(v ? 'perms' : '')} /></Suspense>}
       <FormDialog open={dlg === 'rename'} setOpen={(v) => setDlg(v ? 'rename' : '')} title="重命名分类" action="保存" disabled={!name.trim()}
         onSubmit={() => server().edit({ categories: cats().map((k) => (k.id === categoryId ? { ...k, title: name.trim() } : k)) })}>
         <Field label="分类名称"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} className={input} /></Field>

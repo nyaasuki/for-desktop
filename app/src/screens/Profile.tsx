@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Popover } from '@base-ui/react/popover'
-import { CalendarDays, Check, Clock, MessageCircle, UserPlus } from 'lucide-react'
+import { CalendarDays, Check, Clock, MessageCircle, Tv, UserPlus } from 'lucide-react'
 import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { useNav } from '../lib/nav'
@@ -8,7 +8,8 @@ import { Markdown } from '../lib/markdown'
 import { UserBadges } from '../lib/badges'
 import { activityOf } from '../lib/games'
 import { ActivityCard } from '../lib/games/ui'
-import { useVoice } from '../lib/voice/voice'
+import { joinVoice, useVoice } from '../lib/voice/voice'
+import { requestWatch } from '../lib/voice/watch'
 import { Avatar, cx, presenceColor, presenceText, tintFor, type Presence } from '../ui'
 
 /*
@@ -36,6 +37,11 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
       colour: m?.roleColour ?? undefined,
       roles: m ? m.orderedRoles.map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined })).reverse() : [],
       joined: m?.joinedAt, created: (() => { try { return u.createdAt } catch { return undefined } })(),
+      // 正在哪个语音频道里共享屏幕（看得到的频道里找）
+      live: (() => {
+        const ch = c.channels.find((x) => [...(x.voiceParticipants?.values() ?? [])].some((p) => p.userId === userId && p.isScreensharing()))
+        return ch ? { id: ch.id, server: ch.serverId || undefined, name: ch.name ?? '', canJoin: ch.havePermission('Connect') } : null
+      })(),
     }
   }, [userId, serverId])
 
@@ -102,6 +108,18 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
         </div>
 
         {d.activity && <div className="mt-3"><ActivityCard a={d.activity} /></div>}
+        {d.live && !d.me && (
+          <button disabled={!d.live.canJoin} title={d.live.canJoin ? undefined : '没有加入这个语音频道的权限'} onClick={() => {
+            const live = d.live!
+            if (!live.canJoin) return
+            requestWatch(d.id)
+            close?.()
+            if (live.server) nav.openChannel(live.server, live.id, 'stage'); else nav.openDm(live.id)
+            if (v.channelId !== live.id || v.status === 'idle') void joinVoice(c, live.id)
+          }} className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-[11px] bg-rose-soft text-[13px] font-semibold text-rose-deep hover:bg-rose-hover disabled:opacity-50">
+            <Tv size={15} />观看直播{d.live.server && d.live.name && <span className="font-normal opacity-75">· {d.live.name}</span>}
+          </button>
+        )}
 
         {profile?.content && (
           <Section title="简介">

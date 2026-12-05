@@ -6,7 +6,7 @@ import type { Client } from '../../stoat'
 import { errorText } from '../client'
 import { getSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
 import { VoiceProcessor, type DfnState } from './processor'
-import { sounds } from './sounds'
+import { setCueContext, sounds } from './sounds'
 
 /*
   语音通话。整个应用同时只在一个语音频道里，所以这里是模块级的单例，界面用 useVoice() 读快照。
@@ -114,6 +114,11 @@ export async function joinVoice(c: Client, channelId: string) {
   if (snap.channelId === channelId && snap.status !== 'idle') return
   const channel = c.channels.get(channelId)
   if (!channel) return
+  // 进不去的先说清楚，别把现在的通话挂掉
+  const nodes = c.configuration?.features.livekit?.nodes ?? []
+  const why = !channel.havePermission('Connect') ? '没有加入这个语音频道的权限'
+    : !c.configuration?.features.livekit?.enabled || !nodes.length ? '这个服务器没有开启语音' : null
+  if (why) { set({ error: why }); return }
   disconnect(false)
   const mine = ++attempt
   myId = c.user?.id ?? ''
@@ -122,9 +127,6 @@ export async function joinVoice(c: Client, channelId: string) {
   set({ ...IDLE, muted: snap.muted, deafened: snap.deafened, status: 'connecting', channelId, canSpeak, canVideo })
 
   try {
-    if (!channel.havePermission('Connect')) throw new Error('没有加入这个语音频道的权限')
-    const nodes = c.configuration?.features.livekit?.nodes ?? []
-    if (!c.configuration?.features.livekit?.enabled || !nodes.length) throw new Error('这个服务器没有开启语音')
     const node = await pickNode(nodes)
     if (mine !== attempt) return
     const [auth] = await Promise.all([channel.joinCall(node), loadLiveKit()])
@@ -148,10 +150,14 @@ export async function joinVoice(c: Client, channelId: string) {
 
     set({ status: 'connected', since: Date.now() })
     r.startAudio().catch(() => {})
+    // 提示音从现在起走通话那一路；它刚开始出声，先让它稳一会儿（开麦克风的这段时间正好）
+    setCueContext(callAudioContext())
     for (const p of r.remoteParticipants.values()) subscribeAudio(p)
     recompute()
-    sounds.join()
     await syncMic()
+    // 提示音等麦克风和降噪都开好再放：开麦克风那一下（打开设备、加载 DeepFilterNet、
+    // 蓝牙耳机切通话模式）会让同时在放的声音卡顿、出现齿音。退出时没有这一步，所以退出音一直是好的
+    if (mine === attempt && room === r) sounds.join()
   } catch (e) {
     if (mine !== attempt) return
     console.error('[voice] 加入失败', e)
@@ -172,6 +178,8 @@ function disconnect(withSound: boolean) {
   const r = room
   room = null
   processor = null
+  // 退出音不走通话那一路了（它马上要挂起）
+  setCueContext(null)
   if (r) {
     r.removeAllListeners()
     // 断开后挂起共用的 AudioContext（下次加入时 LiveKit 会自己 resume）

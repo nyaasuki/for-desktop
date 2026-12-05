@@ -2,7 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { API } from 'stoat-api'
 import { Client, ConnectionState } from '../stoat'
 import { deviceName } from './native'
-import { channelMutedOnly, isMuted, resetNotifyPrefs } from './notifyPrefs'
+import { channelMutedOnly, isMuted, mentionSuppressed, resetNotifyPrefs } from './notifyPrefs'
+import { resetMentionReasons } from './mentionCount'
 import { resetOrdering } from './ordering'
 import { apiUrl, getInstance, getSession, setInstance, setSession, type StoredSession } from './session'
 
@@ -75,6 +76,15 @@ export function errorText(e: unknown): string {
     BotIsPrivate: '这个机器人是私有的，只有主人能加',
     NotPrivileged: '要全站管理员账号才能做',
     InvalidProperty: '填的内容格式不对',
+    MissingInvite: '这个服务器要邀请码才能注册',
+    InvalidInvite: '邀请码不对，或者已经用掉了',
+    EmailInUse: '这个邮箱已经注册过了，直接登录或者找回密码',
+    CompromisedPassword: '这个密码太常见了，换一个',
+    ShortPassword: '密码太短了，至少 8 位',
+    IncorrectData: '填的内容不对，检查一下',
+    Blacklisted: '这个邮箱不能用来注册',
+    CaptchaFailed: '人机验证没通过',
+    CaptchaRequired: '这个服务器注册要人机验证，请用网页版注册',
   }
   if (map[type]) return map[type]
   // 限流时服务器返回的是 { retry_after: 毫秒 }，没有 type
@@ -107,13 +117,14 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     setPhase('connecting')
     setError(null)
     // 重连间隔：SDK 默认是 2^n - 1 秒一直翻倍（断网十次以后要等十几分钟），这里封顶 15 秒
-    const c = new Client({ baseURL: apiUrl(inst), autoReconnect: true, syncUnreads: true, channelIsMuted: isMuted, channelExclusiveMuted: (ch) => channelMutedOnly(ch.id),
+    const c = new Client({ baseURL: apiUrl(inst), autoReconnect: true, syncUnreads: true, heartbeatInterval: 5, channelIsMuted: isMuted, channelExclusiveMuted: (ch) => channelMutedOnly(ch.id), mentionSuppressed,
       retryDelayFunction: (n) => Math.min(15, 2 ** n - 1) * (0.8 + Math.random() * 0.4) })
     c.useExistingSession(session)
-    c.on('ready', () => { setReconnecting(false); setPhase('ready') })
+    // 心跳 5 秒一次，顺便给右上角的延迟用；连上就先测一次，不用等 5 秒
+    c.on('ready', () => { setReconnecting(false); setPhase('ready'); try { c.events.send({ type: 'Ping', data: Date.now() }) } catch { /* 刚好断了 */ } })
     c.on('connected', () => setReconnecting(false))
     c.on('disconnected', () => setReconnecting(true))
-    c.on('logout', () => { unwake.get(c)?.(); resetNotifyPrefs(); resetOrdering(); setSession(null); setClient(null); setPhase('login') })
+    c.on('logout', () => { unwake.get(c)?.(); resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); setSession(null); setClient(null); setPhase('login') })
     c.on('error', (e) => {
       const type = typeof e === 'object' && e && 'type' in e ? (e as { type: string }).type : ''
       if (type === 'InvalidSession') {

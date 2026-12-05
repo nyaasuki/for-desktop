@@ -196,16 +196,37 @@ export class Message {
   }
 
   /**
+   * 为什么提到了我：direct 直接 @ 我，everyone 是 @所有人 / @在线，roles 是 @ 我在的身份组（不看屏蔽设置）
+   */
+  get mentionReasons(): ("direct" | "everyone" | "roles")[] {
+    const client = this.#collection.client;
+    const out: ("direct" | "everyone" | "roles")[] = [];
+    if (client.user && this.mentionIds?.includes(client.user.id)) out.push("direct");
+    if (
+      !!(this.flags & (1 << MessageFlags.MentionsEveryone)) ||
+      !!(this.flags & (1 << MessageFlags.MentionsOnline))
+    )
+      out.push("everyone");
+    if (this.roleMentions?.some((role) => role.assigned)) out.push("roles");
+    return out;
+  }
+
+  /**
    * Whether this message mentions us
    */
   get mentioned(): boolean {
+    const client = this.#collection.client;
+    const sid = this.channel?.serverId;
+    // 通知设置里可以按服务器屏蔽 @所有人 / @在线 和身份组提及
+    const off = (kind: "everyone" | "roles") =>
+      !!sid && !!client.options.mentionSuppressed?.(sid, kind);
     return (
       // 服务器的 MessageFlags 是位序号（MessageFlagsValue::has 用 1 << flag），@everyone 存的是 4，@online 是 8
-      !!(this.flags & (1 << MessageFlags.MentionsEveryone)) ||
-      !!(this.flags & (1 << MessageFlags.MentionsOnline)) ||
-      (this.#collection.client.user &&
-        this.mentionIds?.includes(this.#collection.client.user.id)) ||
-      this.roleMentions?.some((role) => role.assigned) ||
+      (!off("everyone") &&
+        (!!(this.flags & (1 << MessageFlags.MentionsEveryone)) ||
+          !!(this.flags & (1 << MessageFlags.MentionsOnline)))) ||
+      (client.user && this.mentionIds?.includes(client.user.id)) ||
+      (!off("roles") && this.roleMentions?.some((role) => role.assigned)) ||
       false
     );
   }

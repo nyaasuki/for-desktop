@@ -1,20 +1,24 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
-import { App } from './App'
-import { installSystemAudio } from './lib/voice/sysaudio'
-import { bindDesktop } from './lib/desktop'
-import { bindUpdates } from './lib/update'
 
-// 共享屏幕时用原生方式抓系统声音（只在桌面版生效）
-installSystemAudio()
-// 托盘、关窗口、开机自启
-bindDesktop()
-// 自动升级的状态
-bindUpdates()
-
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+const root = document.getElementById('root')!
+// 游戏内语音覆盖层是同一份页面开在第二个窗口里（标签 overlay），只渲染覆盖层，不登录、不连服务器
+const label = (window as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } }).__TAURI_INTERNALS__?.metadata?.currentWindow?.label
+if (label === 'overlay' || (import.meta.env.DEV && location.hash === '#overlay')) {
+  import('./screens/overlay/OverlayWindow').then(({ mountOverlay }) => mountOverlay(root))
+} else {
+  Promise.all([import('./App'), import('./lib/voice/sysaudio'), import('./lib/desktop'), import('./lib/update')]).then(([{ App }, { installSystemAudio }, { bindDesktop }, { bindUpdates }]) => {
+    // 共享屏幕时用原生方式抓系统声音（只在桌面版生效）
+    installSystemAudio()
+    // 托盘、关窗口、开机自启
+    bindDesktop()
+    // 自动升级的状态
+    bindUpdates()
+    createRoot(root).render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    )
+  })
+}

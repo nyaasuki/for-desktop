@@ -1,9 +1,10 @@
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, MotionConfig, MotionGlobalConfig, motion } from 'motion/react'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { ClientProvider, useClient } from './lib/client'
 import { Login, DotLogo } from './screens/Login'
 import { Shell } from './screens/Shell'
 import { TitleBar } from './components/TitleBar'
+import { useSettings } from './lib/settings'
 
 function Connecting() {
   const { instance, error } = useClient()
@@ -35,11 +36,16 @@ function Screens() {
 }
 
 export function App() {
+  // 「关掉动效」时 motion 的动画一律直接跳到结束（切页的淡入、模糊也没有），CSS 过渡在 index.css 里关
+  const { reduceMotion } = useSettings()
+  MotionGlobalConfig.instantAnimations = reduceMotion
   return (
-    <Tooltip.Provider delay={300}>
-      <ClientProvider>
-        <Screens />
-      </ClientProvider>
-    </Tooltip.Provider>
+    <MotionConfig reducedMotion={reduceMotion ? 'always' : 'user'}>
+      <Tooltip.Provider delay={300}>
+        <ClientProvider>
+          <Screens />
+        </ClientProvider>
+      </Tooltip.Provider>
+    </MotionConfig>
   )
 }

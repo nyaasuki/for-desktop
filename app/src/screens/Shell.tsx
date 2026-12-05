@@ -1,9 +1,10 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
-import { BellOff, ChevronDown, ChevronLeft, ChevronRight, NotebookPen, Hash, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
+import { BellOff, ChevronDown, EyeOff, ChevronLeft, ChevronRight, NotebookPen, Hash, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
+import { Ping } from '../components/Ping'
 import { Chat } from './chat/Chat'
 import { useOnce } from '../lib/lazy'
 import { bindNotifications, setActiveChannel } from '../lib/notify'
@@ -11,6 +12,7 @@ import { apply as applySettings, bindZoomKeys, useSettings } from '../lib/settin
 import { Avatar, Key, Label, Roll, Tip, cx, soft, spring, type Presence } from '../ui'
 import { VoiceChannel } from './voice/VoiceChannel'
 import { VoiceCard } from './voice/VoiceCard'
+import { OverlayFeed } from './overlay/OverlayFeed'
 import { VoiceStage } from './voice/VoiceStage'
 import { IncomingCall } from './voice/IncomingCall'
 import { QuickSwitch } from './QuickSwitch'
@@ -35,7 +37,8 @@ import { MeCard } from './MeCard'
 import { bindShortcuts } from '../lib/shortcuts'
 import { useNavHistory } from '../lib/history'
 import { onMessageLink } from '../lib/invite'
-import { bindNotifyPrefs, channelMutedOnly, levelFor, serverMuted } from '../lib/notifyPrefs'
+import { allServerFlags, bindNotifyPrefs, channelMutedOnly, serverFlag, serverMuted, setServerFlag } from '../lib/notifyPrefs'
+import { mentionCount, resolveMentionReasons } from '../lib/mentionCount'
 import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
 import { DropLine, useChannelDrag } from './server/channelDrag'
 
@@ -62,7 +65,7 @@ export function Shell() {
     return {
       id: s.id, name: s.name, icon: s.iconURL, muted: serverMuted(s.id),
       unread: seen.some((ch) => ch.unread && !ch.muted),
-      mentions: seen.reduce((n, ch) => n + (levelFor(ch) === 'none' ? 0 : ch.mentions?.size ?? 0), 0),
+      mentions: seen.reduce((n, ch) => n + mentionCount(c, ch), 0),
     }
   }))
   const dmMentions = useSnapshot(() => c.channels.filter((ch) => (ch.type === 'DirectMessage' || ch.type === 'Group') && ch.unread && !ch.muted).length)
@@ -73,6 +76,14 @@ export function Shell() {
   useEffect(() => { localStorage.setItem('stoat:last-channel', JSON.stringify(channel)) }, [channel])
   useEffect(() => { setActiveChannel(channel[server] ?? null) }, [channel, server])
   useEffect(() => bindNotifyPrefs(c), [c])
+  // 屏蔽了 @所有人 / 身份组提及的服务器：上线前就在的未读 @ 要拉消息看是为什么提到我
+  const flagKey = useSnapshot(() => JSON.stringify(allServerFlags()))
+  useEffect(() => {
+    const run = () => { void resolveMentionReasons(c) }
+    run()
+    c.on('ready', run)
+    return () => { c.off('ready', run) }
+  }, [c, flagKey])
   useEffect(() => bindOrdering(c), [c])
   useEffect(() => bindNotifications(c), [c])
   useEffect(() => { applySettings(); return bindZoomKeys() }, [])
@@ -144,7 +155,7 @@ export function Shell() {
       if (t.closest('input, textarea, [contenteditable]') || window.getSelection()?.toString()) return
       e.preventDefault()
     }}>
-      <TitleBar>
+      <TitleBar right={<Ping />}>
         <div className="flex items-center gap-3">
           <div className="flex items-center" onDoubleClick={(e) => e.stopPropagation()}>
             <Tip side="bottom" label="后退（Alt ←）"><button onClick={hist.back} disabled={!hist.canBack} aria-label="后退" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronLeft size={17} /></button></Tip>
@@ -171,6 +182,7 @@ export function Shell() {
           <aside className="flex w-[252px] shrink-0 flex-col gap-3 px-3 pt-2 pb-3">
             {server === HOME ? <DmList active={channel[HOME]} setActive={(id) => setChannel((m) => ({ ...m, [HOME]: id }))} />
               : <ChannelList key={server} serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} />}
+            <OverlayFeed />
             <VoiceCard onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} />
             <UserCard openSettings={(page) => { setSettingsPage(page); setSettingsOpen(true) }} />
           </aside>
@@ -210,7 +222,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
       cats: s.orderedChannels.map((cat) => ({
         id: cat.id, title: cat.title,
         channels: cat.channels.filter(Boolean).map((ch) => ({
-          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: levelFor(ch) === 'none' ? 0 : ch.mentions?.size ?? 0, inVoice: ch.voiceParticipants.size,
+          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: mentionCount(c, ch), inVoice: ch.voiceParticipants.size,
         })),
       })),
     }
@@ -225,6 +237,10 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
     return next
   })
   const manage = useSnapshot(() => !!c.servers.get(serverId)?.havePermission('ManageChannel'), [serverId])
+  // 「隐藏静音的频道」：自己静音的频道不显示（正在看的那个除外）
+  const hideMuted = useSnapshot(() => serverFlag(serverId, 'hideMuted'), [serverId])
+  const hidden = (ch: { id: string; ownMute: boolean }) => hideMuted && ch.ownMute && ch.id !== active
+  const hiddenCount = data ? data.cats.reduce((n, k) => n + k.channels.filter(hidden).length, 0) : 0
   const dnd = useChannelDrag(c, serverId, manage)
   const it = dnd.intent
 
@@ -261,7 +277,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
               <AnimatePresence initial={false}>
                 {!closed[cat.id] && (
                   <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden px-0.5 pb-1">
-                    {cat.channels.map((ch) => {
+                    {cat.channels.filter((ch) => !hidden(ch)).map((ch) => {
                       const on = active === ch.id
                       const wrap = (node: React.ReactNode) => (
                         <div key={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
@@ -269,7 +285,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
                           {node}
                         </div>
                       )
-                      if (ch.voice) return wrap(<ChannelMenu channelId={ch.id}><VoiceChannel id={ch.id} name={ch.name} serverId={serverId} active={on} onOpen={(view) => setActive(ch.id, view)} /></ChannelMenu>)
+                      if (ch.voice) return wrap(<ChannelMenu channelId={ch.id}><VoiceChannel id={ch.id} name={ch.name} serverId={serverId} active={on} /></ChannelMenu>)
                       return wrap(
                         <ChannelMenu channelId={ch.id}>
                         <motion.button whileTap={{ scale: 0.98 }} onClick={() => setActive(ch.id)}
@@ -293,6 +309,11 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
           ))}
         </LayoutGroup>
         {it?.kind === 'cat' && !it.before && <div className="relative h-2"><DropLine className="top-0" /></div>}
+        {hiddenCount > 0 && (
+          <button onClick={() => setServerFlag(serverId, 'hideMuted', false)} className="mx-3 mb-2 flex items-center gap-1.5 text-[12px] text-faint hover:text-sub">
+            <EyeOff size={12} />隐藏了 {hiddenCount} 个静音的频道 · 显示
+          </button>
+        )}
         {dnd.ghost}
       </div>
     </>

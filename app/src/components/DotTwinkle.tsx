@@ -26,15 +26,20 @@ export function DotTwinkle({ className = '' }: { className?: string }) {
     const ro = new ResizeObserver(resize); ro.observe(cv); resize()
     const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
     const t0 = performance.now()
+    // 点的颜色跟着强调色（设置 → 外观）走；隔一会儿重读一次，换了颜色不用重进语音
+    let colour = '', readAt = -1e9
     const draw = (now: number) => {
+      if (now - readAt > 500) { colour = getComputedStyle(cv).getPropertyValue('--color-rose').trim() || '#e0567a'; readAt = now }
       const t = reduce ? 1 : (now - t0) / 1000
       ctx.clearRect(0, 0, w, h)
+      ctx.fillStyle = colour
       let i = 0
       for (let r = 0; r < rows; r++) for (let q = 0; q < cols; q++, i += 2) {
         const b = Math.max(0, Math.sin(t * seeds[i + 1] * 2 + seeds[i])) ** 6
-        ctx.fillStyle = `rgba(224,86,122,${0.16 + b * 0.8})`
+        ctx.globalAlpha = 0.16 + b * 0.8
         ctx.beginPath(); ctx.arc(ox + q * GAP, oy + r * GAP, 1.0 + b * 1.1, 0, 6.2832); ctx.fill()
       }
+      ctx.globalAlpha = 1
       if (!reduce) raf = requestAnimationFrame(draw)
     }
     raf = requestAnimationFrame(draw)
