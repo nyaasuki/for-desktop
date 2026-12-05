@@ -6,6 +6,10 @@ pub async fn list_processes() -> Vec<String> {
     tauri::async_runtime::spawn_blocking(imp::list).await.unwrap_or_default()
 }
 
+/// 一个进程的可执行文件完整路径（覆盖层看前台程序用）
+#[cfg(windows)]
+pub(crate) use imp::full_path;
+
 #[cfg(windows)]
 mod imp {
     use std::collections::BTreeSet;
@@ -23,7 +27,7 @@ mod imp {
         String::from_utf16_lossy(&s[..end])
     }
 
-    fn full_path(pid: u32) -> Option<String> {
+    pub fn full_path(pid: u32) -> Option<String> {
         unsafe {
             let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
             if h.is_null() {

@@ -3,6 +3,7 @@ use tauri_plugin_window_state::StateFlags;
 
 mod desktop;
 mod download;
+mod overlay;
 mod procs;
 mod ptt;
 mod sysaudio;
@@ -51,6 +52,8 @@ pub fn run() {
             tauri_plugin_window_state::Builder::new()
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
                 .skip_initial_state(desktop::MAIN)
+                // 覆盖层每次都贴着游戏窗口摆，不用记
+                .with_denylist(&[overlay::LABEL])
                 .build(),
         )
         .plugin(tauri_plugin_autostart::Builder::new().arg(desktop::AUTOSTART_ARG).build())
@@ -83,6 +86,13 @@ pub fn run() {
                     _ => PermissionResponse::Default,
                 })
                 .build()?;
+            // 主窗口没了（不是缩到托盘）就把覆盖层也关掉，程序才能退出
+            let handle = app.handle().clone();
+            window.on_window_event(move |e| {
+                if let tauri::WindowEvent::Destroyed = e {
+                    overlay::close_with_main(&handle);
+                }
+            });
             let autostarted = std::env::args().any(|a| a == desktop::AUTOSTART_ARG);
             desktop::restore(app.handle(), &window, autostarted);
             desktop::init_tray(app.handle())?;
@@ -101,6 +111,10 @@ pub fn run() {
             download::download_open,
             download::download_reveal,
             procs::list_processes,
+            overlay::foreground_app,
+            overlay::overlay_show,
+            overlay::overlay_hide,
+            overlay::overlay_close,
             ptt::ptt_watch,
             ptt::ptt_stop,
             sysaudio::sysaudio_supported,

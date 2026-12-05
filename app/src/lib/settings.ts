@@ -68,6 +68,13 @@ export type Settings = {
   customGames: { exe: string; name: string }[]
   /** 不想让别人看到的游戏（名字） */
   hiddenGames: string[]
+  /** 游戏内语音覆盖层：在语音里、前台是游戏时，在游戏画面一角显示频道里的人 */
+  overlay: boolean
+  overlayCorner: 'tl' | 'tr' | 'bl' | 'br'
+  /** 覆盖层整体不透明度 0.3..1 */
+  overlayOpacity: number
+  /** 只显示正在说话的人 */
+  overlaySpeakingOnly: boolean
   /** 关闭窗口时缩到托盘，不退出 */
   closeToTray: boolean
   /** 开机自启时只待在托盘里，不弹窗口 */
@@ -81,6 +88,7 @@ const DEFAULTS: Settings = {
   micId: '', speakerId: '', camId: '', inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
   ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, userVolumes: {}, userMutes: {},
   gameDetect: true, customGames: [], hiddenGames: [],
+  overlay: true, overlayCorner: 'tl', overlayOpacity: 0.9, overlaySpeakingOnly: false,
   closeToTray: true, startHidden: true, taskbarBadge: true,
 }
 const KEY = 'stoat:settings'

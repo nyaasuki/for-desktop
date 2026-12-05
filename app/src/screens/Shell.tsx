@@ -12,6 +12,7 @@ import { apply as applySettings, bindZoomKeys, useSettings } from '../lib/settin
 import { Avatar, Key, Label, Roll, Tip, cx, soft, spring, type Presence } from '../ui'
 import { VoiceChannel } from './voice/VoiceChannel'
 import { VoiceCard } from './voice/VoiceCard'
+import { OverlayFeed } from './overlay/OverlayFeed'
 import { VoiceStage } from './voice/VoiceStage'
 import { IncomingCall } from './voice/IncomingCall'
 import { QuickSwitch } from './QuickSwitch'
@@ -172,6 +173,7 @@ export function Shell() {
           <aside className="flex w-[252px] shrink-0 flex-col gap-3 px-3 pt-2 pb-3">
             {server === HOME ? <DmList active={channel[HOME]} setActive={(id) => setChannel((m) => ({ ...m, [HOME]: id }))} />
               : <ChannelList key={server} serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} />}
+            <OverlayFeed />
             <VoiceCard onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} />
             <UserCard openSettings={(page) => { setSettingsPage(page); setSettingsOpen(true) }} />
           </aside>
