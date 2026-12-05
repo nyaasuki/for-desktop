@@ -33,6 +33,7 @@ import { bindOrdering } from '../lib/ordering'
 import { CreateGroup, DmMenu } from './chat/Group'
 import { InviteJoin } from './chat/InviteCard'
 import { ReportHost } from './Report'
+import { ForwardHost } from './chat/Forward'
 import { bindShortcuts } from '../lib/shortcuts'
 import { useNavHistory } from '../lib/history'
 import { onMessageLink } from '../lib/invite'
@@ -187,6 +188,7 @@ export function Shell() {
       <QuickSwitch open={switchOpen} setOpen={setSwitchOpen} openServer={setServer} />
       <InviteJoin />
       <ReportHost />
+      <ForwardHost />
     </div>
     </NavContext.Provider>
   )
@@ -324,7 +326,7 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
   return (
     <>
       <div className="raised flex h-[76px] shrink-0 items-center rounded-[20px] px-3">
-        <label className="well flex h-11 w-full items-center gap-2 rounded-[14px] px-3 text-[13px] text-faint focus-within:shadow-[0_0_0_2px_#f0b7c6]">
+        <label className="well flex h-11 w-full items-center gap-2 rounded-[14px] px-3 text-[13px] text-faint focus-within:shadow-[0_0_0_2px_var(--color-rose-line)]">
           <Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="找人或开始对话" aria-label="搜索私信" className="h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint" />
         </label>
       </div>

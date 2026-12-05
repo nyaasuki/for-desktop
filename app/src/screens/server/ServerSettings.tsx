@@ -264,7 +264,7 @@ function Members({ serverId }: { serverId: string }) {
   const roleOf = (id: string) => data.roles.find((r) => r.id === id)
   return (
     <>
-      <label className="well mb-4 flex h-10 items-center gap-2 rounded-[12px] px-3 text-[13px] text-faint focus-within:shadow-[0_0_0_2px_#f0b7c6]">
+      <label className="well mb-4 flex h-10 items-center gap-2 rounded-[12px] px-3 text-[13px] text-faint focus-within:shadow-[0_0_0_2px_var(--color-rose-line)]">
         <Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`搜索 ${data.list.length} 位成员`} className="h-full flex-1 bg-transparent text-ink outline-none placeholder:text-faint" />
       </label>
       {err && <div className="mb-2 text-[12.5px] font-semibold text-rose-deep">{err}</div>}

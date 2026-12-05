@@ -50,7 +50,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-const input = 'well h-11 w-full rounded-[13px] px-3.5 text-[14px] outline-none focus:shadow-[0_0_0_2px_#f0b7c6]'
+const input = 'well h-11 w-full rounded-[13px] px-3.5 text-[14px] outline-none focus:shadow-[0_0_0_2px_var(--color-rose-line)]'
 
 function Dots() {
   return (
@@ -156,7 +156,7 @@ function PasswordStep({ onMfa }: { onMfa: (c: MfaChallenge) => void }) {
           <input type="email" autoComplete="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} className={input} />
         </Field>
         <Field label="密码">
-          <div className="well flex h-11 items-center rounded-[13px] pr-1.5 focus-within:shadow-[0_0_0_2px_#f0b7c6]">
+          <div className="well flex h-11 items-center rounded-[13px] pr-1.5 focus-within:shadow-[0_0_0_2px_var(--color-rose-line)]">
             <input type={show ? 'text' : 'password'} autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} className="h-full min-w-0 flex-1 bg-transparent px-3.5 text-[14px] outline-none" />
             <button type="button" aria-label={show ? '隐藏密码' : '显示密码'} onClick={() => setShow(!show)} className="grid size-8 place-items-center rounded-[10px] text-faint hover:bg-black/[0.05] hover:text-ink">{show ? <EyeOff size={16} /> : <Eye size={16} />}</button>
           </div>

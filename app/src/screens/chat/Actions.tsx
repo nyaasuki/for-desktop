@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { Popover } from '@base-ui/react/popover'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
-import { BellDot, CheckSquare, Copy, Fingerprint, Link2, NotebookPen, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, Flag } from 'lucide-react'
+import { BellDot, CheckSquare, Copy, Fingerprint, Forward, Link2, NotebookPen, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, Flag } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
 import { cx } from '../../ui'
 import { Key } from '../../ui'
@@ -10,6 +10,7 @@ import { EmojiPicker, type Picked } from './EmojiPicker'
 import { useChat } from './context'
 import { openReport } from '../Report'
 import { startSelect } from './select'
+import { openForward } from './Forward'
 
 /* 消息上的操作：右键菜单、鼠标悬停时右上角的小工具条、行内编辑、删除确认 */
 
@@ -78,6 +79,7 @@ export function MessageMenu({ id, perms, children, onDelete }: { id: string; per
             {perms.canPin && (a.pinned()
               ? <ContextMenu.Item className={item} onClick={a.togglePin}><PinOff size={15} />取消置顶</ContextMenu.Item>
               : <ContextMenu.Item className={item} onClick={a.togglePin}><Pin size={15} />置顶消息</ContextMenu.Item>)}
+            <ContextMenu.Item className={item} onClick={() => openForward(id)}><Forward size={15} />转发</ContextMenu.Item>
             {!a.inNotes() && <ContextMenu.Item className={item} onClick={() => void a.saveToNotes()}><NotebookPen size={15} />存到笔记</ContextMenu.Item>}
             {!a.inNotes() && <ContextMenu.Item className={item} onClick={a.markUnread}><BellDot size={15} />从这里标为未读</ContextMenu.Item>}
             <ContextMenu.Item className={item} onClick={a.copyText}><Copy size={15} />复制文字</ContextMenu.Item>
