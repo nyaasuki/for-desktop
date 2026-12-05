@@ -47,6 +47,9 @@ export function ServerRail({ servers, active, setActive, homeBadge }: {
   const [drag, setDrag] = useState<{ id: string; kind: 'server' | 'folder'; x: number; y: number } | null>(null)
   const [intent, setIntent] = useState<Intent | null>(null)
   const swallowClick = useRef(false)
+  /** 正在拖的那一次的收尾：取消、失焦、卸载都走它 */
+  const endDrag = useRef<((apply: boolean) => void) | null>(null)
+  useEffect(() => () => endDrag.current?.(false), [])
   const reg = (id: string, kind: Slot['kind'], parent?: string) => (el: HTMLElement | null) => {
     if (el) slots.current.set(id, { id, kind, parent, el }); else slots.current.delete(id)
   }
@@ -78,18 +81,22 @@ export function ServerRail({ servers, active, setActive, homeBadge }: {
       }
       const next = cells.slice(i + 1).find((n) => kind === 'folder' || n.parent === s.parent || !n.parent)
       if (s.parent && next?.parent !== s.parent) return { type: 'move', before: undefined, parent: s.parent }
-      return { type: 'move', before: next?.id }
+      // 下一个格子和它同在一个展开的文件夹里：还在这个文件夹里
+      return { type: 'move', before: next?.id, parent: s.parent }
     }
     return { type: 'move', before: undefined }
   }
 
   const press = (id: string, kind: Slot['kind']) => (e: React.PointerEvent) => {
     if (e.button !== 0) return
+    endDrag.current?.(false)
+    const pid = e.pointerId
     const sx = e.clientX
     const sy = e.clientY
     let on = false
     let last: Intent | null = null
     const moveFn = (ev: PointerEvent) => {
+      if (ev.pointerId !== pid) return
       if (!on && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return
       on = true
       last = intentAt(id, kind, ev.clientX, ev.clientY)
@@ -97,8 +104,12 @@ export function ServerRail({ servers, active, setActive, homeBadge }: {
       setIntent(last)
     }
     const stop = (apply: boolean) => {
+      if (endDrag.current !== stop) return
+      endDrag.current = null
       window.removeEventListener('pointermove', moveFn)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('blur', cancel)
       window.removeEventListener('keydown', key, true)
       if (on) {
         swallowClick.current = true
@@ -110,10 +121,14 @@ export function ServerRail({ servers, active, setActive, homeBadge }: {
       setDrag(null)
       setIntent(null)
     }
-    const up = () => stop(true)
+    const up = (ev: PointerEvent) => { if (ev.pointerId === pid) stop(true) }
+    const cancel = () => stop(false)
     const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.stopPropagation(); stop(false) } }
+    endDrag.current = stop
     window.addEventListener('pointermove', moveFn)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
+    window.addEventListener('blur', cancel)
     window.addEventListener('keydown', key, true)
   }
   const click = (fn: () => void) => () => { if (!swallowClick.current) fn() }

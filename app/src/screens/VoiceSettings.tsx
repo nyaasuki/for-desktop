@@ -73,17 +73,19 @@ function MicTest() {
     const ctx = new AudioContext({ sampleRate: 48000 })
     ;(async () => {
       try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: {
+        const got = await navigator.mediaDevices.getUserMedia({ audio: {
           deviceId: s.micId ? { exact: s.micId } : undefined, echoCancellation: s.echoCancellation, autoGainControl: s.autoGain, noiseSuppression: s.noise === 'browser',
         } })
-        if (stop) return
+        // 这一轮已经停了（关掉设置、停止测试、换了设备）：迟到的麦克风马上关掉
+        if (stop) { got.getTracks().forEach((t) => t.stop()); return }
+        stream = got
         const src = ctx.createMediaStreamSource(stream)
         const gain = ctx.createGain()
         gain.gain.value = s.inputVolume
         let head: AudioNode = src
         if (s.noise === 'deepfilter') {
-          try { const n = await DeepFilterNode.create(ctx); await n.ready; head = src.connect(n); setNote('DeepFilterNet 降噪中') }
-          catch { setNote('DeepFilterNet 没启动，听到的是原声') }
+          try { const n = await DeepFilterNode.create(ctx); await n.ready; if (stop) return; head = src.connect(n); setNote('DeepFilterNet 降噪中') }
+          catch { if (!stop) setNote('DeepFilterNet 没启动，听到的是原声') }
         } else setNote(null)
         if (stop) return
         head.connect(gain)
@@ -105,11 +107,13 @@ function MicTest() {
         }
         tick()
       } catch (e) {
+        // 旧的一轮失败了不管：别把新的一轮关掉
+        if (stop) return
         setNote((e as Error).name === 'NotAllowedError' ? '没有麦克风权限' : '麦克风打不开')
         setOn(false)
       }
     })()
-    return () => { stop = true; cancelAnimationFrame(raf); stream?.getTracks().forEach((t) => t.stop()); loopRef.current = null; ctx.close() }
+    return () => { stop = true; cancelAnimationFrame(raf); stream?.getTracks().forEach((t) => t.stop()); loopRef.current = null; void ctx.close().catch(() => {}) }
     // 设置一改就重开测试，用最新的设备和降噪
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [on, s.micId, s.noise, s.echoCancellation, s.autoGain, s.inputVolume])

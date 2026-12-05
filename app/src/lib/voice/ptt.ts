@@ -53,19 +53,28 @@ export function pausePtt(v: boolean) { paused = v; if (v) pushToTalk(false) }
 export function bindPushToTalk() {
   let stopNative: (() => void) | undefined
   let nativeOk = false
+  // 每次开始监听加一：注册还没回来就关掉、换键或者卸载时，迟到的注册和回调靠它认出自己过期了
+  let gen = 0
+  let closed = false
 
   const startNative = async () => {
+    const mine = ++gen
     stopNative?.()
     stopNative = undefined
     nativeOk = false
     const s = getSettings()
     const vk = vkFor(s.pttKey)
-    if (!isTauri || !s.ptt || vk === undefined) return
+    if (closed || !isTauri || !s.ptt || vk === undefined) return
     const { Channel, invoke } = await import('@tauri-apps/api/core')
+    if (mine !== gen) return
     const ch = new Channel<boolean>()
-    ch.onmessage = (down) => { if (!paused) pushToTalk(down) }
-    nativeOk = await invoke<boolean>('ptt_watch', { vk, onChange: ch }).catch(() => false)
-    stopNative = () => { invoke('ptt_stop').catch(() => {}) }
+    ch.onmessage = (down) => { if (mine === gen && !paused) pushToTalk(down) }
+    const id = await invoke<number | null>('ptt_watch', { vk, onChange: ch }).catch(() => null)
+    const stop = () => { if (id != null) invoke('ptt_stop', { id }).catch(() => {}) }
+    // 等注册的时候已经关了或者换了：只停掉这一个
+    if (mine !== gen) { stop(); return }
+    nativeOk = id != null
+    stopNative = stop
   }
 
   // 窗口内监听：浏览器里用，或者系统不支持轮询时用
@@ -91,8 +100,11 @@ export function bindPushToTalk() {
   })
 
   return () => {
+    closed = true
+    gen++
     unsub()
     stopNative?.()
+    stopNative = undefined
     window.removeEventListener('keydown', kd)
     window.removeEventListener('keyup', ku)
     window.removeEventListener('mousedown', md)

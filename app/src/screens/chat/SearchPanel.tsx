@@ -41,7 +41,9 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
   useEffect(() => { inputRef.current?.focus() }, [])
 
   /** 本地翻找的进度：翻了多少条、翻到哪条、是不是到频道开头了 */
-  const [scan, setScan] = useState<{ count: number; before?: string; done: boolean } | null>(null)
+  const [scan, setScan] = useState<{ count: number; before?: string; done: boolean; full?: boolean } | null>(null)
+  /** 上一次真正搜的词和排序：「再往前找」接着它找，不用输入框里改过的词 */
+  const submitted = useRef<{ text: string; sort: Sort } | null>(null)
   const toHit = (m: Message): Hit => ({
     id: m.id, uid: m.authorId ?? m.id, name: m.username ?? '未知用户',
     avatar: m.author?.avatar || m.masquerade?.avatar ? m.avatarURL : undefined,
@@ -76,13 +78,15 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
       setScan({ count, before, done: false })
       setHits(order(out, s))
     }
-    setScan({ count, before, done })
+    // 找够 200 条就不再往前找（按钮也不再出现）
+    setScan({ count, before, done, full: out.length >= 200 })
     setHits(order(out, s))
   }
 
   const search = async (query = q, s = sort) => {
     const text = query.trim().slice(0, 64)
-    if (!text) { setHits(null); setScan(null); return }
+    if (!text) { setHits(null); setScan(null); submitted.current = null; return }
+    submitted.current = { text, sort: s }
     const mine = ++seq.current
     setBusy(true); setErr(''); setScan(null)
     try {
@@ -103,10 +107,11 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
     }
   }
   const more = async () => {
-    if (!scan || scan.done || !hits) return
+    const last = submitted.current
+    if (!scan || scan.done || scan.full || !hits || !last) return
     const mine = ++seq.current
     setBusy(true)
-    try { await scanLocal(q.trim(), sort, mine, scan, hits) } finally { if (mine === seq.current) setBusy(false) }
+    try { await scanLocal(last.text, last.sort, mine, scan, hits) } finally { if (mine === seq.current) setBusy(false) }
   }
   const open = async (id: string) => {
     setLost('')
@@ -137,8 +142,8 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
             {!hits && !busy && <div className="px-4 pt-6 text-center text-[12.5px] leading-relaxed text-faint">按词搜索，几个词用空格分开。<br />搜中文时会在最近的消息里逐条找。</div>}
             {scan && (
               <div className="mx-2 mb-1 flex items-center gap-2 rounded-xl bg-black/[0.03] px-3 py-1.5 text-[11.5px] text-faint">
-                <span className="flex-1">{busy ? `正在翻最近的消息… 已看 ${scan.count} 条` : scan.done ? `已经翻完这个频道的 ${scan.count} 条消息` : `在最近 ${scan.count} 条消息里找的`}</span>
-                {!busy && !scan.done && <button onClick={more} className="font-semibold text-rose-deep hover:underline">再往前找</button>}
+                <span className="flex-1">{busy ? `正在翻最近的消息… 已看 ${scan.count} 条` : scan.done ? `已经翻完这个频道的 ${scan.count} 条消息` : scan.full ? `找到 200 条了，换个更具体的词试试` : `在最近 ${scan.count} 条消息里找的`}</span>
+                {!busy && !scan.done && !scan.full && <button onClick={more} className="font-semibold text-rose-deep hover:underline">再往前找</button>}
               </div>
             )}
             {hits && !hits.length && !err && !busy && <div className="px-4 pt-6 text-center text-[12.5px] text-faint">没有找到</div>}

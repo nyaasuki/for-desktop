@@ -75,7 +75,7 @@ impl Index {
         let mut bytes = vec![0u8; length as usize];
         file.read_exact(&mut bytes)?;
         let index: Index = serde_json::from_slice(&bytes).map_err(|_| damaged())?;
-        if index.sections.iter().any(|section| section.offset < index.stub || section.offset + section.length > start) {
+        if index.stub > start || index.sections.iter().any(|section| section.offset < index.stub || section.offset.checked_add(section.length).is_none_or(|end| end > start)) {
             return Err(damaged());
         }
         Ok(Some(index))

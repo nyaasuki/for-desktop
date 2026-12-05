@@ -49,16 +49,23 @@ function spots(c: Client): Spot[] {
 /** 原消息在哪：#频道 / 群名 / 私信 */
 const placeOf = (m: Message) => m.channel?.type === 'DirectMessage' ? '私信' : m.channel?.type === 'Group' ? m.channel.name ?? '群聊' : m.channel?.type === 'SavedMessages' ? '笔记' : '#' + (m.channel?.name ?? '')
 
-/** 拼要发的文字：附言、原文（引用）、出处；放不下就截断原文 */
-export function forwardText(m: Message, note: string, links: string[]) {
+/** 拼要发的文字：附言、原文（引用）、出处；放不下就截断原文（按加上「> 」以后的长度算）。
+    附言和链接本身就放不下时报错，不截附言 */
+export function forwardText(m: Message, note: string, links: string[], limit = 2000) {
   const by = `— 转发自 ${m.author?.displayName ?? m.username ?? '有人'} · [${placeOf(m)}](${m.url ?? ''})`
   const head = note.trim() ? note.trim() + '\n\n' : ''
   const tail = [...links, by].join('\n')
-  const room = 2000 - head.length - tail.length - 4
-  let body = (m.content ?? '').trim()
-  if (body.length > room) body = body.slice(0, Math.max(0, room - 1)) + '…'
-  const quoted = body ? body.split('\n').map((l) => '> ' + l).join('\n') + '\n' : ''
-  return head + quoted + tail
+  const build = (body: string) => head + (body ? body.split('\n').map((l) => '> ' + l).join('\n') + '\n' : '') + tail
+  if (build('').length > limit) throw new Error(links.length ? '附言和文件链接太长，发不出去，删掉一些附言再试' : '附言太长，发不出去')
+  const full = (m.content ?? '').trim()
+  if (build(full).length <= limit) return build(full)
+  // 找能放下的最长前缀（二分）
+  let lo = 0, hi = full.length
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (build(full.slice(0, mid) + '…').length <= limit) lo = mid; else hi = mid - 1
+  }
+  return build(lo ? full.slice(0, lo) + '…' : '')
 }
 
 async function refetch(url: string, name: string, type?: string) {
@@ -108,7 +115,8 @@ export function ForwardHost() {
         try { ids.push(await uploadFile(c, await refetch(f.originalUrl, f.filename ?? 'file', f.contentType))) }
         catch { links.push(f.originalUrl) }
       }
-      try { await ch.sendMessage({ content: forwardText(m, note, links), ...(ids.length ? { attachments: ids } : {}) }) }
+      const limit = (() => { try { return c.limits?.message_length ?? 2000 } catch { return 2000 } })()
+      try { await ch.sendMessage({ content: forwardText(m, note, links, limit), ...(ids.length ? { attachments: ids } : {}) }) }
       catch (e) { failed.push(`${spot.name}（${errorText(e)}）`); failedIds.push(sid) }
     }
     setProgress('')

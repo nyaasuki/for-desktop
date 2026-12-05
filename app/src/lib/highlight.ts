@@ -83,10 +83,16 @@ function scanner(name: string, lang: Lang) {
 }
 
 /** 认识这个语言吗（给代码块标题用） */
-export function knownLang(lang: string) { return !!ALIAS[lang.toLowerCase()] }
+/** 别名查表只看自己的属性：`constructor`、`__proto__` 这种语言名不能查到 Object 原型上去 */
+const aliasOf = (lang: string): string | undefined => {
+  const key = lang.toLowerCase()
+  return Object.hasOwn(ALIAS, key) ? ALIAS[key] : undefined
+}
+
+export function knownLang(lang: string) { return !!aliasOf(lang) }
 
 export function highlight(code: string, lang: string): Tok[] | null {
-  const name = ALIAS[lang.toLowerCase()]
+  const name = aliasOf(lang)
   if (!name || code.length > 20000) return null
   const L = LANGS[name]
   const re = scanner(name, L)

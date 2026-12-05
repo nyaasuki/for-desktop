@@ -5,6 +5,8 @@ import { deviceName } from './native'
 import { channelMutedOnly, isMuted, mentionSuppressed, resetNotifyPrefs } from './notifyPrefs'
 import { resetMentionReasons } from './mentionCount'
 import { resetOrdering } from './ordering'
+import { resetMemberRoles } from './memberRoles'
+import { resetOutbox } from '../screens/chat/outbox'
 import { apiUrl, getInstance, getSession, setInstance, setSession, type StoredSession } from './session'
 
 /*
@@ -18,7 +20,7 @@ import { apiUrl, getInstance, getSession, setInstance, setSession, type StoredSe
 export type Phase = 'boot' | 'login' | 'onboard' | 'connecting' | 'ready'
 
 /** 登录第一步可能要两步验证 */
-export type MfaChallenge = { ticket: string; methods: ('Password' | 'Recovery' | 'Totp')[] }
+export type MfaChallenge = { ticket: string; methods: ('Password' | 'Recovery' | 'Totp')[]; /** 哪个服务器发的票据，只能答给它 */ instance: string }
 export type MfaAnswer = { totp_code: string } | { recovery_code: string } | { password: string }
 
 type Ctx = {
@@ -36,6 +38,14 @@ type Ctx = {
 }
 
 const ClientContext = createContext<Ctx | null>(null)
+
+/** 退出登录时主界面还要播一下淡出动画，那段时间里给它的还是退出前的那个 client，不会读到 null 崩掉 */
+export function KeepClient({ children }: { children: ReactNode }) {
+  const ctx = useContext(ClientContext)!
+  const last = useRef(ctx)
+  if (ctx.client) last.current = ctx
+  return <ClientContext.Provider value={ctx.client ? ctx : last.current}>{children}</ClientContext.Provider>
+}
 
 export function useClient() {
   const c = useContext(ClientContext)
@@ -57,6 +67,7 @@ export function errorText(e: unknown): string {
     DisabledAccount: '这个账号已被停用',
     LockedOut: '尝试次数太多，账号暂时锁定了，过一会儿再试',
     InvalidSession: '登录已过期，请重新登录',
+    InstanceChanged: '服务器换了，请重新登录',
     RateLimited: '操作太频繁，稍等一下',
     UsernameTaken: '这个用户名已经有人用了',
     InvalidUsername: '用户名只能用字母、数字、下划线、点和横线',
@@ -104,6 +115,16 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   const [reconnecting, setReconnecting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const pending = useRef<StoredSession | null>(null)
+  // 换服务器时加一：还在路上的登录请求回来时发现过期了，就不要它的结果
+  const gen = useRef(0)
+
+  /** 退出登录、会话失效时清掉跟账号有关的本地状态 */
+  const teardown = useCallback(() => {
+    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOutbox(); resetMemberRoles()
+    pending.current = null
+    // 还在等的启动检查、登录结果都作废
+    gen.current++
+  }, [])
 
   const dispose = useCallback((c: Client | null) => {
     if (!c) return
@@ -117,18 +138,19 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     setPhase('connecting')
     setError(null)
     // 重连间隔：SDK 默认是 2^n - 1 秒一直翻倍（断网十次以后要等十几分钟），这里封顶 15 秒
-    const c = new Client({ baseURL: apiUrl(inst), autoReconnect: true, syncUnreads: true, heartbeatInterval: 5, channelIsMuted: isMuted, channelExclusiveMuted: (ch) => channelMutedOnly(ch.id), mentionSuppressed,
+    const c = new Client({ baseURL: apiUrl(inst), autoReconnect: true, syncUnreads: true, heartbeatInterval: 15, channelIsMuted: isMuted, channelExclusiveMuted: (ch) => channelMutedOnly(ch.id), mentionSuppressed,
       retryDelayFunction: (n) => Math.min(15, 2 ** n - 1) * (0.8 + Math.random() * 0.4) })
     c.useExistingSession(session)
-    // 心跳 5 秒一次，顺便给右上角的延迟用；连上就先测一次，不用等 5 秒
+    // 心跳 15 秒一次，顺便给右上角的延迟用；连上就先测一次，不用等 15 秒
     c.on('ready', () => { setReconnecting(false); setPhase('ready'); try { c.events.send({ type: 'Ping', data: Date.now() }) } catch { /* 刚好断了 */ } })
     c.on('connected', () => setReconnecting(false))
     c.on('disconnected', () => setReconnecting(true))
-    c.on('logout', () => { unwake.get(c)?.(); resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); setSession(null); setClient(null); setPhase('login') })
+    c.on('logout', () => { unwake.get(c)?.(); teardown(); setSession(null); setClient(null); setPhase('login') })
     c.on('error', (e) => {
       const type = typeof e === 'object' && e && 'type' in e ? (e as { type: string }).type : ''
       if (type === 'InvalidSession') {
         dispose(c)
+        teardown()
         setSession(null)
         setClient(null)
         setError(errorText(e))
@@ -175,66 +197,108 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisible)
     })
     await start()
-  }, [dispose])
+  }, [dispose, teardown])
 
-  // 启动：有保存的会话就直接连
-  useEffect(() => {
-    // 开发模式下 StrictMode 会把 effect 跑两遍，不拦的话会建两个连接
-    let gone = false
-    getSession().then((s) => {
-      if (gone) return
-      if (s) connect(s, getInstance())
-      else setPhase('login')
-    })
-    return () => { gone = true }
-  }, [connect])
-
-  const finish = useCallback(async (s: StoredSession) => {
-    setSession(s)
-    // 新账号还没起用户名，要先 onboard
-    const api = new API({ baseURL: apiUrl(instance), authentication: { revolt: s.token } })
-    const hello = await api.get('/onboard/hello').catch(() => ({ onboarding: false }))
+  /** 有了会话以后：账号还没起用户名（新注册、或者上次起名前就关了）先 onboard，不然直接连 */
+  const resume = useCallback(async (s: StoredSession, inst: string) => {
+    // 服务器确认不用起名才进聊天。问不到（断网、服务器在重启）就停在「连接中」隔一会儿再问；
+    // 期间退出登录或换了服务器就不问了
+    const g = gen.current
+    let hello: { onboarding: boolean } | null = null
+    for (let tries = 0; !hello; tries++) {
+      let status = 0
+      try {
+        // 自己发请求：stoat-api 出错时只抛响应正文，看不到状态码
+        const res = await fetch(`${apiUrl(inst)}/onboard/hello`, { headers: { 'X-Session-Token': s.token } })
+        status = res.status
+        const text = await res.text()
+        if (!res.ok) throw text || `HTTP ${res.status}`
+        hello = JSON.parse(text) as { onboarding: boolean }
+      } catch (e) {
+        if (g !== gen.current) return
+        // 会话本身不认了（401，或者服务器明说会话无效）：回登录页，不再重试
+        let type: string | undefined
+        try { type = (JSON.parse(String(e)) as { type?: string }).type } catch { /* 不是 JSON */ }
+        if (status === 401 || type === 'InvalidSession' || type === 'NotAuthenticated') { teardown(); await setSession(null); setError('登录已失效，请重新登录'); setPhase('login'); return }
+        setPhase('connecting')
+        setError(errorText(e))
+        setReconnecting(true)
+        await new Promise((r) => setTimeout(r, Math.min(30, 2 * 2 ** tries) * 1000))
+        if (g !== gen.current) return
+      }
+    }
+    setReconnecting(false)
+    setError(null)
     if (hello.onboarding) {
       pending.current = s
       setPhase('onboard')
       return
     }
-    await connect(s, instance)
-  }, [connect, instance])
+    await connect(s, inst)
+  }, [connect, teardown])
 
-  const handleLogin = useCallback(async (res: unknown): Promise<MfaChallenge | null> => {
+  // 启动：有保存的会话就连它所属的那个服务器
+  useEffect(() => {
+    // 开发模式下 StrictMode 会把 effect 跑两遍，不拦的话会建两个连接
+    let gone = false
+    getSession().then((s) => {
+      if (gone) return
+      if (!s) { setPhase('login'); return }
+      const inst = s.instance ?? getInstance()
+      if (inst !== getInstance()) { setInstance(inst); setInst(inst) }
+      void resume(s, inst)
+    })
+    return () => { gone = true }
+  }, [resume])
+
+  const finish = useCallback(async (s: StoredSession, inst: string) => {
+    const bound = { ...s, instance: inst }
+    await setSession(bound)
+    await resume(bound, inst)
+  }, [resume])
+
+  /** 登录请求回来了。期间换过服务器就不要这个结果（不保存、不连） */
+  const handleLogin = useCallback(async (res: unknown, inst: string, g: number): Promise<MfaChallenge | null> => {
+    if (g !== gen.current) throw { type: 'InstanceChanged' }
     const r = res as { result: string; ticket?: string; allowed_methods?: MfaChallenge['methods']; _id?: string; token?: string; user_id?: string }
-    if (r.result === 'MFA') return { ticket: r.ticket!, methods: r.allowed_methods ?? ['Totp'] }
+    if (r.result === 'MFA') return { ticket: r.ticket!, methods: r.allowed_methods ?? ['Totp'], instance: inst }
     if (r.result === 'Disabled') throw { type: 'DisabledAccount' }
-    await finish({ _id: r._id!, token: r.token!, user_id: r.user_id! })
+    await finish({ _id: r._id!, token: r.token!, user_id: r.user_id! }, inst)
     return null
   }, [finish])
 
   const value: Ctx = {
     phase, instance, client, reconnecting, error,
-    changeInstance: (v) => { setInstance(v); setInst(v) },
+    changeInstance: (v) => { gen.current++; pending.current = null; setInstance(v); setInst(v) },
     login: async (email, password) => {
       setError(null)
-      const api = new API({ baseURL: apiUrl(instance) })
+      const inst = instance
+      const g = gen.current
+      const api = new API({ baseURL: apiUrl(inst) })
       const res = await api.post('/auth/session/login', { email, password, friendly_name: deviceName() })
-      return handleLogin(res)
+      return handleLogin(res, inst, g)
     },
     answerMfa: async (c, a) => {
-      const api = new API({ baseURL: apiUrl(instance) })
+      // 两步验证的票据和验证码只发给出票的那个服务器
+      if (c.instance !== instance) throw { type: 'InstanceChanged' }
+      const g = gen.current
+      const api = new API({ baseURL: apiUrl(c.instance) })
       const res = await api.post('/auth/session/login', { mfa_ticket: c.ticket, mfa_response: a, friendly_name: deviceName() })
-      const again = await handleLogin(res)
+      const again = await handleLogin(res, c.instance, g)
       if (again) throw { type: 'InvalidToken' }
     },
     completeOnboarding: async (username) => {
       const s = pending.current
       if (!s) return
-      const api = new API({ baseURL: apiUrl(instance), authentication: { revolt: s.token } })
+      const inst = s.instance ?? instance
+      const api = new API({ baseURL: apiUrl(inst), authentication: { rauth: s.token } })
       await api.post('/onboard/complete', { username })
       pending.current = null
-      await connect(s, instance)
+      await connect(s, inst)
     },
     logout: async () => {
       const c = client
+      teardown()
       setClient(null)
       setSession(null)
       setPhase('login')

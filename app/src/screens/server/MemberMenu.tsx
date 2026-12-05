@@ -10,6 +10,7 @@ import { menuItem, menuPopup } from './NotifyMenu'
 import { allowed } from './perms'
 import { uploadFile } from '../../lib/upload'
 import { errorText } from '../../lib/client'
+import { memberRoles, setMemberRole } from '../../lib/memberRoles'
 import { Avatar } from '../../ui'
 import { openReport } from '../Report'
 
@@ -56,7 +57,7 @@ export function MemberMenu({ serverId, userId, children }: { serverId: string; u
     return {
       name: m.displayName ?? '成员', nick: m.nickname ?? '', pronouns: m.pronouns ?? '', avatar: m.avatar ? m.avatarURL : undefined, self, timeout, server: s.name,
       transfer: iOwn && !self && !m.user?.bot,
-      roles: m.roles ?? [],
+      roles: memberRoles(c, serverId, userId),
       assignable: allowed(s, ['AssignRoles']) && (below || (self && iOwn)) ? s.orderedRoles.filter((r) => iOwn || (r.rank ?? 0) > myRank).map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? '#8a847e' })) : [],
       nickname: self ? allowed(s, ['ChangeNickname', 'ManageNicknames']) : below && allowed(s, ['ManageNicknames']),
       mute: !self && below && allowed(s, ['TimeoutMembers']),
@@ -75,7 +76,8 @@ export function MemberMenu({ serverId, userId, children }: { serverId: string; u
   useEffect(() => { if (dlg === 'nick') { setNick(p?.nick ?? ''); setPronouns(p?.pronouns ?? ''); setAvatarErr('') } if (dlg === 'ban') setReason(''); if (dlg === 'transfer') setConfirmName('') }, [dlg]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!p) return <>{children}</>
   const member = () => c.serverMembers.getByKey({ server: serverId, user: userId })!
-  const setRoles = (roles: string[]) => member().edit(roles.length ? { roles } : { remove: ['Roles'] }).catch(() => {})
+  const [roleErr, setRoleErr] = useState('')
+  const toggleRole = (role: string, on: boolean) => { setRoleErr(''); setMemberRole(c, serverId, userId, role, on).catch((e) => setRoleErr(errorText(e))) }
   const set = (k: typeof dlg) => (v: boolean) => setDlg(v ? k : '')
   const manage = p.nickname || p.assignable.length > 0 || p.mute
   return (
@@ -93,10 +95,11 @@ export function MemberMenu({ serverId, userId, children }: { serverId: string; u
               {p.nickname && <ContextMenu.Item onClick={() => setDlg('nick')} className={menuItem}><Pencil size={15} />{p.self ? '我在这里的资料' : '改昵称'}</ContextMenu.Item>}
               {p.assignable.length > 0 && (
                 <Sub label="身份组" icon={<Shield size={15} />}>
+                  {roleErr && <div className="max-w-56 px-2.5 py-1 text-[12px] font-semibold text-rose-deep">没改成：{roleErr}</div>}
                   {p.assignable.map((r) => {
                     const on = p.roles.includes(r.id)
                     return (
-                      <ContextMenu.CheckboxItem key={r.id} checked={on} closeOnClick={false} onCheckedChange={(v) => setRoles(v ? [...p.roles, r.id] : p.roles.filter((x) => x !== r.id))} className={menuItem}>
+                      <ContextMenu.CheckboxItem key={r.id} checked={on} closeOnClick={false} onCheckedChange={(v) => toggleRole(r.id, v)} className={menuItem}>
                         <span className="size-2.5 shrink-0 rounded-full" style={{ background: r.colour }} />
                         <span className="min-w-0 flex-1 truncate">{r.name}</span>
                         <ContextMenu.CheckboxItemIndicator><Check size={14} /></ContextMenu.CheckboxItemIndicator>

@@ -13,12 +13,15 @@ import { errorText } from '../../lib/client'
     - 服务器推来的消息带着我们的 nonce → 已经发出去了（哪怕 HTTP 回复还没到或者丢了），直接去掉
     - 失败后先查一下频道里有没有这个 nonce 的消息，有就是其实发成了
     - 没有：服务器明确拒绝过（有错误类型、限流、409）就换个新 key 重试；断网、网关超时这种说不准的，沿用旧 key
+  每条记着是哪个登录（Client）发的：只有它自己能看到、重试、接着发；退出登录时整个清空（resetOutbox）。
 */
 
 export type Payload = { content?: string; attachments?: string[]; replies?: { id: string; mention: boolean }[] }
 
 export type Outgoing = {
   key: string
+  /** 哪个登录发的 */
+  owner: Client
   channelId: string
   payload: Payload
   /** 发给服务器的 Idempotency-Key，也就是发出去以后消息上的 nonce */
@@ -38,7 +41,7 @@ let items: Outgoing[] = []
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
 const sub = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
-const running = new Set<string>()
+const running = new WeakMap<Client, Set<string>>()
 const restorers = new Map<string, (draft: unknown) => void>()
 const watching = new WeakSet<Client>()
 
@@ -60,7 +63,7 @@ function watch(c: Client) {
   watching.add(c)
   c.on('messageCreate', (m) => {
     const n = m.nonce
-    const x = n ? items.find((i) => i.nonce === n) : undefined
+    const x = n ? items.find((i) => i.owner === c && i.nonce === n) : undefined
     if (x) drop(x.key)
   })
 }
@@ -86,11 +89,13 @@ function rejected(e: unknown) {
 }
 
 async function pump(c: Client, channelId: string) {
-  if (running.has(channelId)) return
-  running.add(channelId)
+  let mine = running.get(c)
+  if (!mine) running.set(c, (mine = new Set()))
+  if (mine.has(channelId)) return
+  mine.add(channelId)
   try {
     for (;;) {
-      const next = items.find((x) => x.channelId === channelId && x.status === 'sending')
+      const next = items.find((x) => x.owner === c && x.channelId === channelId && x.status === 'sending')
       if (!next) break
       const ch = c.channels.get(channelId)
       try {
@@ -105,25 +110,34 @@ async function pump(c: Client, channelId: string) {
       }
     }
   } finally {
-    running.delete(channelId)
+    mine.delete(channelId)
   }
 }
 
-export function enqueue(c: Client, x: Omit<Outgoing, 'key' | 'status' | 'nonce'>) {
+export function enqueue(c: Client, x: Omit<Outgoing, 'key' | 'status' | 'nonce' | 'owner'>) {
   watch(c)
   const key = ulid()
-  items = [...items, { ...x, key, nonce: key, status: 'sending' }]
+  items = [...items, { ...x, owner: c, key, nonce: key, status: 'sending' }]
   emit()
   void pump(c, x.channelId)
 }
 export function retry(c: Client, key: string) {
   const x = items.find((i) => i.key === key)
-  if (!x) return
+  if (!x || x.owner !== c) return
   set(key, { status: 'sending', error: undefined })
   void pump(c, x.channelId)
 }
 
 export const discard = (key: string) => drop(key)
+
+/** 退出登录、换账号：没发出去的全部丢掉（释放预览），不让下一个账号看到或者替它重发 */
+export function resetOutbox() {
+  const old = items
+  items = []
+  for (const x of old) x.done?.()
+  cache.clear()
+  emit()
+}
 
 /** 放回输入框：从发件箱拿掉，交给那个频道的输入框 */
 export function restore(key: string) {
@@ -143,10 +157,10 @@ export function onRestore(channelId: string, fn: (draft: unknown) => void) {
 
 const EMPTY: Outgoing[] = []
 const cache = new Map<string, { all: Outgoing[]; list: Outgoing[] }>()
-function forChannel(channelId: string) {
+function forChannel(c: Client | null, channelId: string) {
   const hit = cache.get(channelId)
   if (hit && hit.all === items) return hit.list
-  const list = items.filter((x) => x.channelId === channelId)
+  const list = items.filter((x) => x.owner === c && x.channelId === channelId)
   // 内容没变就还给同一个数组，免得 React 以为变了
   const same = hit && hit.list.length === list.length && hit.list.every((x, i) => x === list[i])
   const out = same ? hit.list : list.length ? list : EMPTY
@@ -154,6 +168,6 @@ function forChannel(channelId: string) {
   return out
 }
 
-export function useOutbox(channelId: string) {
-  return useSyncExternalStore(sub, () => forChannel(channelId))
+export function useOutbox(c: Client | null, channelId: string) {
+  return useSyncExternalStore(sub, () => forChannel(c, channelId))
 }

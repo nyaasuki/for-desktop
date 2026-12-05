@@ -114,6 +114,8 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
               <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="跳到频道、私信、服务器或好友…" aria-label="快速跳转"
                 role="combobox" aria-expanded aria-controls="qs-list" aria-activedescendant={shown[sel] ? 'qs-' + shown[sel].key : undefined}
                 onKeyDown={(e) => {
+                  // 输入法还在组字：回车、方向键是给输入法的
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
                   if (e.key === 'ArrowDown') { e.preventDefault(); setSel((i) => Math.min(shown.length - 1, i + 1)) }
                   else if (e.key === 'ArrowUp') { e.preventDefault(); setSel((i) => Math.max(0, i - 1)) }
                   else if (e.key === 'Enter') { e.preventDefault(); go(shown[sel]) }

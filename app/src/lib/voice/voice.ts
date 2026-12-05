@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { createComputed, createRoot, untrack } from 'solid-js'
 import type {
   Room, LocalTrackPublication, RemoteAudioTrack, RemoteParticipant, RemoteTrackPublication, ScreenShareCaptureOptions, VideoEncoding,
 } from 'livekit-client'
@@ -47,11 +48,14 @@ export type VoiceSnap = {
   cams: string[]
   /** 这个频道里能不能说话（没有 Speak 权限就只能听） */
   canSpeak: boolean
-  /** 这个频道里能不能开摄像头（Video 权限） */
+  /** 这个频道里能不能开摄像头、共享屏幕（Video 权限） */
   canVideo: boolean
+  /** 这个频道里能不能听别人（Listen 权限） */
+  canListen: boolean
 }
 
-const IDLE: VoiceSnap = { status: 'idle', muted: false, deafened: false, talking: false, micLive: false, sharing: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], cams: [], canSpeak: true, canVideo: true }
+// channelId、since、error 也要写出来：set() 是合并，不写的话挂断后还留着上一次的
+const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], cams: [], canSpeak: true, canVideo: true, canListen: true }
 
 /*
   LiveKit 的库很大（占了主包一半），只在第一次进语音时才加载，启动更快。
@@ -100,13 +104,20 @@ function callAudioContext() {
 
 /* ---------- 进出频道 ---------- */
 
-/** 挑一个能连上、最快回应的节点；都测不出来就用第一个 */
+/** 挑一个能连上、最快回应的节点；都测不出来（或者 3 秒还没有一个回应）就用第一个。挑好了剩下的请求取消 */
 async function pickNode(nodes: { name: string; public_url: string }[]) {
   if (nodes.length <= 1) return nodes[0]?.name
+  const abort = new AbortController()
+  const timeout = new Promise<string>((done) => setTimeout(() => done(nodes[0].name), 3000))
   try {
-    return await Promise.any(nodes.map((n) => fetch(n.public_url.replace(/^ws/, 'http'), { mode: 'no-cors', cache: 'no-store' }).then(() => n.name)))
+    return await Promise.race([
+      Promise.any(nodes.map((n) => fetch(n.public_url.replace(/^ws/, 'http'), { mode: 'no-cors', cache: 'no-store', signal: abort.signal }).then(() => n.name))),
+      timeout,
+    ])
   } catch {
     return nodes[0].name
+  } finally {
+    abort.abort()
   }
 }
 
@@ -122,9 +133,8 @@ export async function joinVoice(c: Client, channelId: string) {
   disconnect(false)
   const mine = ++attempt
   myId = c.user?.id ?? ''
-  const canSpeak = channel.havePermission('Speak')
-  const canVideo = channel.havePermission('Video')
-  set({ ...IDLE, muted: snap.muted, deafened: snap.deafened, status: 'connecting', channelId, canSpeak, canVideo })
+  set({ ...IDLE, muted: snap.muted, deafened: snap.deafened, status: 'connecting', channelId, ...permsOf(c, channelId) })
+  watchPerms(c, channelId)
 
   try {
     const node = await pickNode(nodes)
@@ -173,8 +183,53 @@ export function leaveVoice() {
   disconnect(true)
 }
 
+/* ---------- 频道权限 ---------- */
+
+type Perms = Pick<VoiceSnap, 'canSpeak' | 'canVideo' | 'canListen'>
+let unwatchPerms: (() => void) | null = null
+
+function permsOf(c: Client, channelId: string): Perms {
+  const ch = c.channels.get(channelId)
+  return { canSpeak: !!ch?.havePermission('Speak'), canVideo: !!ch?.havePermission('Video'), canListen: !!ch?.havePermission('Listen') }
+}
+
+/** 通话期间跟着频道权限走：身份组、频道覆盖一变就重新算，被收回的马上停（摄像头、共享、麦克风、听别人） */
+function watchPerms(c: Client, channelId: string) {
+  unwatchPerms?.()
+  unwatchPerms = createRoot((dispose) => {
+    createComputed(() => {
+      const next = permsOf(c, channelId)
+      untrack(() => applyPerms(next))
+    })
+    return dispose
+  })
+}
+
+function applyPerms(p: Perms) {
+  if (snap.status === 'idle') return
+  if (p.canSpeak === snap.canSpeak && p.canVideo === snap.canVideo && p.canListen === snap.canListen) return
+  const was = snap
+  set(p)
+  const r = room
+  if (!r) return
+  const lp = r.localParticipant
+  if (!p.canVideo) {
+    const cam = lp.getTrackPublication(LK.Track.Source.Camera)
+    if (cam?.track) lp.unpublishTrack(cam.track).catch(() => {})
+    if (lp.isScreenShareEnabled) lp.setScreenShareEnabled(false).catch(() => {}).finally(() => { if (room === r) recompute() })
+  }
+  if (p.canSpeak !== was.canSpeak) void syncMic()
+  if (p.canListen !== was.canListen) for (const remote of r.remoteParticipants.values()) subscribeAudio(remote)
+  recompute()
+}
+
 function disconnect(withSound: boolean) {
   attempt++
+  unwatchPerms?.()
+  unwatchPerms = null
+  clearTimeout(releaseTimer)
+  // 麦克风队列跟着房间走：旧房间还卡在等设备的操作不会挡住新房间
+  micBusy = Promise.resolve()
   const r = room
   room = null
   processor = null
@@ -197,7 +252,8 @@ function disconnect(withSound: boolean) {
 function bindRoom(r: Room) {
   const live = () => room === r
   r.on(LK.RoomEvent.Reconnecting, () => live() && set({ status: 'reconnecting' }))
-  r.on(LK.RoomEvent.Reconnected, () => { if (live()) { set({ status: 'connected' }); recompute() } })
+  // 重连好了按现在的状态重新对一次麦克风（重连期间松开了按键说话、点了静音，都在这里补上）
+  r.on(LK.RoomEvent.Reconnected, () => { if (live()) { set({ status: 'connected' }); recompute(); void syncMic() } })
   r.on(LK.RoomEvent.Disconnected, (reason) => {
     // 连接过程中失败由 joinVoice 的 catch 报错
     if (!live() || snap.status === 'connecting') return
@@ -213,7 +269,7 @@ function bindRoom(r: Room) {
   r.on(LK.RoomEvent.ParticipantDisconnected, () => { if (!live()) return; recompute(); sounds.someoneLeft() })
   r.on(LK.RoomEvent.TrackPublished, (pub, p) => {
     if (!live()) return
-    if (pub.kind === LK.Track.Kind.Audio) pub.setSubscribed(true)
+    if (pub.kind === LK.Track.Kind.Audio) pub.setSubscribed(snap.canListen)
     if (pub.source === LK.Track.Source.ScreenShare) sounds.streamStart()
     recompute(); void p
   })
@@ -266,8 +322,9 @@ export function camError(e: unknown) {
   return '摄像头打不开'
 }
 
+/** 订阅（或者没有 Listen 权限时退订）一个人的声音 */
 function subscribeAudio(p: RemoteParticipant) {
-  p.trackPublications.forEach((pub) => { if (pub.kind === LK.Track.Kind.Audio) (pub as RemoteTrackPublication).setSubscribed(true) })
+  p.trackPublications.forEach((pub) => { if (pub.kind === LK.Track.Kind.Audio) (pub as RemoteTrackPublication).setSubscribed(snap.canListen) })
 }
 
 function recompute() {
@@ -340,21 +397,26 @@ function micShouldBeOn() {
 let micBusy: Promise<void> = Promise.resolve()
 /** 麦克风开关串行执行，连点也不会乱 */
 function syncMic() {
-  micBusy = micBusy.then(async () => {
-    const r = room
-    if (!r || snap.status !== 'connected') return
+  const r = room
+  const next = micBusy.then(async () => {
+    if (!r || room !== r || snap.status !== 'connected') return
     const on = micShouldBeOn()
     // 第一次要先发布轨道（开麦克风设备）；之后只是静音 / 取消静音，几乎没有延迟
     if (on !== r.localParticipant.isMicrophoneEnabled) {
       try {
         await r.localParticipant.setMicrophoneEnabled(on)
       } catch (e) {
-        set({ error: micError(e) })
+        if (room === r) set({ error: micError(e) })
       }
     }
-    if (room === r) { set({ micLive: r.localParticipant.isMicrophoneEnabled }); recompute() }
+    if (room === r) {
+      // 等设备的时候状态又变了（比如松开了按键），再对一次
+      if (micShouldBeOn() !== r.localParticipant.isMicrophoneEnabled) void syncMic()
+      set({ micLive: r.localParticipant.isMicrophoneEnabled }); recompute()
+    }
   })
-  return micBusy
+  micBusy = next
+  return next
 }
 
 export function toggleMute() {
@@ -374,7 +436,8 @@ export function toggleDeafen() {
 
 let releaseTimer: ReturnType<typeof setTimeout> | undefined
 export function pushToTalk(down: boolean) {
-  if (!getSettings().ptt || snap.status !== 'connected') return
+  // 重连中也要记下按键状态（不然重连时松开的那一下丢了，连好后麦克风一直开着）；真正开关麦克风等连上再做
+  if (!getSettings().ptt || snap.status === 'idle') return
   clearTimeout(releaseTimer)
   if (down) {
     if (!snap.talking) { set({ talking: true }); void syncMic() }
@@ -403,6 +466,7 @@ export async function toggleShare() {
     recompute()
     return
   }
+  if (!snap.canVideo) { set({ error: '这里没有共享屏幕的权限' }); return }
   const s = getSettings()
   const q = quality(s.shareQuality)
   try {

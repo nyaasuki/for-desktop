@@ -80,24 +80,62 @@ pub async fn download_start(
     Ok(path.to_string_lossy().into_owned())
 }
 
+/// 等到被取消为止（每 150 毫秒看一眼标记），和网络等待一起 select，取消时不用等下一块数据
+async fn cancelled(cancel: &AtomicBool) {
+    while !cancel.load(Ordering::Relaxed) {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    }
+}
+
+/// 下好的临时文件放到最终名字上，不盖掉已有的文件：硬链接遇到同名会失败，失败就换个名字再来
+fn commit(part: &Path, dir: &Path, name: &str) -> Result<PathBuf, String> {
+    for _ in 0..50 {
+        let target = unique_path(dir, name);
+        match std::fs::hard_link(part, &target) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(part);
+                return Ok(target);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            // 不支持硬链接的盘（FAT、网络盘）：退回改名，改名前刚挑过不重名的
+            Err(_) => return std::fs::rename(part, &target).map(|_| target).map_err(|e| format!("保存失败：{e}")),
+        }
+    }
+    Err("保存失败：同名文件太多".into())
+}
+
 async fn fetch(url: &str, dir: &Path, name: &str, cancel: &AtomicBool, progress: &Channel<Progress>) -> Result<PathBuf, String> {
-    let mut res = reqwest::get(url).await.map_err(|e| format!("连不上服务器：{e}"))?;
+    let mut res = tokio::select! {
+        r = reqwest::get(url) => r.map_err(|e| format!("连不上服务器：{e}"))?,
+        _ = cancelled(cancel) => return Err("已取消".into()),
+    };
     if !res.status().is_success() {
         return Err(format!("服务器返回 {}", res.status().as_u16()));
     }
     let total = res.content_length();
-    // 先写到 .part，下完再改名，下到一半的文件不会冒充完整文件
-    let target = unique_path(dir, name);
-    let part = target.with_file_name(format!("{}.part", target.file_name().unwrap().to_string_lossy()));
-    let mut file = tokio::fs::File::create(&part).await.map_err(|e| format!("没法写入下载文件夹：{e}"))?;
+    // 先写到一个这次独有的临时文件（新建，不覆盖任何已有文件），下完再放到最终名字上，下到一半的文件不会冒充完整文件
+    let (part, mut file) = {
+        let mut n = 0u32;
+        loop {
+            let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+            let p = dir.join(format!(".{}.{nonce:x}{n}.part", name.chars().take(40).collect::<String>()));
+            match tokio::fs::OpenOptions::new().write(true).create_new(true).open(&p).await {
+                Ok(f) => break (p, f),
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 20 => n += 1,
+                Err(e) => return Err(format!("没法写入下载文件夹：{e}")),
+            }
+        }
+    };
     let mut received: u64 = 0;
     let mut last_sent: u64 = 0;
     let _ = progress.send(Progress { received, total });
     let outcome: Result<(), String> = async {
-        while let Some(chunk) = res.chunk().await.map_err(|e| format!("下载中断：{e}"))? {
-            if cancel.load(Ordering::Relaxed) {
-                return Err("已取消".into());
-            }
+        loop {
+            let chunk = tokio::select! {
+                r = res.chunk() => r.map_err(|e| format!("下载中断：{e}"))?,
+                _ = cancelled(cancel) => return Err("已取消".into()),
+            };
+            let Some(chunk) = chunk else { break };
             file.write_all(&chunk).await.map_err(|e| format!("写文件失败：{e}"))?;
             received += chunk.len() as u64;
             // 大约每 256 KB 报一次进度，别把界面刷爆
@@ -107,6 +145,9 @@ async fn fetch(url: &str, dir: &Path, name: &str, cancel: &AtomicBool, progress:
             }
         }
         file.flush().await.map_err(|e| format!("写文件失败：{e}"))?;
+        if cancel.load(Ordering::Relaxed) {
+            return Err("已取消".into());
+        }
         Ok(())
     }
     .await;
@@ -115,9 +156,9 @@ async fn fetch(url: &str, dir: &Path, name: &str, cancel: &AtomicBool, progress:
         let _ = tokio::fs::remove_file(&part).await;
         return Err(e);
     }
-    // 下载期间可能有同名文件出现，改名前再挑一次
-    let target = if target.exists() { unique_path(dir, name) } else { target };
-    tokio::fs::rename(&part, &target).await.map_err(|e| format!("保存失败：{e}"))?;
+    let target = commit(&part, dir, name).inspect_err(|_| {
+        let _ = std::fs::remove_file(&part);
+    })?;
     let _ = progress.send(Progress { received, total: Some(received) });
     Ok(target)
 }

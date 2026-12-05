@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { Check, Copy, Download } from 'lucide-react'
 import type { MFATicket } from '../stoat'
@@ -41,13 +41,19 @@ export function ConfirmIdentity({ open, onClose, what, onTicket }: { open: boole
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
+  // 键盘回车和按钮共用一个入口，同一时间只提交一次
+  const sending = useRef(false)
   useEffect(() => {
     if (!open) return
+    let alive = true
     setValue(''); setErr(null); setMethod(null)
-    client?.account.mfa().then((m) => { setMethods(m.availableMethods as never); setMethod(m.authenticatorEnabled ? 'Totp' : 'Password') }).catch(() => setMethod('Password'))
+    client?.account.mfa().then((m) => { if (!alive) return; setMethods(m.availableMethods as never); setMethod(m.authenticatorEnabled ? 'Totp' : 'Password') }).catch(() => alive && setMethod('Password'))
+    return () => { alive = false }
   }, [open, client])
+  const ready = !!method && (method === 'Totp' ? value.replace(/\s/g, '').length >= 6 : value.trim().length > 0)
   const go = async () => {
-    if (!client || !value || !method) return
+    if (!client || !ready || !method || sending.current) return
+    sending.current = true
     setBusy(true); setErr(null)
     try {
       const mfa = await client.account.mfa()
@@ -55,13 +61,14 @@ export function ConfirmIdentity({ open, onClose, what, onTicket }: { open: boole
       const ticket = await mfa.createTicket(method === 'Totp' ? { totp_code: v.replace(/\s/g, '') } : method === 'Recovery' ? { recovery_code: v } : { password: value })
       await onTicket(ticket)
       onClose()
-    } catch (e) { setErr(errorText(e)) } finally { setBusy(false) }
+    } catch (e) { setErr(errorText(e)) } finally { sending.current = false; setBusy(false) }
   }
   const hint = method === 'Totp' ? '输入验证器 App 里的 6 位数字' : method === 'Recovery' ? '输入一个恢复码' : '输入登录密码'
   return (
     <Modal open={open} setOpen={(v) => !v && onClose()} title="确认是你本人" desc={`要${what}，请先${hint}。`}>
-      <input autoFocus type={method === 'Password' ? 'password' : 'text'} inputMode={method === 'Totp' ? 'numeric' : undefined} aria-label={method === 'Totp' ? '验证码' : method === 'Recovery' ? '恢复码' : '密码'}
-        value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} className={cx(field, 'mt-4', method !== 'Password' && 'font-mono tracking-wider')} />
+      {/* 还不知道用哪种方式时先不让输（也按密码框显示，不露明文） */}
+      <input autoFocus disabled={!method || busy} placeholder={method ? undefined : '读取中…'} type={method === 'Password' || !method ? 'password' : 'text'} inputMode={method === 'Totp' ? 'numeric' : undefined} aria-label={method === 'Totp' ? '验证码' : method === 'Recovery' ? '恢复码' : '密码'}
+        value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void go() }} className={cx(field, 'mt-4', method && method !== 'Password' && 'font-mono tracking-wider')} />
       {methods.includes('Recovery') && (
         <button onClick={() => { setMethod(method === 'Recovery' ? 'Totp' : 'Recovery'); setValue('') }} className="mt-2 text-[12.5px] font-semibold text-rose-deep hover:underline">
           {method === 'Recovery' ? '用验证器 App 的验证码' : '手机不在身边？用恢复码'}
@@ -70,7 +77,7 @@ export function ConfirmIdentity({ open, onClose, what, onTicket }: { open: boole
       {err && <div className="mt-2 text-[12.5px] text-rose-deep">{err}</div>}
       <div className="mt-4 flex justify-end gap-2">
         <Dialog.Close className={cancel}>取消</Dialog.Close>
-        <button disabled={busy || !value || !method} onClick={go} className={primary}>{busy ? '请稍等…' : '确认'}</button>
+        <button disabled={busy || !ready} onClick={() => void go()} className={primary}>{busy ? '请稍等…' : '确认'}</button>
       </div>
     </Modal>
   )
@@ -153,9 +160,12 @@ function EnableTotp({ secret, onClose }: { secret: string | null; onClose: () =>
   useEffect(() => { if (secret) { setCode(''); setErr(null) } }, [secret])
   const name = client?.user ? `${client.user.username}#${client.user.discriminator}` : 'Stoat'
   const uri = secret ? `otpauth://totp/Stoat:${encodeURIComponent(name)}?secret=${secret}&issuer=Stoat` : ''
+  const sending = useRef(false)
   const go = async () => {
+    if (sending.current || code.replace(/\s/g, '').length < 6) return
+    sending.current = true
     setBusy(true); setErr(null)
-    try { await (await client!.account.mfa()).enableAuthenticator(code.replace(/\s/g, '')); onClose() } catch (e) { setErr(errorText(e)) } finally { setBusy(false) }
+    try { await (await client!.account.mfa()).enableAuthenticator(code.replace(/\s/g, '')); onClose() } catch (e) { setErr(errorText(e)) } finally { sending.current = false; setBusy(false) }
   }
   return (
     <Modal open={!!secret} setOpen={(v) => !v && onClose()} title="开启验证器" desc="用验证器 App（Google Authenticator、Microsoft Authenticator、1Password 等）扫下面的二维码。扫不了就选「输入设置密钥」，把密钥填进去，类型选「基于时间」。">
@@ -176,7 +186,7 @@ function EnableTotp({ secret, onClose }: { secret: string | null; onClose: () =>
       </div>
       <label className="mt-4 block">
         <span className="mb-1.5 block text-[13px] font-semibold text-sub">App 上显示的 6 位数字</span>
-        <input autoFocus inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && code.trim() && go()} className={cx(field, 'font-mono tracking-[0.3em]')} maxLength={8} />
+        <input autoFocus inputMode="numeric" value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void go() }} className={cx(field, 'font-mono tracking-[0.3em]')} maxLength={8} />
       </label>
       {err && <div className="mt-2 text-[12.5px] text-rose-deep">{err}</div>}
       <div className="mt-4 flex justify-end gap-2">
