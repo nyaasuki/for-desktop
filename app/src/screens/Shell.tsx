@@ -35,6 +35,7 @@ import { bindShortcuts } from '../lib/shortcuts'
 import { onMessageLink } from '../lib/invite'
 import { bindNotifyPrefs, channelMutedOnly, levelFor, serverMuted } from '../lib/notifyPrefs'
 import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
+import { DropLine, useChannelDrag } from './server/channelDrag'
 
 /*
   阶段 0 的主界面：服务器栏、频道列表、用户卡都读真实数据（stoat.js 实时同步）。
@@ -156,7 +157,7 @@ export function Shell() {
         <div className="flex min-w-0 flex-1 rounded-tl-[26px] bg-shell pr-3">
           <aside className="flex w-[252px] shrink-0 flex-col gap-3 px-3 pt-2 pb-3">
             {server === HOME ? <DmList active={channel[HOME]} setActive={(id) => setChannel((m) => ({ ...m, [HOME]: id }))} />
-              : <ChannelList serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} />}
+              : <ChannelList key={server} serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} />}
             <VoiceCard onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} />
             <UserCard openSettings={() => setSettingsOpen(true)} />
           </aside>
@@ -198,7 +199,18 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
       })),
     }
   }, [serverId])
-  const [closed, setClosed] = useState<Record<string, boolean>>({})
+  // 收起的分类记在本机，重启后还是收起的
+  const [closed, setClosedRaw] = useState<Record<string, boolean>>(() => JSON.parse(localStorage.getItem('stoat:closed-cats') ?? '{}')[serverId] ?? {})
+  const setClosed = (fn: (m: Record<string, boolean>) => Record<string, boolean>) => setClosedRaw((m) => {
+    const next = fn(m)
+    const all = JSON.parse(localStorage.getItem('stoat:closed-cats') ?? '{}')
+    all[serverId] = next
+    localStorage.setItem('stoat:closed-cats', JSON.stringify(all))
+    return next
+  })
+  const manage = useSnapshot(() => !!c.servers.get(serverId)?.havePermission('ManageChannel'), [serverId])
+  const dnd = useChannelDrag(c, serverId, manage)
+  const it = dnd.intent
 
   // 没选过频道就选第一个文字频道
   useEffect(() => {
@@ -217,13 +229,15 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
           <span className="mt-1 font-mono text-[11px] text-faint">{data.channels} 个频道</span>
         </span>
       </ServerMenu>
-      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+      <div ref={(el) => { dnd.box.current = el }} onClickCapture={dnd.onClickCapture} className="relative -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
         <LayoutGroup id={'ch-' + serverId}>
           {data.cats.map((cat) => (
-            <div key={cat.id} className="mb-2">
+            <div key={cat.id} className={cx('relative mb-2', dnd.drag?.id === cat.id && 'opacity-40')}>
+              {it?.kind === 'cat' && it.before === cat.id && <DropLine className="-top-1" />}
+              {it?.kind === 'channel' && it.cat === cat.id && !it.before && <DropLine className="-bottom-[3px]" />}
               {cat.id !== 'default' && (
                 <CategoryMenu serverId={serverId} categoryId={cat.id} title={cat.title}>
-                  <button onClick={() => setClosed((m) => ({ ...m, [cat.id]: !m[cat.id] }))} className="w-full">
+                  <button ref={dnd.reg(cat.id, 'cat', cat.id)} onPointerDown={dnd.press(cat.id, 'cat', cat.title)} onClick={() => setClosed((m) => ({ ...m, [cat.id]: !m[cat.id] }))} className="w-full touch-none">
                     <Label right={<motion.span animate={{ rotate: closed[cat.id] ? -90 : 0 }} transition={spring} className="text-faint"><ChevronDown size={13} /></motion.span>}>{cat.title}</Label>
                   </button>
                 </CategoryMenu>
@@ -233,9 +247,15 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
                   <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden px-0.5 pb-1">
                     {cat.channels.map((ch) => {
                       const on = active === ch.id
-                      if (ch.voice) return <ChannelMenu key={ch.id} channelId={ch.id}><VoiceChannel id={ch.id} name={ch.name} serverId={serverId} active={on} onOpen={(view) => setActive(ch.id, view)} /></ChannelMenu>
-                      return (
-                        <ChannelMenu key={ch.id} channelId={ch.id}>
+                      const wrap = (node: React.ReactNode) => (
+                        <div key={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
+                          {it?.kind === 'channel' && it.before === ch.id && <DropLine className="top-[1px]" />}
+                          {node}
+                        </div>
+                      )
+                      if (ch.voice) return wrap(<ChannelMenu channelId={ch.id}><VoiceChannel id={ch.id} name={ch.name} serverId={serverId} active={on} onOpen={(view) => setActive(ch.id, view)} /></ChannelMenu>)
+                      return wrap(
+                        <ChannelMenu channelId={ch.id}>
                         <motion.button whileTap={{ scale: 0.98 }} onClick={() => setActive(ch.id)}
                           className={cx('relative mt-1 flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
                             on || ch.unread ? 'font-semibold text-ink' : ch.muted ? 'text-faint/80 hover:text-sub' : 'text-sub hover:text-ink')}>
@@ -255,6 +275,8 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
             </div>
           ))}
         </LayoutGroup>
+        {it?.kind === 'cat' && !it.before && <div className="relative h-2"><DropLine className="top-0" /></div>}
+        {dnd.ghost}
       </div>
     </>
   )
