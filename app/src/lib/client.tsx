@@ -126,9 +126,11 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     // 先拿服务器配置再连。开机自启时网络常常还没好，拿不到就一直重试（3、6、12…最多 30 秒一次）
     let tries = 0
     let timer: ReturnType<typeof setTimeout> | undefined
+    let starting = false
     const start = async () => {
       clearTimeout(timer)
-      if (!c.options.autoReconnect) return
+      if (!c.options.autoReconnect || starting) return
+      starting = true
       try {
         await c.initConfig()
         setError(null)
@@ -138,12 +140,16 @@ export function ClientProvider({ children }: { children: ReactNode }) {
         setError(errorText(e))
         setReconnecting(true)
         timer = setTimeout(start, Math.min(30, 3 * 2 ** tries++) * 1000)
+      } finally {
+        starting = false
       }
     }
-    // 网络恢复、电脑睡醒、窗口回到前台时，断着的话马上重连，不等退避计时
+    // 网络恢复、电脑睡醒、窗口回到前台时，断着的话马上重连，不等退避计时。
+    // 冷启动还没拿到服务器配置时，WebSocket 一次都没建过（状态是 Idle 不是 Disconnected），也要马上再拿一次配置
     const wake = () => {
-      if (!c.options.autoReconnect || c.events.state() !== ConnectionState.Disconnected) return
-      if (c.configuration) c.connect(); else { tries = 0; void start() }
+      if (!c.options.autoReconnect) return
+      if (!c.configuration) { tries = 0; void start(); return }
+      if (c.events.state() === ConnectionState.Disconnected) c.connect()
     }
     const onVisible = () => { if (document.visibilityState === 'visible') wake() }
     window.addEventListener('online', wake)
