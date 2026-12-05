@@ -42,6 +42,16 @@
   /* 弹窗后面的遮罩：scrim 浅色下是浅灰、veil 是深色字的颜色；深色模式下两个都是黑 */
   --color-scrim: #d9d6d1;
   --color-veil: #2f2c2a;
+  /* 玫红的细边、悬停、浅底；薄荷浅底；蓝色（BOT 标签）；警告（重连中）；剧透遮挡 */
+  --color-rose-line: #f0b7c6;
+  --color-rose-hover: #f8d5de;
+  --color-rose-pale: #f4b3c3;
+  --color-mint-soft: #e3f3ec;
+  --color-blue: #3a64a8;
+  --color-blue-soft: #dfe8f7;
+  --color-warn: #8a5a12;
+  --color-warn-soft: #f6ead2;
+  --color-spoiler: #57524d;
 }
 
 /* 跟主题有关、又不是 Tailwind 颜色的值 */
@@ -86,6 +96,15 @@ html.dark {
   --color-black: #ffffff;
   --color-scrim: #000000;
   --color-veil: #000000;
+  --color-rose-line: #6b3445;
+  --color-rose-hover: #57303b;
+  --color-rose-pale: #5c2f3c;
+  --color-mint-soft: #1f3a2f;
+  --color-blue: #8fb3f0;
+  --color-blue-soft: #243450;
+  --color-warn: #e8b75c;
+  --color-warn-soft: #3d3020;
+  --color-spoiler: #0e0d0c;
   --scroll: #4a4642;
   --raised-shadow: 0 0 0 1px rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 20px -10px rgb(0 0 0 / 0.6);
   --lcd-bg: #232120;

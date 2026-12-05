@@ -34,7 +34,7 @@ export function DotLogo({ text = 'STOAT', dot = 7 }: { text?: string; dot?: numb
   return (
     <div className="grid w-fit" style={{ gridTemplateColumns: `repeat(${cols}, ${dot}px)`, gap: Math.round(dot * 0.57) }} aria-label={text}>
       {cells.map((c, i) => (
-        <span key={i} className={cx('block rounded-full', c.on ? 'twinkle bg-rose' : 'bg-[rgb(60_50_40/.07)]')}
+        <span key={i} className={cx('block rounded-full', c.on ? 'twinkle bg-rose' : 'bg-ink/[0.07]')}
           style={{ width: dot, height: dot, ...(c.on ? ({ '--d': c.d + 's', '--o': c.o + 's' } as CSSProperties) : {}) }} />
       ))}
     </div>
@@ -204,7 +204,7 @@ function MfaStep({ challenge, back }: { challenge: MfaChallenge; back: () => voi
           <input ref={ref} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code}
             onChange={(e) => { const v = e.target.value.replace(/[^\d]/g, '').slice(0, 6); setCode(v); if (v.length === 6) setTimeout(() => (e.target.form as HTMLFormElement | null)?.requestSubmit(), 0) }}
             aria-label="6 位验证码" placeholder="000000"
-            className={cx(input, 'h-14 text-center font-mono text-[26px] tracking-[0.5em] placeholder:text-[#d6d2cc]')} />
+            className={cx(input, 'h-14 text-center font-mono text-[26px] tracking-[0.5em] placeholder:text-dim')} />
         ) : (
           <input ref={ref} value={code} onChange={(e) => setCode(e.target.value)} aria-label="恢复码" placeholder="xxxx-xxxx" className={cx(input, 'font-mono')} />
         )}
@@ -251,7 +251,7 @@ export function Login() {
       <div className="grid min-h-0 flex-1 place-items-center overflow-y-auto p-6">
         <motion.div initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring}
           className="raised flex w-[min(940px,100%)] gap-2 rounded-[32px] p-2">
-          <div className="relative hidden w-[440px] shrink-0 flex-col justify-between overflow-hidden rounded-[26px] bg-[#f3f1ee] dark:bg-lcd p-8 ring-1 ring-edge md:flex">
+          <div className="relative hidden w-[440px] shrink-0 flex-col justify-between overflow-hidden rounded-[26px] bg-field p-8 ring-1 ring-edge md:flex">
             <div className="font-mono text-[11px] tracking-wider text-faint">SELF-HOSTED · 自建服务器</div>
             <div className="py-10"><DotLogo /></div>
             <div>

@@ -343,9 +343,9 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
 function DayLine({ label }: { label: string }) {
   return (
     <div className="flex items-center gap-3 px-5 pt-4 pb-1">
-      <span className="h-px flex-1 bg-[#e1ded9] dark:bg-edge" />
+      <span className="h-px flex-1 bg-edge" />
       <span className="font-mono text-[11px] text-faint">{label}</span>
-      <span className="h-px flex-1 bg-[#e1ded9] dark:bg-edge" />
+      <span className="h-px flex-1 bg-edge" />
     </div>
   )
 }
@@ -353,7 +353,7 @@ function DayLine({ label }: { label: string }) {
 function UnreadLine() {
   return (
     <div data-divider className="flex items-center gap-3 px-5 pt-3 pb-1">
-      <span className="h-px flex-1 bg-[#e0567a]/50" />
+      <span className="h-px flex-1 bg-rose/50" />
       <span className="rounded-md bg-rose px-1.5 py-px font-mono text-[10.5px] font-bold text-white">新消息</span>
     </div>
   )

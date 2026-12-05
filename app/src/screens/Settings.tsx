@@ -106,7 +106,7 @@ function Account() {
   return (
     <>
       <div className="raised mb-6 overflow-hidden rounded-[22px]">
-        <div className="group/bn relative h-[110px] bg-[#f4b3c3] dark:bg-[#5c2a3b] bg-cover bg-center" style={banner ? { backgroundImage: `url("${banner}")` } : undefined}>
+        <div className="group/bn relative h-[110px] bg-rose-pale bg-cover bg-center" style={banner ? { backgroundImage: `url("${banner}")` } : undefined}>
           {!banner && <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" />}
           <div className="absolute top-3 right-3 flex gap-2 opacity-0 transition-opacity group-hover/bn:opacity-100 focus-within:opacity-100">
             {banner && <button disabled={saving} onClick={dropBanner} className="h-8 rounded-[10px] bg-shade/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-shade/60">移除背景</button>}
@@ -157,7 +157,7 @@ function Account() {
         <AnimatePresence>{msg && <motion.span initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} className={cx('text-[13px] font-semibold', msg.ok ? 'text-mint' : 'text-rose-deep')}>{msg.text}</motion.span>}</AnimatePresence>
       </div>
 
-      <button onClick={() => logout()} className="flex h-10 items-center gap-2 rounded-[12px] px-4 text-[13.5px] font-semibold text-rose-deep ring-1 ring-[#f0b7c6] hover:bg-rose-soft">
+      <button onClick={() => logout()} className="flex h-10 items-center gap-2 rounded-[12px] px-4 text-[13.5px] font-semibold text-rose-deep ring-1 ring-rose-line hover:bg-rose-soft">
         <LogOut size={16} />退出登录
       </button>
     </>
@@ -188,12 +188,12 @@ function Sessions() {
           <Block title={`共 ${list.length} 个设备`}>
             {list.map((s) => (
               <Row key={s.id} title={s.name || '未命名设备'} desc={<span className="flex items-center gap-1.5">{icon(s.name)}登录于 {relative(when(s))}</span>}>
-                {s.current ? <span className="rounded-md bg-[#e3f3ec] dark:bg-mint/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-mint">这台电脑</span>
+                {s.current ? <span className="rounded-md bg-mint-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-mint">这台电脑</span>
                   : <button onClick={() => setAsk({ target: s })} className="h-9 rounded-[11px] px-3.5 text-[13px] font-semibold text-rose-deep hover:bg-rose-soft">退出</button>}
               </Row>
             ))}
           </Block>
-          {list.length > 1 && <button onClick={() => setAsk({ target: 'others' })} className="flex h-10 items-center gap-2 rounded-[12px] px-4 text-[13.5px] font-semibold text-rose-deep ring-1 ring-[#f0b7c6] hover:bg-rose-soft"><Trash2 size={16} />退出其他所有设备</button>}
+          {list.length > 1 && <button onClick={() => setAsk({ target: 'others' })} className="flex h-10 items-center gap-2 rounded-[12px] px-4 text-[13.5px] font-semibold text-rose-deep ring-1 ring-rose-line hover:bg-rose-soft"><Trash2 size={16} />退出其他所有设备</button>}
         </>
       )}
       <ConfirmIdentity open={!!ask} onClose={() => setAsk(null)}

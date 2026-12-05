@@ -93,7 +93,7 @@ export function Label({ children, right }: { children: ReactNode; right?: ReactN
   return (
     <div className="flex items-center gap-3 px-1.5 py-1.5">
       <span className="text-[12px] font-semibold tracking-wide text-faint">{children}</span>
-      <span className="h-px flex-1 bg-gradient-to-r from-[#d3d0cb] dark:from-dim to-transparent" />
+      <span className="h-px flex-1 bg-gradient-to-r from-dim to-transparent" />
       {right}
     </div>
   )
@@ -114,7 +114,7 @@ export function DotWave({ live, cols = 26 }: { live: boolean; cols?: number }) {
     <div className="grid gap-[2px]" style={{ gridTemplateColumns: `repeat(${cols}, 3px)` }} aria-hidden="true">
       {Array.from({ length: 5 }).flatMap((_, r) => lv.map((v, c) => (
         <i key={r + '-' + c} className="block size-[3px] rounded-full transition-colors duration-100"
-          style={{ background: 5 - r <= v ? (r < 2 ? '#e0567a' : '#e88aa3') : 'rgb(60 50 40 / .10)' }} />
+          style={{ background: 5 - r <= v ? (r < 2 ? '#e0567a' : '#e88aa3') : 'color-mix(in srgb, var(--color-ink) 10%, transparent)' }} />
       )))}
     </div>
   )
@@ -136,7 +136,7 @@ export function Roll({ value, className }: { value: string | number; className?:
 export function Live({ solid }: { solid?: boolean }) {
   return (
     <span className={cx('inline-flex items-center gap-1 rounded-[5px] px-1 pt-[3px] pb-[2px] font-mono text-[9.5px] leading-none font-bold',
-      solid ? 'bg-rose px-1.5 py-[5px] text-white' : 'text-rose-deep ring-1 ring-[#f0b7c6]')}>
+      solid ? 'bg-rose px-1.5 py-[5px] text-white' : 'text-rose-deep ring-1 ring-rose-line')}>
       <span className={cx('size-[5px] animate-pulse rounded-full', solid ? 'bg-white' : 'bg-rose')} />LIVE
     </span>
   )

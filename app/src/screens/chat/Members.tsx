@@ -110,7 +110,7 @@ export function Members({ serverId, channelId }: { serverId?: string; channelId:
                     <UserBadges ids={r.badges} size={14} />
                     {r.timeout && <span title={timeoutText(r.timeout)} className="shrink-0 text-rose"><Clock size={12} /></span>}
                     {group?.owner === r.id && <span title="群主" className="shrink-0 text-[#d4a017]"><Crown size={13} /></span>}
-                    {r.bot && <span className="rounded-md bg-[#dfe8f7] px-1 font-mono text-[9.5px] font-bold text-[#3a64a8] dark:bg-[#26344d] dark:text-[#9dbcf0]">BOT</span>}
+                    {r.bot && <span className="rounded-md bg-blue-soft px-1 font-mono text-[9.5px] font-bold text-blue">BOT</span>}
                   </div>
                   {r.activity ? <ActivityLine a={r.activity} className="text-[11.5px] text-sub" />
                     : r.status && <div className="truncate text-[11.5px] text-faint">{r.status}</div>}

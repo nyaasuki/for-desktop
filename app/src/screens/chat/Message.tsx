@@ -191,7 +191,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
                   ? <ProfilePopover userId={v.userId} serverId={chat.serverId} className="min-w-0 rounded-md text-left hover:underline"><span className="block truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span></ProfilePopover>
                   : <span className="truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span>}
                 <UserBadges ids={v.badges} size={15} />
-                {v.bot && <span className="rounded-md bg-[#dfe8f7] px-1.5 font-mono text-[10px] font-bold text-[#3a64a8] dark:bg-[#26344d] dark:text-[#9dbcf0]">BOT</span>}
+                {v.bot && <span className="rounded-md bg-blue-soft px-1.5 font-mono text-[10px] font-bold text-blue">BOT</span>}
                 <span title={fullTime(v.at)} className="font-mono text-[10.5px] leading-none text-faint">{dayLabel(v.at, true)}{clock(v.at)}</span>
                 {v.pinned && <Pinned />}
               </div>
@@ -327,7 +327,7 @@ function TextAttachment({ a }: { a: Att }) {
         <div className="relative border-t border-line">
           <pre aria-label={`${a.name} 的内容`} className={cx('lcd m-0 overflow-x-auto px-3.5 py-2.5 font-mono text-[12px] leading-[1.55] whitespace-pre text-ink', !open && long && 'max-h-[220px] overflow-y-hidden')}>{text || '（空文件）'}</pre>
           {long && (
-            <button onClick={() => setOpen(!open)} className={cx('w-full py-1.5 text-[12px] font-semibold text-sub hover:text-ink', !open && 'absolute bottom-0 bg-gradient-to-t from-[#ebe9e5] via-[#ebe9e5]/90 dark:from-lcd dark:via-lcd/90 to-transparent pt-6')}>
+            <button onClick={() => setOpen(!open)} className={cx('w-full py-1.5 text-[12px] font-semibold text-sub hover:text-ink', !open && 'absolute bottom-0 bg-gradient-to-t from-lcd via-lcd/90 to-transparent pt-6')}>
               {open ? '收起' : '展开全部'}
             </button>
           )}

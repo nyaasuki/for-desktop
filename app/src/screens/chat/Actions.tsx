@@ -86,7 +86,7 @@ export function MessageMenu({ id, perms, children, onDelete }: { id: string; per
             {!perms.mine && !a.inNotes() && <ContextMenu.Item className={item} onClick={() => openReport({ type: 'Message', id })}><Flag size={15} />举报消息</ContextMenu.Item>}
             {perms.canDelete && (
               <>
-                <ContextMenu.Separator className="mx-2 my-1.5 h-px bg-[#dcd9d4] dark:bg-dim" />
+                <ContextMenu.Separator className="mx-2 my-1.5 h-px bg-edge" />
                 {perms.canPin && <ContextMenu.Item className={item} onClick={() => startSelect(chat.channelId, id)}><CheckSquare size={15} />选择多条消息</ContextMenu.Item>}
                 <ContextMenu.Item className={cx(item, 'text-rose-deep data-highlighted:bg-rose data-highlighted:text-white')} onClick={(e) => onDelete(e.shiftKey)}><Trash2 size={15} />删除消息</ContextMenu.Item>
               </>

@@ -123,7 +123,7 @@ function MicTest() {
       </div>
       <div className="lcd mt-3 flex h-9 items-center gap-[3px] rounded-[12px] px-3" aria-hidden="true">
         {Array.from({ length: cols }).map((_, i) => (
-          <i key={i} className="block h-3 flex-1 rounded-full transition-colors duration-75" style={{ background: i / cols < level ? (i / cols > 0.8 ? '#e0567a' : '#e88aa3') : 'rgb(60 50 40 / .10)' }} />
+          <i key={i} className="block h-3 flex-1 rounded-full transition-colors duration-75" style={{ background: i / cols < level ? (i / cols > 0.8 ? '#e0567a' : '#e88aa3') : 'color-mix(in srgb, var(--color-ink) 10%, transparent)' }} />
         ))}
       </div>
     </div>

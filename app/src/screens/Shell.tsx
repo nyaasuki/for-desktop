@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
-import { BellOff, ChevronDown, NotebookPen, Hash, LogOut, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
+import { BellOff, ChevronDown, ChevronLeft, ChevronRight, NotebookPen, Hash, LogOut, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
@@ -34,6 +34,7 @@ import { CreateGroup, DmMenu } from './chat/Group'
 import { InviteJoin } from './chat/InviteCard'
 import { ReportHost } from './Report'
 import { bindShortcuts } from '../lib/shortcuts'
+import { useNavHistory } from '../lib/history'
 import { onMessageLink } from '../lib/invite'
 import { bindNotifyPrefs, channelMutedOnly, levelFor, serverMuted } from '../lib/notifyPrefs'
 import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
@@ -120,6 +121,10 @@ export function Shell() {
     else open(x.sid, x.id)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [c])
+  // Alt ← →、鼠标侧键、标题栏箭头：回到刚才看的地方
+  const hist = useNavHistory({ server, channel: current ?? '' },
+    (l) => { setServer(l.server); setChannel((m) => ({ ...m, [l.server]: l.channel })) },
+    (l) => l.server === HOME ? (!l.channel || l.channel === FRIENDS || !!c.channels.get(l.channel)) : !!c.servers.get(l.server) && (!l.channel || !!c.channels.get(l.channel)))
   // Ctrl + , 打开设置；Ctrl K 快速跳转
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -141,6 +146,10 @@ export function Shell() {
     }}>
       <TitleBar>
         <div className="flex items-center gap-3">
+          <div className="flex items-center" onDoubleClick={(e) => e.stopPropagation()}>
+            <Tip side="bottom" label="后退（Alt ←）"><button onClick={hist.back} disabled={!hist.canBack} aria-label="后退" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronLeft size={17} /></button></Tip>
+            <Tip side="bottom" label="前进（Alt →）"><button onClick={hist.forward} disabled={!hist.canForward} aria-label="前进" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronRight size={17} /></button></Tip>
+          </div>
           <button onClick={() => setSwitchOpen(true)} onDoubleClick={(e) => e.stopPropagation()} className="well flex h-8 w-[min(420px,40vw)] items-center gap-2 rounded-[11px] px-3 text-[12.5px] text-faint hover:text-sub">
             <Search size={14} />跳到频道、私信、服务器…<span className="ml-auto rounded-md bg-black/[0.05] px-1.5 font-mono text-[10.5px]">Ctrl K</span>
           </button>
@@ -148,7 +157,7 @@ export function Shell() {
           <AnimatePresence>
             {reconnecting && (
               <motion.span initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}
-                className="flex items-center gap-1.5 rounded-[10px] bg-[#f6ead2] px-2.5 py-1 text-[12px] font-semibold text-[#8a5a12] dark:bg-[#3a2f1c] dark:text-[#e8c07a]">
+                className="flex items-center gap-1.5 rounded-[10px] bg-warn-soft px-2.5 py-1 text-[12px] font-semibold text-warn">
                 <WifiOff size={13} />连接断开，正在重连…
               </motion.span>
             )}
