@@ -104,15 +104,3 @@ export function startGameDetect(c: Client) {
     set({ game: undefined, since: undefined })
   }
 }
-
-/** 关窗口时先清掉「正在玩」再关（桌面版） */
-export function bindCloseClear() {
-  if (!isTauri) return () => {}
-  let un: (() => void) | undefined
-  let dead = false
-  import('@tauri-apps/api/window')
-    .then(({ getCurrentWindow }) => getCurrentWindow().onCloseRequested(async () => { await clearActivity() }))
-    .then((u) => { if (dead) u(); else un = u })
-    .catch(() => {})
-  return () => { dead = true; un?.() }
-}

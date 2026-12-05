@@ -44,6 +44,12 @@ export type Settings = {
   customGames: { exe: string; name: string }[]
   /** 不想让别人看到的游戏（名字） */
   hiddenGames: string[]
+  /** 关闭窗口时缩到托盘，不退出 */
+  closeToTray: boolean
+  /** 开机自启时只待在托盘里，不弹窗口 */
+  startHidden: boolean
+  /** 任务栏图标上显示未读数 */
+  taskbarBadge: boolean
 }
 
 const DEFAULTS: Settings = {
@@ -51,6 +57,7 @@ const DEFAULTS: Settings = {
   micId: '', speakerId: '', inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
   ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, userVolumes: {}, userMutes: {},
   gameDetect: true, customGames: [], hiddenGames: [],
+  closeToTray: true, startHidden: true, taskbarBadge: true,
 }
 const KEY = 'stoat:settings'
 

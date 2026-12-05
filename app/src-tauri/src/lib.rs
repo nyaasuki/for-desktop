@@ -1,6 +1,7 @@
 use tauri::webview::{PermissionKind, PermissionResponse};
-use tauri::Manager;
+use tauri_plugin_window_state::StateFlags;
 
+mod desktop;
 mod download;
 mod procs;
 mod ptt;
@@ -38,22 +39,25 @@ mod secret {
     }
 }
 
-/// 界面全在 React 里，这里只放必须由系统做的事：窗口、单实例、外链、通知、钥匙串、下载附件、按键说话、列出进程（识别游戏）。
+/// 界面全在 React 里，这里只放必须由系统做的事：窗口、托盘、开机自启、单实例、外链、通知、钥匙串、下载附件、按键说话、列出进程（识别游戏）。
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         // 已经开着就把旧窗口拉到前面，不开第二个
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.show();
-                let _ = w.set_focus();
-            }
-        }))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| desktop::show_main(app)))
+        // 记住窗口位置、大小、是否最大化；主窗口自己在 setup 里恢复（隐藏启动时不能直接最大化）
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
+                .skip_initial_state(desktop::MAIN)
+                .build(),
+        )
+        .plugin(tauri_plugin_autostart::Builder::new().arg(desktop::AUTOSTART_ARG).build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(download::Downloads::default())
         .manage(sysaudio::SysAudio::default())
+        .manage(desktop::Desktop::default())
         .setup(|app| {
             // 主窗口在这里建（tauri.conf.json 里 create: false），为了能处理权限请求：
             // 页面只有我们自己的界面，麦克风、摄像头、通知、自动播放直接允许，不弹 WebView2 的询问框。
@@ -63,10 +67,12 @@ pub fn run() {
                 .app
                 .windows
                 .iter()
-                .find(|w| w.label == "main")
+                .find(|w| w.label == desktop::MAIN)
                 .cloned()
                 .expect("tauri.conf.json 里缺少 main 窗口");
-            tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?
+            // 先不显示，恢复好位置再显示；开机自启的话交给界面决定要不要只待在托盘里
+            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?
+                .visible(false)
                 .on_permission_request(|_, kind| match kind {
                     PermissionKind::Microphone
                     | PermissionKind::Camera
@@ -76,6 +82,9 @@ pub fn run() {
                     _ => PermissionResponse::Default,
                 })
                 .build()?;
+            let autostarted = std::env::args().any(|a| a == desktop::AUTOSTART_ARG);
+            desktop::restore(app.handle(), &window, autostarted);
+            desktop::init_tray(app.handle())?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -91,7 +100,13 @@ pub fn run() {
             ptt::ptt_stop,
             sysaudio::sysaudio_supported,
             sysaudio::sysaudio_start,
-            sysaudio::sysaudio_stop
+            sysaudio::sysaudio_stop,
+            desktop::launched_by_autostart,
+            desktop::show_window,
+            desktop::quit_app,
+            desktop::autostart_get,
+            desktop::autostart_set,
+            desktop::set_badge
         ])
         .run(tauri::generate_context!())
         .expect("启动 Stoat 失败");

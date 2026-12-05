@@ -8,14 +8,15 @@ import { TitleBar } from '../components/TitleBar'
 import { Chat } from './chat/Chat'
 import { SettingsDialog } from './Settings'
 import { bindNotifications, setActiveChannel } from '../lib/notify'
-import { apply as applySettings, bindZoomKeys } from '../lib/settings'
+import { apply as applySettings, bindZoomKeys, useSettings } from '../lib/settings'
 import { Avatar, Key, Label, Roll, Tip, cx, presenceText, soft, spring, type Presence } from '../ui'
 import { VoiceChannel } from './voice/VoiceChannel'
 import { VoiceCard } from './voice/VoiceCard'
 import { VoiceStage } from './voice/VoiceStage'
 import { bindPushToTalk } from '../lib/voice/ptt'
 import { resetVoice } from '../lib/voice/voice'
-import { bindCloseClear, startGameDetect } from '../lib/games/detect'
+import { clearActivity, startGameDetect } from '../lib/games/detect'
+import { onBeforeQuit, setBadge } from '../lib/desktop'
 import { activityOf } from '../lib/games'
 import { ActivityCard, ActivityLine } from '../lib/games/ui'
 import { UserBadges } from '../lib/badges'
@@ -58,7 +59,13 @@ export function Shell() {
   // 退出登录（Shell 卸载）时离开语音
   useEffect(() => () => resetVoice(), [])
   useEffect(() => startGameDetect(c), [c])
-  useEffect(() => bindCloseClear(), [])
+  // 退出前清掉「正在玩」（服务器也会在断线时清，这里让别人马上看到）
+  useEffect(() => onBeforeQuit(clearActivity), [])
+  // 任务栏角标：服务器里 @ 我的数量 + 有未读的私信
+  const { taskbarBadge } = useSettings()
+  const badge = servers.reduce((n, s) => n + s.mentions, 0) + dmMentions
+  useEffect(() => { setBadge(taskbarBadge ? badge : 0, badge ? `Stoat · ${badge} 条新消息` : 'Stoat') }, [badge, taskbarBadge])
+  useEffect(() => () => setBadge(0, 'Stoat'), [])
   const open = (sid: string, id: string, view?: 'stage' | 'chat') => {
     setServer(sid)
     setChannel((m) => ({ ...m, [sid]: id }))
