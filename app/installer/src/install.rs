@@ -75,6 +75,8 @@ pub enum Case {
     KeepData,
     /// 装着用 MSI 装的旧版：先卸掉它，再装
     Msi,
+    /// 同一个名字、同一个地方装着旧版客户端（Tauri 的 NSIS 安装程序装的，比如 1.6.0）：先用它自己的卸载程序卸掉，再装
+    Legacy,
     /// 装着更老的版本
     Update,
     /// 装着的就是这个版本
@@ -83,7 +85,7 @@ pub enum Case {
     Newer,
 }
 
-pub fn decide(installed: Option<&str>, ours: &str, msi: bool, data: bool) -> Case {
+pub fn decide(installed: Option<&str>, ours: &str, msi: bool, legacy: bool, data: bool) -> Case {
     match installed {
         Some(version) => match compare_versions(version, ours) {
             Ordering::Less => Case::Update,
@@ -91,6 +93,7 @@ pub fn decide(installed: Option<&str>, ours: &str, msi: bool, data: bool) -> Cas
             Ordering::Greater => Case::Newer,
         },
         None if msi => Case::Msi,
+        None if legacy => Case::Legacy,
         None if data => Case::KeepData,
         None => Case::Fresh,
     }
@@ -114,6 +117,56 @@ pub struct Found {
     pub dir: PathBuf,
     /// 用 MSI 装的旧版（有自己的记录时也可能还在：上次没同意卸它）
     pub msi: Option<Msi>,
+    /// 用 Tauri 的 NSIS 安装程序装的旧版，占着同名的记录
+    pub legacy: Option<Legacy>,
+}
+
+/// 旧版客户端：Tauri 的 NSIS 安装程序装的。产品名也叫 Stoat，所以记录名（`HKCU\...\Uninstall\Stoat`）、
+/// 位置（`%LOCALAPPDATA%\Stoat`）、快捷方式名都和我们的一样；记录里有 MainBinaryName，卸载命令不带 `--uninstall`
+#[derive(Debug, Clone)]
+pub struct Legacy {
+    pub version: String,
+    pub dir: PathBuf,
+    /// 它自己的卸载程序
+    pub uninstaller: Option<PathBuf>,
+    /// 它的主程序（比如 stoat-desktop.exe）
+    pub exe: Option<PathBuf>,
+}
+
+/// 记录是不是我们写的：我们的卸载命令带 `--uninstall`，安装文件夹里有清单
+fn ours(record: &system::Record) -> bool {
+    record.uninstall.contains("--uninstall") || record.dir.join(MANIFEST).is_file()
+}
+
+fn legacy_of(record: system::Record) -> Legacy {
+    // 卸载命令可能是 "路径" 加参数，也可能只有路径
+    let command = record.uninstall.trim();
+    let path = match command.strip_prefix('"') {
+        Some(rest) => rest.split('"').next().unwrap_or_default(),
+        None => command,
+    };
+    let uninstaller = (!path.is_empty() && !path.to_lowercase().contains("msiexec")).then(|| PathBuf::from(path)).filter(|path| path.is_file());
+    let exe = record.main.as_deref().map(|name| {
+        let name = name.trim();
+        record.dir.join(if name.to_lowercase().ends_with(".exe") { name.to_string() } else { format!("{name}.exe") })
+    });
+    Legacy { version: record.version, dir: record.dir, uninstaller, exe }
+}
+
+/// 卸掉旧版：先跑它自己的卸载程序（会删它的程序、同名的快捷方式和记录，不删它的数据），再把漏下的主程序删掉
+fn remove_legacy(old: &Legacy, dir: &Path) -> MsiStep {
+    if let Some(uninstaller) = &old.uninstaller {
+        let _ = system::run_nsis_uninstaller(uninstaller, &old.dir);
+        // 原地跑的卸载程序删不了自己。和我们装在同一个文件夹时，我们的卸载程序会盖掉它；装在别处就删掉，连同空下来的文件夹
+        if long(&old.dir) != long(dir) {
+            let _ = std::fs::remove_file(uninstaller);
+            let _ = std::fs::remove_dir(&old.dir);
+        }
+    }
+    if let Some(exe) = &old.exe {
+        let _ = std::fs::remove_file(exe);
+    }
+    if old.exe.as_ref().is_some_and(|exe| exe.exists()) { MsiStep::Failed } else { MsiStep::Removed }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -123,15 +176,20 @@ struct Manifest {
 }
 
 pub fn look(places: &Places, ours: &str) -> Found {
-    let record = system::read_record(&places.key);
+    // 同名的记录不是我们写的：是旧版客户端的，当成要换掉的旧版，不按它的版本号算
+    let (record, legacy) = match system::read_record(&places.key) {
+        Some(record) if !self::ours(&record) => (None, Some(legacy_of(record))),
+        record => (record, None),
+    };
     let msi = if places.msi { system::find_msi() } else { None };
     let installed = record.as_ref().map(|record| record.version.clone());
     Found {
-        case: decide(installed.as_deref(), ours, msi.is_some(), places.data.is_dir()),
+        case: decide(installed.as_deref(), ours, msi.is_some(), legacy.is_some(), places.data.is_dir()),
         // MSI 版装在 Program Files（要管理员），新的装到默认的地方
         dir: record.map(|record| record.dir).unwrap_or_else(|| places.default_dir.clone()),
         installed,
         msi,
+        legacy,
     }
 }
 
@@ -163,6 +221,8 @@ pub enum MsiStep {
 #[derive(Debug, Serialize)]
 pub struct Done {
     pub msi: MsiStep,
+    /// 卸 NSIS 装的旧版这一步（不用管理员，不会是 Declined）
+    pub legacy: MsiStep,
     pub dir: PathBuf,
 }
 
@@ -255,7 +315,7 @@ fn point_autostart(key: &str, exe: &Path) {
 /// * `report` - 每一步的名字和进度，0 到 100
 pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &Path, report: &mut dyn FnMut(&str, f64)) -> Result<Done, Stop> {
     report("check", 0.0);
-    if app_running(dir) || found.msi.as_ref().is_some_and(msi_running) {
+    if app_running(dir) || found.msi.as_ref().is_some_and(msi_running) || found.legacy.as_ref().and_then(|old| old.exe.as_deref()).is_some_and(in_use) {
         return Err(Stop::Busy);
     }
     // 新文件先写在旧文件旁边，旧的再删
@@ -296,6 +356,12 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
             Elevated::Exited(_) | Elevated::Failed(_) => MsiStep::Failed,
         };
     }
+    // NSIS 装的旧版：同样在建快捷方式、写记录之前卸（它会删同名的快捷方式和记录）
+    let mut legacy = MsiStep::None;
+    if let Some(old) = &found.legacy {
+        report("legacy", 86.0);
+        legacy = remove_legacy(old, dir);
+    }
 
     // 再按旧版本自己的清单删掉旧文件，换上新的
     report("replace", 90.0);
@@ -332,7 +398,7 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
     point_autostart(&places.key, &app);
     system::write_record(&places.key, &index.version, dir, EXE, index.bytes).map_err(Stop::Failed)?;
     report("done", 100.0);
-    Ok(Done { msi, dir: dir.to_path_buf() })
+    Ok(Done { msi, legacy, dir: dir.to_path_buf() })
 }
 
 /// 安装文件夹里是哪个版本（按清单）
@@ -374,14 +440,31 @@ mod tests {
 
     #[test]
     fn the_cases() {
-        assert_eq!(decide(None, "0.2.0", false, false), Case::Fresh);
-        assert_eq!(decide(None, "0.2.0", false, true), Case::KeepData);
-        assert_eq!(decide(None, "0.2.0", true, true), Case::Msi);
-        assert_eq!(decide(Some("0.1.9"), "0.2.0", false, true), Case::Update);
-        assert_eq!(decide(Some("0.2.0-rc.1"), "0.2.0", true, true), Case::Update, "自己的记录在就按它算，MSI 版另外处理");
-        assert_eq!(decide(Some("0.2.0"), "0.2.0", false, true), Case::Same);
-        assert_eq!(decide(Some("0.3.0"), "0.2.0", false, true), Case::Newer);
-        assert_eq!(decide(Some("0.2.0"), "0.2.0-rc.2", false, true), Case::Newer);
+        assert_eq!(decide(None, "0.2.0", false, false, false), Case::Fresh);
+        assert_eq!(decide(None, "0.2.0", false, false, true), Case::KeepData);
+        assert_eq!(decide(None, "0.2.0", true, false, true), Case::Msi);
+        assert_eq!(decide(None, "0.2.0", false, true, true), Case::Legacy);
+        assert_eq!(decide(Some("0.1.9"), "0.2.0", false, false, true), Case::Update);
+        assert_eq!(decide(Some("0.2.0-rc.1"), "0.2.0", true, false, true), Case::Update, "自己的记录在就按它算，MSI 版另外处理");
+        assert_eq!(decide(Some("0.2.0"), "0.2.0", false, false, true), Case::Same);
+        assert_eq!(decide(Some("0.3.0"), "0.2.0", false, false, true), Case::Newer);
+        assert_eq!(decide(Some("0.2.0"), "0.2.0-rc.2", false, false, true), Case::Newer);
+    }
+
+    #[test]
+    fn a_record_left_by_the_old_nsis_client_is_not_ours() {
+        let dir = std::env::temp_dir().join(format!("stoat-setup-legacy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("uninstall.exe"), "x").unwrap();
+        let nsis = system::Record { version: "1.6.0".into(), dir: dir.clone(), uninstall: format!("\"{}\"", dir.join("uninstall.exe").display()), main: Some("stoat-desktop.exe".into()) };
+        assert!(!ours(&nsis));
+        let old = legacy_of(nsis);
+        assert_eq!(old.uninstaller, Some(dir.join("uninstall.exe")));
+        assert_eq!(old.exe, Some(dir.join("stoat-desktop.exe")));
+        let mine = system::Record { version: "0.2.0".into(), dir: dir.clone(), uninstall: format!("\"{}\" --uninstall", dir.join("uninstall.exe").display()), main: None };
+        assert!(ours(&mine));
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

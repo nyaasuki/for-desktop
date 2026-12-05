@@ -70,7 +70,8 @@ function addCredential() {
   else { mkdirSync(join(FAKE, 'credentials'), { recursive: true }); writeFileSync(join(FAKE, 'credentials', SERVICE), 'secret'); }
 }
 function hasCredential() {
-  if (WINDOWS) return spawnSync('cmdkey', [`/list:me.${SERVICE}`], { encoding: 'utf8' }).stdout.includes(SERVICE);
+  // cmdkey /list:<名字> 找不到时也会把名字印出来（「Currently stored credentials for …」），要看「Target:」那一行
+  if (WINDOWS) return spawnSync('cmdkey', [`/list:me.${SERVICE}`], { encoding: 'utf8' }).stdout.split('\n').some((line) => line.trim().startsWith('Target:') && line.includes(`me.${SERVICE}`));
   return existsSync(join(FAKE, 'credentials', SERVICE));
 }
 function cleanSystem() {
@@ -103,8 +104,38 @@ assert.equal(packed.status, 0, packed.stderr);
 if (!WINDOWS) chmodSync(setup, 0o755);
 assert.equal(setupIndex(setup).version, version);
 
-step('第一次安装');
+step('同名记录是旧版客户端（Tauri 的 NSIS 安装程序装的）：先卸掉它再装');
+// 旧版的记录：位置带引号、卸载命令只有路径、记着主程序名；Windows 上它的「卸载程序」用 where.exe 冒充（什么都不删），
+// 所以主程序要靠安装程序自己删。别的系统上用假的 NSIS 卸载程序
+mkdirSync(DIR, { recursive: true });
+writeFileSync(join(DIR, 'stoat-desktop.exe'), 'old client');
+if (WINDOWS) {
+  copyFileSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe'), join(DIR, 'uninstall.exe'));
+  for (const [name, value] of [['DisplayVersion', '1.6.0'], ['InstallLocation', `"${DIR}"`], ['UninstallString', `"${join(DIR, 'uninstall.exe')}"`], ['MainBinaryName', 'stoat-desktop.exe']]) {
+    spawnSync('reg', ['add', UNINSTALL_KEY, '/v', name, '/d', value, '/f']);
+  }
+} else {
+  writeFileSync(join(DIR, 'uninstall.exe'), 'old uninstaller');
+  mkdirSync(join(FAKE, 'records'), { recursive: true });
+  writeFileSync(join(FAKE, 'records', KEY), `1.6.0\n"${DIR}"\n"${join(DIR, 'uninstall.exe')}"\nstoat-desktop.exe`);
+}
 let run = silent(setup);
+assert.equal(run.found.mode, 'legacy', run.out);
+assert.equal(run.found.legacy, '1.6.0');
+assert.equal(run.code, 0, run.out);
+assert.equal(run.end.legacy, 'removed', run.out);
+assert.ok(!existsSync(join(DIR, 'stoat-desktop.exe')), '旧版的主程序删掉了');
+assert.ok(existsSync(join(DIR, 'Stoat.exe')), '新版装上了');
+assert.deepEqual(record(), { version, dir: DIR }, '记录换成了我们的');
+// 回到什么都没装的样子，接着测第一次安装
+cleanSystem();
+rmSync(join(ROOT, 'app'), { recursive: true, force: true });
+rmSync(LINKS, { recursive: true, force: true });
+rmSync(DATA, { recursive: true, force: true });
+if (!WINDOWS) rmSync(join(FAKE, 'records'), { recursive: true, force: true });
+
+step('第一次安装');
+run = silent(setup);
 assert.equal(run.found.mode, 'fresh', run.out);
 assert.equal(run.code, 0, run.out);
 for (const file of ['Stoat.exe', 'uninstall.exe', 'install-manifest.json']) assert.ok(existsSync(join(DIR, file)), `${file} 装上了`);

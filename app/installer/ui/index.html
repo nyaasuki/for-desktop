@@ -83,12 +83,13 @@
   const KEEP = '登录和设置都会保留';
   /** 每种情况：名字下面那行、按钮、按钮上面那行、按钮做什么 */
   function wording(state) {
-    const { version: ours, installed, dir, msi } = state;
+    const { version: ours, installed, dir, msi, legacy } = state;
     const alsoMsi = msi ? `，还会卸掉旧的安装版 ${msi}（需要管理员确认）` : '';
     switch (state.mode) {
       case 'fresh': return { sub: `${ours} · 第一次安装`, action: '安装', opt: `安装位置 ${dir}`, change: true, cmd: 'install' };
       case 'keep-data': return { sub: `${ours} · 之前的登录和设置会保留`, action: '安装', opt: `安装位置 ${dir}`, change: true, cmd: 'install' };
       case 'msi': return { sub: `发现旧的安装版 ${msi} · 换成 ${ours}`, action: '安装', opt: '会先卸掉旧版（需要管理员确认），登录和设置都保留', cmd: 'install' };
+      case 'legacy': return { sub: `发现旧版 Stoat ${legacy} · 换成 ${ours}`, action: '安装', opt: '会先卸掉旧版（它自己的数据不动）' + alsoMsi, cmd: 'install' };
       case 'update': return { sub: `已安装 ${installed} · 更新到 ${ours}`, action: '更新', opt: KEEP + alsoMsi, cmd: 'install' };
       case 'same': return { sub: `已安装 ${installed}`, action: '重新安装', opt: KEEP + alsoMsi, cmd: 'install' };
       case 'newer': return { sub: `已安装更新的 ${installed} · 这个安装程序是 ${ours}`, action: '覆盖安装', opt: KEEP + alsoMsi, cmd: 'install' };
@@ -97,7 +98,7 @@
     }
   }
   const STEPS = {
-    check: '检查…', wait: '等 Stoat 退出…', extract: '解压 Stoat…', msi: '卸载旧的安装版（需要管理员确认）…', replace: '换下旧版本的文件…',
+    check: '检查…', wait: '等 Stoat 退出…', extract: '解压 Stoat…', msi: '卸载旧的安装版（需要管理员确认）…', legacy: '卸载旧版 Stoat…', replace: '换下旧版本的文件…',
     finish: '创建开始菜单和桌面快捷方式…', remove: '删除 Stoat 的文件…', purge: '清掉登录和本机设置…',
   };
 
@@ -133,7 +134,9 @@
     if (done.launched) { ask(`${state.version} · 更新完成`, '关闭', '正在打开 Stoat…', 'close', { plain: true }); return; }
     const note = done.msi === 'declined' ? '旧的安装版没卸掉，可以在 Windows「设置 → 应用」里自己卸'
       : done.msi === 'failed' ? '旧的安装版没卸掉，请在 Windows「设置 → 应用」里自己卸'
-      : done.msi === 'removed' ? '旧的安装版已经卸掉了' : '';
+      : done.msi === 'removed' ? '旧的安装版已经卸掉了'
+      : done.legacy === 'failed' ? '旧版 Stoat 没卸干净，可以在 Windows「设置 → 应用」里看看'
+      : done.legacy === 'removed' ? '旧版 Stoat 已经卸掉了' : '';
     ask(`${state.version} · 安装完成`, '打开 Stoat', note, 'launch');
   }
 
@@ -173,7 +176,7 @@
   if (demo) {
     document.body.classList.add('demo');
     const dir = 'C:\\Users\\你\\AppData\\Local\\Stoat';
-    const cases = { 首次安装: { mode: 'fresh' }, 有旧数据: { mode: 'keep-data' }, 从MSI换过来: { mode: 'msi', msi: '0.1.0' }, 更新: { mode: 'update', installed: '0.1.9' }, 应用内更新: { mode: 'update', installed: '0.1.9', update: true },
+    const cases = { 首次安装: { mode: 'fresh' }, 有旧数据: { mode: 'keep-data' }, 从MSI换过来: { mode: 'msi', msi: '0.1.0' }, 从旧版换过来: { mode: 'legacy', legacy: '1.6.0' },更新: { mode: 'update', installed: '0.1.9' }, 应用内更新: { mode: 'update', installed: '0.1.9', update: true },
       重新安装: { mode: 'same', installed: '0.2.0' }, 卸载: { mode: 'uninstall', installed: '0.2.0' } };
     for (const [label, found] of Object.entries(cases)) {
       const button = document.createElement('button');
