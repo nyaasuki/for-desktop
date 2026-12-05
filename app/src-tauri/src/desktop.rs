@@ -154,16 +154,18 @@ const BADGES: [&[u8]; 10] = [
     include_bytes!("../icons/badges/10.png"),
 ];
 const BADGE_DOT: &[u8] = include_bytes!("../icons/badges/dot.png");
+const BADGE_VOICE: &[u8] = include_bytes!("../icons/badges/voice.png");
 
 fn badge_png(count: i32) -> Option<&'static [u8]> {
     match count {
         0 => None,
+        -2 => Some(BADGE_VOICE),
         n if n < 0 => Some(BADGE_DOT),
         n => Some(BADGES[(n.min(10) - 1) as usize]),
     }
 }
 
-/// 任务栏图标右下角的角标：0 去掉，负数只显示一个小红点（有未读或在语音里），10 以上显示 9+。托盘提示也跟着变。
+/// 任务栏图标右下角的角标：0 去掉，-1 小红点（有未读），-2 小绿点（在语音里），10 以上显示 9+。托盘提示也跟着变。
 #[tauri::command]
 pub fn set_badge(app: AppHandle, count: i32, tooltip: String) -> Result<(), String> {
     if let Some(tray) = app.tray_by_id(TRAY) {
@@ -190,9 +192,10 @@ mod tests {
     fn badges() {
         assert!(badge_png(0).is_none());
         assert_eq!(badge_png(-1), Some(BADGE_DOT));
+        assert_eq!(badge_png(-2), Some(BADGE_VOICE));
         assert_eq!(badge_png(1), Some(BADGES[0]));
         assert_eq!(badge_png(99), Some(BADGES[9]));
-        for b in BADGES.iter().chain([&BADGE_DOT]) {
+        for b in BADGES.iter().chain([&BADGE_DOT, &BADGE_VOICE]) {
             assert!(Image::from_bytes(b).is_ok());
         }
     }
