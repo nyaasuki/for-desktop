@@ -101,7 +101,7 @@ fn state_event(job: &Job, dir: &Path) -> Value {
     match job {
         Job::Install { index, found, .. } => json!({
             "type": "state", "mode": found.case, "version": index.version, "installed": found.installed, "dir": dir,
-            "msi": found.msi.as_ref().map(|msi| msi.version.clone()), "update": flag("--update"),
+            "msi": found.msi.as_ref().map(|msi| msi.version.clone()), "legacy": found.legacy.as_ref().map(|old| old.version.clone()), "update": flag("--update"),
         }),
         Job::Uninstall { version, .. } => json!({ "type": "state", "mode": "uninstall", "version": version, "installed": version, "dir": dir }),
     }

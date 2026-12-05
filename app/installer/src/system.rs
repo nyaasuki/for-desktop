@@ -11,6 +11,10 @@ pub use imp::*;
 pub struct Record {
     pub version: String,
     pub dir: std::path::PathBuf,
+    /// 卸载命令：我们写的带 `--uninstall`；Tauri 的 NSIS 安装程序写的只是卸载程序的路径
+    pub uninstall: String,
+    /// 主程序名：Tauri 的 NSIS 安装程序会记（MainBinaryName），我们不写
+    pub main: Option<String>,
 }
 
 /// 用 Tauri 打的 MSI 装的旧版
@@ -64,7 +68,23 @@ mod imp {
         let entry = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(format!(r"{UNINSTALL}\{key}"), KEY_READ).ok()?;
         let version: String = entry.get_value("DisplayVersion").ok()?;
         let dir: String = entry.get_value("InstallLocation").ok()?;
-        (!dir.trim().is_empty()).then(|| Record { version, dir: PathBuf::from(dir) })
+        // Tauri 的 NSIS 安装程序写的位置带引号
+        let dir = dir.trim().trim_matches('"').trim().to_string();
+        let uninstall = entry.get_value::<String, _>("UninstallString").unwrap_or_default();
+        let main = entry.get_value::<String, _>("MainBinaryName").ok().filter(|name| !name.trim().is_empty());
+        (!dir.is_empty()).then(|| Record { version, dir: PathBuf::from(dir), uninstall, main })
+    }
+
+    /// 跑旧版（Tauri 的 NSIS 安装程序装的）自己的卸载程序：不出界面，等它卸完，返回退出码。
+    /// `_?=<文件夹>` 让它原地跑：不带的话它先把自己复制到临时文件夹、启动那份，自己马上退出，等不到它卸完。
+    /// `_?=` 后面的路径不能加引号，所以用 raw_arg
+    pub fn run_nsis_uninstaller(uninstaller: &Path, dir: &Path) -> Result<u32, String> {
+        use std::os::windows::process::CommandExt;
+        std::process::Command::new(uninstaller)
+            .raw_arg(format!("/S _?={}", dir.display()))
+            .status()
+            .map(|status| status.code().unwrap_or(1) as u32)
+            .map_err(|error| error.to_string())
     }
 
     /// 写记录：Windows「设置 → 应用」里显示什么、怎么卸载
@@ -336,13 +356,28 @@ mod imp {
     }
 
     pub fn read_record(key: &str) -> Option<Record> {
+        // 一行一项：版本、位置、卸载命令、主程序名（后两行可以没有）
         let text = read("records", key)?;
-        let (version, dir) = text.split_once('\n')?;
-        Some(Record { version: version.into(), dir: PathBuf::from(dir) })
+        let mut lines = text.split('\n');
+        let version = lines.next()?.to_string();
+        let dir = lines.next()?.trim().trim_matches('"').to_string();
+        let uninstall = lines.next().unwrap_or_default().to_string();
+        let main = lines.next().filter(|name| !name.is_empty()).map(String::from);
+        Some(Record { version, dir: PathBuf::from(dir), uninstall, main })
     }
 
     pub fn write_record(key: &str, version: &str, dir: &Path, _exe: &str, _bytes: u64) -> Result<(), String> {
-        write("records", key, &format!("{version}\n{}", dir.display()))
+        write("records", key, &format!("{version}\n{}\n\"{}\" --uninstall", dir.display(), dir.join("uninstall.exe").display()))
+    }
+
+    /// 假的 NSIS 卸载程序：像真的那样删掉文件夹里除了它自己以外的文件
+    pub fn run_nsis_uninstaller(uninstaller: &Path, dir: &Path) -> Result<u32, String> {
+        for entry in std::fs::read_dir(dir).map_err(|error| error.to_string())?.flatten() {
+            if entry.path() != uninstaller && entry.path().is_file() {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+        Ok(0)
     }
 
     pub fn remove_record(key: &str) {
