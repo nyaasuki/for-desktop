@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { AnimatePresence, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
 import { ArrowUp, AtSign, FileText, Hash, Paperclip, Reply, Shield, Smile, X } from 'lucide-react'
-import { errorText, useClient } from '../../lib/client'
+import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { humanSize, uploadFile } from '../../lib/upload'
 import { codeAwarePaste } from '../../lib/paste'
@@ -12,6 +12,7 @@ import { Avatar, Key, cx, soft, spring } from '../../ui'
 import { EmojiPicker, type Picked } from './EmojiPicker'
 import { useChat } from './context'
 import { nameStyle } from './Message'
+import { enqueue, onRestore } from './outbox'
 
 /*
   输入框：
@@ -24,6 +25,7 @@ import { nameStyle } from './Message'
 */
 
 type Up = { key: string; file: File; preview?: string; pct: number; id?: string; err?: string; ctrl: AbortController }
+type Draft = { text: string; files: Up[]; replies: { id: string; mention: boolean }[]; tokens: Map<string, string> }
 type Suggest = { key: string; label: string; sub?: string; icon: React.ReactNode; insert: string; token?: [string, string] }
 
 /** 没发出去的草稿：按频道存，重启后还在（存在本机，不同步） */
@@ -43,7 +45,6 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   const { channelId, serverId } = chat
   const [text, setText] = useState(() => drafts.get(channelId) ?? '')
   const [files, setFiles] = useState<Up[]>([])
-  const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [caret, setCaret] = useState(0)
@@ -216,31 +217,37 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
       : part.replace(/:([a-z0-9_]{1,32}):/g, (m, n: string) => byName.has(n) ? `:${byName.get(n)}:` : m)).join('')
   }
 
-  const send = async () => {
-    if (!ready || busy) return
-    const ch = c.channels.get(channelId)
-    if (!ch) return
+  // 发送：交给发件箱（outbox.ts），输入框马上清空，可以接着打下一条；失败的留在列表底部，可以重试或放回来
+  const send = () => {
+    if (!ready) return
+    if (!c.channels.get(channelId)) return
     let content = text.trim()
     for (const [k, v] of [...tokens.current].sort((a, b) => b[0].length - a[0].length)) content = content.split(k).join(v)
     content = customEmojiIds(content)
     const attachments = files.map((f) => f.id!).filter(Boolean)
     const replies = chat.replies
-    const snapshot = { text, files }
-    setBusy(true); setErr(null)
-    setText(''); setFiles([]); chat.setReplies(() => [])
-    ch.stopTyping()
-    try {
-      await ch.sendMessage({ content: content || undefined, attachments: attachments.length ? attachments : undefined, replies: replies.length ? replies : undefined })
-      tokens.current.clear()
-      snapshot.files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview))
-    } catch (e) {
-      setText(snapshot.text); setFiles(snapshot.files); chat.setReplies(() => replies)
-      setErr(errorText(e))
-    } finally {
-      setBusy(false)
-      ref.current?.focus()
-    }
+    const draft: Draft = { text, files, replies, tokens: new Map(tokens.current) }
+    const sent = files
+    setErr(null)
+    setText(''); setFiles([]); chat.setReplies(() => []); tokens.current.clear()
+    c.channels.get(channelId)?.stopTyping()
+    enqueue(c, {
+      channelId, text: text.trim(), files: attachments.length, draft,
+      payload: { content: content || undefined, attachments: attachments.length ? attachments : undefined, replies: replies.length ? replies : undefined },
+      done: () => sent.forEach((f) => f.preview && URL.revokeObjectURL(f.preview)),
+    })
+    window.dispatchEvent(new CustomEvent('stoat:sent', { detail: channelId }))
+    ref.current?.focus()
   }
+  // 发送失败的消息「放回输入框」：文字接在现在打的前面，附件、回复加回来
+  useEffect(() => onRestore(channelId, (d) => {
+    const x = d as Draft
+    setText((cur) => (cur.trim() ? x.text + '\n' + cur : x.text))
+    setFiles((cur) => [...x.files, ...cur].slice(0, maxFiles))
+    chat.setReplies((cur) => [...x.replies, ...cur.filter((r) => !x.replies.some((y) => y.id === r.id))])
+    x.tokens.forEach((v, k) => tokens.current.set(k, v))
+    ref.current?.focus()
+  }), [channelId, chat, maxFiles])
 
   const editLast = () => {
     const me = c.user?.id
@@ -341,7 +348,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
             </Popover.Portal>
           </Popover.Root>
           <motion.div animate={{ scale: ready ? 1 : 0.85, opacity: ready ? 1 : 0.45 }} transition={spring}>
-            <Key label={uploading ? '等附件传完' : '发送（回车）'} tone="rose" size={36} onClick={send} className={cx(busy && 'animate-pulse')}><ArrowUp size={18} strokeWidth={2.4} /></Key>
+            <Key label={uploading ? '等附件传完' : '发送（回车）'} tone="rose" size={36} onClick={send}><ArrowUp size={18} strokeWidth={2.4} /></Key>
           </motion.div>
         </div>
       </motion.div>

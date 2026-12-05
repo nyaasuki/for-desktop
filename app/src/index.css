@@ -181,3 +181,6 @@ button { cursor: default; }
 [data-compact] .msg-avatar > div { width: 28px !important; height: 28px !important; }
 [data-compact] .msg-avatar { padding-top: 2px; }
 [data-compact] .msg-gutter { width: 28px; }
+
+/* 稍等一会儿再出现（比如「发送中…」：发得快就不闪一下） */
+@keyframes fadein { to { opacity: 1; } }

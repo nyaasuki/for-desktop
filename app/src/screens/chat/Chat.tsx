@@ -15,10 +15,11 @@ import { setSelectOrder, stopSelect, useSelecting } from './select'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { useMessages } from '../../lib/messages'
-import { Avatar, Key, spring, type Presence } from '../../ui'
+import { Avatar, Key, cx, spring, type Presence } from '../../ui'
 import { MessageItem, dayLabel, sameDay } from './Message'
 import { Members } from './Members'
 import { Composer } from './Composer'
+import { discard, restore, retry, useOutbox } from './outbox'
 import { ChatContext, useChat, type ChatCtx } from './context'
 
 /*
@@ -292,6 +293,13 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
     return onMessageLink((l) => { if (l.cid === channelId) go() })
   }, [loaded, channelId, chat])
 
+  // 自己按了发送：不管滚在哪都回到底部，看得到「发送中」的那条
+  useEffect(() => {
+    const on = (e: Event) => { if ((e as CustomEvent).detail === channelId && box.current) { stick.current = true; box.current.scrollTop = box.current.scrollHeight } }
+    window.addEventListener('stoat:sent', on)
+    return () => window.removeEventListener('stoat:sent', on)
+  }, [channelId])
+
   const toBottom = () => { const el = box.current; if (el) { stick.current = true; el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }) } }
 
   return (
@@ -316,6 +324,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
                   </Fragment>
                 )
               })}
+              <Outbox channelId={channelId} />
             </>
           )}
         </div>
@@ -337,6 +346,37 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
         )}
       </AnimatePresence>
     </div>
+  )
+}
+
+/** 还在发的、发失败的消息（发件箱），排在列表最下面 */
+function Outbox({ channelId }: { channelId: string }) {
+  const { client } = useClient()
+  const c = client!
+  const list = useOutbox(channelId)
+  if (!list.length) return null
+  return (
+    <>
+      {list.map((x) => (
+        <div key={x.key} data-outbox={x.status} className="flex gap-3.5 rounded-2xl px-4 py-0.5">
+          <span className="w-[38px] shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className={cx('text-[14.5px] leading-relaxed break-words whitespace-pre-wrap text-text transition-opacity', x.status === 'sending' && 'opacity-55')}>
+              {x.text}{x.files > 0 && <span className="ml-1 text-[12.5px] text-faint">[{x.files} 个附件]</span>}
+              {x.status === 'sending' && <span className="ml-2 font-mono text-[10.5px] text-faint opacity-0 [animation:fadein_.2s_1s_forwards]">发送中…</span>}
+            </div>
+            {x.status === 'failed' && (
+                <div role="alert" className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px]">
+                  <span className="font-semibold text-rose-deep">没发出去{x.error ? `：${x.error}` : ''}</span>
+                  <button onClick={() => retry(c, x.key)} className="font-semibold text-sub underline-offset-2 hover:text-ink hover:underline">重试</button>
+                  <button onClick={() => restore(x.key)} className="font-semibold text-sub underline-offset-2 hover:text-ink hover:underline">放回输入框</button>
+                  <button onClick={() => discard(x.key)} className="font-semibold text-sub underline-offset-2 hover:text-ink hover:underline">删除</button>
+                </div>
+            )}
+          </div>
+        </div>
+      ))}
+    </>
   )
 }
 
