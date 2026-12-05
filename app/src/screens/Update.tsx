@@ -94,7 +94,8 @@ function status(u: UpdateState) {
     case 'downloading': return `正在下载 v${o?.version}`
     case 'available': return `有新版本 v${o?.version}`
     case 'up-to-date': return '已经是最新版'
-    default: return u.checkedAt ? '' : '还没检查过'
+    // 检查过但没连上：下面的小字写了原因，这里不再说「还没检查过」
+    default: return u.checkError ? '没能检查更新' : u.checkedAt ? '' : '还没检查过'
   }
 }
 
