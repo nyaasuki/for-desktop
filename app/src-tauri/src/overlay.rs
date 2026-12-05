@@ -139,6 +139,7 @@ fn create(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
         return Err(e.to_string());
     }
     imp::exclude_from_capture(&w);
+    imp::tool_window(&w);
     Ok(w)
 }
 
@@ -157,8 +158,9 @@ mod imp {
     use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
     use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetClientRect, GetForegroundWindow, GetShellWindow, GetWindowThreadProcessId, IsIconic, IsWindow, SetWindowDisplayAffinity, SetWindowPos,
-        ShowWindow, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, WDA_EXCLUDEFROMCAPTURE,
+        GetClientRect, GetForegroundWindow, GetShellWindow, GetWindowLongW, GetWindowThreadProcessId, IsIconic, IsWindow, SetWindowDisplayAffinity,
+        SetWindowLongW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, WDA_EXCLUDEFROMCAPTURE,
+        WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
     };
 
     fn raw(w: &tauri::WebviewWindow) -> Option<HWND> {
@@ -266,6 +268,17 @@ mod imp {
             }
         }
     }
+
+    /// 不进 Alt+Tab：tao 给窗口带了 WS_EX_APPWINDOW，skip_taskbar 只管任务栏，系统的 Alt+Tab 里还会有它。
+    /// 换成工具窗口就都不出现了。要在 tao 最后一次改样式（set_ignore_cursor_events）之后、窗口还没显示时做
+    pub fn tool_window(w: &tauri::WebviewWindow) {
+        if let Some(h) = raw(w) {
+            unsafe {
+                let ex = GetWindowLongW(h, GWL_EXSTYLE) as u32;
+                SetWindowLongW(h, GWL_EXSTYLE, ((ex & !WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW) as i32);
+            }
+        }
+    }
 }
 
 #[cfg(not(windows))]
@@ -283,4 +296,5 @@ mod imp {
         let _ = w.hide();
     }
     pub fn exclude_from_capture(_: &tauri::WebviewWindow) {}
+    pub fn tool_window(_: &tauri::WebviewWindow) {}
 }
