@@ -29,21 +29,24 @@ function load(name: SoundName) {
   return p
 }
 
-/** 放一次。返回停止函数（铃声要能马上停） */
-export function play(name: SoundName, volume = 1): () => void {
+/**
+  放一次。返回停止函数（铃声要能马上停）。
+  on：用哪个 AudioContext 放；语音里用通话自己的那个（见 lib/voice/sounds.ts），不另开一路输出
+*/
+export function play(name: SoundName, volume = 1, on?: AudioContext): () => void {
   let source: AudioBufferSourceNode | undefined
   let stopped = false
   void (async () => {
     try {
       const buffer = await load(name)
       if (!buffer || stopped) return
-      ctx ??= newContext()
-      if (ctx.state === 'suspended') await ctx.resume().catch(() => {})
-      source = ctx.createBufferSource()
+      const out = on && on.state !== 'closed' ? on : (ctx ??= newContext())
+      if (out.state === 'suspended') await out.resume().catch(() => {})
+      source = out.createBufferSource()
       source.buffer = buffer
-      const gain = ctx.createGain()
+      const gain = out.createGain()
       gain.gain.value = VOLUME * volume
-      source.connect(gain).connect(ctx.destination)
+      source.connect(gain).connect(out.destination)
       source.start()
     } catch { /* 没有声卡也不影响 */ }
   })()

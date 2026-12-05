@@ -6,7 +6,7 @@ import type { Client } from '../../stoat'
 import { errorText } from '../client'
 import { getSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
 import { VoiceProcessor, type DfnState } from './processor'
-import { sounds } from './sounds'
+import { setCueContext, sounds } from './sounds'
 
 /*
   语音通话。整个应用同时只在一个语音频道里，所以这里是模块级的单例，界面用 useVoice() 读快照。
@@ -153,7 +153,7 @@ export async function joinVoice(c: Client, channelId: string) {
     await syncMic()
     // 提示音等麦克风和降噪都开好再放：开麦克风那一下（打开设备、加载 DeepFilterNet、
     // 蓝牙耳机切通话模式）会让同时在放的声音卡顿、出现齿音。退出时没有这一步，所以退出音一直是好的
-    if (mine === attempt && room === r) sounds.join()
+    if (mine === attempt && room === r) { setCueContext(callAudioContext()); sounds.join() }
   } catch (e) {
     if (mine !== attempt) return
     console.error('[voice] 加入失败', e)
@@ -174,6 +174,8 @@ function disconnect(withSound: boolean) {
   const r = room
   room = null
   processor = null
+  // 退出音不走通话那一路了（它马上要挂起）
+  setCueContext(null)
   if (r) {
     r.removeAllListeners()
     // 断开后挂起共用的 AudioContext（下次加入时 LiveKit 会自己 resume）
