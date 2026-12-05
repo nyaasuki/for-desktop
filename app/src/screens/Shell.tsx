@@ -4,6 +4,7 @@ import { BellOff, ChevronDown, ChevronLeft, ChevronRight, NotebookPen, Hash, Pho
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
+import { Ping } from '../components/Ping'
 import { Chat } from './chat/Chat'
 import { useOnce } from '../lib/lazy'
 import { bindNotifications, setActiveChannel } from '../lib/notify'
@@ -144,7 +145,7 @@ export function Shell() {
       if (t.closest('input, textarea, [contenteditable]') || window.getSelection()?.toString()) return
       e.preventDefault()
     }}>
-      <TitleBar>
+      <TitleBar right={<Ping />}>
         <div className="flex items-center gap-3">
           <div className="flex items-center" onDoubleClick={(e) => e.stopPropagation()}>
             <Tip side="bottom" label="后退（Alt ←）"><button onClick={hist.back} disabled={!hist.canBack} aria-label="后退" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronLeft size={17} /></button></Tip>
