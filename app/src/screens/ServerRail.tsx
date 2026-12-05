@@ -179,7 +179,7 @@ export function ServerRail({ servers, active, setActive, homeBadge }: {
     return (
       <div key={f.id} ref={(el) => { if (el) groups.current.set(f.id, el); else groups.current.delete(f.id) }}
         className={cx('flex flex-col items-center gap-2', open && 'rounded-[18px] pb-2')}
-        style={open ? { background: tint(f.colour, 12) ?? 'rgba(0,0,0,0.035)' } : undefined}>
+        style={open ? { background: tint(f.colour, 12) ?? 'color-mix(in srgb, var(--color-ink) 4%, transparent)' } : undefined}>
         <Tip label={name} side="right">
           <FolderMenu id={f.id} name={name} colour={f.colour} open={open} serverIds={e.servers} onRename={() => setRename({ id: f.id, name: f.name })}>{head}</FolderMenu>
         </Tip>
@@ -204,7 +204,7 @@ export function ServerRail({ servers, active, setActive, homeBadge }: {
       {intent?.type === 'move' && !intent.before && !intent.parent && <span className="-my-1 h-[3px] w-10 shrink-0 rounded-full bg-rose" />}
       <Tip label="创建或加入服务器" side="right">
         <motion.button whileHover={{ scale: 1.06 }} transition={spring} onClick={() => setAdd(true)} aria-label="创建或加入服务器"
-          className="grid size-11 shrink-0 place-items-center rounded-[15px] border border-dashed border-[#cfcac4] text-faint transition-colors hover:border-rose hover:text-rose">
+          className="grid size-11 shrink-0 place-items-center rounded-[15px] border border-dashed border-dim text-faint transition-colors hover:border-rose hover:text-rose">
           <Plus size={20} />
         </motion.button>
       </Tip>

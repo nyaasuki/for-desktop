@@ -40,7 +40,7 @@ function AvatarStack({ ppl }: { ppl: VoicePerson[] }) {
           <Avatar id={p.id} name={p.name} src={p.avatar} size={20} />
         </span>
       ))}
-      {ppl.length > 3 && <span className="relative -ml-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[#e4e1dc] px-1.5 font-mono text-[10.5px] font-semibold text-sub ring-2 ring-shell">+{ppl.length - 3}</span>}
+      {ppl.length > 3 && <span className="relative -ml-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-edge px-1.5 font-mono text-[10.5px] font-semibold text-sub ring-2 ring-shell">+{ppl.length - 3}</span>}
     </span>
   )
 }
@@ -94,7 +94,7 @@ export function VoiceChannel({ id, name, serverId, active, onOpen }: { id: strin
       <AnimatePresence initial={false}>
         {!mine && busy && open && (
           <motion.div key="flat" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden">
-            <div className="mt-0.5 mb-1.5 ml-[22px] rounded-xl bg-paper/30 p-1 ring-1 ring-[#e1ddd8] ring-inset">
+            <div className="mt-0.5 mb-1.5 ml-[22px] rounded-xl bg-paper/30 p-1 ring-1 ring-edge ring-inset">
               <div className="px-2.5 pt-1 pb-0.5">{meta}</div>
               <AnimatePresence initial={false}>
                 {shown.map((p) => <Row key={p.id} p={p} speaking={false} />)}
@@ -106,7 +106,7 @@ export function VoiceChannel({ id, name, serverId, active, onOpen }: { id: strin
                 <motion.button whileTap={{ scale: 0.97 }} onClick={() => onOpen('chat')}
                   className="flex h-7 flex-1 items-center justify-center rounded-[9px] text-[12px] font-semibold text-sub hover:bg-black/[0.05]">文字聊天</motion.button>
                 <motion.button whileTap={{ scale: 0.97 }} onClick={join}
-                  className="flex h-7 flex-[2] items-center justify-center rounded-[9px] bg-rose-soft text-[12px] font-semibold text-rose-deep hover:bg-[#f8d5de]">加入</motion.button>
+                  className="flex h-7 flex-[2] items-center justify-center rounded-[9px] bg-rose-soft text-[12px] font-semibold text-rose-deep hover:bg-rose-hover">加入</motion.button>
               </div>
             </div>
           </motion.div>

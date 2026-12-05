@@ -155,7 +155,7 @@ function BotDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
         )}
       </Block>
       <div className="mt-4 flex items-center gap-3">
-        <button onClick={() => setDlg('delete')} className="flex h-9 items-center gap-2 rounded-[11px] px-3.5 text-[13px] font-semibold text-rose-deep ring-1 ring-[#f0b7c6] hover:bg-rose-soft"><Trash2 size={14} />删除机器人</button>
+        <button onClick={() => setDlg('delete')} className="flex h-9 items-center gap-2 rounded-[11px] px-3.5 text-[13px] font-semibold text-rose-deep ring-1 ring-rose-line hover:bg-rose-soft"><Trash2 size={14} />删除机器人</button>
         <AnimatePresence>{msg && <motion.span initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} className={cx('text-[13px] font-semibold', msg.ok ? 'text-mint' : 'text-rose-deep')}>{msg.text}</motion.span>}</AnimatePresence>
       </div>
       <Confirm open={dlg === 'reset'} setOpen={(v) => setDlg(v ? 'reset' : '')} title="重置令牌？" desc="旧令牌马上失效，用旧令牌登录的机器人会掉线，要换成新令牌。" action="重置"

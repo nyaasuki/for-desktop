@@ -73,7 +73,7 @@ function Overview({ serverId }: { serverId: string }) {
       </div>
       <div className="raised relative mb-6 h-[120px] overflow-hidden rounded-[20px]">
         {s.banner ? <img src={s.banner} alt="" className="absolute inset-0 size-full object-cover" />
-          : <><div className="absolute inset-0 bg-gradient-to-r from-[#fbe4ea] to-[#f4b3c3]" /><div className="dots-rose fade-l absolute inset-0 opacity-60" /></>}
+          : <><div className="absolute inset-0 bg-gradient-to-r from-rose-soft to-rose-pale" /><div className="dots-rose fade-l absolute inset-0 opacity-60" /></>}
         <div className="relative flex h-full items-end justify-between p-4">
           <span className="rounded-md bg-paper/70 px-1.5 font-mono text-[11px] tracking-wider text-rose-deep">服务器横幅 · 960×240</span>
           <span className="flex gap-2">
@@ -359,7 +359,7 @@ function Bans({ serverId }: { serverId: string }) {
               <div className="mt-0.5 truncate text-[12px] text-faint">{b.reason ? `原因：${b.reason}` : '没有写原因'}</div>
             </div>
             <button onClick={() => run(async () => { await c.servers.get(serverId)!.unbanUser(b.id); setList((l) => l!.filter((x) => x.id !== b.id)) })}
-              className="h-9 rounded-[11px] px-3.5 text-[13px] font-semibold text-rose-deep ring-1 ring-[#f0b7c6] hover:bg-rose-soft">解除封禁</button>
+              className="h-9 rounded-[11px] px-3.5 text-[13px] font-semibold text-rose-deep ring-1 ring-rose-line hover:bg-rose-soft">解除封禁</button>
           </motion.div>
         ))}
       </AnimatePresence>
@@ -414,7 +414,7 @@ function Emojis({ serverId }: { serverId: string }) {
     <>
       <div className="lcd mb-6 flex items-center gap-4 rounded-[20px] p-4">
         <button onClick={() => fileRef.current?.click()} aria-label="选择图片"
-          className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-[16px] border-2 border-dashed border-[#d8d3cd] bg-paper/60 text-faint hover:border-rose/60 hover:text-rose">
+          className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-[16px] border-2 border-dashed border-dim bg-paper/60 text-faint hover:border-rose/60 hover:text-rose">
           {preview ? <img src={preview} alt="" className="size-12 object-contain" /> : <Upload size={20} />}
         </button>
         <input ref={fileRef} type="file" accept="image/png,image/gif,image/webp,image/jpeg" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = '' }} />

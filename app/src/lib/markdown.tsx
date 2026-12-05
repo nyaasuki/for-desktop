@@ -193,7 +193,7 @@ function Spoiler({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false)
   return (
     <span role="button" tabIndex={0} aria-label={open ? undefined : '剧透，点击显示'} onClick={() => setOpen(true)} onKeyDown={(e) => e.key === 'Enter' && setOpen(true)}
-      className={cx('rounded-md px-0.5 transition-colors', open ? 'bg-black/[0.06]' : 'cursor-pointer bg-[#57524d] text-transparent select-none [&_*]:invisible')}>
+      className={cx('rounded-md px-0.5 transition-colors', open ? 'bg-black/[0.06]' : 'cursor-pointer bg-spoiler text-transparent select-none [&_*]:invisible')}>
       {children}
     </span>
   )
@@ -217,7 +217,7 @@ function RoleMention({ id }: { id: string }) {
     }
     return null
   }, [id])
-  return <span className={pill} style={role?.colour && !role.colour.includes('gradient') ? { color: role.colour, background: 'rgb(0 0 0 / .05)' } : undefined}>@{role?.name ?? '未知身份组'}</span>
+  return <span className={pill} style={role?.colour && !role.colour.includes('gradient') ? { color: role.colour, background: 'color-mix(in srgb, var(--color-ink) 6%, transparent)' } : undefined}>@{role?.name ?? '未知身份组'}</span>
 }
 
 function ChannelMention({ id }: { id: string }) {

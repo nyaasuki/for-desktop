@@ -124,7 +124,7 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
       <div className="mb-3 grid grid-cols-2 gap-2">
         {([['Text', '文字频道', '发消息、图片、文件', Hash], ['Voice', '语音频道', '一起说话、共享屏幕', Volume2]] as const).map(([v, t, d, Icon]) => (
           <button key={v} type="button" onClick={() => setType(v)} aria-pressed={type === v}
-            className={cx('flex items-center gap-2.5 rounded-[14px] p-3 text-left ring-1 transition-colors', type === v ? 'bg-rose-soft ring-[#f0b7c6]' : 'ring-edge hover:bg-black/[0.03]')}>
+            className={cx('flex items-center gap-2.5 rounded-[14px] p-3 text-left ring-1 transition-colors', type === v ? 'bg-rose-soft ring-rose-line' : 'ring-edge hover:bg-black/[0.03]')}>
             <Icon size={18} className={type === v ? 'text-rose' : 'text-faint'} />
             <span className="leading-tight"><span className="block text-[13.5px] font-semibold">{t}</span><span className="text-[11.5px] text-faint">{d}</span></span>
           </button>

@@ -23,7 +23,7 @@ export function VoiceCard({ onOpen }: { onOpen: (channelId: string) => void }) {
   const on = v.status !== 'idle' && ch
 
   const state = v.status === 'connected' ? { text: '已连接', cls: 'text-mint', dot: 'bg-mint' }
-    : v.status === 'reconnecting' ? { text: '重连中', cls: 'text-[#b07a1a]', dot: 'bg-[#d99a2b]' }
+    : v.status === 'reconnecting' ? { text: '重连中', cls: 'text-warn', dot: 'bg-amber' }
     : { text: '连接中', cls: 'text-faint', dot: 'bg-faint' }
   const nr = s.noise === 'off' ? '降噪关闭' : s.noise === 'browser' ? '系统降噪'
     : v.dfn === 'loading' ? 'DFN 加载中' : v.dfn === 'failed' ? 'DFN 失败' : 'DFN · 48kHz'
