@@ -29,8 +29,8 @@ export function useAction() {
 }
 
 /** 确认危险操作（删除、离开、踢出、封禁） */
-export function Confirm({ open, setOpen, title, desc, action, danger = true, onConfirm, children }: {
-  open: boolean; setOpen: (v: boolean) => void; title: string; desc?: ReactNode; action: string; danger?: boolean
+export function Confirm({ open, setOpen, title, desc, action, danger = true, disabled, onConfirm, children }: {
+  open: boolean; setOpen: (v: boolean) => void; title: string; desc?: ReactNode; action: string; danger?: boolean; disabled?: boolean
   onConfirm: () => Promise<unknown>; children?: ReactNode
 }) {
   const { busy, err, setErr, run } = useAction()
@@ -46,7 +46,7 @@ export function Confirm({ open, setOpen, title, desc, action, danger = true, onC
           {err && <div className="mt-3 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
           <div className="mt-4 flex justify-end gap-2">
             <AlertDialog.Close className={cancel}>取消</AlertDialog.Close>
-            <button autoFocus disabled={busy} onClick={async () => { if (await run(onConfirm)) setOpen(false) }}
+            <button autoFocus={!children} disabled={busy || disabled} onClick={async () => { if (await run(onConfirm)) setOpen(false) }}
               className={danger ? primary : primary.replace('bg-rose', 'bg-ink')}>{busy ? '请稍等…' : action}</button>
           </div>
         </AlertDialog.Popup>
