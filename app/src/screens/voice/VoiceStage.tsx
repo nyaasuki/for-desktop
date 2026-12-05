@@ -33,17 +33,17 @@ export function Stream({ identity, big, kind = 'screen', mirror, fit = 'contain'
     return () => { stop(); el.removeEventListener('resize', onSize); el.removeEventListener('loadeddata', onSize) }
   }, [identity, kind])
   return (
-    <div className="absolute inset-0 bg-[#2f2c2a]">
+    <div className="absolute inset-0 bg-ink">
       <video ref={ref} autoPlay playsInline muted className={cx('absolute inset-0 size-full transition-opacity duration-500', fit === 'cover' ? 'object-cover' : 'object-contain', mirror && '-scale-x-100', size ? 'opacity-100' : 'opacity-0')} />
       <AnimatePresence>
         {!size && (
-          <motion.div key="l" className="absolute inset-0 bg-[#fbfaf8]" exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
+          <motion.div key="l" className="absolute inset-0 bg-surface" exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
             <DotTwinkle className="absolute inset-0 size-full" />
             <span className="lcd absolute top-3 left-3 rounded-lg px-2 py-1 font-mono text-[10.5px] text-sub">{kind === 'camera' ? '正在打开摄像头…' : '正在连接画面…'}</span>
           </motion.div>
         )}
       </AnimatePresence>
-      {size && big && kind === 'screen' && <span className="absolute top-3 left-3 rounded-lg bg-black/45 px-2 py-1 font-mono text-[10.5px] text-white/85 backdrop-blur">{size.w}×{size.h}</span>}
+      {size && big && kind === 'screen' && <span className="absolute top-3 left-3 rounded-lg bg-shade/45 px-2 py-1 font-mono text-[10.5px] text-white/85 backdrop-blur">{size.w}×{size.h}</span>}
     </div>
   )
 }
@@ -58,7 +58,7 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
   return (
     <motion.div layout layoutId={'tile-' + p.id} transition={soft} ref={box} onClick={onClick} role={onClick ? 'button' : undefined}
       className={cx('group overflow-hidden rounded-[22px] text-left', onClick && 'cursor-pointer',
-        showStream ? 'bg-[#2f2c2a]' : 'lcd', compact ? 'relative h-[112px] w-[176px] shrink-0' : focused ? 'absolute inset-0' : 'relative size-full min-h-[120px]',
+        showStream ? 'bg-ink' : 'lcd', compact ? 'relative h-[112px] w-[176px] shrink-0' : focused ? 'absolute inset-0' : 'relative size-full min-h-[120px]',
         speaking && !showStream && 'ring-2 ring-rose/70')}>
       <PersonMenu id={p.id} name={p.name} disabled={me} className="absolute inset-0">
       {screen ? <Stream identity={p.id} big={!compact} /> : cam ? <Stream identity={p.id} kind="camera" mirror={me} fit={focused ? 'contain' : 'cover'} /> : (
@@ -67,18 +67,18 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
         </div>
       )}
       <div className="absolute inset-x-2.5 bottom-2.5 flex items-center gap-1.5">
-        <span className={cx('flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-semibold', showStream ? 'bg-black/45 text-white backdrop-blur' : 'bg-white/80 text-ink')}>
+        <span className={cx('flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-semibold', showStream ? 'bg-shade/45 text-white backdrop-blur' : 'bg-paper/80 text-ink')}>
           <span className="truncate">{p.name}</span>
           {p.micOff && <MicOff size={12} className="shrink-0 text-rose" />}
           {p.deaf && <HeadphoneOff size={12} className="shrink-0 text-rose" />}
           {localMuted && <span title="你在本机把他静音了"><VolumeX size={12} className="shrink-0 text-rose" /></span>}
         </span>
         {live && <Live solid={showStream} />}
-        {cam && !live && <span className="grid size-6 place-items-center rounded-lg bg-black/45 text-white backdrop-blur"><Video size={12} /></span>}
+        {cam && !live && <span className="grid size-6 place-items-center rounded-lg bg-shade/45 text-white backdrop-blur"><Video size={12} /></span>}
       </div>
       {showStream && !compact && (focused || screen) && (
         <button aria-label="全屏" onClick={(e) => { e.stopPropagation(); box.current?.requestFullscreen().catch(() => {}) }}
-          className="absolute top-3 right-3 grid size-8 place-items-center rounded-lg bg-black/40 text-white opacity-0 backdrop-blur transition-opacity group-hover:opacity-100">
+          className="absolute top-3 right-3 grid size-8 place-items-center rounded-lg bg-shade/40 text-white opacity-0 backdrop-blur transition-opacity group-hover:opacity-100">
           <Maximize2 size={15} />
         </button>
       )}
@@ -131,7 +131,7 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
             <div className="lcd relative flex w-[min(460px,100%)] flex-col items-center overflow-hidden rounded-[24px] px-6 py-8">
               <div className="dots-rose absolute inset-0 opacity-15" />
               <div className="relative flex -space-x-2">
-                {ppl.slice(0, 6).map((p) => <span key={p.id} className="rounded-full ring-[3px] ring-[#f6f5f2]"><Avatar id={p.id} name={p.name} src={p.avatar} size={44} /></span>)}
+                {ppl.slice(0, 6).map((p) => <span key={p.id} className="rounded-full ring-[3px] ring-field"><Avatar id={p.id} name={p.name} src={p.avatar} size={44} /></span>)}
                 {!ppl.length && <span className="grid size-12 place-items-center rounded-full bg-rose-soft text-rose"><Volume2 size={22} /></span>}
               </div>
               <div className="relative mt-4 text-[15px] font-bold">{ppl.length ? `${ppl.slice(0, 3).map((p) => p.name).join('、')}${ppl.length > 3 ? ` 等 ${ppl.length} 人` : ''}在聊` : '现在没人'}</div>
@@ -174,7 +174,7 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
               <CamKey size={40} />
               <Key label={v.sharing ? '停止共享' : '共享屏幕'} on={v.sharing} led={v.sharing} onClick={toggleShare} size={40}>{v.sharing ? <MonitorX size={18} /> : <MonitorUp size={18} />}</Key>
               <Key label={nrOn ? (s.noise === 'browser' ? '降噪：系统自带（点击关闭）' : '降噪：DeepFilterNet（点击关闭）') : '降噪已关闭（点击开启）'} on={nrOn} onClick={() => setSettings({ noise: nrOn ? 'off' : 'deepfilter' })} size={40}><AudioLines size={18} /></Key>
-              <span className="mx-1 h-6 w-px bg-[#e3e0db]" />
+              <span className="mx-1 h-6 w-px bg-edge" />
               <motion.button whileTap={{ scale: 0.95 }} transition={spring} onClick={leaveVoice}
                 className="flex h-10 items-center gap-2 rounded-[12px] bg-rose px-4 text-[13.5px] font-semibold text-white hover:brightness-105">
                 <PhoneOff size={17} />断开

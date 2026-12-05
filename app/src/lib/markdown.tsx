@@ -111,9 +111,9 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   return (
     <div className="lcd group/code relative my-1.5 max-w-[720px] rounded-xl">
       {lang && <div className="px-3.5 pt-2 font-mono text-[10.5px] tracking-wider text-faint uppercase">{lang}</div>}
-      <pre className="overflow-x-auto px-3.5 py-2.5 font-mono text-[12.5px] leading-relaxed text-[#3a3633]"><code>{toks ? toks.map((t, i) => (t.k ? <span key={i} className={TOK_CLASS[t.k]}>{t.v}</span> : t.v)) : code}</code></pre>
+      <pre className="overflow-x-auto px-3.5 py-2.5 font-mono text-[12.5px] leading-relaxed text-text"><code>{toks ? toks.map((t, i) => (t.k ? <span key={i} className={TOK_CLASS[t.k]}>{t.v}</span> : t.v)) : code}</code></pre>
       <button aria-label="复制代码" onClick={() => { navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1200) }}
-        className="absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-lg bg-white/80 text-faint opacity-0 transition-opacity group-hover/code:opacity-100 hover:text-ink">
+        className="absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-lg bg-paper/80 text-faint opacity-0 transition-opacity group-hover/code:opacity-100 hover:text-ink">
         {copied ? <Check size={14} className="text-mint" /> : <Copy size={14} />}
       </button>
     </div>
@@ -185,7 +185,7 @@ function Link({ href, children }: { href: string; children: ReactNode }) {
       else if (msg) openMessageLink(msg)
       else openExternal(href)
     }}
-      className="text-[#2f6fd6] underline-offset-2 hover:underline">{children}</a>
+      className="text-link underline-offset-2 hover:underline">{children}</a>
   )
 }
 

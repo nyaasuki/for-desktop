@@ -251,7 +251,7 @@ export function Login() {
       <div className="grid min-h-0 flex-1 place-items-center overflow-y-auto p-6">
         <motion.div initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring}
           className="raised flex w-[min(940px,100%)] gap-2 rounded-[32px] p-2">
-          <div className="relative hidden w-[440px] shrink-0 flex-col justify-between overflow-hidden rounded-[26px] bg-[#f3f1ee] p-8 ring-1 ring-[#e6e3de] md:flex">
+          <div className="relative hidden w-[440px] shrink-0 flex-col justify-between overflow-hidden rounded-[26px] bg-[#f3f1ee] p-8 ring-1 ring-edge md:flex">
             <div className="font-mono text-[11px] tracking-wider text-faint">SELF-HOSTED · 自建服务器</div>
             <div className="py-10"><DotLogo /></div>
             <div>

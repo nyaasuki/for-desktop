@@ -164,9 +164,9 @@ export function DmMenu({ channelId, name, children }: { channelId: string; name:
             <ContextMenu.Popup className={menuPopup}>
               <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{name}</div>
               <ContextMenu.Item onClick={() => c.channels.get(channelId)?.ack()} className={menuItem}><CheckCheck size={15} />标为已读</ContextMenu.Item>
-              <div className="my-1 h-px bg-[#ebe8e3]" />
+              <div className="my-1 h-px bg-line" />
               <NotifyItems kind="channel" id={channelId} what={p.group ? '群聊' : '对话'} />
-              <div className="my-1 h-px bg-[#ebe8e3]" />
+              <div className="my-1 h-px bg-line" />
               {p.group && p.invite && <ContextMenu.Item onClick={() => setDlg('add')} className={menuItem}><UserPlus size={15} />添加成员</ContextMenu.Item>}
               {p.group && p.manage && <ContextMenu.Item onClick={() => setDlg('settings')} className={menuItem}><Settings2 size={15} />群设置</ContextMenu.Item>}
               {!p.group && p.uid && <ContextMenu.Item onClick={() => copyText(p.uid!)} className={menuItem}><Copy size={15} />复制用户 ID</ContextMenu.Item>}

@@ -189,7 +189,7 @@ export function VoiceSettings() {
   return (
     <>
       <Block title="设备">
-        <Row title="麦克风" desc={d.needPerm ? <>还没有麦克风权限，看不到设备名。<button className="text-[#2f6fd6] hover:underline" onClick={d.ask}>允许</button></> : undefined}>
+        <Row title="麦克风" desc={d.needPerm ? <>还没有麦克风权限，看不到设备名。<button className="text-link hover:underline" onClick={d.ask}>允许</button></> : undefined}>
           <select aria-label="麦克风" value={s.micId} onChange={(e) => setSettings({ micId: e.target.value })} className={cx(field.replace('w-full', ''), 'w-[260px] shrink-0')}>
             <option value="">系统默认</option>
             {d.mics.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
@@ -232,7 +232,7 @@ export function VoiceSettings() {
       </Block>
 
       <Block title="摄像头">
-        <Row title="摄像头" desc={d.needCamPerm ? <>还没有摄像头权限，看不到设备名。<button className="text-[#2f6fd6] hover:underline" onClick={d.askCam}>允许</button></> : '在语音频道和通话里点摄像头按钮打开，别人就能看到你'}>
+        <Row title="摄像头" desc={d.needCamPerm ? <>还没有摄像头权限，看不到设备名。<button className="text-link hover:underline" onClick={d.askCam}>允许</button></> : '在语音频道和通话里点摄像头按钮打开，别人就能看到你'}>
           <select aria-label="摄像头" value={s.camId} onChange={(e) => setSettings({ camId: e.target.value })} className={cx(field.replace('w-full', ''), 'w-[260px] shrink-0')}>
             <option value="">系统默认</option>
             {d.cams.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}

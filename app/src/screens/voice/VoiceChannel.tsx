@@ -71,7 +71,7 @@ export function VoiceChannel({ id, name, serverId, active, onOpen }: { id: strin
       {!mine && active && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-x-0 top-0 h-9 rounded-xl" />}
       <motion.button whileTap={{ scale: 0.98 }} onClick={mine ? () => onOpen('stage') : busy ? () => setOpen((o) => !o) : join}
         className={cx('relative flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
-          mine ? 'font-semibold text-ink' : busy ? 'text-ink hover:bg-white/50' : 'text-sub hover:text-ink')}>
+          mine ? 'font-semibold text-ink' : busy ? 'text-ink hover:bg-paper/50' : 'text-sub hover:text-ink')}>
         <span className={mine || active ? 'text-rose' : 'text-faint'}><Volume2 size={16} /></span>
         <span className="min-w-0 flex-1 truncate text-left">{name}</span>
         {mine && <span className={cx('font-mono text-[10.5px] transition-colors', active ? 'text-rose-deep' : 'text-faint')}>{v.status === 'connecting' ? '连接中' : v.status === 'reconnecting' ? '重连中' : active ? '通话中' : '打开'}</span>}
@@ -94,7 +94,7 @@ export function VoiceChannel({ id, name, serverId, active, onOpen }: { id: strin
       <AnimatePresence initial={false}>
         {!mine && busy && open && (
           <motion.div key="flat" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden">
-            <div className="mt-0.5 mb-1.5 ml-[22px] rounded-xl bg-white/30 p-1 ring-1 ring-[#e1ddd8] ring-inset">
+            <div className="mt-0.5 mb-1.5 ml-[22px] rounded-xl bg-paper/30 p-1 ring-1 ring-[#e1ddd8] ring-inset">
               <div className="px-2.5 pt-1 pb-0.5">{meta}</div>
               <AnimatePresence initial={false}>
                 {shown.map((p) => <Row key={p.id} p={p} speaking={false} />)}

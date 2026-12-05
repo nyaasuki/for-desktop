@@ -62,7 +62,7 @@ export function ReportHost() {
       <div role="radiogroup" aria-label="原因" className="grid grid-cols-2 gap-1.5">
         {reasons.map(([v, label]) => (
           <button key={v} type="button" role="radio" aria-checked={reason === v} onClick={() => setReason(v)}
-            className={cx('rounded-[11px] px-3 py-2 text-left text-[13px] ring-1 transition-colors', reason === v ? 'bg-rose-soft font-semibold text-rose-deep ring-[#f0b7c6]' : 'ring-[#e3e0db] hover:bg-black/[0.03]')}>{label}</button>
+            className={cx('rounded-[11px] px-3 py-2 text-left text-[13px] ring-1 transition-colors', reason === v ? 'bg-rose-soft font-semibold text-rose-deep ring-[#f0b7c6]' : 'ring-edge hover:bg-black/[0.03]')}>{label}</button>
         ))}
       </div>
       <textarea value={extra} onChange={(e) => setExtra(e.target.value)} rows={3} maxLength={1000} placeholder="补充说明（可以不填）"

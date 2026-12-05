@@ -123,7 +123,7 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
           <AnimatePresence>
             {drag > 0 && (
               <motion.div key="drop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}
-                className="pointer-events-none absolute inset-0 z-30 grid place-items-center rounded-[26px] bg-[#fbfaf8]/85 backdrop-blur-[3px]">
+                className="pointer-events-none absolute inset-0 z-30 grid place-items-center rounded-[26px] bg-surface/85 backdrop-blur-[3px]">
                 <motion.div initial={{ scale: 0.94 }} animate={{ scale: 1 }} transition={spring} className="relative grid h-[220px] w-[360px] place-items-center overflow-hidden rounded-[26px] border-2 border-dashed border-rose/60">
                   <div className="dots-rose absolute inset-0 opacity-25" />
                   <div className="relative text-center">

@@ -78,7 +78,7 @@ export function PinsPanel({ onClose }: { onClose: () => void }) {
             <AnimatePresence initial={false}>
               {list.map((h) => (
                 <motion.div key={h.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, height: 0 }} className="group relative">
-                  <button onClick={() => open(h.id)} className="flex w-full gap-2.5 rounded-[14px] px-2.5 py-2 text-left hover:bg-white/70">
+                  <button onClick={() => open(h.id)} className="flex w-full gap-2.5 rounded-[14px] px-2.5 py-2 text-left hover:bg-paper/70">
                     <Avatar id={h.uid} name={h.name} src={h.avatar} size={28} />
                     <div className="min-w-0 flex-1">
                       <div className="flex items-baseline gap-1.5"><span className="truncate text-[12.5px] font-bold">{h.name}</span>

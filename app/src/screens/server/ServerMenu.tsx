@@ -51,12 +51,12 @@ export function ServerMenu({ serverId, children }: { serverId: string; children:
                 <Popover.Close onClick={() => setDlg('category')} className={cx(item, 'text-ink hover:bg-black/[0.04]')}><FolderPlus size={16} className="text-faint" />创建分类</Popover.Close>
               </>}
               <Popover.Close onClick={() => { c.servers.get(serverId)?.ack().catch(() => {}) }} className={cx(item, 'text-ink hover:bg-black/[0.04]')}><CheckCheck size={16} className="text-faint" />全部标为已读</Popover.Close>
-              <div className="my-1 h-px bg-[#ebe8e3]" />
+              <div className="my-1 h-px bg-line" />
               <div className="px-2.5 pt-1 pb-1.5 font-mono text-[10.5px] text-faint">通知</div>
               <div role="radiogroup" aria-label="服务器通知" className="well mx-1 mb-1 flex gap-0.5 rounded-[11px] p-[3px]">
                 {([['all', '全部'], ['mention', '@ 我'], ['none', '不通知']] as [Level, string][]).map(([v, label]) => (
                   <button key={v} role="radio" aria-checked={p.level === v} onClick={() => setLevel('server', serverId, v)}
-                    className={cx('h-7 flex-1 rounded-[8px] text-[12px] font-semibold transition-colors', p.level === v ? 'bg-white text-rose-deep shadow-[0_1px_3px_rgb(60_50_40/.2)]' : 'text-faint hover:text-ink')}>{label}</button>
+                    className={cx('h-7 flex-1 rounded-[8px] text-[12px] font-semibold transition-colors', p.level === v ? 'bg-paper text-rose-deep shadow-[0_1px_3px_rgb(60_50_40/.2)]' : 'text-faint hover:text-ink')}>{label}</button>
                 ))}
               </div>
               <Popover.Close onClick={() => setMute('server', serverId, !p.muted)} className={cx(item, 'text-ink hover:bg-black/[0.04]')}>
@@ -64,7 +64,7 @@ export function ServerMenu({ serverId, children }: { serverId: string; children:
                 {p.muted ? <span className="flex min-w-0 flex-col leading-tight">取消静音<span className="truncate font-mono text-[10.5px] text-faint">{untilText(p.until)}</span></span> : '静音服务器'}
               </Popover.Close>
               {!p.owner && <>
-                <div className="my-1 h-px bg-[#ebe8e3]" />
+                <div className="my-1 h-px bg-line" />
                 <Popover.Close onClick={() => setDlg('leave')} className={cx(item, 'text-rose-deep hover:bg-rose-soft')}><LogOut size={16} />离开服务器</Popover.Close>
               </>}
             </Popover.Popup>

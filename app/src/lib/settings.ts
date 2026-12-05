@@ -8,7 +8,11 @@ export type NoiseMode = 'off' | 'browser' | 'deepfilter'
 /** 屏幕共享清晰度：720p 30 帧 / 1080p 30 帧 / 原画 5 帧（看文字） */
 export type ShareQuality = 'low' | 'high' | 'text'
 
+/** 外观：浅色 / 深色 / 跟随系统 */
+export type Theme = 'light' | 'dark' | 'system'
+
 export type Settings = {
+  theme: Theme
   scale: number
   compact: boolean
   notifyDM: boolean
@@ -55,7 +59,7 @@ export type Settings = {
 }
 
 const DEFAULTS: Settings = {
-  scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true,
+  theme: 'light', scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true,
   micId: '', speakerId: '', camId: '', inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
   ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, userVolumes: {}, userMutes: {},
   gameDetect: true, customGames: [], hiddenGames: [],
@@ -86,9 +90,17 @@ export function useSettings(): Settings {
 
 export const SCALES = [80, 90, 100, 110, 125, 150]
 
-/** 把缩放和紧凑模式应用到界面上。桌面版用 WebView 自己的缩放（文字更清楚），浏览器里用 CSS zoom */
+/** 把主题、缩放和紧凑模式应用到界面上。桌面版用 WebView 自己的缩放（文字更清楚），浏览器里用 CSS zoom */
+const darkQuery = typeof matchMedia !== 'undefined' ? matchMedia('(prefers-color-scheme: dark)') : null
+darkQuery?.addEventListener('change', () => { if (state.theme === 'system') apply() })
+/** 现在实际是不是深色 */
+export const isDark = () => state.theme === 'dark' || (state.theme === 'system' && !!darkQuery?.matches)
+// 一加载就套上主题，登录页也是深色
+if (typeof document !== 'undefined') document.documentElement.classList.toggle('dark', isDark())
+
 export function apply() {
   document.documentElement.toggleAttribute('data-compact', state.compact)
+  document.documentElement.classList.toggle('dark', isDark())
   const f = state.scale / 100
   if (isTauri) {
     import('@tauri-apps/api/webview').then(({ getCurrentWebview }) => getCurrentWebview().setZoom(f)).catch(() => { document.documentElement.style.zoom = String(f) })

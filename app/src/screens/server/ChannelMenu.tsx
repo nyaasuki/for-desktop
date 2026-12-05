@@ -48,7 +48,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
               <ContextMenu.Item onClick={() => channel().ack()} className={item}><CheckCheck size={15} />标为已读</ContextMenu.Item>
               <NotifyItems kind="channel" id={channelId} serverId={ch.server} what="频道" />
               <ContextMenu.Item onClick={() => copyText(channelId)} className={item}><Copy size={15} />复制频道 ID</ContextMenu.Item>
-              {(ch.manage || ch.perms || ch.hooks) && <div className="my-1 h-px bg-[#ebe8e3]" />}
+              {(ch.manage || ch.perms || ch.hooks) && <div className="my-1 h-px bg-line" />}
               {ch.manage && <ContextMenu.Item onClick={() => setDlg('edit')} className={item}><Pencil size={15} />编辑频道</ContextMenu.Item>}
               {ch.perms && <ContextMenu.Item onClick={() => setDlg('perms')} className={item}><Shield size={15} />频道权限</ContextMenu.Item>}
               {ch.hooks && <ContextMenu.Item onClick={() => setDlg('hooks')} className={item}><Webhook size={15} />Webhook</ContextMenu.Item>}

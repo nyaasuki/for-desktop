@@ -247,7 +247,7 @@ function FolderMenu({ id, name, colour, open, serverIds, onRename, children }: {
             <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{name} · {serverIds.length} 个服务器</div>
             <ContextMenu.Item onClick={() => toggleFolder(id)} className={menuItem}>{open ? <FolderIcon size={15} /> : <FolderOpen size={15} />}{open ? '收起' : '展开'}</ContextMenu.Item>
             <ContextMenu.Item onClick={() => serverIds.forEach((s) => { c.servers.get(s)?.ack().catch(() => {}) })} className={menuItem}><CheckCheck size={15} />全部标为已读</ContextMenu.Item>
-            <div className="my-1 h-px bg-[#ebe8e3]" />
+            <div className="my-1 h-px bg-line" />
             <ContextMenu.Item onClick={onRename} className={menuItem}><Pencil size={15} />改名</ContextMenu.Item>
             <ContextMenu.SubmenuRoot>
               <ContextMenu.SubmenuTrigger className={menuItem}><Palette size={15} /><span className="flex-1">颜色</span><ChevronRight size={14} className="text-faint" /></ContextMenu.SubmenuTrigger>
@@ -267,7 +267,7 @@ function FolderMenu({ id, name, colour, open, serverIds, onRename, children }: {
                 </ContextMenu.Positioner>
               </ContextMenu.Portal>
             </ContextMenu.SubmenuRoot>
-            <div className="my-1 h-px bg-[#ebe8e3]" />
+            <div className="my-1 h-px bg-line" />
             <ContextMenu.Item onClick={() => deleteFolder(id)} className={cx(menuItem, 'text-rose-deep')}><FolderX size={15} />解散文件夹</ContextMenu.Item>
           </ContextMenu.Popup>
         </ContextMenu.Positioner>

@@ -87,7 +87,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
         )}
       </div>
       <div className="px-4 pb-4">
-        <div className="-mt-10 mb-2 w-fit rounded-full bg-[#fbfaf8] p-1">
+        <div className="-mt-10 mb-2 w-fit rounded-full bg-surface p-1">
           <Avatar id={d.id} name={d.name} src={d.avatar} size={72} speaking={v.speaking.includes(d.id)} />
         </div>
         <div className="flex items-center gap-2">
@@ -112,7 +112,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
           <Section title="身份组">
             <div className="flex flex-wrap gap-1.5">
               {d.roles.map((r) => (
-                <span key={r.id} className="flex items-center gap-1.5 rounded-lg bg-white px-2 py-1 text-[12px] font-semibold text-sub ring-1 ring-[#e6e3de]">
+                <span key={r.id} className="flex items-center gap-1.5 rounded-lg bg-paper px-2 py-1 text-[12px] font-semibold text-sub ring-1 ring-edge">
                   <span className="size-2 rounded-full" style={{ background: r.colour ?? '#8a847e' }} />{r.name}
                 </span>
               ))}
@@ -158,7 +158,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
 function BannerKey({ label, children, ...rest }: { label: string; children: ReactNode; disabled?: boolean; onClick?: () => void }) {
   return (
     <button {...rest} aria-label={label} title={label}
-      className="grid size-8 place-items-center rounded-[10px] bg-white/70 text-sub backdrop-blur transition-colors hover:bg-white hover:text-ink disabled:cursor-default disabled:hover:bg-white/70">
+      className="grid size-8 place-items-center rounded-[10px] bg-paper/70 text-sub backdrop-blur transition-colors hover:bg-paper hover:text-ink disabled:cursor-default disabled:hover:bg-paper/70">
       {children}
     </button>
   )

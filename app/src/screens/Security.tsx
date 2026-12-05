@@ -13,7 +13,7 @@ import { QRCodeSVG } from 'qrcode.react'
   要确认身份的操作先拿一张「票」（ConfirmIdentity）：开了两步验证输验证码（或恢复码），没开输密码。每张票只能用一次。
 */
 
-const backdrop = 'fixed inset-0 z-[60] bg-[#2f2c2a]/20 transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0'
+const backdrop = 'fixed inset-0 z-[60] bg-veil/20 transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0'
 const popup = 'raised fixed top-1/2 left-1/2 z-[60] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
 const primary = 'h-9 rounded-[11px] bg-rose px-4 text-[13.5px] font-bold text-white hover:brightness-105 disabled:opacity-50'
 const cancel = 'h-9 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05]'

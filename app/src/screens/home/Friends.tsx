@@ -70,7 +70,7 @@ export function FriendsPage() {
         <header className="flex h-16 shrink-0 items-center gap-3 px-6">
           <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose"><Users size={18} /></div>
           <div className="text-[16px] font-bold">好友</div>
-          <span className="mx-1 h-5 w-px bg-[#e3e0db]" />
+          <span className="mx-1 h-5 w-px bg-edge" />
           <LayoutGroup id="friend-tabs">
             <div className="flex gap-1">
               {tabs.map((t) => (
@@ -137,7 +137,7 @@ export function FriendsPage() {
 function FriendRow({ r, children }: { r: FriendRowData; children: ReactNode }) {
   return (
     <motion.div layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -16, transition: { duration: 0.18 } }} transition={soft}
-      className="group flex h-[60px] items-center gap-3 rounded-2xl px-3 transition-colors hover:bg-white/60">
+      className="group flex h-[60px] items-center gap-3 rounded-2xl px-3 transition-colors hover:bg-paper/60">
       <ProfilePopover userId={r.id} side="right"><Avatar id={r.id} name={r.name} src={r.avatar} size={38} presence={r.rel === 'Friend' ? r.presence : undefined} /></ProfilePopover>
       <div className="min-w-0 flex-1 leading-tight">
         <div className="flex items-center gap-1.5">
@@ -198,7 +198,7 @@ function AddFriend() {
         <input autoFocus value={v} onChange={(e) => { setV(e.target.value); setState({}) }} placeholder="用户名#0000" aria-label="用户名和编号"
           className="h-full min-w-0 flex-1 bg-transparent font-mono text-[14px] outline-none placeholder:text-faint" />
         <motion.button whileTap={{ scale: 0.96 }} disabled={!valid || state.busy}
-          className={cx('h-10 shrink-0 rounded-[12px] px-4 text-[13px] font-semibold transition-colors', valid ? 'bg-rose text-white' : 'bg-[#e6e3de] text-faint')}>
+          className={cx('h-10 shrink-0 rounded-[12px] px-4 text-[13px] font-semibold transition-colors', valid ? 'bg-rose text-white' : 'bg-edge text-faint')}>
           {state.busy ? '发送中…' : '发送好友请求'}
         </motion.button>
       </form>

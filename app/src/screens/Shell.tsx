@@ -340,7 +340,7 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
             const on = active === d.id
             return (
               <DmMenu key={d.id} channelId={d.id} name={d.name}>
-              <button onClick={() => setActive(d.id)} className={cx('relative mt-1 flex h-[48px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left transition-colors', !on && 'hover:bg-white/45', d.muted && !on && 'opacity-60')}>
+              <button onClick={() => setActive(d.id)} className={cx('relative mt-1 flex h-[48px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left transition-colors', !on && 'hover:bg-paper/45', d.muted && !on && 'opacity-60')}>
                 {on && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
                 <span className="relative"><Avatar id={d.uid} name={d.name} src={d.avatar} size={32} presence={d.presence} /></span>
                 <span className={cx('relative min-w-0 flex-1 truncate text-[13.5px]', on || d.unread ? 'font-semibold text-ink' : 'text-sub')}>{d.name}</span>
@@ -371,7 +371,7 @@ function UserCard({ openSettings }: { openSettings: () => void }) {
   return (
     <div className="flex shrink-0 items-center gap-1">
     <Popover.Root>
-      <Popover.Trigger className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[14px] px-1 py-1 text-left outline-none hover:bg-white/45 data-[popup-open]:bg-white/60">
+      <Popover.Trigger className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[14px] px-1 py-1 text-left outline-none hover:bg-paper/45 data-[popup-open]:bg-paper/60">
         <Avatar id={me.id} name={me.name} src={me.avatar} size={34} presence={me.presence} />
         <div className="min-w-0 flex-1 leading-tight">
           <div className="truncate text-[13.5px] font-semibold">{me.name}</div>
@@ -387,7 +387,7 @@ function UserCard({ openSettings }: { openSettings: () => void }) {
               <div className="font-mono text-[11px] text-faint">{me.username}#{me.disc}</div>
               {me.activity && <div className="mt-2"><ActivityCard a={me.activity} /></div>}
             </div>
-            <div className="my-1 h-px bg-[#ebe8e3]" />
+            <div className="my-1 h-px bg-line" />
             <Popover.Close onClick={openSettings} className="flex h-9 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[13.5px] outline-none hover:bg-rose-soft hover:text-rose-deep">
               <Gear size={16} />设置<span className="ml-auto font-mono text-[10.5px] text-faint">Ctrl ,</span>
             </Popover.Close>

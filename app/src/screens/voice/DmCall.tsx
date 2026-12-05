@@ -76,7 +76,7 @@ export function DmCall({ channelId }: { channelId: string }) {
                     <span className="relative">
                       <Avatar id={p.id} name={p.name} src={p.avatar} size={fp ? 40 : 56} speaking={joined && v.speaking.includes(p.id)} />
                       {(p.micOff || p.deaf) && (
-                        <span className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full bg-[#fbfaf8] text-rose shadow-sm">
+                        <span className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full bg-surface text-rose shadow-sm">
                           {p.deaf ? <HeadphoneOff size={11} /> : <MicOff size={11} />}
                         </span>
                       )}

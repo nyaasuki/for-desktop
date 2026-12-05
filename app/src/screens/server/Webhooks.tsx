@@ -80,7 +80,7 @@ export function Webhooks({ channelId, open, setOpen }: { channelId: string; open
                 <div key={w.id} className="mb-2 flex items-center gap-3 rounded-[16px] bg-card p-3 ring-1 ring-black/[0.05]">
                   <button type="button" aria-label={`换 ${w.name} 的头像`} disabled={busy} onClick={() => { picking.current = w.id; fileRef.current?.click() }} className="group/av relative shrink-0 rounded-full">
                     <Avatar id={w.id} name={w.name} src={w.avatar} size={40} />
-                    <span className="absolute inset-0 grid place-items-center rounded-full bg-black/45 text-white opacity-0 transition-opacity group-hover/av:opacity-100">
+                    <span className="absolute inset-0 grid place-items-center rounded-full bg-shade/45 text-white opacity-0 transition-opacity group-hover/av:opacity-100">
                       {pct[w.id] !== undefined ? <span className="font-mono text-[10px] font-bold">{pct[w.id]}%</span> : <Camera size={15} />}
                     </span>
                   </button>

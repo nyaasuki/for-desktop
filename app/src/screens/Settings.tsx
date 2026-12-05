@@ -10,7 +10,7 @@ import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { uploadFile } from '../lib/upload'
 import { isTauri, openExternal } from '../lib/native'
-import { SCALES, setSettings, useSettings } from '../lib/settings'
+import { SCALES, setSettings, useSettings, type Theme } from '../lib/settings'
 import { autostart } from '../lib/desktop'
 import { ding, ensurePermission, show } from '../lib/notify'
 import { relative } from '../lib/markdown'
@@ -109,17 +109,17 @@ function Account() {
         <div className="group/bn relative h-[110px] bg-[#f4b3c3] bg-cover bg-center" style={banner ? { backgroundImage: `url("${banner}")` } : undefined}>
           {!banner && <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" />}
           <div className="absolute top-3 right-3 flex gap-2 opacity-0 transition-opacity group-hover/bn:opacity-100 focus-within:opacity-100">
-            {banner && <button disabled={saving} onClick={dropBanner} className="h-8 rounded-[10px] bg-black/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-black/60">移除背景</button>}
-            <button disabled={saving} onClick={() => bannerRef.current?.click()} className="flex h-8 items-center gap-1.5 rounded-[10px] bg-black/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-black/60">
+            {banner && <button disabled={saving} onClick={dropBanner} className="h-8 rounded-[10px] bg-shade/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-shade/60">移除背景</button>}
+            <button disabled={saving} onClick={() => bannerRef.current?.click()} className="flex h-8 items-center gap-1.5 rounded-[10px] bg-shade/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-shade/60">
               <ImagePlus size={14} />{bannerPct !== null ? `${bannerPct}%` : banner ? '换背景图' : '加背景图'}
             </button>
           </div>
           <input ref={bannerRef} type="file" accept="image/*" hidden onChange={(e) => { pickBanner(e.target.files?.[0]); e.target.value = '' }} />
         </div>
         <div className="flex items-end gap-4 px-5 pb-4">
-          <button onClick={() => fileRef.current?.click()} aria-label="更换头像" className="group/av relative -mt-9 rounded-full bg-[#fbfaf8] p-1">
+          <button onClick={() => fileRef.current?.click()} aria-label="更换头像" className="group/av relative -mt-9 rounded-full bg-surface p-1">
             <Avatar id={me.id} name={me.name} src={me.avatar} size={76} />
-            <span className="absolute inset-1 grid place-items-center rounded-full bg-black/45 text-white opacity-0 transition-opacity group-hover/av:opacity-100">
+            <span className="absolute inset-1 grid place-items-center rounded-full bg-shade/45 text-white opacity-0 transition-opacity group-hover/av:opacity-100">
               {avatarPct !== null ? <span className="font-mono text-[12px] font-bold">{avatarPct}%</span> : <Camera size={20} />}
             </span>
           </button>
@@ -276,6 +276,11 @@ function Look() {
   const s = useSettings()
   return (
     <>
+      <Block title="主题">
+        <Row title="颜色" desc={s.theme === 'system' ? '跟着 Windows 的「选择你的模式」变' : s.theme === 'dark' ? '暖灰色的深色界面，晚上不刺眼' : '默认的浅色界面'}>
+          <Seg<Theme> id="theme" value={s.theme} set={(v) => setSettings({ theme: v })} options={[{ v: 'light', label: '浅色' }, { v: 'dark', label: '深色' }, { v: 'system', label: '跟随系统' }]} />
+        </Row>
+      </Block>
       <Block title="缩放">
         <Row title="界面大小" desc="也可以用 Ctrl + 加号 / 减号 调，Ctrl + 0 恢复">
           <Seg id="scale" value={s.scale} set={(v) => setSettings({ scale: v })} options={SCALES.map((v) => ({ v, label: v + '%' }))} />
@@ -348,7 +353,7 @@ export function SettingsDialog({ open, setOpen }: { open: boolean; setOpen: (v: 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-40 bg-[#d9d6d1]/55 backdrop-blur-[6px] transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim/55 backdrop-blur-[6px] transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 z-40 flex h-[min(680px,88vh)] w-[min(960px,92vw)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[30px] bg-shell shadow-[0_30px_80px_-24px_rgb(60_50_40/.5)] ring-1 ring-black/5 outline-none transition-[scale,opacity] duration-250 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <Dialog.Title className="sr-only">设置</Dialog.Title>
           <nav className="flex w-[232px] shrink-0 flex-col gap-4 overflow-y-auto p-4">

@@ -89,7 +89,7 @@ export function MemberMenu({ serverId, userId, children }: { serverId: string; u
               {!p.self && <ContextMenu.Item onClick={async () => { const u = c.users.get(userId); if (u) nav.openDm((await u.openDM()).id) }} className={menuItem}><MessageCircle size={15} />发私信</ContextMenu.Item>}
               <ContextMenu.Item onClick={() => copyText(userId)} className={menuItem}><Copy size={15} />复制用户 ID</ContextMenu.Item>
               {!p.self && <ContextMenu.Item onClick={() => openReport({ type: 'User', id: userId })} className={menuItem}><Flag size={15} />举报用户</ContextMenu.Item>}
-              {manage && <div className="my-1 h-px bg-[#ebe8e3]" />}
+              {manage && <div className="my-1 h-px bg-line" />}
               {p.nickname && <ContextMenu.Item onClick={() => setDlg('nick')} className={menuItem}><Pencil size={15} />{p.self ? '我在这里的资料' : '改昵称'}</ContextMenu.Item>}
               {p.assignable.length > 0 && (
                 <Sub label="身份组" icon={<Shield size={15} />}>
@@ -112,10 +112,10 @@ export function MemberMenu({ serverId, userId, children }: { serverId: string; u
                     {TIMEOUTS.map(([label, sec]) => <ContextMenu.Item key={label} onClick={() => member().setTimeout(new Date(Date.now() + sec * 1000).toISOString()).catch(() => {})} className={menuItem}>{label}</ContextMenu.Item>)}
                   </Sub>
                 ))}
-              {(p.kick || p.ban) && <div className="my-1 h-px bg-[#ebe8e3]" />}
+              {(p.kick || p.ban) && <div className="my-1 h-px bg-line" />}
               {p.kick && <ContextMenu.Item onClick={() => setDlg('kick')} className={cx(menuItem, 'text-rose-deep')}><UserMinus size={15} />踢出</ContextMenu.Item>}
               {p.ban && <ContextMenu.Item onClick={() => setDlg('ban')} className={cx(menuItem, 'text-rose-deep')}><Ban size={15} />封禁</ContextMenu.Item>}
-              {p.transfer && <><div className="my-1 h-px bg-[#ebe8e3]" /><ContextMenu.Item onClick={() => setDlg('transfer')} className={cx(menuItem, 'text-rose-deep')}><Crown size={15} />把服务器转让给 TA</ContextMenu.Item></>}
+              {p.transfer && <><div className="my-1 h-px bg-line" /><ContextMenu.Item onClick={() => setDlg('transfer')} className={cx(menuItem, 'text-rose-deep')}><Crown size={15} />把服务器转让给 TA</ContextMenu.Item></>}
             </ContextMenu.Popup>
           </ContextMenu.Positioner>
         </ContextMenu.Portal>
@@ -134,7 +134,7 @@ export function MemberMenu({ serverId, userId, children }: { serverId: string; u
           <div className="mb-3 flex items-center gap-3">
             <button type="button" aria-label="换这个服务器里的头像" onClick={() => fileRef.current?.click()} className="group/av relative rounded-full">
               <Avatar id={userId} name={p.name} src={p.avatar} size={56} />
-              <span className="absolute inset-0 grid place-items-center rounded-full bg-black/45 text-white opacity-0 transition-opacity group-hover/av:opacity-100">{pct !== null ? <span className="font-mono text-[11px] font-bold">{pct}%</span> : <Camera size={17} />}</span>
+              <span className="absolute inset-0 grid place-items-center rounded-full bg-shade/45 text-white opacity-0 transition-opacity group-hover/av:opacity-100">{pct !== null ? <span className="font-mono text-[11px] font-bold">{pct}%</span> : <Camera size={17} />}</span>
             </button>
             <div className="min-w-0 flex-1 text-[12.5px] leading-relaxed text-sub">
               服务器头像：只在这里用，换了不影响别的地方。

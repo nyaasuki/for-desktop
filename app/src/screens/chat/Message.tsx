@@ -145,7 +145,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
   const body = (
     <>
       {editing ? <EditBox id={id} initial={v.content} onDeleteAsk={() => setConfirm(true)} /> : v.content && (
-        <div className="text-[14.5px] leading-relaxed text-[#3a3633]">
+        <div className="text-[14.5px] leading-relaxed text-text">
           <Markdown text={v.content} after={v.edited && <span title={'编辑于 ' + fullTime(v.edited)} className="ml-1.5 align-baseline font-mono text-[10.5px] text-faint">(已编辑)</span>} />
         </div>
       )}
@@ -165,14 +165,14 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
       <MessageMenu id={id} perms={perms} onDelete={del}>
         <div onClickCapture={selecting ? (e) => { e.preventDefault(); e.stopPropagation(); toggleSelect(id, e.shiftKey) } : undefined}
           aria-selected={selecting ? selected : undefined}
-          className={cx('group relative flex gap-3.5 rounded-2xl px-4 transition-colors hover:bg-white/45',
+          className={cx('group relative flex gap-3.5 rounded-2xl px-4 transition-colors hover:bg-paper/45',
           selecting && 'cursor-pointer select-none',
           selected && '!bg-rose-soft/70 shadow-[inset_3px_0_0_#e0567a]',
           grouped ? 'py-0.5' : 'msg-head mt-2 pt-2 pb-1',
-          editing && 'bg-white/45',
+          editing && 'bg-paper/45',
           v.mentioned && 'bg-rose-soft/50 shadow-[inset_3px_0_0_#e0567a] hover:bg-rose-soft/70')}>
           {selecting && (
-            <span className={cx('mt-2.5 grid size-[18px] shrink-0 place-items-center rounded-md ring-1 transition-colors', selected ? 'bg-rose text-white ring-rose' : 'bg-white/70 ring-black/15')}>
+            <span className={cx('mt-2.5 grid size-[18px] shrink-0 place-items-center rounded-md ring-1 transition-colors', selected ? 'bg-rose text-white ring-rose' : 'bg-paper/70 ring-black/15')}>
               {selected && <Check size={12} strokeWidth={3} />}
             </span>
           )}
@@ -188,8 +188,8 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
             {!grouped && (
               <div className="flex h-5 items-center gap-2">
                 {v.userId
-                  ? <ProfilePopover userId={v.userId} serverId={chat.serverId} className="min-w-0 rounded-md text-left hover:underline"><span className="block truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: '#2f2c2a' }}>{v.name}</span></ProfilePopover>
-                  : <span className="truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: '#2f2c2a' }}>{v.name}</span>}
+                  ? <ProfilePopover userId={v.userId} serverId={chat.serverId} className="min-w-0 rounded-md text-left hover:underline"><span className="block truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span></ProfilePopover>
+                  : <span className="truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span>}
                 <UserBadges ids={v.badges} size={15} />
                 {v.bot && <span className="rounded-md bg-[#dfe8f7] px-1.5 font-mono text-[10px] font-bold text-[#3a64a8]">BOT</span>}
                 <span title={fullTime(v.at)} className="font-mono text-[10.5px] leading-none text-faint">{dayLabel(v.at, true)}{clock(v.at)}</span>
@@ -279,7 +279,7 @@ function Attachment({ a, mid }: { a: Att; mid?: string }) {
           {!loaded && <div className="dots-ink absolute inset-0 animate-pulse" />}
           <img src={a.preview} alt={a.name} draggable={false} onLoad={() => setLoaded(true)}
             className={cx('absolute inset-0 size-full object-cover transition-[opacity,filter] duration-300', loaded ? 'opacity-100' : 'opacity-0', hidden && 'blur-2xl')} />
-          {hidden && <span className="absolute inset-0 grid place-items-center"><span className="rounded-lg bg-black/55 px-2.5 py-1 text-[12px] font-bold text-white">剧透 · 点击查看</span></span>}
+          {hidden && <span className="absolute inset-0 grid place-items-center"><span className="rounded-lg bg-shade/55 px-2.5 py-1 text-[12px] font-bold text-white">剧透 · 点击查看</span></span>}
         </button>
         <ImageViewer f={a} open={viewing} setOpen={setViewing} w={a.w} h={a.h} mid={mid} />
       </>
@@ -324,7 +324,7 @@ function TextAttachment({ a }: { a: Att }) {
     <div className="raised w-[min(560px,100%)] overflow-hidden rounded-[16px]">
       <div className="p-3"><FileLine a={a} /></div>
       {text !== null ? (
-        <div className="relative border-t border-[#ebe8e3]">
+        <div className="relative border-t border-line">
           <pre aria-label={`${a.name} 的内容`} className={cx('lcd m-0 overflow-x-auto px-3.5 py-2.5 font-mono text-[12px] leading-[1.55] whitespace-pre text-ink', !open && long && 'max-h-[220px] overflow-y-hidden')}>{text || '（空文件）'}</pre>
           {long && (
             <button onClick={() => setOpen(!open)} className={cx('w-full py-1.5 text-[12px] font-semibold text-sub hover:text-ink', !open && 'absolute bottom-0 bg-gradient-to-t from-[#ebe9e5] via-[#ebe9e5]/90 to-transparent pt-6')}>
@@ -333,7 +333,7 @@ function TextAttachment({ a }: { a: Att }) {
           )}
         </div>
       ) : (
-        <div className="border-t border-[#ebe8e3] px-3.5 py-2 text-[12px] text-faint">
+        <div className="border-t border-line px-3.5 py-2 text-[12px] text-faint">
           {state === 'loading' ? '加载中…' : state === 'error' ? <>预览加载失败，<button onClick={load} className="font-semibold text-sub underline">再试一次</button></> : <button onClick={load} className="font-semibold text-sub hover:text-ink">加载预览（{a.size}）</button>}
         </div>
       )}
@@ -367,7 +367,7 @@ function EmbedView({ e }: { e: Embed }) {
           {e.icon && <img src={e.icon} alt="" className="size-4 rounded" />}{e.site}
         </div>
       )}
-      {e.title && (e.url ? <Linkish href={e.url}><span className="text-[14px] font-bold text-[#2f6fd6]">{e.title}</span></Linkish> : <div className="text-[14px] font-bold">{e.title}</div>)}
+      {e.title && (e.url ? <Linkish href={e.url}><span className="text-[14px] font-bold text-link">{e.title}</span></Linkish> : <div className="text-[14px] font-bold">{e.title}</div>)}
       {e.desc && <div className="line-clamp-4 text-[13px] text-sub"><Markdown text={e.desc} /></div>}
       {e.image && <img src={e.image.url} alt="" draggable={false} className="mt-1 rounded-[12px] object-cover" style={e.large ? fit(e.image.w, e.image.h, 410, 260) : { width: 80, height: 80 }} />}
     </div>

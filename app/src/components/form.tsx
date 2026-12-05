@@ -45,7 +45,7 @@ export function Block({ title, children }: { title: string; children: ReactNode 
   return (
     <section className="mb-6">
       <div className="mb-1 font-mono text-[11px] font-semibold tracking-wider text-faint">{title}</div>
-      <div className="divide-y divide-[#ebe8e3]">{children}</div>
+      <div className="divide-y divide-line">{children}</div>
     </section>
   )
 }

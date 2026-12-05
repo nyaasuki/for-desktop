@@ -61,9 +61,9 @@ function Room({ id, name, serverId, server, delay }: { id: string; name: string;
       <div className="truncate font-mono text-[10.5px] text-faint tabular-nums">{server} · {ppl.length} 人 · {clock(now - start)}</div>
       <div className="mt-2.5 flex items-center">
         {ppl.slice(0, 5).map((p, i) => (
-          <span key={p.id} className={cx('rounded-full ring-2 ring-[#fbfaf8]', i > 0 && '-ml-1.5')}><Avatar id={p.id} name={p.name} src={p.avatar} size={26} /></span>
+          <span key={p.id} className={cx('rounded-full ring-2 ring-surface', i > 0 && '-ml-1.5')}><Avatar id={p.id} name={p.name} src={p.avatar} size={26} /></span>
         ))}
-        {ppl.length > 5 && <span className="-ml-1.5 grid h-[26px] min-w-[26px] place-items-center rounded-full bg-[#e4e1dc] px-1.5 font-mono text-[10.5px] font-semibold text-sub ring-2 ring-[#fbfaf8]">+{ppl.length - 5}</span>}
+        {ppl.length > 5 && <span className="-ml-1.5 grid h-[26px] min-w-[26px] place-items-center rounded-full bg-[#e4e1dc] px-1.5 font-mono text-[10.5px] font-semibold text-sub ring-2 ring-surface">+{ppl.length - 5}</span>}
         <motion.button whileTap={{ scale: 0.96 }} onClick={() => { if (!mine) joinVoice(c, id); nav.openChannel(serverId, id, 'stage') }}
           className="ml-auto h-8 rounded-[10px] bg-rose-soft px-3 text-[12.5px] font-semibold text-rose-deep hover:bg-[#f8d5de]">{mine ? '打开' : '加入'}</motion.button>
       </div>

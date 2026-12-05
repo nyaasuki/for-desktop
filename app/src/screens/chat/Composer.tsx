@@ -376,7 +376,7 @@ function ReplyBar({ id, mention, onToggle, onClose }: { id: string; mention: boo
     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft}>
       <div className="flex items-center gap-2 px-4 pt-2.5 text-[12.5px] text-faint">
         <Reply size={13} className="shrink-0" />回复
-        <b className="shrink-0 font-semibold" style={nameStyle(r?.colour) ?? { color: '#6b6661' }}>{r?.name}</b>
+        <b className="shrink-0 font-semibold" style={nameStyle(r?.colour) ?? { color: 'var(--color-sub)' }}>{r?.name}</b>
         <span className="min-w-0 flex-1 truncate">{r?.text}</span>
         <button onClick={onToggle} title={mention ? '会通知对方，点一下改成不通知' : '不通知对方，点一下改成通知'}
           className={cx('flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 font-mono text-[11px] font-bold', mention ? 'bg-rose-soft text-rose-deep' : 'bg-black/[0.05] text-faint')}>

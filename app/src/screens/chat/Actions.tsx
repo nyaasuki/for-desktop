@@ -157,7 +157,7 @@ export function EditBox({ id, initial, onDeleteAsk }: { id: string; initial: str
           className="w-full resize-none bg-transparent text-[14.5px] leading-relaxed outline-none" />
       </div>
       <div className="mt-1 font-mono text-[11px] text-faint">
-        {err ? <span className="text-rose-deep">{err}</span> : <>Esc <button className="text-[#2f6fd6] hover:underline" onClick={done}>取消</button> · 回车 <button className="text-[#2f6fd6] hover:underline" onClick={save}>保存</button></>}
+        {err ? <span className="text-rose-deep">{err}</span> : <>Esc <button className="text-link hover:underline" onClick={done}>取消</button> · 回车 <button className="text-link hover:underline" onClick={save}>保存</button></>}
       </div>
     </div>
   )
@@ -168,7 +168,7 @@ export function DeleteDialog({ open, setOpen, onConfirm, preview }: { open: bool
   return (
     <AlertDialog.Root open={open} onOpenChange={setOpen}>
       <AlertDialog.Portal>
-        <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-[#2f2c2a]/25 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0" />
+        <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-veil/25 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0" />
         <AlertDialog.Popup className="raised fixed top-1/2 left-1/2 z-50 w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <AlertDialog.Title className="text-[17px] font-bold">删除这条消息？</AlertDialog.Title>
           <AlertDialog.Description className="mt-1 text-[13px] text-sub">删了就找不回来了。下次可以按住 Shift 点删除，跳过这一步。</AlertDialog.Description>
