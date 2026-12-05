@@ -163,7 +163,7 @@ fn badge_png(count: i32) -> Option<&'static [u8]> {
     }
 }
 
-/// 任务栏图标右下角的未读数：0 去掉，负数只显示一个点，10 以上显示 9+。托盘提示也跟着变。
+/// 任务栏图标右下角的角标：0 去掉，负数只显示一个小红点（有未读或在语音里），10 以上显示 9+。托盘提示也跟着变。
 #[tauri::command]
 pub fn set_badge(app: AppHandle, count: i32, tooltip: String) -> Result<(), String> {
     if let Some(tray) = app.tray_by_id(TRAY) {

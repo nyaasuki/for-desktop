@@ -50,7 +50,7 @@ export const autostart = {
 }
 
 let lastBadge = ''
-/** 任务栏角标：count 0 去掉，10 以上显示 9+ */
+/** 任务栏角标：count 0 去掉，负数只显示红点，10 以上显示 9+ */
 export function setBadge(count: number, tooltip: string) {
   const key = `${count}|${tooltip}`
   if (!isTauri || key === lastBadge) return

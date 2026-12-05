@@ -79,7 +79,7 @@ export type Settings = {
   closeToTray: boolean
   /** 开机自启时只待在托盘里，不弹窗口 */
   startHidden: boolean
-  /** 任务栏图标上显示未读数 */
+  /** 任务栏图标上显示未读数 / 红点（未读、语音中） */
   taskbarBadge: boolean
 }
 
