@@ -10,7 +10,12 @@ import { isTauri } from './native'
   - 退出登录时钥匙串删不掉：记下这个会话的 ID，下次启动不再用它
 */
 
-export const DEFAULT_INSTANCE = 'https://chat2.nyaasuki.com'
+/** 构建时配置的默认服务器（stoat.config.json / STOAT_DEFAULT_SERVER）；仓库里不写死，没配就是空的，登录页让用户填 */
+export const DEFAULT_INSTANCE: string = (() => {
+  const v = __DEFAULT_SERVER__.trim()
+  if (!v) return ''
+  try { return new URL(/^https?:\/\//i.test(v) ? v : 'https://' + v).origin } catch { return '' }
+})()
 
 export type StoredSession = { _id: string; token: string; user_id: string; instance?: string }
 
@@ -18,10 +23,13 @@ const K_INSTANCE = 'stoat:instance'
 const K_SESSION = 'stoat:session'
 const K_DEAD = 'stoat:logged-out'
 
-/** 用户可能输入 chat2.nyaasuki.com、https://chat2.nyaasuki.com/ 之类，统一成 https://host */
+/** 用户可能输入 chat.example.com、https://chat.example.com/ 之类，统一成 https://host；空的就用默认的，也没有默认就报错 */
 export function normalizeInstance(input: string): string {
   let s = input.trim()
-  if (!s) return DEFAULT_INSTANCE
+  if (!s) {
+    if (DEFAULT_INSTANCE) return DEFAULT_INSTANCE
+    throw new Error('先填服务器地址')
+  }
   if (!/^https?:\/\//i.test(s)) s = 'https://' + s
   const u = new URL(s)
   return u.origin

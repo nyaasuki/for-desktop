@@ -205,7 +205,7 @@ function Invites() {
     { code: 'PX4M9TQA', by: 'yuki', uses: '1 / 5', expires: '6 天后' },
   ])
   const [copied, setCopied] = useState<string | null>(null)
-  const copy = (c: string) => { navigator.clipboard?.writeText(`https://chat2.nyaasuki.com/invite/${c}`).catch(() => {}); setCopied(c); setTimeout(() => setCopied(null), 1400) }
+  const copy = (c: string) => { navigator.clipboard?.writeText(`https://chat.example.com/invite/${c}`).catch(() => {}); setCopied(c); setTimeout(() => setCopied(null), 1400) }
   return (
     <>
       <div className="lcd mb-6 flex items-center gap-4 rounded-[20px] p-4">

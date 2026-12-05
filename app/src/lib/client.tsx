@@ -68,6 +68,7 @@ export function errorText(e: unknown): string {
     LockedOut: '尝试次数太多，账号暂时锁定了，过一会儿再试',
     InvalidSession: '登录已过期，请重新登录',
     InstanceChanged: '服务器换了，请重新登录',
+    NoServer: '先填服务器地址',
     RateLimited: '操作太频繁，稍等一下',
     UsernameTaken: '这个用户名已经有人用了',
     InvalidUsername: '用户名只能用字母、数字、下划线、点和横线',
@@ -245,6 +246,8 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       if (gone) return
       if (!s) { setPhase('login'); return }
       const inst = s.instance ?? getInstance()
+      // 旧会话没记服务器、这个版本也没配默认服务器：不知道连哪，重新登录
+      if (!inst) { setPhase('login'); return }
       if (inst !== getInstance()) { setInstance(inst); setInst(inst) }
       void resume(s, inst)
     })
@@ -273,6 +276,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     login: async (email, password) => {
       setError(null)
       const inst = instance
+      if (!inst) throw { type: 'NoServer' }
       const g = gen.current
       const api = new API({ baseURL: apiUrl(inst) })
       const res = await api.post('/auth/session/login', { email, password, friendly_name: deviceName() })

@@ -4,7 +4,7 @@ import { Dialog } from '@base-ui/react/dialog'
 import { ArrowDownToLine, RefreshCw, Sparkles } from 'lucide-react'
 import { Block, Row, Seg, Switch, btn } from '../components/form'
 import { Markdown, relative } from '../lib/markdown'
-import { sizeText, takeUpdateNews, updates, useUpdate, type UpdateChannel, type UpdateNews, type UpdateState } from '../lib/update'
+import { sizeText, takeUpdateNews, updates, useUpdate, useUpdatesOff, type UpdateChannel, type UpdateNews, type UpdateState } from '../lib/update'
 import { getVoice } from '../lib/voice/voice'
 import { Confirm, backdrop, popup } from './server/dialogs'
 import { Tip, cx } from '../ui'
@@ -100,6 +100,7 @@ function status(u: UpdateState) {
 
 export function UpdateBlock() {
   const u = useUpdate()
+  const off = useUpdatesOff()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const act = async (f: () => Promise<unknown>) => {
@@ -107,7 +108,7 @@ export function UpdateBlock() {
     try { await f() } catch (e) { setErr(errorText(e)) } finally { setBusy(false) }
   }
   if (!u) {
-    return <Block title="更新"><Row title="自动更新" desc="只在桌面版里有；浏览器里不检查更新。" /></Block>
+    return <Block title="更新"><Row title="自动更新" desc={off ? '这个版本没有内置更新地址，不会自动更新。' : '只在桌面版里有；浏览器里不检查更新。'} /></Block>
   }
   const o = u.offer
   const pct = u.total ? Math.min(100, (u.received / u.total) * 100) : 0

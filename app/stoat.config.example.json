@@ -1,0 +1,4 @@
+{
+  "defaultServer": "https://chat.example.com",
+  "updateUrl": "https://cdn.example.com/stoat"
+}

@@ -7,7 +7,7 @@ Tauri 2 + React 写的原生界面客户端，用来替代「外壳加载网页�
 ## 现在能做什么
 
 - 登录：邮箱密码登录，支持两步验证（验证器 App 或恢复码）；新注册的账号会先让你起用户名
-- 服务器地址：默认 `chat2.nyaasuki.com`，登录页可以换，会显示在线状态、延迟和服务器版本
+- 服务器地址：默认地址在构建时配置（见下面「构建配置」），登录页可以换，会显示在线状态、延迟和服务器版本；没配默认地址的构建，第一次打开要自己填
 - 连上以后：服务器栏、私信列表、频道列表（分类、语音频道人数、未读和 @ 角标）、当前用户卡片、退出登录
 - 记住登录：重开不用再登录，会话失效会自动回到登录页；断线会自动重连，标题栏显示「重连中」
 - 自绘标题栏：最小化、最大化（双击标题栏也行）、关闭、拖动
@@ -152,6 +152,22 @@ node installer/scripts/build.mjs   # 出安装程序 installer/build/Stoat-Setup
 安装程序是自己写的（`installer/`，见里面的 README），不用 Tauri 的 MSI / NSIS。`npm run tauri build` 还能出 MSI，
 只在需要旧格式时用；新安装程序会把装着的 MSI 版换掉。
 
+## 构建配置
+
+默认服务器地址和更新地址不写在仓库里。自己构建时在 `app/` 下放一个 `stoat.config.json`（不进 git），照 `stoat.config.example.json`：
+
+```json
+{
+  "defaultServer": "https://chat.example.com",
+  "updateUrl": "https://cdn.example.com/stoat"
+}
+```
+
+- `defaultServer`：登录页默认连的服务器（前端构建时由 Vite 编进去）。不写的话登录页让用户自己填
+- `updateUrl`：自动更新从哪取（Rust 构建时由 `src-tauri/build.rs` 编进去）。不写的话这个版本不检查更新，设置 → 关于里会说明
+- 也可以用环境变量 `STOAT_DEFAULT_SERVER`、`STOAT_UPDATE_URL`，优先于文件
+- 改了这个文件要重新构建；`publish.mjs` 会核对包里的 Stoat.exe 编进去的更新地址和要上传的地址一致
+
 ## 发布
 
 版本号在三处：`package.json`、`src-tauri/Cargo.toml`、`installer/Cargo.toml`，要一样。正式版 `0.2.0` 发给所有人，
@@ -169,12 +185,12 @@ node installer/scripts/release-key.mjs   # 写出私钥，并把公钥写进 src
 
 1. 改三处版本号；在 `CHANGELOG.md` 写这个版本的说明（`## [0.2.0]`，候选版可以先写在 `## [未发布]`）
 2. `node installer/scripts/publish.mjs`：核对版本号、密钥和说明，构建，签名，文件摆在 `installer/build/publish/`
-3. 按它打印的顺序上传到 `link.nyaasuki.com/cdn/stoat/`：先 `releases/<版本>/`，清单（`latest.json` 或 `latest-dev.json`）最后，再刷新清单的 CDN 缓存
+3. 按它打印的顺序上传到 `updateUrl` 对应的位置：先 `releases/<版本>/`，清单（`latest.json` 或 `latest-dev.json`）最后，再刷新清单的 CDN 缓存
 4. 在 GitHub 上发一个 Release，只放说明（`installer/build/release-notes-<版本>.md`），不放安装包
 
 客户端启动 20 秒后检查一次，之后每 6 小时一次；验过签名、核对过大小和 SHA-256 才算下好，标题栏出现「重启更新」。
 只有用新安装程序装的副本能自动更新（程序旁边有 `install-manifest.json`），开发版和旧的 MSI 版只显示有没有新版本。
-`STOAT_UPDATE_URL` 环境变量可以把更新地址换成别的（测试用）。
+运行时设 `STOAT_UPDATE_URL` 环境变量可以临时把更新地址换成别的（测试用）。
 
 ## 目录
 

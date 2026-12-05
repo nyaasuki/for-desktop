@@ -175,12 +175,26 @@ export function bundledFile(setupPath, name) {
   return files.get(name) ?? null;
 }
 
-/** 客户端程序里的构建标记（src-tauri/src/update.rs BUILD_STAMP）：编译时的版本和发布公钥。没有就是 null */
+/** 客户端程序里的构建标记（src-tauri/src/update.rs BUILD_STAMP）：编译时的版本、发布公钥和更新地址。没有就是 null；
+ *  旧的构建没有更新地址这一段，url 是 null */
 export function buildStamp(program) {
   const text = program.toString('latin1');
   const start = text.indexOf('STOAT-BUILD[');
   if (start < 0) return null;
   const end = text.indexOf(']', start);
-  const [version, key] = text.slice(start + 'STOAT-BUILD['.length, end).split('|');
-  return { version, key: (key ?? '').trim().toLowerCase() };
+  const [version, key, url] = text.slice(start + 'STOAT-BUILD['.length, end).split('|');
+  return { version, key: (key ?? '').trim().toLowerCase(), url: url === undefined ? null : trimUrl(url) };
+}
+
+const trimUrl = (url) => url.trim().replace(/\/+$/, '');
+
+/** 更新地址：环境变量 STOAT_UPDATE_URL，或者 app/stoat.config.json 的 updateUrl（仓库里不写死，见 stoat.config.example.json）。
+ *  客户端编译时（src-tauri/build.rs）按同样的顺序取。都没有就是空字符串 */
+export function updateUrl() {
+  if (process.env.STOAT_UPDATE_URL !== undefined) return trimUrl(process.env.STOAT_UPDATE_URL);
+  const file = join(APP, 'stoat.config.json');
+  if (!existsSync(file)) return '';
+  const value = JSON.parse(readFileSync(file, 'utf8')).updateUrl;
+  if (value !== undefined && value !== null && typeof value !== 'string') throw new Error('stoat.config.json 里的 updateUrl 要是字符串');
+  return trimUrl(value ?? '');
 }

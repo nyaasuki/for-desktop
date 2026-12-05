@@ -25,12 +25,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
-/// 更新从哪来。`STOAT_UPDATE_URL` 可以指到别处（测试用）
-pub const DEFAULT_BASE: &str = "https://link.nyaasuki.com/cdn/stoat";
+/// 更新从哪来：构建时从 stoat.config.json 的 updateUrl 或 STOAT_UPDATE_URL 编进来（build.rs），仓库里不写死。
+/// 空的就是这个版本不检查更新。运行时设 `STOAT_UPDATE_URL` 可以临时指到别处（测试用）
+pub const UPDATE_BASE: &str = env!("STOAT_UPDATE_BASE");
 /// 发布密钥的公钥（installer/scripts/release-key.mjs 生成），64 位十六进制；还没生成时是空的，那就不检查更新
 pub const RELEASE_KEY: &str = include_str!("../update-key.pub");
-/// 构建标记：发布脚本在安装包里的 Stoat.exe 中找这一串，核对它编译时的版本和公钥（installer/scripts/publish.mjs）
-pub static BUILD_STAMP: &str = concat!("STOAT-BUILD[", env!("CARGO_PKG_VERSION"), "|", include_str!("../update-key.pub"), "]");
+/// 构建标记：发布脚本在安装包里的 Stoat.exe 中找这一串，核对它编译时的版本、公钥和更新地址（installer/scripts/publish.mjs）
+pub static BUILD_STAMP: &str = concat!("STOAT-BUILD[", env!("CARGO_PKG_VERSION"), "|", include_str!("../update-key.pub"), "|", env!("STOAT_UPDATE_BASE"), "]");
 /// 运行中多久再看一次
 pub const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const MANIFEST_LIMIT: usize = 1 << 20;
@@ -906,7 +907,7 @@ pub mod commands {
 
     use tauri::{AppHandle, Emitter, Manager, State};
 
-    use super::{apply_args, base_url, parse_key, Channel, Config, UpdateState, Updater, CHECK_EVERY, DEFAULT_BASE, RELEASE_KEY};
+    use super::{apply_args, base_url, parse_key, Channel, Config, UpdateState, Updater, CHECK_EVERY, RELEASE_KEY, UPDATE_BASE};
 
     pub struct Update(pub Arc<Updater>);
 
@@ -917,11 +918,16 @@ pub mod commands {
 
     /// 启动时调用：建好 Updater，接上界面，开始定时检查
     pub fn setup(app: &AppHandle) -> Result<(), String> {
-        let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
-        let base = base_url(&std::env::var("STOAT_UPDATE_URL").unwrap_or_else(|_| DEFAULT_BASE.into()))?;
-        let key = parse_key(RELEASE_KEY).ok();
         // 让构建标记一定留在程序里
         std::hint::black_box(super::BUILD_STAMP);
+        let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
+        let url = std::env::var("STOAT_UPDATE_URL").unwrap_or_else(|_| UPDATE_BASE.into());
+        // 没配更新地址的构建（别人从仓库自己编的）：不检查更新，界面上「更新」一栏说明这一点
+        if url.trim().is_empty() {
+            return Ok(());
+        }
+        let base = base_url(&url)?;
+        let key = parse_key(RELEASE_KEY).ok();
         let current = app.package_info().version.to_string();
         let emitter = app.clone();
         let updater = Updater::new(
@@ -1110,7 +1116,8 @@ mod tests {
 
     #[test]
     fn addresses() {
-        assert!(base_url(DEFAULT_BASE).is_ok());
+        assert!(UPDATE_BASE.is_empty() || base_url(UPDATE_BASE).is_ok());
+        assert!(base_url("https://cdn.example/stoat").is_ok());
         assert!(base_url("http://127.0.0.1:4000/cdn").is_ok());
         assert!(base_url("http://example.com/cdn").is_err(), "HTTP 只能连本机");
         let base = base_url("https://cdn.example/x/stoat/").unwrap();

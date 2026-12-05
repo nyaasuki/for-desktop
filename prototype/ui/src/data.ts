@@ -72,7 +72,7 @@ export const initialMessages: Record<string, Msg[]> = {
     { id: 'w1', author: 'yuki', time: '18:05', text: '周六活动的分组先在这里定，别在闲聊里剧透 🤫' },
   ],
   notice: [
-    { id: 'n1', author: 'me', time: '昨天', text: '服务器已迁移到 chat2.nyaasuki.com，旧地址不再使用。桌面端请更新到最新版。' },
+    { id: 'n1', author: 'me', time: '昨天', text: '服务器已迁移到 chat.example.com，旧地址不再使用。桌面端请更新到最新版。' },
   ],
   shots: [
     { id: 's1', author: 'yuudachi', time: '19:40', text: '今天的晚霞', image: '晚霞照片 4032×3024', reactions: [{ emoji: '😍', count: 3 }] },

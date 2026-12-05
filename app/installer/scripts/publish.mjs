@@ -7,7 +7,7 @@
  * 版本号决定渠道：正式版（0.2.0）写 latest.json，所有客户端都读；候选版（0.2.1-rc.1）写 latest-dev.json，
  * 只有设置里选了「测试版」的客户端读。一次只写自己渠道的那个文件，发候选版不会碰 latest.json。
  *
- *   1. 核对三处版本号、发布密钥、CHANGELOG.md 里这个版本的说明（构建完还核对包里的 Stoat.exe 自己带的版本和公钥）
+ *   1. 核对三处版本号、发布密钥、更新地址、CHANGELOG.md 里这个版本的说明（构建完还核对包里的 Stoat.exe 自己带的版本、公钥和更新地址）
  *   2. 构建安装程序（build.mjs，带上给的选项）；--skip-build 用 installer/build/ 里已有的
  *   3. 写清单，用发布密钥签名（release-key.mjs 生成的，%USERPROFILE%\.stoat-release）
  *   4. 摆好 installer/build/publish/：
@@ -20,14 +20,17 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { APP, buildStamp, bundledFile, changelogSection, channelOf, compiledPublicKey, envelope, fileSha256, keyFile, makeManifest, manifestFile, openEnvelope, publicHex, readKey, setupIndex } from './release-lib.mjs';
+import { APP, buildStamp, bundledFile, changelogSection, channelOf, compiledPublicKey, envelope, fileSha256, keyFile, makeManifest, manifestFile, openEnvelope, publicHex, readKey, setupIndex, updateUrl } from './release-lib.mjs';
 
 const INSTALLER = join(APP, 'installer');
 const BUILD = join(INSTALLER, 'build');
 const OUT = join(BUILD, 'publish');
-const CDN = process.env.STOAT_UPDATE_URL || 'https://link.nyaasuki.com/cdn/stoat';
 const args = process.argv.slice(2);
 const fail = (message) => { console.error(`publish: ${message}`); process.exit(1); };
+// 更新地址不在仓库里：app/stoat.config.json 的 updateUrl 或 STOAT_UPDATE_URL（客户端编译时用同一个）
+let CDN;
+try { CDN = updateUrl(); } catch (error) { fail(error.message); }
+if (!CDN) fail('没配更新地址：在 app/stoat.config.json 里写 updateUrl（照 stoat.config.example.json），或者设 STOAT_UPDATE_URL');
 
 // 1. 版本号三处一致：客户端拿清单里的版本和自己编译时的版本比
 const version = JSON.parse(readFileSync(join(APP, 'package.json'), 'utf8')).version;
@@ -65,6 +68,7 @@ const stamp = buildStamp(client);
 if (!stamp) fail('包里的 Stoat.exe 没有构建标记（太旧的构建）：去掉 --skip-app / --skip-build 重新构建');
 if (stamp.version !== version) fail(`包里的 Stoat.exe 是 ${stamp.version} 编译的，不是 ${version}：重新构建客户端`);
 if (stamp.key !== compiledPublicKey()) fail('包里的 Stoat.exe 编译时用的发布公钥和现在的不一样：重新构建客户端');
+if (stamp.url !== CDN) fail(`包里的 Stoat.exe 编译时的更新地址是「${stamp.url ?? '（没有）'}」，不是 ${CDN}：检查 app/stoat.config.json 后重新构建客户端`);
 
 // 3. 清单
 const base = `releases/${version}`;

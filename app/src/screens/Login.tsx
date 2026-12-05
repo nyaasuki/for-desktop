@@ -22,6 +22,7 @@ function useFeatures() {
   const [f, setF] = useState<Features | null>(null)
   useEffect(() => {
     let alive = true
+    if (!instance) { setF({}); return }
     new API({ baseURL: apiUrl(instance) }).get('/').then((c) => alive && setF((c as { features?: Features }).features ?? {})).catch(() => alive && setF({}))
     return () => { alive = false }
   }, [instance])
@@ -144,12 +145,14 @@ function ErrorLine({ text }: { text: string | null }) {
 /** 服务器地址小条：显示在线状态和延迟，可以换地址 */
 function InstanceChip() {
   const { instance, changeInstance } = useClient()
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(instance)
+  // 这个版本没配默认服务器、也还没填过：直接让用户填
+  const [editing, setEditing] = useState(!instance)
+  const [draft, setDraft] = useState(instance.replace(/^https?:\/\//, ''))
   const [status, setStatus] = useState<{ ok: boolean; ms?: number; version?: string } | null>(null)
   useEffect(() => {
     let alive = true
     setStatus(null)
+    if (!instance) return
     const t0 = performance.now()
     new API({ baseURL: apiUrl(instance) }).get('/')
       .then((c) => alive && setStatus({ ok: true, ms: Math.round(performance.now() - t0), version: c.revolt }))
@@ -165,9 +168,9 @@ function InstanceChip() {
       <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-rose-soft text-rose"><Server size={15} /></span>
       {editing ? (
         <>
-          <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save() } if (e.key === 'Escape') setEditing(false) }}
-            aria-label="服务器地址" placeholder="chat.example.com" className="h-8 min-w-0 flex-1 bg-transparent text-[13.5px] font-semibold outline-none" />
-          <button type="button" onClick={save} className="flex items-center gap-1 rounded-[10px] bg-rose px-2.5 py-1.5 text-[12.5px] font-semibold text-white"><Check size={13} />好</button>
+          <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save() } if (e.key === 'Escape' && instance) setEditing(false) }}
+            aria-label="服务器地址" placeholder="服务器地址，比如 chat.example.com" className="h-8 min-w-0 flex-1 bg-transparent text-[13.5px] font-semibold outline-none" />
+          <button type="button" onClick={save} disabled={!draft.trim()} className="flex items-center gap-1 rounded-[10px] bg-rose disabled:opacity-50 px-2.5 py-1.5 text-[12.5px] font-semibold text-white"><Check size={13} />好</button>
         </>
       ) : (
         <>
@@ -186,7 +189,7 @@ function InstanceChip() {
 }
 
 function PasswordStep({ onMfa, go, email, setEmail, note }: { onMfa: (c: MfaChallenge) => void; go: (s: Step) => void; email: string; setEmail: (v: string) => void; note: string | null }) {
-  const { login, error } = useClient()
+  const { login, error, instance } = useClient()
   const [pw, setPw] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(error)
@@ -218,7 +221,7 @@ function PasswordStep({ onMfa, go, email, setEmail, note }: { onMfa: (c: MfaChal
       <Note text={note} />
       <ErrorLine text={err} />
       {unverified && <button type="button" onClick={() => go('verify')} className="mt-2 text-[12.5px] font-semibold text-rose-deep hover:underline">去验证邮箱 / 重发验证邮件</button>}
-      <Submit busy={busy} disabled={!email || !pw}>登录<ArrowRight size={17} /></Submit>
+      <Submit busy={busy} disabled={!instance || !email || !pw}>登录<ArrowRight size={17} /></Submit>
       <div className="mt-4 text-center text-[13px] text-sub">还没有账号？<button type="button" onClick={() => go('register')} className="font-semibold text-rose-deep hover:underline">用邀请码注册</button></div>
     </form>
   )
@@ -259,7 +262,7 @@ function RegisterStep({ go, email, setEmail, done }: { go: (s: Step) => void; em
         </div>
       )}
       <ErrorLine text={err ?? bad} />
-      {!captcha && <Submit busy={busy} disabled={!email || !pw || !pw2 || !!bad || (needInvite && !invite.trim())}>注册<ArrowRight size={17} /></Submit>}
+      {!captcha && <Submit busy={busy} disabled={!instance || !email || !pw || !pw2 || !!bad || (needInvite && !invite.trim())}>注册<ArrowRight size={17} /></Submit>}
       {f?.email !== false && !captcha && <div className="mt-4 text-center text-[12.5px] text-faint">注册后会收到一封验证邮件，验证好才能登录</div>}
     </form>
   )
