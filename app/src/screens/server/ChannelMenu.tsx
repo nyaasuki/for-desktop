@@ -1,0 +1,93 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { ContextMenu } from '@base-ui/react/context-menu'
+import { CheckCheck, Copy, Pencil, Plus, Trash2 } from 'lucide-react'
+import { useClient } from '../../lib/client'
+import { useSnapshot } from '../../lib/solid'
+import { cx } from '../../ui'
+import { Confirm, CreateChannel, Field, FormDialog, copyText, input } from './dialogs'
+
+/* 频道和分类的右键菜单：标为已读、编辑、删除；分类里可以直接建频道 */
+
+const popup = 'raised w-52 origin-[var(--transform-origin)] rounded-[16px] p-1.5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
+const item = 'flex h-9 cursor-default items-center gap-2.5 rounded-xl px-2.5 text-[13.5px] outline-none select-none data-highlighted:bg-rose-soft data-highlighted:text-rose-deep'
+
+export function ChannelMenu({ channelId, children }: { channelId: string; children: ReactNode }) {
+  const { client } = useClient()
+  const c = client!
+  const ch = useSnapshot(() => {
+    const x = c.channels.get(channelId)
+    return x ? { name: x.name ?? '', desc: x.description ?? '', manage: x.havePermission('ManageChannel'), voice: x.isVoice } : null
+  }, [channelId])
+  const [dlg, setDlg] = useState<'' | 'edit' | 'delete'>('')
+  const [name, setName] = useState('')
+  const [desc, setDesc] = useState('')
+  useEffect(() => { if (dlg === 'edit' && ch) { setName(ch.name); setDesc(ch.desc) } }, [dlg]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!ch) return <>{children}</>
+  const channel = () => c.channels.get(channelId)!
+  return (
+    <>
+      <ContextMenu.Root>
+        <ContextMenu.Trigger render={<div />}>{children}</ContextMenu.Trigger>
+        <ContextMenu.Portal>
+          <ContextMenu.Positioner className="z-50 outline-none">
+            <ContextMenu.Popup className={popup}>
+              <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{ch.voice ? '🔊' : '#'} {ch.name}</div>
+              <ContextMenu.Item onClick={() => channel().ack()} className={item}><CheckCheck size={15} />标为已读</ContextMenu.Item>
+              <ContextMenu.Item onClick={() => copyText(channelId)} className={item}><Copy size={15} />复制频道 ID</ContextMenu.Item>
+              {ch.manage && <>
+                <div className="my-1 h-px bg-[#ebe8e3]" />
+                <ContextMenu.Item onClick={() => setDlg('edit')} className={item}><Pencil size={15} />编辑频道</ContextMenu.Item>
+                <ContextMenu.Item onClick={() => setDlg('delete')} className={cx(item, 'text-rose-deep')}><Trash2 size={15} />删除频道</ContextMenu.Item>
+              </>}
+            </ContextMenu.Popup>
+          </ContextMenu.Positioner>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
+      <FormDialog open={dlg === 'edit'} setOpen={(v) => setDlg(v ? 'edit' : '')} title="编辑频道" action="保存" disabled={!name.trim()}
+        onSubmit={() => channel().edit({ name: name.trim(), ...(desc.trim() ? { description: desc } : { remove: ['Description'] }) })}>
+        <Field label="频道名称"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} className={input} /></Field>
+        <Field label="频道简介" hint="显示在频道标题下面，可以不填。">
+          <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={3} maxLength={1024} className={cx(input, 'h-auto resize-none py-2 text-[13.5px] leading-relaxed')} />
+        </Field>
+      </FormDialog>
+      <Confirm open={dlg === 'delete'} setOpen={(v) => setDlg(v ? 'delete' : '')} title={`删除「${ch.name}」？`} desc="频道里的消息都会被删除，找不回来。" action="删除"
+        onConfirm={() => channel().delete()} />
+    </>
+  )
+}
+
+export function CategoryMenu({ serverId, categoryId, title, children }: { serverId: string; categoryId: string; title: string; children: ReactNode }) {
+  const { client } = useClient()
+  const c = client!
+  const manage = useSnapshot(() => !!c.servers.get(serverId)?.havePermission('ManageChannel'), [serverId])
+  const [dlg, setDlg] = useState<'' | 'channel' | 'rename' | 'delete'>('')
+  const [name, setName] = useState(title)
+  useEffect(() => { if (dlg === 'rename') setName(title) }, [dlg, title])
+  if (!manage) return <>{children}</>
+  const server = () => c.servers.get(serverId)!
+  const cats = () => server().categories ?? []
+  return (
+    <>
+      <ContextMenu.Root>
+        <ContextMenu.Trigger render={<div />}>{children}</ContextMenu.Trigger>
+        <ContextMenu.Portal>
+          <ContextMenu.Positioner className="z-50 outline-none">
+            <ContextMenu.Popup className={popup}>
+              <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{title}</div>
+              <ContextMenu.Item onClick={() => setDlg('channel')} className={item}><Plus size={15} />在这里创建频道</ContextMenu.Item>
+              <ContextMenu.Item onClick={() => setDlg('rename')} className={item}><Pencil size={15} />重命名分类</ContextMenu.Item>
+              <ContextMenu.Item onClick={() => setDlg('delete')} className={cx(item, 'text-rose-deep')}><Trash2 size={15} />删除分类</ContextMenu.Item>
+            </ContextMenu.Popup>
+          </ContextMenu.Positioner>
+        </ContextMenu.Portal>
+      </ContextMenu.Root>
+      <CreateChannel serverId={serverId} categoryId={categoryId} open={dlg === 'channel'} setOpen={(v) => setDlg(v ? 'channel' : '')} />
+      <FormDialog open={dlg === 'rename'} setOpen={(v) => setDlg(v ? 'rename' : '')} title="重命名分类" action="保存" disabled={!name.trim()}
+        onSubmit={() => server().edit({ categories: cats().map((k) => (k.id === categoryId ? { ...k, title: name.trim() } : k)) })}>
+        <Field label="分类名称"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} className={input} /></Field>
+      </FormDialog>
+      <Confirm open={dlg === 'delete'} setOpen={(v) => setDlg(v ? 'delete' : '')} title={`删除分类「${title}」？`} desc="只删分类，里面的频道会挪到最上面，不会被删除。" action="删除"
+        onConfirm={() => server().edit({ categories: cats().filter((k) => k.id !== categoryId) })} />
+    </>
+  )
+}

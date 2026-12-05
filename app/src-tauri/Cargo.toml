@@ -1,0 +1,40 @@
+[package]
+name = "stoat-next"
+version = "0.1.0"
+description = "Stoat 桌面客户端（原生界面版）"
+edition = "2021"
+rust-version = "1.80"
+
+[lib]
+name = "stoat_next_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-notification = "2"
+tauri-plugin-autostart = "2"
+tauri-plugin-window-state = "2"
+keyring = { version = "3", features = ["windows-native", "apple-native"] }
+# 下载附件：Windows 上走系统自带的 TLS（schannel），不用额外装构建工具
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "system-proxy"] }
+tokio = { version = "1", features = ["fs", "io-util"] }
+serde = { version = "1", features = ["derive"] }
+
+# 按键说话（轮询按键状态）、「正在玩」（列出正在运行的程序）。
+# 按键说话：轮询按键状态，窗口不在前台也能用，而且不会吞掉这个键
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
+# 共享屏幕时抓系统声音（WASAPI 进程回环，排除自己，别人不会听到通话的回声）
+wasapi = "0.28"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

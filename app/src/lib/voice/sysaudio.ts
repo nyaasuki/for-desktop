@@ -1,0 +1,69 @@
+import { isTauri } from '../native'
+import workletUrl from './pcmWorklet.ts?worker&url'
+
+/*
+  共享屏幕时的系统声音。WebView2 的 getDisplayMedia 经常拿不到声音，而且就算拿到，
+  也包含通话里别人的声音，别人会听到自己的回声。
+  所以桌面版在 Windows 10 20348 / Windows 11 上改用 Rust 的 WASAPI 进程回环：
+  抓电脑上所有声音，但排除 Stoat 自己。从旧的网页外壳搬过来（shim.js）。
+*/
+
+let supported: Promise<boolean> | undefined
+
+async function invoke<T>(cmd: string, args?: Record<string, unknown>) {
+  const { invoke } = await import('@tauri-apps/api/core')
+  return invoke<T>(cmd, args)
+}
+
+export function nativeSystemAudioSupported() {
+  supported ??= isTauri ? invoke<boolean>('sysaudio_supported').catch(() => false) : Promise.resolve(false)
+  return supported
+}
+
+async function nativeTrack(): Promise<MediaStreamTrack> {
+  const ctx = new AudioContext({ sampleRate: 48000 })
+  await ctx.audioWorklet.addModule(workletUrl)
+  const node = new AudioWorkletNode(ctx, 'stoat-pcm-player', { numberOfInputs: 0, outputChannelCount: [2] })
+  const dest = ctx.createMediaStreamDestination()
+  node.connect(dest)
+  const { Channel } = await import('@tauri-apps/api/core')
+  const ch = new Channel<ArrayBuffer | number[]>()
+  ch.onmessage = (data) => {
+    const f = data instanceof ArrayBuffer ? new Float32Array(data) : new Float32Array(new Uint8Array(data).buffer)
+    node.port.postMessage(f, [f.buffer])
+  }
+  await invoke('sysaudio_start', { onChunk: ch })
+  const [track] = dest.stream.getAudioTracks()
+  let stopped = false
+  const stop = () => {
+    if (stopped) return
+    stopped = true
+    invoke('sysaudio_stop').catch(() => {})
+    ctx.close().catch(() => {})
+  }
+  const original = track.stop.bind(track)
+  track.stop = () => { stop(); original() }
+  track.addEventListener('ended', stop)
+  return track
+}
+
+/** 启动时调一次：替换 getDisplayMedia，要声音时换成原生抓的系统声音 */
+export function installSystemAudio() {
+  const md = navigator.mediaDevices
+  if (!isTauri || !md?.getDisplayMedia) return
+  const original = md.getDisplayMedia.bind(md)
+  md.getDisplayMedia = async (options?: DisplayMediaStreamOptions) => {
+    const stream = await original(options)
+    if (!options?.audio || !(await nativeSystemAudioSupported())) return stream
+    try {
+      const track = await nativeTrack()
+      for (const t of stream.getAudioTracks()) { t.stop(); stream.removeTrack(t) }
+      stream.addTrack(track)
+      // 共享的窗口关了，声音也停
+      for (const v of stream.getVideoTracks()) v.addEventListener('ended', () => track.stop())
+    } catch (e) {
+      console.error('[voice] 抓系统声音失败，用 WebView2 自己的', e)
+    }
+    return stream
+  }
+}

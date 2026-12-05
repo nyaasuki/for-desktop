@@ -1,0 +1,109 @@
+import { useSyncExternalStore } from 'react'
+import { isTauri } from './native'
+
+/* 本机设置（不同步到服务器）：界面缩放、紧凑模式、通知开关、语音 */
+
+/** 降噪：关闭 / 浏览器自带 / DeepFilterNet（默认） */
+export type NoiseMode = 'off' | 'browser' | 'deepfilter'
+/** 屏幕共享清晰度：720p 30 帧 / 1080p 30 帧 / 原画 5 帧（看文字） */
+export type ShareQuality = 'low' | 'high' | 'text'
+
+export type Settings = {
+  scale: number
+  compact: boolean
+  notifyDM: boolean
+  notifyMention: boolean
+  notifyAll: boolean
+  notifySound: boolean
+  /** 语音：设备 ID，空字符串是系统默认 */
+  micId: string
+  speakerId: string
+  /** 输入、输出音量，1 是原始音量，最大 2 */
+  inputVolume: number
+  outputVolume: number
+  noise: NoiseMode
+  echoCancellation: boolean
+  autoGain: boolean
+  /** 按键说话 */
+  ptt: boolean
+  /** 按键说话的键：KeyboardEvent.code，或 Mouse4 / Mouse5 */
+  pttKey: string
+  /** 松开按键后多久才关麦，毫秒 */
+  pttRelease: number
+  /** 进出语音、静音时的提示音 */
+  voiceSounds: boolean
+  shareQuality: ShareQuality
+  shareAudio: boolean
+  /** 每个人单独的音量（用户 ID → 0..2） */
+  userVolumes: Record<string, number>
+  /** 在本机静音的人 */
+  userMutes: Record<string, boolean>
+  /** 自动识别正在玩的游戏，显示给别人 */
+  gameDetect: boolean
+  /** 自己加的游戏：可执行文件名（小写）→ 显示的名字 */
+  customGames: { exe: string; name: string }[]
+  /** 不想让别人看到的游戏（名字） */
+  hiddenGames: string[]
+  /** 关闭窗口时缩到托盘，不退出 */
+  closeToTray: boolean
+  /** 开机自启时只待在托盘里，不弹窗口 */
+  startHidden: boolean
+  /** 任务栏图标上显示未读数 */
+  taskbarBadge: boolean
+}
+
+const DEFAULTS: Settings = {
+  scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true,
+  micId: '', speakerId: '', inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
+  ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, userVolumes: {}, userMutes: {},
+  gameDetect: true, customGames: [], hiddenGames: [],
+  closeToTray: true, startHidden: true, taskbarBadge: true,
+}
+const KEY = 'stoat:settings'
+
+let state: Settings = (() => {
+  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } } catch { return DEFAULTS }
+})()
+const subs = new Set<() => void>()
+
+export function getSettings() { return state }
+
+export function setSettings(patch: Partial<Settings>) {
+  state = { ...state, ...patch }
+  localStorage.setItem(KEY, JSON.stringify(state))
+  apply()
+  subs.forEach((f) => f())
+}
+
+/** 设置变了就调用 fn（语音模块用来实时改音量、设备） */
+export function subscribeSettings(fn: () => void) { subs.add(fn); return () => { subs.delete(fn) } }
+
+export function useSettings(): Settings {
+  return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => state)
+}
+
+export const SCALES = [80, 90, 100, 110, 125, 150]
+
+/** 把缩放和紧凑模式应用到界面上。桌面版用 WebView 自己的缩放（文字更清楚），浏览器里用 CSS zoom */
+export function apply() {
+  document.documentElement.toggleAttribute('data-compact', state.compact)
+  const f = state.scale / 100
+  if (isTauri) {
+    import('@tauri-apps/api/webview').then(({ getCurrentWebview }) => getCurrentWebview().setZoom(f)).catch(() => { document.documentElement.style.zoom = String(f) })
+  } else {
+    document.documentElement.style.zoom = f === 1 ? '' : String(f)
+  }
+}
+
+/** Ctrl + / Ctrl - / Ctrl 0 调整缩放 */
+export function bindZoomKeys() {
+  const onKey = (e: KeyboardEvent) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+    const i = SCALES.indexOf(state.scale)
+    if (e.key === '=' || e.key === '+') { e.preventDefault(); setSettings({ scale: SCALES[Math.min(SCALES.length - 1, (i < 0 ? 2 : i) + 1)] }) }
+    else if (e.key === '-') { e.preventDefault(); setSettings({ scale: SCALES[Math.max(0, (i < 0 ? 2 : i) - 1)] }) }
+    else if (e.key === '0') { e.preventDefault(); setSettings({ scale: 100 }) }
+  }
+  window.addEventListener('keydown', onKey)
+  return () => window.removeEventListener('keydown', onKey)
+}
