@@ -380,12 +380,13 @@ function Deferred({ url, style, className, onLoad }: { url: string; style: CSSPr
 }
 
 function EmbedView({ e }: { e: Embed }) {
-  const [load, setLoad] = useState(false)
-  const show = (m: { ext: boolean }) => load || !m.ext
+  // 点过「加载」的是哪个地址：消息改了、换成别的外部地址，要重新点
+  const [allowed, setLoad] = useState<string | null>(null)
+  const show = (m: { ext: boolean; url: string }) => !m.ext || allowed === m.url
   if (e.t === 'image') return show(e) ? <img src={e.url} alt="" draggable={false} className="raised mt-1.5 rounded-[16px] object-cover" style={fit(e.w, e.h)} />
-    : <Deferred url={e.url} style={fit(e.w, e.h)} className="mt-1.5 rounded-[16px]" onLoad={() => setLoad(true)} />
+    : <Deferred url={e.url} style={fit(e.w, e.h)} className="mt-1.5 rounded-[16px]" onLoad={() => setLoad(e.url)} />
   if (e.t === 'video') return show(e) ? <video src={e.url} controls muted loop preload="metadata" className="raised mt-1.5 rounded-[16px]" style={fit(e.w, e.h)} />
-    : <Deferred url={e.url} style={fit(e.w, e.h)} className="mt-1.5 rounded-[16px]" onLoad={() => setLoad(true)} />
+    : <Deferred url={e.url} style={fit(e.w, e.h)} className="mt-1.5 rounded-[16px]" onLoad={() => setLoad(e.url)} />
   if (!e.title && !e.desc && !e.image) return null
   return (
     <div className="raised relative mt-1.5 flex max-w-[440px] flex-col gap-1.5 overflow-hidden rounded-[16px] p-3 pl-4">
@@ -399,7 +400,7 @@ function EmbedView({ e }: { e: Embed }) {
       {e.desc && <div className="line-clamp-4 text-[13px] text-sub"><Markdown text={e.desc} /></div>}
       {e.image && (show(e.image)
         ? <img src={e.image.url} alt="" draggable={false} className="mt-1 rounded-[12px] object-cover" style={e.large ? fit(e.image.w, e.image.h, 410, 260) : { width: 80, height: 80 }} />
-        : <Deferred url={e.image.url} style={e.large ? fit(e.image.w, e.image.h, 410, 260) : { width: 80, height: 80 }} className="mt-1 rounded-[12px]" onLoad={() => setLoad(true)} />)}
+        : <Deferred url={e.image.url} style={e.large ? fit(e.image.w, e.image.h, 410, 260) : { width: 80, height: 80 }} className="mt-1 rounded-[12px]" onLoad={() => setLoad(e.image!.url)} />)}
     </div>
   )
 }

@@ -6,6 +6,13 @@ pub async fn list_processes() -> Vec<String> {
     tauri::async_runtime::spawn_blocking(imp::list).await.unwrap_or_default()
 }
 
+/// 程序名（比如 `game.exe`，不分大小写）对应的进程里最早的那个是什么时候启动的，1970 年以来的毫秒。
+/// 「正在玩」的开始时间用它：客户端中途重开、晚开都不会把时间算成刚刚
+#[tauri::command]
+pub async fn process_started(exe: String) -> Option<u64> {
+    tauri::async_runtime::spawn_blocking(move || imp::started(&exe)).await.ok().flatten()
+}
+
 /// 一个进程的可执行文件完整路径（覆盖层看前台程序用）
 #[cfg(windows)]
 pub(crate) use imp::full_path;
@@ -18,8 +25,9 @@ mod imp {
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
     };
+    use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
     fn wide(s: &[u16]) -> String {
@@ -49,6 +57,50 @@ mod imp {
     /// 只拿到文件名时，看它是不是 Windows 自带的程序（csrss.exe、dwm.exe 这种受保护的进程拿不到完整路径）
     fn is_system_name(root: &Path, name: &str) -> bool {
         ["System32", "SysWOW64", ""].iter().any(|d| root.join(d).join(name).is_file())
+    }
+
+    /// 进程的创建时间，1970 年以来的毫秒
+    fn created_at(pid: u32) -> Option<u64> {
+        unsafe {
+            let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if h.is_null() {
+                return None;
+            }
+            let zero = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+            let (mut created, mut exited, mut kernel, mut user) = (zero, zero, zero, zero);
+            let ok = GetProcessTimes(h, &mut created, &mut exited, &mut kernel, &mut user);
+            CloseHandle(h);
+            if ok == 0 {
+                return None;
+            }
+            // FILETIME 是 1601 年以来的 100 纳秒
+            let ticks = ((created.dwHighDateTime as u64) << 32) | created.dwLowDateTime as u64;
+            (ticks / 10_000).checked_sub(11_644_473_600_000)
+        }
+    }
+
+    pub fn started(exe: &str) -> Option<u64> {
+        let exe = exe.to_lowercase();
+        let mut first: Option<u64> = None;
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snap == INVALID_HANDLE_VALUE {
+                return None;
+            }
+            let mut e: PROCESSENTRY32W = std::mem::zeroed();
+            e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut more = Process32FirstW(snap, &mut e) != 0;
+            while more {
+                if wide(&e.szExeFile).to_lowercase() == exe {
+                    if let Some(t) = created_at(e.th32ProcessID) {
+                        first = Some(first.map_or(t, |f| f.min(t)));
+                    }
+                }
+                more = Process32NextW(snap, &mut e) != 0;
+            }
+            CloseHandle(snap);
+        }
+        first
     }
 
     pub fn list() -> Vec<String> {
@@ -93,6 +145,11 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
+    /// 开发用：Linux 上不查，按发现的时间算
+    pub fn started(_exe: &str) -> Option<u64> {
+        None
+    }
+
     /// 开发用：Linux 上读 /proc/*/exe
     pub fn list() -> Vec<String> {
         let mut out: Vec<String> = std::fs::read_dir("/proc")

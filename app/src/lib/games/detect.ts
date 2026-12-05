@@ -6,6 +6,7 @@ import { matchGame, toActivity, type Detected } from './index'
 
 /*
   每 15 秒看一眼正在运行的程序，认出游戏就写进自己的 status.activity，游戏关了就清掉。
+  开始时间用游戏进程的启动时间，客户端晚开或者中途重开也不会变成「刚刚开始」。
   只在游戏变了的时候才发请求。重新连上服务器时补发一次（服务器在最后一个连接断开时会自动清掉）。
   关窗口前也清一次，免得同时开着的网页端还挂着「正在玩」。
 */
@@ -54,6 +55,15 @@ function push(ss: Session, g: Detected | undefined, since: number | undefined): 
   return run
 }
 
+/** 游戏是什么时候开的：问系统这个程序的进程什么时候启动；问不到（浏览器里、权限不够）就算现在 */
+async function startedAt(g: Detected): Promise<number> {
+  const now = Date.now()
+  if (!isTauri) return now
+  const { invoke } = await import('@tauri-apps/api/core')
+  const t = await invoke<number | null>('process_started', { exe: g.exe }).catch(() => null)
+  return typeof t === 'number' && Number.isFinite(t) && t > 0 && t <= now ? t : now
+}
+
 async function tick(ss: Session) {
   const s = getSettings()
   const procs = await listProcesses()
@@ -61,7 +71,8 @@ async function tick(ss: Session) {
   // 扫描的时候已经退出或者换号了：结果不要了
   if (ss.stopped || session !== ss) return
   const same = g?.name === state.game?.name && g?.exe === state.game?.exe
-  const since = same ? state.since : g ? Date.now() : undefined
+  const since = same ? state.since : g ? await startedAt(g) : undefined
+  if (ss.stopped || session !== ss) return
   set({ procs, game: g, since })
   await push(ss, g, since)
 }

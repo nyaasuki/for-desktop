@@ -31,6 +31,7 @@
     "allow-download-open",
     "allow-download-reveal",
     "allow-list-processes",
+    "allow-process-started",
     "allow-foreground-app",
     "allow-overlay-begin",
     "allow-overlay-show",
@@ -52,6 +53,7 @@
     "allow-update-download",
     "allow-update-set-auto",
     "allow-update-set-channel",
-    "allow-update-apply"
+    "allow-update-apply",
+    "allow-update-unavailable"
   ]
 }

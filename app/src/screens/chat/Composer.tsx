@@ -77,11 +77,18 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
     const old = prevText.current
     prevText.current = text
     if (old !== text) {
-      let a = 0
-      while (a < old.length && a < text.length && old[a] === text[a]) a++
-      let b = 0
-      while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++
-      const oldEnd = old.length - b, delta = text.length - old.length
+      // 只有新旧两段文字，改的位置可能有几种解释（比如删掉两个同名提及中的一个）：
+      // 先比前缀和先比后缀各算一次，两种解释覆盖到的范围都算「可能改过」，碰到的标记作废，不猜是哪一个
+      const span = (prefixFirst: boolean) => {
+        let a = 0, b = 0
+        const pre = (limit: number) => { while (a < limit && old[a] === text[a]) a++ }
+        const suf = (limit: number) => { while (b < limit && old[old.length - 1 - b] === text[text.length - 1 - b]) b++ }
+        if (prefixFirst) { pre(Math.min(old.length, text.length)); suf(Math.min(old.length, text.length) - a) }
+        else { suf(Math.min(old.length, text.length)); pre(Math.min(old.length, text.length) - b) }
+        return [a, old.length - b] as const
+      }
+      const [a1, e1] = span(true), [a2, e2] = span(false)
+      const a = Math.min(a1, a2), oldEnd = Math.max(e1, e2), delta = text.length - old.length
       marks.current = marks.current.flatMap((m) => {
         const end = m.start + m.display.length
         if (end <= a) return [m]

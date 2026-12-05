@@ -1,4 +1,63 @@
+/// 更新地址不写在仓库里：从环境变量 STOAT_UPDATE_URL 或 ../stoat.config.json 的 updateUrl 读（见 stoat.config.example.json），
+/// 编进程序（update.rs 的 UPDATE_BASE）。都没有就是空的：这个版本不检查更新。配了但不对（读不了、格式错、地址不合规矩）就构建失败，
+/// 不悄悄打出一个没有更新的版本
+fn update_url() -> String {
+    println!("cargo:rerun-if-env-changed=STOAT_UPDATE_URL");
+    println!("cargo:rerun-if-changed=../stoat.config.json");
+    let raw = if let Ok(url) = std::env::var("STOAT_UPDATE_URL") {
+        url
+    } else {
+        let text = match std::fs::read_to_string("../stoat.config.json") {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return String::new(),
+            Err(error) => panic!("读不了 stoat.config.json：{error}"),
+        };
+        let config: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|error| panic!("stoat.config.json 不是合法的 JSON：{error}"));
+        let config = config.as_object().unwrap_or_else(|| panic!("stoat.config.json 最外层要是一个对象 {{ … }}"));
+        match config.get("updateUrl") {
+            None | Some(serde_json::Value::Null) => return String::new(),
+            Some(serde_json::Value::String(url)) => url.clone(),
+            Some(_) => panic!("stoat.config.json 里的 updateUrl 要是字符串"),
+        }
+    };
+    let url = raw.trim().trim_end_matches('/').to_owned();
+    if url.is_empty() {
+        return url;
+    }
+    if let Err(problem) = check_url(&url) {
+        panic!("更新地址 {url} 不行：{problem}");
+    }
+    url
+}
+
+/// 和 update.rs base_url、release-lib.mjs updateUrl 同样的规矩：HTTPS（测试可以是本机的 HTTP），不带用户名、查询参数、#
+fn check_url(url: &str) -> Result<(), &'static str> {
+    if !url.chars().all(|c| c.is_ascii_graphic()) {
+        return Err("只能有可见的 ASCII 字符");
+    }
+    let (scheme, rest) = url.split_once("://").ok_or("要以 https:// 开头")?;
+    let host = rest.split('/').next().unwrap_or("");
+    if host.is_empty() {
+        return Err("没有主机名");
+    }
+    if host.contains('@') || url.contains('?') || url.contains('#') {
+        return Err("不能带用户名、查询参数或者 #");
+    }
+    let name = if host.starts_with('[') { host.split(']').next().map(|h| format!("{h}]")).unwrap_or_default() } else { host.split(':').next().unwrap_or("").to_owned() };
+    match scheme {
+        "https" => Ok(()),
+        "http" if matches!(name.as_str(), "127.0.0.1" | "localhost" | "[::1]") => Ok(()),
+        _ => Err("要是 HTTPS（只有本机测试可以用 HTTP）"),
+    }
+}
+
 fn main() {
+    let url = update_url();
+    println!("cargo:rustc-env=STOAT_UPDATE_BASE={url}");
+    // 构建标记里用十六进制，什么字符都不会和分隔符撞上
+    let hex: String = url.bytes().map(|b| format!("{b:02x}")).collect();
+    println!("cargo:rustc-env=STOAT_UPDATE_HEX={hex}");
+
     // 自己的命令都要在权限清单里点名授权（capabilities/default.json 只授给主窗口），
     // 不然 Tauri 默认所有窗口都能调，覆盖层窗口也能读钥匙串
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
@@ -10,6 +69,7 @@ fn main() {
         "download_open",
         "download_reveal",
         "list_processes",
+        "process_started",
         "foreground_app",
         "overlay_begin",
         "overlay_ready",
@@ -33,6 +93,7 @@ fn main() {
         "update_set_auto",
         "update_set_channel",
         "update_apply",
+        "update_unavailable",
     ])))
     .expect("tauri build 失败");
 }

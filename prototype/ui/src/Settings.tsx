@@ -132,7 +132,7 @@ function Account({ onLogout }: { onLogout: () => void }) {
       </div>
       <Block title="账号信息">
         <Row title="用户名" desc="daofeng#0721"><button className="well h-9 rounded-[11px] px-3.5 text-[13px] font-semibold text-sub">修改</button></Row>
-        <Row title="邮箱" desc="d•••••@mail.nyaasuki.com"><button className="well h-9 rounded-[11px] px-3.5 text-[13px] font-semibold text-sub">显示</button></Row>
+        <Row title="邮箱" desc="d•••••@mail.example.com"><button className="well h-9 rounded-[11px] px-3.5 text-[13px] font-semibold text-sub">显示</button></Row>
         <Row title="密码" desc="上次修改：3 个月前"><button className="well h-9 rounded-[11px] px-3.5 text-[13px] font-semibold text-sub">修改密码</button></Row>
         <Row title="两步验证" desc="登录时需要验证器 App 里的 6 位数字"><button className="well h-9 rounded-[11px] px-3.5 text-[13px] font-semibold text-sub">开启</button></Row>
       </Block>
@@ -291,7 +291,7 @@ function About() {
       </div>
       <Block title="版本">
         <Row title="检查更新" desc="当前已是最新版本"><button className="well h-9 rounded-[11px] px-3.5 text-[13px] font-semibold text-sub">立即检查</button></Row>
-        <Row title="服务器" desc="chat2.nyaasuki.com · 后端 0.16.5"><span className="flex items-center gap-1.5 font-mono text-[11.5px] text-mint"><span className="size-1.5 rounded-full bg-mint" />已连接</span></Row>
+        <Row title="服务器" desc="chat.example.com · 后端 0.16.5"><span className="flex items-center gap-1.5 font-mono text-[11.5px] text-mint"><span className="size-1.5 rounded-full bg-mint" />已连接</span></Row>
         <Row title="开机自启" desc="登录 Windows 后自动打开并最小化到托盘"><Switch on set={() => {}} /></Row>
       </Block>
     </>

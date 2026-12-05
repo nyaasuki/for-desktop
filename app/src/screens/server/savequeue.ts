@@ -34,7 +34,7 @@ export type SaveStore<V> = {
   chain: Promise<unknown>
   send: (key: string, value: V) => Promise<unknown>
   subs: Set<() => void>
-  /** 最新的服务器值和比较方法（每次渲染更新），请求结束时对账用 */
+  /** 最新的服务器值（按项，哪个窗口渲染就更新哪几项）和比较方法，请求结束时对账用 */
   server: Record<string, V | undefined>
   same: (a: V, b: V) => boolean
   /** 请求已经结束、但当时服务器的值还没跟上的项：记下那时服务器的值，服务器再变就丢掉本地的 */
@@ -107,7 +107,8 @@ export function useSaveQueue<V>(server: Record<string, V | undefined>, send: (ke
   if (!shared && !own.current) own.current = createSaveStore<V>()
   const st = shared ?? own.current!
   st.send = send
-  st.server = server
+  // 几个窗口共用时，每个窗口只带自己那部分的服务器值：按项合并，不整个换掉（不然另一个窗口的项会被当成服务器上没有）
+  st.server = { ...st.server, ...server }
   st.same = same
   const snap = useSyncExternalStore((f) => { st.subs.add(f); return () => { st.subs.delete(f) } }, () => st.snap)
 
@@ -120,7 +121,8 @@ export function useSaveQueue<V>(server: Record<string, V | undefined>, send: (ke
     let changed = false
     const next = { ...m }
     for (const [k, v] of Object.entries(m)) {
-      if (st.wanted.has(k) || st.busy.has(k)) continue
+      // 不归这个窗口管的项，由管它的那个窗口对账
+      if (st.wanted.has(k) || st.busy.has(k) || !(k in server)) continue
       const s = server[k]
       const was = st.settled.get(k)
       const moved = st.settled.has(k) && (s === undefined || was === undefined ? s !== was : !same(s, was))

@@ -47,7 +47,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 export function Login({ onDone }: { onDone: () => void }) {
-  const [email, setEmail] = useState('daofeng@mail.nyaasuki.com')
+  const [email, setEmail] = useState('daofeng@mail.example.com')
   const [pw, setPw] = useState('stoat-prototype')
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -81,7 +81,7 @@ export function Login({ onDone }: { onDone: () => void }) {
               <div className="well mt-4 flex items-center gap-3 rounded-[14px] px-3.5 py-2.5">
                 <span className="grid size-8 place-items-center rounded-[10px] bg-rose-soft text-rose"><Server size={15} /></span>
                 <div className="min-w-0 flex-1 leading-tight">
-                  <div className="truncate text-[13.5px] font-semibold">chat2.nyaasuki.com</div>
+                  <div className="truncate text-[13.5px] font-semibold">chat.example.com</div>
                   <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[10.5px] text-mint"><span className="size-1.5 rounded-full bg-mint" />在线 · <span className="tabular-nums">{ping}</span> ms</div>
                 </div>
                 <button type="button" className="rounded-[10px] px-2.5 py-1.5 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">更换</button>

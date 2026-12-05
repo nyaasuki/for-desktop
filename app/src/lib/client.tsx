@@ -7,7 +7,7 @@ import { resetMentionReasons } from './mentionCount'
 import { resetOrdering } from './ordering'
 import { resetMemberRoles } from './memberRoles'
 import { resetOutbox } from '../screens/chat/outbox'
-import { apiUrl, getInstance, getSession, setInstance, setSession, type StoredSession } from './session'
+import { apiUrl, getInstance, getSession, setInstance, setSession, storedInstance, type StoredSession } from './session'
 
 /*
   登录状态机：
@@ -31,6 +31,7 @@ type Ctx = {
   reconnecting: boolean
   error: string | null
   changeInstance: (v: string) => void
+  abandon: () => Promise<void>
   login: (email: string, password: string) => Promise<MfaChallenge | null>
   answerMfa: (c: MfaChallenge, a: MfaAnswer) => Promise<void>
   completeOnboarding: (username: string) => Promise<void>
@@ -68,6 +69,7 @@ export function errorText(e: unknown): string {
     LockedOut: '尝试次数太多，账号暂时锁定了，过一会儿再试',
     InvalidSession: '登录已过期，请重新登录',
     InstanceChanged: '服务器换了，请重新登录',
+    NoServer: '先填服务器地址',
     RateLimited: '操作太频繁，稍等一下',
     UsernameTaken: '这个用户名已经有人用了',
     InvalidUsername: '用户名只能用字母、数字、下划线、点和横线',
@@ -200,17 +202,20 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   }, [dispose, teardown])
 
   /** 有了会话以后：账号还没起用户名（新注册、或者上次起名前就关了）先 onboard，不然直接连 */
-  const resume = useCallback(async (s: StoredSession, inst: string) => {
+  const resume = useCallback(async (s: StoredSession, inst: string, g = gen.current) => {
     // 服务器确认不用起名才进聊天。问不到（断网、服务器在重启）就停在「连接中」隔一会儿再问；
-    // 期间退出登录或换了服务器就不问了
-    const g = gen.current
+    // 期间退出登录或换了服务器（g 变了）就不问了，问到了也不用
     let hello: { onboarding: boolean } | null = null
     for (let tries = 0; !hello; tries++) {
+      if (g !== gen.current) return
       let status = 0
+      const abort = new AbortController()
+      const timer = setTimeout(() => abort.abort(new Error('服务器没有回应')), 15_000)
       try {
-        // 自己发请求：stoat-api 出错时只抛响应正文，看不到状态码
-        const res = await fetch(`${apiUrl(inst)}/onboard/hello`, { headers: { 'X-Session-Token': s.token } })
+        // 自己发请求：stoat-api 出错时只抛响应正文，看不到状态码。带着令牌，不跟随重定向（免得令牌被带去别的地方）
+        const res = await fetch(`${apiUrl(inst)}/onboard/hello`, { headers: { 'X-Session-Token': s.token }, redirect: 'error', signal: abort.signal })
         status = res.status
+        if (status === 401) throw new Error('401')
         const text = await res.text()
         if (!res.ok) throw text || `HTTP ${res.status}`
         hello = JSON.parse(text) as { onboarding: boolean }
@@ -224,9 +229,11 @@ export function ClientProvider({ children }: { children: ReactNode }) {
         setError(errorText(e))
         setReconnecting(true)
         await new Promise((r) => setTimeout(r, Math.min(30, 2 * 2 ** tries) * 1000))
-        if (g !== gen.current) return
+      } finally {
+        clearTimeout(timer)
       }
     }
+    if (g !== gen.current) return
     setReconnecting(false)
     setError(null)
     if (hello.onboarding) {
@@ -244,17 +251,23 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     getSession().then((s) => {
       if (gone) return
       if (!s) { setPhase('login'); return }
-      const inst = s.instance ?? getInstance()
+      // 以前的版本存的会话没记服务器：只认本机记着的那个服务器（当时连的就是它），用它补上。
+      // 本机也没记（一直用的构建自带默认地址）就不知道令牌是哪个服务器发的，不拿去试，重新登录
+      const inst = s.instance ?? storedInstance()
+      if (!inst) { setPhase('login'); return }
+      if (!s.instance) void setSession({ ...s, instance: inst })
       if (inst !== getInstance()) { setInstance(inst); setInst(inst) }
       void resume(s, inst)
     })
     return () => { gone = true }
   }, [resume])
 
-  const finish = useCallback(async (s: StoredSession, inst: string) => {
+  const finish = useCallback(async (s: StoredSession, inst: string, g: number) => {
     const bound = { ...s, instance: inst }
     await setSession(bound)
-    await resume(bound, inst)
+    // 存会话的时候换了服务器：这个会话记着自己的服务器，存着没关系，但不要连
+    if (g !== gen.current) throw { type: 'InstanceChanged' }
+    await resume(bound, inst, g)
   }, [resume])
 
   /** 登录请求回来了。期间换过服务器就不要这个结果（不保存、不连） */
@@ -263,16 +276,29 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     const r = res as { result: string; ticket?: string; allowed_methods?: MfaChallenge['methods']; _id?: string; token?: string; user_id?: string }
     if (r.result === 'MFA') return { ticket: r.ticket!, methods: r.allowed_methods ?? ['Totp'], instance: inst }
     if (r.result === 'Disabled') throw { type: 'DisabledAccount' }
-    await finish({ _id: r._id!, token: r.token!, user_id: r.user_id! }, inst)
+    await finish({ _id: r._id!, token: r.token!, user_id: r.user_id! }, inst, g)
     return null
   }, [finish])
 
   const value: Ctx = {
     phase, instance, client, reconnecting, error,
     changeInstance: (v) => { gen.current++; pending.current = null; setInstance(v); setInst(v) },
+    // 「正在连接」一直连不上时回登录页：不再等这个会话，换个账号或服务器重新登
+    abandon: async () => {
+      gen.current++
+      pending.current = null
+      teardown()
+      dispose(client)
+      setClient(null)
+      setReconnecting(false)
+      setError(null)
+      await setSession(null)
+      setPhase('login')
+    },
     login: async (email, password) => {
       setError(null)
       const inst = instance
+      if (!inst) throw { type: 'NoServer' }
       const g = gen.current
       const api = new API({ baseURL: apiUrl(inst) })
       const res = await api.post('/auth/session/login', { email, password, friendly_name: deviceName() })

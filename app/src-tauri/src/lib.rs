@@ -41,12 +41,13 @@ mod secret {
     }
 }
 
-/// 是不是我们自己的界面：打包后是 tauri://localhost（Windows 上 http(s)://tauri.localhost），开发时是 devUrl
+/// 是不是我们自己的界面，按完整的来源（协议、主机、端口）比：打包后在 Windows 上是 http://tauri.localhost
+/// （没开 useHttpsScheme），别的系统是 tauri://localhost；开发时是 devUrl（http://localhost:1420）
 fn own_page(url: &tauri::Url) -> bool {
-    match (url.scheme(), url.host_str()) {
-        ("tauri", Some("localhost")) => true,
-        ("http" | "https", Some("tauri.localhost")) => true,
-        ("http", Some("localhost")) if cfg!(debug_assertions) => url.port() == Some(1420),
+    match (url.scheme(), url.host_str(), url.port()) {
+        ("tauri", Some("localhost"), None) => true,
+        ("http", Some("tauri.localhost"), None) => true,
+        ("http", Some("localhost"), Some(1420)) => cfg!(debug_assertions),
         _ => false,
     }
 }
@@ -114,9 +115,7 @@ pub fn run() {
             desktop::restore(app.handle(), &window, autostarted);
             desktop::init_tray(app.handle())?;
             desktop::refresh_autostart(app.handle());
-            if let Err(error) = update::commands::setup(app.handle()) {
-                eprintln!("自动升级没启动：{error}");
-            }
+            update::commands::setup(app.handle());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -128,6 +127,7 @@ pub fn run() {
             download::download_open,
             download::download_reveal,
             procs::list_processes,
+            procs::process_started,
             overlay::foreground_app,
             overlay::overlay_begin,
             overlay::overlay_ready,
@@ -150,7 +150,8 @@ pub fn run() {
             update::commands::update_download,
             update::commands::update_set_auto,
             update::commands::update_set_channel,
-            update::commands::update_apply
+            update::commands::update_apply,
+            update::commands::update_unavailable
         ])
         .run(tauri::generate_context!())
         .expect("启动 Stoat 失败");

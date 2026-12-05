@@ -175,12 +175,52 @@ export function bundledFile(setupPath, name) {
   return files.get(name) ?? null;
 }
 
-/** 客户端程序里的构建标记（src-tauri/src/update.rs BUILD_STAMP）：编译时的版本和发布公钥。没有就是 null */
+/** 客户端程序里的构建标记（src-tauri/src/update.rs BUILD_STAMP）：编译时的版本、发布公钥和更新地址（十六进制）。没有就是 null；
+ *  旧的构建没有更新地址这一段，url 是 null */
 export function buildStamp(program) {
   const text = program.toString('latin1');
   const start = text.indexOf('STOAT-BUILD[');
   if (start < 0) return null;
   const end = text.indexOf(']', start);
-  const [version, key] = text.slice(start + 'STOAT-BUILD['.length, end).split('|');
-  return { version, key: (key ?? '').trim().toLowerCase() };
+  const [version, key, hex] = text.slice(start + 'STOAT-BUILD['.length, end).split('|');
+  const url = hex === undefined ? null : /^([0-9a-f]{2})*$/i.test(hex.trim()) ? Buffer.from(hex.trim(), 'hex').toString('utf8') : null;
+  return { version, key: (key ?? '').trim().toLowerCase(), url };
+}
+
+/** 读 app/stoat.config.json：没有这个文件是 null；读不了、不是 JSON、最外层不是对象都报错（不当成没配） */
+export function readConfig() {
+  const file = join(APP, 'stoat.config.json');
+  let text;
+  try { text = readFileSync(file, 'utf8'); } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw new Error(`读不了 ${file}：${error.message}`);
+  }
+  let config;
+  try { config = JSON.parse(text); } catch (error) { throw new Error(`${file} 不是合法的 JSON：${error.message}`); }
+  if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(`${file} 最外层要是一个对象 { … }`);
+  return config;
+}
+
+/** 更新地址的规矩（和 src-tauri/build.rs、update.rs 一样）：HTTPS（测试可以是本机的 HTTP），不带用户名、查询参数、#。
+ *  不行就抛错，行就返回去掉末尾 / 的地址 */
+export function checkUpdateUrl(raw) {
+  const url = raw.trim().replace(/\/+$/, '');
+  if (!/^[\x21-\x7e]+$/.test(url)) throw new Error(`更新地址 ${url} 只能有可见的 ASCII 字符`);
+  let u;
+  try { u = new URL(url); } catch { throw new Error(`更新地址 ${url} 不是合法的网址`); }
+  if (u.username || u.password || url.includes('?') || url.includes('#')) throw new Error(`更新地址 ${url} 不能带用户名、查询参数或者 #`);
+  const local = ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
+  if (!(u.protocol === 'https:' || (u.protocol === 'http:' && local))) throw new Error(`更新地址 ${url} 要是 HTTPS（只有本机测试可以用 HTTP）`);
+  return url;
+}
+
+/** 更新地址：环境变量 STOAT_UPDATE_URL，或者 app/stoat.config.json 的 updateUrl（仓库里不写死，见 stoat.config.example.json）。
+ *  客户端编译时（src-tauri/build.rs）按同样的顺序取、同样的规矩查。都没有就是空字符串 */
+export function updateUrl() {
+  let value = process.env.STOAT_UPDATE_URL;
+  if (value === undefined) {
+    value = readConfig()?.updateUrl;
+    if (value !== undefined && value !== null && typeof value !== 'string') throw new Error('stoat.config.json 里的 updateUrl 要是字符串');
+  }
+  return value ? checkUpdateUrl(value) : '';
 }

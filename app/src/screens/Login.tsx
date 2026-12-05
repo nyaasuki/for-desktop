@@ -22,6 +22,7 @@ function useFeatures() {
   const [f, setF] = useState<Features | null>(null)
   useEffect(() => {
     let alive = true
+    if (!instance) { setF({}); return }
     new API({ baseURL: apiUrl(instance) }).get('/').then((c) => alive && setF((c as { features?: Features }).features ?? {})).catch(() => alive && setF({}))
     return () => { alive = false }
   }, [instance])
@@ -144,12 +145,14 @@ function ErrorLine({ text }: { text: string | null }) {
 /** 服务器地址小条：显示在线状态和延迟，可以换地址 */
 function InstanceChip() {
   const { instance, changeInstance } = useClient()
-  const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(instance)
+  // 这个版本没配默认服务器、也还没填过：直接让用户填
+  const [editing, setEditing] = useState(!instance)
+  const [draft, setDraft] = useState(instance.replace(/^https?:\/\//, ''))
   const [status, setStatus] = useState<{ ok: boolean; ms?: number; version?: string } | null>(null)
   useEffect(() => {
     let alive = true
     setStatus(null)
+    if (!instance) return
     const t0 = performance.now()
     new API({ baseURL: apiUrl(instance) }).get('/')
       .then((c) => alive && setStatus({ ok: true, ms: Math.round(performance.now() - t0), version: c.revolt }))
@@ -165,9 +168,9 @@ function InstanceChip() {
       <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-rose-soft text-rose"><Server size={15} /></span>
       {editing ? (
         <>
-          <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save() } if (e.key === 'Escape') setEditing(false) }}
-            aria-label="服务器地址" placeholder="chat.example.com" className="h-8 min-w-0 flex-1 bg-transparent text-[13.5px] font-semibold outline-none" />
-          <button type="button" onClick={save} className="flex items-center gap-1 rounded-[10px] bg-rose px-2.5 py-1.5 text-[12.5px] font-semibold text-white"><Check size={13} />好</button>
+          <input autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save() } if (e.key === 'Escape' && instance) setEditing(false) }}
+            aria-label="服务器地址" placeholder="服务器地址，比如 chat.example.com" className="h-8 min-w-0 flex-1 bg-transparent text-[13.5px] font-semibold outline-none" />
+          <button type="button" onClick={save} disabled={!draft.trim()} className="flex items-center gap-1 rounded-[10px] bg-rose disabled:opacity-50 px-2.5 py-1.5 text-[12.5px] font-semibold text-white"><Check size={13} />好</button>
         </>
       ) : (
         <>
@@ -186,7 +189,7 @@ function InstanceChip() {
 }
 
 function PasswordStep({ onMfa, go, email, setEmail, note }: { onMfa: (c: MfaChallenge) => void; go: (s: Step) => void; email: string; setEmail: (v: string) => void; note: string | null }) {
-  const { login, error } = useClient()
+  const { login, error, instance } = useClient()
   const [pw, setPw] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(error)
@@ -210,7 +213,7 @@ function PasswordStep({ onMfa, go, email, setEmail, note }: { onMfa: (c: MfaChal
       <InstanceChip />
       <div className="mt-5 space-y-4">
         <Field label="邮箱">
-          <input type="email" autoComplete="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} className={input} />
+          <input type="email" autoComplete="email" autoFocus={!!instance} value={email} onChange={(e) => setEmail(e.target.value)} className={input} />
         </Field>
         <Field label="密码"><PasswordInput value={pw} set={setPw} auto="current-password" /></Field>
       </div>
@@ -218,7 +221,7 @@ function PasswordStep({ onMfa, go, email, setEmail, note }: { onMfa: (c: MfaChal
       <Note text={note} />
       <ErrorLine text={err} />
       {unverified && <button type="button" onClick={() => go('verify')} className="mt-2 text-[12.5px] font-semibold text-rose-deep hover:underline">去验证邮箱 / 重发验证邮件</button>}
-      <Submit busy={busy} disabled={!email || !pw}>登录<ArrowRight size={17} /></Submit>
+      <Submit busy={busy} disabled={!instance || !email || !pw}>登录<ArrowRight size={17} /></Submit>
       <div className="mt-4 text-center text-[13px] text-sub">还没有账号？<button type="button" onClick={() => go('register')} className="font-semibold text-rose-deep hover:underline">用邀请码注册</button></div>
     </form>
   )
@@ -236,7 +239,7 @@ function RegisterStep({ go, email, setEmail, done }: { go: (s: Step) => void; em
   const captcha = !!f?.captcha?.enabled
   const bad = pw && pw.length < 8 ? '密码至少 8 位' : pw2 && pw !== pw2 ? '两次输入的密码不一样' : null
   const submit = async () => {
-    if (busy || !email || !pw || bad || pw !== pw2 || (needInvite && !invite.trim())) return
+    if (busy || !instance || !email || !pw || bad || pw !== pw2 || (needInvite && !invite.trim())) return
     setBusy(true); setErr(null)
     try {
       await api(instance).post('/auth/account/create', { email: email.trim(), password: pw, ...(invite.trim() ? { invite: invite.trim() } : {}) })
@@ -259,7 +262,7 @@ function RegisterStep({ go, email, setEmail, done }: { go: (s: Step) => void; em
         </div>
       )}
       <ErrorLine text={err ?? bad} />
-      {!captcha && <Submit busy={busy} disabled={!email || !pw || !pw2 || !!bad || (needInvite && !invite.trim())}>注册<ArrowRight size={17} /></Submit>}
+      {!captcha && <Submit busy={busy} disabled={!instance || !email || !pw || !pw2 || !!bad || (needInvite && !invite.trim())}>注册<ArrowRight size={17} /></Submit>}
       {f?.email !== false && !captcha && <div className="mt-4 text-center text-[12.5px] text-faint">注册后会收到一封验证邮件，验证好才能登录</div>}
     </form>
   )
@@ -273,7 +276,7 @@ function VerifyStep({ go, email, setEmail, verified }: { go: (s: Step) => void; 
   const [note, setNote] = useState<string | null>(null)
   const verify = async () => {
     const t = tokenOf(link)
-    if (busy || !t) return
+    if (busy || !t || !instance) return
     const wrong = wrongHost(link, instance)
     if (wrong) { setErr(wrong); return }
     setBusy('verify'); setErr(null); setNote(null)
@@ -281,7 +284,7 @@ function VerifyStep({ go, email, setEmail, verified }: { go: (s: Step) => void; 
     catch (e) { const s = errorText(e); setErr(s === errorText({ type: 'InvalidToken' }) ? '链接不对或者已经过期了，点下面重发一封' : s) } finally { setBusy('') }
   }
   const resend = async () => {
-    if (busy || !email) return
+    if (busy || !email || !instance) return
     setBusy('resend'); setErr(null); setNote(null)
     try { await api(instance).post('/auth/account/reverify', { email: email.trim() }); setNote(`又发了一封到 ${email.trim()}`) }
     catch (e) { setErr(errorText(e)) } finally { setBusy('') }
@@ -293,6 +296,7 @@ function VerifyStep({ go, email, setEmail, verified }: { go: (s: Step) => void; 
         <span className="grid size-9 place-items-center rounded-[11px] bg-rose-soft text-rose"><MailCheck size={18} /></span>
         <div className="text-[22px] font-bold">验证邮箱</div>
       </div>
+      {!instance && <InstanceChip />}
       <div className="mt-2 text-[13.5px] leading-relaxed text-sub">
         验证邮件发到了 <b className="text-ink">{email || '你的邮箱'}</b>。在浏览器里点邮件里的链接就行；也可以把链接复制过来贴在下面，直接在这里验证。
       </div>
@@ -301,10 +305,10 @@ function VerifyStep({ go, email, setEmail, verified }: { go: (s: Step) => void; 
       </div>
       <Note text={note} />
       <ErrorLine text={err} />
-      <Submit busy={busy === 'verify'} disabled={!tokenOf(link)}>验证<ArrowRight size={17} /></Submit>
+      <Submit busy={busy === 'verify'} disabled={!instance || !tokenOf(link)}>验证<ArrowRight size={17} /></Submit>
       <div className="mt-5 flex items-center gap-2">
         <input type="email" aria-label="邮箱" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="邮箱" className={cx(input, 'h-9 flex-1 text-[13px]')} />
-        <button type="button" onClick={resend} disabled={!!busy || !email} className="h-9 shrink-0 rounded-[11px] px-3 text-[12.5px] font-semibold text-rose-deep hover:bg-rose-soft disabled:opacity-50">{busy === 'resend' ? '发送中…' : '没收到？重发'}</button>
+        <button type="button" onClick={resend} disabled={!!busy || !email || !instance} className="h-9 shrink-0 rounded-[11px] px-3 text-[12.5px] font-semibold text-rose-deep hover:bg-rose-soft disabled:opacity-50">{busy === 'resend' ? '发送中…' : '没收到？重发'}</button>
       </div>
     </form>
   )
@@ -321,13 +325,13 @@ function ForgotStep({ go, email, setEmail, reset }: { go: (s: Step) => void; ema
   const [err, setErr] = useState<string | null>(null)
   const bad = pw && pw.length < 8 ? '密码至少 8 位' : pw2 && pw !== pw2 ? '两次输入的密码不一样' : null
   const send = async () => {
-    if (busy || !email) return
+    if (busy || !email || !instance) return
     setBusy(true); setErr(null)
     try { await api(instance).post('/auth/account/reset_password', { email: email.trim() }); setSent(true) } catch (e) { setErr(errorText(e)) } finally { setBusy(false) }
   }
   const save = async () => {
     const token = tokenOf(link)
-    if (busy || !token || !pw || bad || pw !== pw2) return
+    if (busy || !token || !pw || bad || pw !== pw2 || !instance) return
     const wrong = wrongHost(link, instance)
     if (wrong) { setErr(wrong); return }
     setBusy(true); setErr(null)
@@ -338,12 +342,13 @@ function ForgotStep({ go, email, setEmail, reset }: { go: (s: Step) => void; ema
     <form onSubmit={(e) => { e.preventDefault(); if (sent) save(); else send() }}>
       <Back onClick={() => go('password')} />
       <div className="text-[22px] font-bold">找回密码</div>
+      {!instance && <InstanceChip />}
       {!sent ? (
         <>
           <div className="mt-2 text-[13.5px] leading-relaxed text-sub">填注册用的邮箱，我们发一封重设密码的邮件过去。</div>
-          <div className="mt-5"><Field label="邮箱"><input type="email" autoComplete="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} className={input} /></Field></div>
+          <div className="mt-5"><Field label="邮箱"><input type="email" autoComplete="email" autoFocus={!!instance} value={email} onChange={(e) => setEmail(e.target.value)} className={input} /></Field></div>
           <ErrorLine text={err} />
-          <Submit busy={busy} disabled={!email}>发送邮件<ArrowRight size={17} /></Submit>
+          <Submit busy={busy} disabled={!instance || !email}>发送邮件<ArrowRight size={17} /></Submit>
           <button type="button" onClick={() => setSent(true)} className="mx-auto mt-4 block text-[12.5px] font-semibold text-rose-deep hover:underline">已经收到邮件了</button>
         </>
       ) : (
@@ -356,7 +361,7 @@ function ForgotStep({ go, email, setEmail, reset }: { go: (s: Step) => void; ema
             <label className="flex cursor-pointer items-center gap-2 text-[13px] text-sub"><input type="checkbox" checked={logoutAll} onChange={(e) => setLogoutAll(e.target.checked)} className="size-4 accent-[var(--color-rose)]" />同时退出所有已登录的设备</label>
           </div>
           <ErrorLine text={err ?? bad} />
-          <Submit busy={busy} disabled={!tokenOf(link) || !pw || !pw2 || !!bad}>设新密码<ArrowRight size={17} /></Submit>
+          <Submit busy={busy} disabled={!instance || !tokenOf(link) || !pw || !pw2 || !!bad}>设新密码<ArrowRight size={17} /></Submit>
           <button type="button" onClick={() => setSent(false)} className="mx-auto mt-4 block text-[12.5px] font-semibold text-rose-deep hover:underline">重新发一封</button>
         </>
       )}

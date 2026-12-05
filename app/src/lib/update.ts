@@ -33,6 +33,8 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
 }
 
 let state: UpdateState | null = null
+/** 没开自动更新的原因（这个版本没配更新地址，或者启动更新出错）；开着就是 null */
+let off: string | null = null
 const subs = new Set<() => void>()
 function set(next: UpdateState | null) { state = next; subs.forEach((f) => f()) }
 
@@ -43,7 +45,14 @@ export function bindUpdates() {
   bound = true
   import('@tauri-apps/api/event').then(async ({ listen }) => {
     await listen<UpdateState>('update-state', (e) => set(e.payload))
-    set(await invoke<UpdateState>('update_state'))
+    try {
+      set(await invoke<UpdateState>('update_state'))
+    } catch (e) {
+      // 没开更新时 Rust 那边没有更新的状态，这条命令会失败；问一下为什么
+      off = await invoke<string | null>('update_unavailable').catch(() => null) ?? `自动更新没能启动：${String(e)}`
+      set(null)
+      console.info('[update]', off)
+    }
   }).catch((e) => console.error('[update]', e))
 }
 
@@ -53,6 +62,11 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
     current: __APP_VERSION__, auto: true, channel: 'stable', canApply: true, checking: false, checkedAt: Date.now(), phase: 'up-to-date',
     offer: null, received: 0, total: 0, checkError: null, downloadError: null, ...state, ...s,
   })
+}
+
+/** 没开自动更新的原因；开着（或者在浏览器里）是 null */
+export function useUpdatesOff() {
+  return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => off)
 }
 
 export function useUpdate() {
