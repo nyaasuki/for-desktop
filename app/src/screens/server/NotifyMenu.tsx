@@ -102,9 +102,9 @@ export function ServerRailMenu({ serverId, children }: { serverId: string; child
           <ContextMenu.Popup className={menuPopup}>
             <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{name}</div>
             <ContextMenu.Item onClick={() => { c.servers.get(serverId)?.ack().catch(() => {}) }} className={menuItem}><CheckCheck size={15} />全部标为已读</ContextMenu.Item>
-            <div className="my-1 h-px bg-[#ebe8e3]" />
+            <div className="my-1 h-px bg-line" />
             <NotifyItems kind="server" id={serverId} what="服务器" />
-            <div className="my-1 h-px bg-[#ebe8e3]" />
+            <div className="my-1 h-px bg-line" />
             <Sub label="放进文件夹" icon={<FolderInput size={15} />}>
               {box.list.filter((f) => f.id !== box.mine).map((f) => (
                 <ContextMenu.Item key={f.id} onClick={() => { placeInFolder(f.id, serverId); setOrder(box.top.filter((id) => id !== serverId)) }} className={menuItem}>
@@ -114,7 +114,7 @@ export function ServerRailMenu({ serverId, children }: { serverId: string; child
               <ContextMenu.Item onClick={newFolder} className={menuItem}><FolderPlus size={15} />新文件夹</ContextMenu.Item>
             </Sub>
             {box.mine && <ContextMenu.Item onClick={() => move(known(), serverId, box.after)} className={menuItem}><FolderMinus size={15} />移出文件夹</ContextMenu.Item>}
-            <div className="my-1 h-px bg-[#ebe8e3]" />
+            <div className="my-1 h-px bg-line" />
             <ContextMenu.Item onClick={() => copyText(serverId)} className={menuItem}><Copy size={15} />复制服务器 ID</ContextMenu.Item>
             {!own && <ContextMenu.Item onClick={() => openReport({ type: 'Server', id: serverId })} className={menuItem}><Flag size={15} />举报服务器</ContextMenu.Item>}
           </ContextMenu.Popup>

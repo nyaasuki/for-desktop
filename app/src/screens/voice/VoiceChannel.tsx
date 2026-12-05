@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { HeadphoneOff, MicOff, Volume2 } from 'lucide-react'
+import { HeadphoneOff, MicOff, Video, Volume2 } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { joinVoice, useVoice } from '../../lib/voice/voice'
 import { Avatar, Live, clock, cx, soft, spring, useNow } from '../../ui'
@@ -26,6 +26,7 @@ function Row({ p, speaking, me }: { p: VoicePerson; speaking: boolean; me?: bool
           {p.deaf && <span title="关闭了声音"><HeadphoneOff size={13} /></span>}
         </span>
       )}
+      {p.cam && <span title="开着摄像头" className="text-faint"><Video size={13} /></span>}
       {p.live && <Live />}
     </motion.div>
   )
@@ -39,7 +40,7 @@ function AvatarStack({ ppl }: { ppl: VoicePerson[] }) {
           <Avatar id={p.id} name={p.name} src={p.avatar} size={20} />
         </span>
       ))}
-      {ppl.length > 3 && <span className="relative -ml-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-[#e4e1dc] px-1.5 font-mono text-[10.5px] font-semibold text-sub ring-2 ring-shell">+{ppl.length - 3}</span>}
+      {ppl.length > 3 && <span className="relative -ml-1.5 grid h-5 min-w-5 place-items-center rounded-full bg-edge px-1.5 font-mono text-[10.5px] font-semibold text-sub ring-2 ring-shell">+{ppl.length - 3}</span>}
     </span>
   )
 }
@@ -52,7 +53,7 @@ export function VoiceChannel({ id, name, serverId, active, onOpen }: { id: strin
   const server = useVoicePeople(id, serverId)
   const meId = c.user?.id
   // 自己在的频道：自己的麦克风、关闭声音按本机状态显示，比服务器推送快
-  const ppl = mine ? server.map((p) => p.id === meId ? { ...p, micOff: !v.micLive, deaf: v.deafened, live: v.sharing } : { ...p, micOff: v.micOff.includes(p.id) || p.micOff, live: v.streams.includes(p.id) }) : server
+  const ppl = mine ? server.map((p) => p.id === meId ? { ...p, micOff: !v.micLive, deaf: v.deafened, live: v.sharing, cam: v.camera } : { ...p, micOff: v.micOff.includes(p.id) || p.micOff, live: v.streams.includes(p.id), cam: v.cams.includes(p.id) }) : server
   const busy = ppl.length > 0
   const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)
@@ -70,7 +71,7 @@ export function VoiceChannel({ id, name, serverId, active, onOpen }: { id: strin
       {!mine && active && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-x-0 top-0 h-9 rounded-xl" />}
       <motion.button whileTap={{ scale: 0.98 }} onClick={mine ? () => onOpen('stage') : busy ? () => setOpen((o) => !o) : join}
         className={cx('relative flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
-          mine ? 'font-semibold text-ink' : busy ? 'text-ink hover:bg-white/50' : 'text-sub hover:text-ink')}>
+          mine ? 'font-semibold text-ink' : busy ? 'text-ink hover:bg-paper/50' : 'text-sub hover:text-ink')}>
         <span className={mine || active ? 'text-rose' : 'text-faint'}><Volume2 size={16} /></span>
         <span className="min-w-0 flex-1 truncate text-left">{name}</span>
         {mine && <span className={cx('font-mono text-[10.5px] transition-colors', active ? 'text-rose-deep' : 'text-faint')}>{v.status === 'connecting' ? '连接中' : v.status === 'reconnecting' ? '重连中' : active ? '通话中' : '打开'}</span>}
@@ -93,7 +94,7 @@ export function VoiceChannel({ id, name, serverId, active, onOpen }: { id: strin
       <AnimatePresence initial={false}>
         {!mine && busy && open && (
           <motion.div key="flat" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden">
-            <div className="mt-0.5 mb-1.5 ml-[22px] rounded-xl bg-white/30 p-1 ring-1 ring-[#e1ddd8] ring-inset">
+            <div className="mt-0.5 mb-1.5 ml-[22px] rounded-xl bg-paper/30 p-1 ring-1 ring-edge ring-inset">
               <div className="px-2.5 pt-1 pb-0.5">{meta}</div>
               <AnimatePresence initial={false}>
                 {shown.map((p) => <Row key={p.id} p={p} speaking={false} />)}
@@ -105,7 +106,7 @@ export function VoiceChannel({ id, name, serverId, active, onOpen }: { id: strin
                 <motion.button whileTap={{ scale: 0.97 }} onClick={() => onOpen('chat')}
                   className="flex h-7 flex-1 items-center justify-center rounded-[9px] text-[12px] font-semibold text-sub hover:bg-black/[0.05]">文字聊天</motion.button>
                 <motion.button whileTap={{ scale: 0.97 }} onClick={join}
-                  className="flex h-7 flex-[2] items-center justify-center rounded-[9px] bg-rose-soft text-[12px] font-semibold text-rose-deep hover:bg-[#f8d5de]">加入</motion.button>
+                  className="flex h-7 flex-[2] items-center justify-center rounded-[9px] bg-rose-soft text-[12px] font-semibold text-rose-deep hover:bg-rose-hover">加入</motion.button>
               </div>
             </div>
           </motion.div>

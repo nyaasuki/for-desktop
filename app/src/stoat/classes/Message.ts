@@ -200,8 +200,9 @@ export class Message {
    */
   get mentioned(): boolean {
     return (
-      !!(this.flags & MessageFlags.MentionsEveryone) ||
-      !!(this.flags & MessageFlags.MentionsOnline) ||
+      // 服务器的 MessageFlags 是位序号（MessageFlagsValue::has 用 1 << flag），@everyone 存的是 4，@online 是 8
+      !!(this.flags & (1 << MessageFlags.MentionsEveryone)) ||
+      !!(this.flags & (1 << MessageFlags.MentionsOnline)) ||
       (this.#collection.client.user &&
         this.mentionIds?.includes(this.#collection.client.user.id)) ||
       this.roleMentions?.some((role) => role.assigned) ||

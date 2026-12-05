@@ -1,0 +1,79 @@
+# Stoat 安装程序
+
+一个文件的安装程序：`Stoat-Setup-<版本>.exe`。自己写的 Rust 程序，后面接着压缩好的客户端，用系统的 WebView2 画窗口；
+装好后留一份不带内容的副本当卸载程序。做法照搬 MDSHGA 的安装程序，不用 Tauri 自带的 MSI / NSIS。
+
+装好以后：
+
+| 位置 | 放什么 |
+|---|---|
+| `%LOCALAPPDATA%\Stoat\Stoat.exe` | 客户端（界面、降噪模型、游戏表都在程序里） |
+| `%LOCALAPPDATA%\Stoat\uninstall.exe` | 卸载程序 |
+| `%LOCALAPPDATA%\Stoat\install-manifest.json` | 版本和写过的每个文件，卸载按它删 |
+| `HKCU\...\Uninstall\Stoat` | 「设置 → 应用」里的记录 |
+| 开始菜单、桌面 | `Stoat.lnk` |
+
+数据不在安装文件夹里：本机设置在 `%LOCALAPPDATA%\com.nyaasuki.stoat\`，登录在 Windows 凭据管理器。更新不碰它们；
+卸载时勾上「同时清掉登录和本机设置」才删。
+
+识别的情况：第一次安装、有旧数据（保留）、装着 Tauri 打的 MSI 旧版（先卸掉它，要管理员确认；不同意也照样装新版）、
+从旧版本更新、重新安装同一版本、覆盖更新的版本、Stoat 正在运行（请先退出）。开机自启项指着旧位置时改成新位置。
+
+## 构建
+
+在 `app/` 里：
+
+```bash
+node installer/scripts/build.mjs
+```
+
+产物在 `installer/build/`（不进 git）：`Stoat-Setup-<版本>.exe` 和同名的 `.json`（大小、SHA-256）。
+`--skip-app` 用 `src-tauri/target/release/stoat-next.exe` 现有的，`--level` 改压缩档位（默认 19）。
+
+## 发布新版本
+
+见 `installer/scripts/publish.mjs` 开头的说明，和 `app/README.md` 的「发布」。
+
+## 测试
+
+```bash
+node installer/scripts/try.mjs
+```
+
+把安装程序要写的地方都指到系统临时文件夹，用一个假的客户端真的装、更新、卸载一遍，不碰真的安装。
+Windows 上还会开真窗口、试「重启更新」那样的启动和「正在运行」；别的系统上（云端）记录和 MSI 版用文件模拟。
+
+单元测试：在 `installer/` 里 `cargo test --features pack`。
+
+## 手动试
+
+```powershell
+$t = "$env:TEMP\stoat-setup-manual"
+$env:STOAT_SETUP_KEY = "Stoat-manual"; $env:STOAT_SETUP_DIR = "$t\app\Stoat"; $env:STOAT_SETUP_DATA = "$t\data"; $env:STOAT_SETUP_SHORTCUTS = "$t\links"; $env:STOAT_SETUP_MSI = "skip"
+.\installer\build\Stoat-Setup-0.2.0.exe
+```
+
+| 环境变量 | 指的是 | 不设时 |
+|---|---|---|
+| `STOAT_SETUP_KEY` | 安装记录和开机自启项的名字 | `Stoat` |
+| `STOAT_SETUP_DIR` | 第一次安装的默认文件夹 | `%LOCALAPPDATA%\Stoat` |
+| `STOAT_SETUP_DATA` | 本机数据文件夹 | `%LOCALAPPDATA%\com.nyaasuki.stoat` |
+| `STOAT_SETUP_CREDENTIALS` | 凭据管理器里登录的服务名 | `com.nyaasuki.stoat` |
+| `STOAT_SETUP_SHORTCUTS` | 放快捷方式的文件夹（只这一个） | 开始菜单和桌面 |
+| `STOAT_SETUP_MSI` | `skip`：不找旧的 MSI 版 | 找 |
+| `STOAT_SETUP_AUTO` | `start`：窗口出来就开始；`exit`：做完自己关 | 等人点 |
+
+只看窗口的样子：用浏览器打开 `installer/ui/index.html`，下面的按钮切换各种情况。
+
+## 命令行
+
+| 参数 | 作用 |
+|---|---|
+| `--silent` | 不开窗口。退出码 0 成功，1 失败，3 Stoat 正在运行 |
+| `--dir <文件夹>` | 第一次安装的位置（总是装进其中叫 `Stoat` 的文件夹）；更新时不起作用 |
+| `--uninstall` | 卸载；加 `--purge` 同时清掉登录和本机设置 |
+| `--wait <pid>` | 先等这个进程结束（最多 60 秒），再等安装文件夹里的程序不被占用（最多 30 秒） |
+| `--update` | 窗口一出来就开始，不用按（客户端的「重启更新」这样启动它） |
+| `--launch` | 做完后启动 Stoat；失败时也启动（原来的版本还在）。只有等完 Stoat 还在运行时不启动 |
+
+每次运行都往 `%TEMP%\stoat-setup.log` 追加一段记录。

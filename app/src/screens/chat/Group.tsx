@@ -115,7 +115,7 @@ export function GroupSettings({ channelId, open, setOpen }: { channelId: string;
         <button type="button" onClick={() => file.current?.click()} aria-label="换群图标" className="group relative size-16 shrink-0 overflow-hidden rounded-[20px]">
           {preview ?? g.icon ? <img src={preview ?? g.icon} alt="" className="size-full object-cover" />
             : <span className="grid size-full place-items-center bg-rose-soft text-[22px] font-bold text-rose-deep">{[...(name || g.name || '群')][0]}</span>}
-          <span className="absolute inset-0 grid place-items-center bg-black/35 text-white opacity-0 transition-opacity group-hover:opacity-100"><Camera size={18} /></span>
+          <span className="absolute inset-0 grid place-items-center bg-shade/35 text-white opacity-0 transition-opacity group-hover:opacity-100"><Camera size={18} /></span>
         </button>
         <div className="text-[12.5px] leading-relaxed text-faint">点图标换一张图片<br />PNG、JPG、GIF</div>
         <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setIcon(f); e.target.value = '' }} />
@@ -164,9 +164,9 @@ export function DmMenu({ channelId, name, children }: { channelId: string; name:
             <ContextMenu.Popup className={menuPopup}>
               <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{name}</div>
               <ContextMenu.Item onClick={() => c.channels.get(channelId)?.ack()} className={menuItem}><CheckCheck size={15} />标为已读</ContextMenu.Item>
-              <div className="my-1 h-px bg-[#ebe8e3]" />
+              <div className="my-1 h-px bg-line" />
               <NotifyItems kind="channel" id={channelId} what={p.group ? '群聊' : '对话'} />
-              <div className="my-1 h-px bg-[#ebe8e3]" />
+              <div className="my-1 h-px bg-line" />
               {p.group && p.invite && <ContextMenu.Item onClick={() => setDlg('add')} className={menuItem}><UserPlus size={15} />添加成员</ContextMenu.Item>}
               {p.group && p.manage && <ContextMenu.Item onClick={() => setDlg('settings')} className={menuItem}><Settings2 size={15} />群设置</ContextMenu.Item>}
               {!p.group && p.uid && <ContextMenu.Item onClick={() => copyText(p.uid!)} className={menuItem}><Copy size={15} />复制用户 ID</ContextMenu.Item>}

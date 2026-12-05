@@ -1,7 +1,8 @@
-import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { CheckCheck, Copy, Pencil, Plus, Shield, Trash2, Webhook } from 'lucide-react'
-import { useClient } from '../../lib/client'
+import { Camera, CheckCheck, Copy, Hash, Pencil, Plus, Shield, Trash2, Volume2, Webhook } from 'lucide-react'
+import { errorText, useClient } from '../../lib/client'
+import { uploadFile } from '../../lib/upload'
 import { useSnapshot } from '../../lib/solid'
 import { cx } from '../../ui'
 import { Confirm, CreateChannel, Field, FormDialog, copyText, input } from './dialogs'
@@ -20,7 +21,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
   const c = client!
   const ch = useSnapshot(() => {
     const x = c.channels.get(channelId)
-    return x ? { name: x.name ?? '', desc: x.description ?? '', mature: !!x.mature, manage: x.havePermission('ManageChannel'), perms: x.havePermission('ManagePermissions'), hooks: !x.isVoice && x.type === 'TextChannel' && x.havePermission('ManageWebhooks'), voice: x.isVoice, server: x.serverId } : null
+    return x ? { name: x.name ?? '', desc: x.description ?? '', icon: x.icon ? x.iconURL : undefined, mature: !!x.mature, manage: x.havePermission('ManageChannel'), perms: x.havePermission('ManagePermissions'), hooks: !x.isVoice && x.type === 'TextChannel' && x.havePermission('ManageWebhooks'), voice: x.isVoice, server: x.serverId } : null
   }, [channelId])
   const [dlg, setDlg] = useState<'' | 'edit' | 'perms' | 'hooks' | 'delete'>('')
   const permsMounted = useOnce(dlg === 'perms')
@@ -28,7 +29,12 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
   const [name, setName] = useState('')
   const [desc, setDesc] = useState('')
   const [mature, setMature] = useState(false)
-  useEffect(() => { if (dlg === 'edit' && ch) { setName(ch.name); setDesc(ch.desc); setMature(ch.mature) } }, [dlg]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 图标：选了新图片先只预览，点「保存」时才上传；icon === null 表示要去掉
+  const [icon, setIcon] = useState<{ file: File; url: string } | null | undefined>(undefined)
+  const [pct, setPct] = useState<number | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (dlg === 'edit' && ch) { setName(ch.name); setDesc(ch.desc); setMature(ch.mature); setIcon(undefined) } }, [dlg]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { if (icon) URL.revokeObjectURL(icon.url) }, [icon])
   if (!ch) return <>{children}</>
   const channel = () => c.channels.get(channelId)!
   return (
@@ -42,7 +48,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
               <ContextMenu.Item onClick={() => channel().ack()} className={item}><CheckCheck size={15} />标为已读</ContextMenu.Item>
               <NotifyItems kind="channel" id={channelId} serverId={ch.server} what="频道" />
               <ContextMenu.Item onClick={() => copyText(channelId)} className={item}><Copy size={15} />复制频道 ID</ContextMenu.Item>
-              {(ch.manage || ch.perms || ch.hooks) && <div className="my-1 h-px bg-[#ebe8e3]" />}
+              {(ch.manage || ch.perms || ch.hooks) && <div className="my-1 h-px bg-line" />}
               {ch.manage && <ContextMenu.Item onClick={() => setDlg('edit')} className={item}><Pencil size={15} />编辑频道</ContextMenu.Item>}
               {ch.perms && <ContextMenu.Item onClick={() => setDlg('perms')} className={item}><Shield size={15} />频道权限</ContextMenu.Item>}
               {ch.hooks && <ContextMenu.Item onClick={() => setDlg('hooks')} className={item}><Webhook size={15} />Webhook</ContextMenu.Item>}
@@ -52,7 +58,31 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
         </ContextMenu.Portal>
       </ContextMenu.Root>
       <FormDialog open={dlg === 'edit'} setOpen={(v) => setDlg(v ? 'edit' : '')} title="编辑频道" action="保存" disabled={!name.trim()}
-        onSubmit={() => channel().edit({ name: name.trim(), ...(desc.trim() ? { description: desc } : { remove: ['Description'] }), ...(mature !== ch.mature ? { nsfw: mature } : {}) })}>
+        onSubmit={async () => {
+          let id: string | undefined
+          if (icon) {
+            setPct(0)
+            try { id = await uploadFile(c, icon.file, { tag: 'icons', onProgress: setPct }) } catch (e) { throw new Error('图标上传失败：' + errorText(e)) } finally { setPct(null) }
+          }
+          const remove = [...(desc.trim() ? [] : ['Description' as const]), ...(icon === null ? ['Icon' as const] : [])]
+          await channel().edit({ name: name.trim(), ...(desc.trim() ? { description: desc } : {}), ...(id ? { icon: id } : {}), ...(remove.length ? { remove } : {}), ...(mature !== ch.mature ? { nsfw: mature } : {}) })
+        }}>
+        <div className="mb-3 flex items-center gap-3">
+          {(() => {
+            const shown = icon === null ? undefined : icon ? icon.url : ch.icon
+            return (
+              <button type="button" onClick={() => fileRef.current?.click()} aria-label="更换频道图标" className="group relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-[16px] bg-rose-soft text-rose ring-1 ring-black/5">
+                {shown ? <img src={shown} alt="" className="size-full object-cover" /> : ch.voice ? <Volume2 size={22} /> : <Hash size={22} />}
+                <span className="absolute inset-0 grid place-items-center bg-shade/35 text-white opacity-0 transition-opacity group-hover:opacity-100">{pct !== null ? <span className="font-mono text-[11px]">{pct}%</span> : <Camera size={16} />}</span>
+              </button>
+            )
+          })()}
+          <div className="min-w-0 flex-1 text-[12px] leading-relaxed text-faint">
+            频道图标，显示在频道列表和标题上，不设就用 #。
+            {(icon ? true : icon === undefined && !!ch.icon) && <button type="button" onClick={() => setIcon(ch.icon ? null : undefined)} className="ml-2 font-semibold text-faint hover:text-rose-deep">去掉图标</button>}
+          </div>
+          <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setIcon({ file: f, url: URL.createObjectURL(f) }); e.target.value = '' }} />
+        </div>
         <Field label="频道名称"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} className={input} /></Field>
         <Field label="频道简介" hint="显示在频道标题下面，可以不填。">
           <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={3} maxLength={1024} className={cx(input, 'h-auto resize-none py-2 text-[13.5px] leading-relaxed')} />

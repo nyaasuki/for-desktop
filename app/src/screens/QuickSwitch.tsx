@@ -62,7 +62,7 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
         out.push({ key: ch.id, kind: 'dm', name: u.displayName, sub: u.username !== u.displayName ? u.username : undefined, avatarId: u.id, avatar: u.avatar ? u.avatarURL : undefined,
           unread: ch.unread, weight: (ch.lastMessageId ? 2 : 0) + (ch.unread ? 3 : 0), open: () => nav.openDm(ch.id) })
       } else if (ch.type === 'SavedMessages') {
-        out.push({ key: ch.id, kind: 'notes', name: '笔记', sub: '只有你自己看得到', weight: 1, open: () => nav.openDm(ch.id) })
+        out.push({ key: ch.id, kind: 'notes', name: '笔记', sub: '或许是树洞？', weight: 1, open: () => nav.openDm(ch.id) })
       } else if (ch.type === 'Group') {
         out.push({ key: ch.id, kind: 'group', name: ch.name ?? '群聊', sub: `${ch.recipientIds.size} 人`, avatarId: ch.id, avatar: ch.iconURL,
           unread: ch.unread, weight: 2 + (ch.unread ? 3 : 0), open: () => nav.openDm(ch.id) })
@@ -104,7 +104,7 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-40 bg-[#d9d6d1]/45 backdrop-blur-[4px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim/45 backdrop-blur-[4px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0" />
         <Dialog.Popup className="raised fixed top-[14vh] left-1/2 z-40 w-[min(560px,92vw)] -translate-x-1/2 overflow-hidden rounded-[24px] outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <Dialog.Title className="sr-only">快速跳转</Dialog.Title>
           <div className="p-3">
@@ -130,7 +130,7 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
                   className={cx('flex h-11 w-full items-center gap-3 rounded-[13px] px-3 text-left', i === sel ? 'bg-rose-soft' : '')}>
                   {x.avatarId && (round || x.kind === 'server' || x.kind === 'group')
                     ? (round ? <Avatar id={x.avatarId} name={x.name} src={x.avatar} size={26} />
-                      : <span className="grid size-[26px] shrink-0 place-items-center overflow-hidden rounded-[8px] bg-[#ebe8e3] text-[12px] font-bold text-sub">{x.avatar ? <img src={x.avatar} alt="" className="size-full object-cover" /> : [...x.name][0]}</span>)
+                      : <span className="grid size-[26px] shrink-0 place-items-center overflow-hidden rounded-[8px] bg-line text-[12px] font-bold text-sub">{x.avatar ? <img src={x.avatar} alt="" className="size-full object-cover" /> : [...x.name][0]}</span>)
                     : <span className="grid size-[26px] shrink-0 place-items-center text-faint"><Icon size={17} /></span>}
                   <span className={cx('min-w-0 truncate text-[14px]', x.unread ? 'font-bold text-ink' : 'font-semibold')}>{x.name}</span>
                   {x.sub && <span className="min-w-0 truncate text-[12px] text-faint">{x.sub}</span>}
@@ -143,7 +143,7 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
             })}
             {q.trim() && !shown.length && <div className="px-3 py-8 text-center text-[13px] text-faint">没有找到「{q.trim()}」</div>}
           </div>
-          <div className="flex gap-4 border-t border-[#ebe8e3] px-5 py-2 font-mono text-[10.5px] text-faint">
+          <div className="flex gap-4 border-t border-line px-5 py-2 font-mono text-[10.5px] text-faint">
             <span>↑↓ 选择</span><span>回车 打开</span><span>Esc 关闭</span><span className="ml-auto">搜消息用 Ctrl F</span>
           </div>
         </Dialog.Popup>

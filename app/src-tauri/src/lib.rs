@@ -6,6 +6,7 @@ mod download;
 mod procs;
 mod ptt;
 mod sysaudio;
+mod update;
 
 /// 登录会话存在系统钥匙串里（Windows 是「凭据管理器」），不放 localStorage。
 /// account 用实例地址区分，同一台电脑可以登录不同服务器。
@@ -85,6 +86,10 @@ pub fn run() {
             let autostarted = std::env::args().any(|a| a == desktop::AUTOSTART_ARG);
             desktop::restore(app.handle(), &window, autostarted);
             desktop::init_tray(app.handle())?;
+            desktop::refresh_autostart(app.handle());
+            if let Err(error) = update::commands::setup(app.handle()) {
+                eprintln!("自动升级没启动：{error}");
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -106,7 +111,13 @@ pub fn run() {
             desktop::quit_app,
             desktop::autostart_get,
             desktop::autostart_set,
-            desktop::set_badge
+            desktop::set_badge,
+            update::commands::update_state,
+            update::commands::update_check,
+            update::commands::update_download,
+            update::commands::update_set_auto,
+            update::commands::update_set_channel,
+            update::commands::update_apply
         ])
         .run(tauri::generate_context!())
         .expect("启动 Stoat 失败");

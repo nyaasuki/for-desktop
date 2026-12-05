@@ -34,7 +34,7 @@ export function DotLogo({ text = 'STOAT', dot = 7 }: { text?: string; dot?: numb
   return (
     <div className="grid w-fit" style={{ gridTemplateColumns: `repeat(${cols}, ${dot}px)`, gap: Math.round(dot * 0.57) }} aria-label={text}>
       {cells.map((c, i) => (
-        <span key={i} className={cx('block rounded-full', c.on ? 'twinkle bg-rose' : 'bg-[rgb(60_50_40/.07)]')}
+        <span key={i} className={cx('block rounded-full', c.on ? 'twinkle bg-rose' : 'bg-ink/[0.07]')}
           style={{ width: dot, height: dot, ...(c.on ? ({ '--d': c.d + 's', '--o': c.o + 's' } as CSSProperties) : {}) }} />
       ))}
     </div>
@@ -50,7 +50,7 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   )
 }
 
-const input = 'well h-11 w-full rounded-[13px] px-3.5 text-[14px] outline-none focus:shadow-[0_0_0_2px_#f0b7c6]'
+const input = 'well h-11 w-full rounded-[13px] px-3.5 text-[14px] outline-none focus:shadow-[0_0_0_2px_var(--color-rose-line)]'
 
 function Dots() {
   return (
@@ -156,7 +156,7 @@ function PasswordStep({ onMfa }: { onMfa: (c: MfaChallenge) => void }) {
           <input type="email" autoComplete="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} className={input} />
         </Field>
         <Field label="密码">
-          <div className="well flex h-11 items-center rounded-[13px] pr-1.5 focus-within:shadow-[0_0_0_2px_#f0b7c6]">
+          <div className="well flex h-11 items-center rounded-[13px] pr-1.5 focus-within:shadow-[0_0_0_2px_var(--color-rose-line)]">
             <input type={show ? 'text' : 'password'} autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} className="h-full min-w-0 flex-1 bg-transparent px-3.5 text-[14px] outline-none" />
             <button type="button" aria-label={show ? '隐藏密码' : '显示密码'} onClick={() => setShow(!show)} className="grid size-8 place-items-center rounded-[10px] text-faint hover:bg-black/[0.05] hover:text-ink">{show ? <EyeOff size={16} /> : <Eye size={16} />}</button>
           </div>
@@ -204,7 +204,7 @@ function MfaStep({ challenge, back }: { challenge: MfaChallenge; back: () => voi
           <input ref={ref} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code}
             onChange={(e) => { const v = e.target.value.replace(/[^\d]/g, '').slice(0, 6); setCode(v); if (v.length === 6) setTimeout(() => (e.target.form as HTMLFormElement | null)?.requestSubmit(), 0) }}
             aria-label="6 位验证码" placeholder="000000"
-            className={cx(input, 'h-14 text-center font-mono text-[26px] tracking-[0.5em] placeholder:text-[#d6d2cc]')} />
+            className={cx(input, 'h-14 text-center font-mono text-[26px] tracking-[0.5em] placeholder:text-dim')} />
         ) : (
           <input ref={ref} value={code} onChange={(e) => setCode(e.target.value)} aria-label="恢复码" placeholder="xxxx-xxxx" className={cx(input, 'font-mono')} />
         )}
@@ -251,7 +251,7 @@ export function Login() {
       <div className="grid min-h-0 flex-1 place-items-center overflow-y-auto p-6">
         <motion.div initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring}
           className="raised flex w-[min(940px,100%)] gap-2 rounded-[32px] p-2">
-          <div className="relative hidden w-[440px] shrink-0 flex-col justify-between overflow-hidden rounded-[26px] bg-[#f3f1ee] p-8 ring-1 ring-[#e6e3de] md:flex">
+          <div className="relative hidden w-[440px] shrink-0 flex-col justify-between overflow-hidden rounded-[26px] bg-field p-8 ring-1 ring-edge md:flex">
             <div className="font-mono text-[11px] tracking-wider text-faint">SELF-HOSTED · 自建服务器</div>
             <div className="py-10"><DotLogo /></div>
             <div>

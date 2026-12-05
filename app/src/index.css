@@ -1,6 +1,8 @@
 @import '@fontsource-variable/inter';
 @import '@fontsource-variable/jetbrains-mono';
 @import "tailwindcss";
+/* dark: 跟着 html.dark 走（设置里选的主题），不是只看系统 */
+@custom-variant dark (&:where(.dark, .dark *));
 
 /*
   VOICE  安静、实体、有手感：像一台做工讲究的桌面小设备
@@ -25,6 +27,91 @@
   --color-mint: #3aa57a;
   --color-amber: #d99a2b;
   --color-lcd: #ebe9e5;
+  /* 分隔线、细边、浮起的卡片、输入框底、链接、正文 */
+  --color-line: #ebe8e3;
+  --color-edge: #e3e0db;
+  --color-dim: #d9d6d1;
+  --color-surface: #fbfaf8;
+  --color-field: #f6f5f2;
+  --color-link: #2f6fd6;
+  --color-text: #3a3633;
+  /* 浮在内容上的白色小块（标签、分段按钮的选中项）；深色模式下变深 */
+  --color-paper: #ffffff;
+  /* 盖在视频、图片上的半透明黑，深浅模式都是黑 */
+  --color-shade: #000000;
+  /* 弹窗后面的遮罩：scrim 浅色下是浅灰、veil 是深色字的颜色；深色模式下两个都是黑 */
+  --color-scrim: #d9d6d1;
+  --color-veil: #2f2c2a;
+  /* 玫红的细边、悬停、浅底；薄荷浅底；蓝色（BOT 标签）；警告（重连中）；剧透遮挡 */
+  --color-rose-line: #f0b7c6;
+  --color-rose-hover: #f8d5de;
+  --color-rose-pale: #f4b3c3;
+  --color-mint-soft: #e3f3ec;
+  --color-blue: #3a64a8;
+  --color-blue-soft: #dfe8f7;
+  --color-warn: #8a5a12;
+  --color-warn-soft: #f6ead2;
+  --color-spoiler: #57524d;
+}
+
+/* 跟主题有关、又不是 Tailwind 颜色的值 */
+:root {
+  color-scheme: light;
+  --scroll: #cfccc7;
+  --raised-shadow: 0 0 0 1px rgb(60 50 40 / 0.05), 0 1px 2px rgb(60 50 40 / 0.06), 0 8px 20px -10px rgb(60 50 40 / 0.18);
+  --lcd-bg: #f3f1ee;
+  --lcd-dot: rgb(60 50 40 / 0.08);
+  --ink-dot: rgb(47 44 42 / 0.12);
+  --engrave: #a7a19a;
+  --engrave-shadow: rgb(255 255 255 / 0.9);
+}
+
+/*
+  深色模式：暖灰底、玫红点缀不变。html 上有 .dark 时生效（设置 → 外观，或跟随系统）。
+  Tailwind 的颜色都是变量，这里改掉变量就行；black 换成白色，这样各处 hover:bg-black/5 这种浅浅的一层在深色上也看得见。
+*/
+html.dark {
+  color-scheme: dark;
+  --color-body: #181716;
+  --color-shell: #1f1d1c;
+  --color-card: #262422;
+  --color-well: #2b2927;
+  --color-ink: #ece8e3;
+  --color-sub: #b4ada6;
+  --color-faint: #8e8780;
+  --color-rose: #e3608a;
+  --color-rose-deep: #f28fab;
+  --color-rose-soft: #47252f;
+  --color-mint: #4cc08f;
+  --color-amber: #e3aa46;
+  --color-lcd: #232120;
+  --color-line: #33302d;
+  --color-edge: #3a3633;
+  --color-dim: #4a4642;
+  --color-surface: #2a2826;
+  --color-field: #211f1e;
+  --color-link: #82abf5;
+  --color-text: #ddd8d2;
+  --color-paper: #3a3734;
+  --color-black: #ffffff;
+  --color-scrim: #000000;
+  --color-veil: #000000;
+  --color-rose-line: #6b3445;
+  --color-rose-hover: #57303b;
+  --color-rose-pale: #5c2f3c;
+  --color-mint-soft: #1f3a2f;
+  --color-blue: #8fb3f0;
+  --color-blue-soft: #243450;
+  --color-warn: #e8b75c;
+  --color-warn-soft: #3d3020;
+  --color-spoiler: #0e0d0c;
+  --scroll: #4a4642;
+  --raised-shadow: 0 0 0 1px rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 20px -10px rgb(0 0 0 / 0.6);
+  --lcd-bg: #232120;
+  --lcd-dot: rgb(255 255 255 / 0.06);
+  --ink-dot: rgb(255 255 255 / 0.1);
+  --engrave: #6f6963;
+  --engrave-shadow: rgb(0 0 0 / 0.5);
 }
 
 html, body, #root { height: 100%; }
@@ -37,25 +124,25 @@ html, body, #root { height: 100%; }
   nav[aria-label="服务器"] button:focus-visible > div { outline: 2px solid rgb(224 86 122 / 0.45); outline-offset: 2px; }
 }
 body { margin: 0; background: var(--color-body); color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
-* { scrollbar-width: thin; scrollbar-color: #cfccc7 transparent; }
+* { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
 ::selection { background: rgb(224 86 122 / 0.25); }
 button { cursor: default; }
 
 /* 卡片：平面浅底 + 柔和投影（不做凸起/凹陷） */
 .raised {
-  background: #fbfaf8;
-  box-shadow: 0 0 0 1px rgb(60 50 40 / 0.05), 0 1px 2px rgb(60 50 40 / 0.06), 0 8px 20px -10px rgb(60 50 40 / 0.18);
+  background: var(--color-surface);
+  box-shadow: var(--raised-shadow);
 }
 /* 开启状态：樱粉底色 */
 .pressed { background: var(--color-rose-soft); }
 /* 输入框等：平面浅底 + 细边 */
-.well { background: #f6f5f2; box-shadow: 0 0 0 1px #e3e0db; }
+.well { background: var(--color-field); box-shadow: 0 0 0 1px var(--color-edge); }
 /* 屏幕区：平面 + 细点阵 */
 .lcd {
-  background-color: #f3f1ee;
-  background-image: radial-gradient(rgb(60 50 40 / 0.08) 0.8px, transparent 0.9px);
+  background-color: var(--lcd-bg);
+  background-image: radial-gradient(var(--lcd-dot) 0.8px, transparent 0.9px);
   background-size: 4px 4px;
-  box-shadow: 0 0 0 1px #e6e3de;
+  box-shadow: 0 0 0 1px var(--color-edge);
 }
 /* 粉色点阵纹理，渐隐 */
 .dots-rose {
@@ -63,7 +150,7 @@ button { cursor: default; }
   background-size: 7px 7px;
 }
 .dots-ink {
-  background-image: radial-gradient(rgb(47 44 42 / 0.12) 1px, transparent 1.2px);
+  background-image: radial-gradient(var(--ink-dot) 1px, transparent 1.2px);
   background-size: 6px 6px;
 }
 .fade-l { mask-image: linear-gradient(90deg, transparent, #000 70%); }
@@ -74,7 +161,7 @@ button { cursor: default; }
 @keyframes msgflash { 0%, 30% { background: rgb(224 86 122 / .16); } 100% { background: transparent; } }
 [data-flash] { animation: msgflash 1.8s ease-out; border-radius: 14px; }
 @keyframes ripple { from { transform: scale(1); opacity: .7; } to { transform: scale(1.55); opacity: 0; } }
-.engrave { color: #a7a19a; text-shadow: 0 1px 0 rgb(255 255 255 / 0.9); }
+.engrave { color: var(--engrave); text-shadow: 0 1px 0 var(--engrave-shadow); }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
 /* 登录页点阵字：每个亮点各自随机闪烁 */
@@ -94,3 +181,6 @@ button { cursor: default; }
 [data-compact] .msg-avatar > div { width: 28px !important; height: 28px !important; }
 [data-compact] .msg-avatar { padding-top: 2px; }
 [data-compact] .msg-gutter { width: 28px; }
+
+/* 稍等一会儿再出现（比如「发送中…」：发得快就不闪一下） */
+@keyframes fadein { to { opacity: 1; } }

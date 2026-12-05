@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { AppWindow, Bell, Bot as BotIcon, Camera, Gamepad2, ImagePlus, Info, Keyboard, Laptop, ShieldCheck, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
+import { AppWindow, Award, Bell, Bot as BotIcon, Camera, Gamepad2, ImagePlus, Info, Keyboard, Laptop, ShieldCheck, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
 import { Block, Row, Seg, Switch, btn, field } from '../components/form'
 import { VoiceSettings } from './VoiceSettings'
 import { GameSettings } from './GameSettings'
@@ -10,23 +10,26 @@ import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { uploadFile } from '../lib/upload'
 import { isTauri, openExternal } from '../lib/native'
-import { SCALES, setSettings, useSettings } from '../lib/settings'
+import { SCALES, setSettings, useSettings, type Theme } from '../lib/settings'
 import { autostart } from '../lib/desktop'
 import { ding, ensurePermission, show } from '../lib/notify'
 import { relative } from '../lib/markdown'
 import { SHORTCUTS } from '../lib/shortcuts'
 import { ConfirmIdentity, Security } from './Security'
 import { Bots } from './Bots'
+import { BadgeSettings } from './BadgeSettings'
+import { UpdateBlock } from './Update'
 import { Avatar, cx, presenceColor, presenceText, spring, type Presence } from '../ui'
 
 /*
   设置窗口：左边分组导航，右边内容（和原型同一个样子）。
-  现在有：我的账号、账号安全、登录设备、我的机器人、语音和视频、游戏、通知、窗口和启动、外观、快捷键、关于。隐私、快捷键等后面阶段补。
+  现在有：我的账号、徽章、账号安全、登录设备、我的机器人、语音和视频、游戏、通知、窗口和启动、外观、快捷键、关于。隐私、快捷键等后面阶段补。
 */
 
 const nav = [
   { group: '用户设置', items: [
     { id: 'account', label: '我的账号', icon: User },
+    { id: 'badges', label: '徽章', icon: Award },
     { id: 'security', label: '账号安全', icon: ShieldCheck },
     { id: 'sessions', label: '登录设备', icon: Laptop },
     { id: 'bots', label: '我的机器人', icon: BotIcon },
@@ -106,20 +109,20 @@ function Account() {
   return (
     <>
       <div className="raised mb-6 overflow-hidden rounded-[22px]">
-        <div className="group/bn relative h-[110px] bg-[#f4b3c3] bg-cover bg-center" style={banner ? { backgroundImage: `url("${banner}")` } : undefined}>
+        <div className="group/bn relative h-[110px] bg-rose-pale bg-cover bg-center" style={banner ? { backgroundImage: `url("${banner}")` } : undefined}>
           {!banner && <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" />}
           <div className="absolute top-3 right-3 flex gap-2 opacity-0 transition-opacity group-hover/bn:opacity-100 focus-within:opacity-100">
-            {banner && <button disabled={saving} onClick={dropBanner} className="h-8 rounded-[10px] bg-black/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-black/60">移除背景</button>}
-            <button disabled={saving} onClick={() => bannerRef.current?.click()} className="flex h-8 items-center gap-1.5 rounded-[10px] bg-black/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-black/60">
+            {banner && <button disabled={saving} onClick={dropBanner} className="h-8 rounded-[10px] bg-shade/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-shade/60">移除背景</button>}
+            <button disabled={saving} onClick={() => bannerRef.current?.click()} className="flex h-8 items-center gap-1.5 rounded-[10px] bg-shade/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-shade/60">
               <ImagePlus size={14} />{bannerPct !== null ? `${bannerPct}%` : banner ? '换背景图' : '加背景图'}
             </button>
           </div>
           <input ref={bannerRef} type="file" accept="image/*" hidden onChange={(e) => { pickBanner(e.target.files?.[0]); e.target.value = '' }} />
         </div>
         <div className="flex items-end gap-4 px-5 pb-4">
-          <button onClick={() => fileRef.current?.click()} aria-label="更换头像" className="group/av relative -mt-9 rounded-full bg-[#fbfaf8] p-1">
+          <button onClick={() => fileRef.current?.click()} aria-label="更换头像" className="group/av relative -mt-9 rounded-full bg-surface p-1">
             <Avatar id={me.id} name={me.name} src={me.avatar} size={76} />
-            <span className="absolute inset-1 grid place-items-center rounded-full bg-black/45 text-white opacity-0 transition-opacity group-hover/av:opacity-100">
+            <span className="absolute inset-1 grid place-items-center rounded-full bg-shade/45 text-white opacity-0 transition-opacity group-hover/av:opacity-100">
               {avatarPct !== null ? <span className="font-mono text-[12px] font-bold">{avatarPct}%</span> : <Camera size={20} />}
             </span>
           </button>
@@ -157,7 +160,7 @@ function Account() {
         <AnimatePresence>{msg && <motion.span initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} className={cx('text-[13px] font-semibold', msg.ok ? 'text-mint' : 'text-rose-deep')}>{msg.text}</motion.span>}</AnimatePresence>
       </div>
 
-      <button onClick={() => logout()} className="flex h-10 items-center gap-2 rounded-[12px] px-4 text-[13.5px] font-semibold text-rose-deep ring-1 ring-[#f0b7c6] hover:bg-rose-soft">
+      <button onClick={() => logout()} className="flex h-10 items-center gap-2 rounded-[12px] px-4 text-[13.5px] font-semibold text-rose-deep ring-1 ring-rose-line hover:bg-rose-soft">
         <LogOut size={16} />退出登录
       </button>
     </>
@@ -188,12 +191,12 @@ function Sessions() {
           <Block title={`共 ${list.length} 个设备`}>
             {list.map((s) => (
               <Row key={s.id} title={s.name || '未命名设备'} desc={<span className="flex items-center gap-1.5">{icon(s.name)}登录于 {relative(when(s))}</span>}>
-                {s.current ? <span className="rounded-md bg-[#e3f3ec] px-2 py-0.5 font-mono text-[11px] font-semibold text-mint">这台电脑</span>
+                {s.current ? <span className="rounded-md bg-mint-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-mint">这台电脑</span>
                   : <button onClick={() => setAsk({ target: s })} className="h-9 rounded-[11px] px-3.5 text-[13px] font-semibold text-rose-deep hover:bg-rose-soft">退出</button>}
               </Row>
             ))}
           </Block>
-          {list.length > 1 && <button onClick={() => setAsk({ target: 'others' })} className="flex h-10 items-center gap-2 rounded-[12px] px-4 text-[13.5px] font-semibold text-rose-deep ring-1 ring-[#f0b7c6] hover:bg-rose-soft"><Trash2 size={16} />退出其他所有设备</button>}
+          {list.length > 1 && <button onClick={() => setAsk({ target: 'others' })} className="flex h-10 items-center gap-2 rounded-[12px] px-4 text-[13.5px] font-semibold text-rose-deep ring-1 ring-rose-line hover:bg-rose-soft"><Trash2 size={16} />退出其他所有设备</button>}
         </>
       )}
       <ConfirmIdentity open={!!ask} onClose={() => setAsk(null)}
@@ -276,6 +279,11 @@ function Look() {
   const s = useSettings()
   return (
     <>
+      <Block title="主题">
+        <Row title="颜色" desc={s.theme === 'system' ? '跟着 Windows 的「选择你的模式」变' : s.theme === 'dark' ? '暖灰色的深色界面，晚上不刺眼' : '默认的浅色界面'}>
+          <Seg<Theme> id="theme" value={s.theme} set={(v) => setSettings({ theme: v })} options={[{ v: 'light', label: '浅色' }, { v: 'dark', label: '深色' }, { v: 'system', label: '跟随系统' }]} />
+        </Row>
+      </Block>
       <Block title="缩放">
         <Row title="界面大小" desc="也可以用 Ctrl + 加号 / 减号 调，Ctrl + 0 恢复">
           <Seg id="scale" value={s.scale} set={(v) => setSettings({ scale: v })} options={SCALES.map((v) => ({ v, label: v + '%' }))} />
@@ -329,6 +337,7 @@ function About() {
           <div className="mt-1 text-[13px] text-sub">和朋友们的小窝。原生桌面客户端，Tauri + React。</div>
         </div>
       </div>
+      <UpdateBlock />
       <Block title="版本">
         {rows.map(([k, v]) => <Row key={k} title={k}><span className="font-mono text-[12.5px] text-sub">{v}</span></Row>)}
       </Block>
@@ -342,13 +351,15 @@ function About() {
 
 /* ---------- 窗口 ---------- */
 
-export function SettingsDialog({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => void }) {
-  const [page, setPage] = useState('account')
+export function SettingsDialog({ open, setOpen, page: start }: { open: boolean; setOpen: (v: boolean) => void; page?: string }) {
+  const [page, setPage] = useState(start ?? 'account')
+  // 从别处点进来指定了页面（比如个人卡片的「编辑个人资料」）就跳过去
+  useEffect(() => { if (open && start) setPage(start) }, [open, start])
   const title = nav.flatMap((g) => g.items).find((i) => i.id === page)!.label
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-40 bg-[#d9d6d1]/55 backdrop-blur-[6px] transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim/55 backdrop-blur-[6px] transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 z-40 flex h-[min(680px,88vh)] w-[min(960px,92vw)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[30px] bg-shell shadow-[0_30px_80px_-24px_rgb(60_50_40/.5)] ring-1 ring-black/5 outline-none transition-[scale,opacity] duration-250 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <Dialog.Title className="sr-only">设置</Dialog.Title>
           <nav className="flex w-[232px] shrink-0 flex-col gap-4 overflow-y-auto p-4">
@@ -382,7 +393,7 @@ export function SettingsDialog({ open, setOpen }: { open: boolean; setOpen: (v: 
             <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
               <AnimatePresence mode="wait">
                 <motion.div key={page} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
-                  {page === 'account' ? <Account /> : page === 'security' ? <Security /> : page === 'sessions' ? <Sessions /> : page === 'bots' ? <Bots /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : page === 'keys' ? <Keys /> : <About />}
+                  {page === 'account' ? <Account /> : page === 'badges' ? <BadgeSettings /> : page === 'security' ? <Security /> : page === 'sessions' ? <Sessions /> : page === 'bots' ? <Bots /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : page === 'keys' ? <Keys /> : <About />}
                 </motion.div>
               </AnimatePresence>
             </div>

@@ -1,6 +1,6 @@
 [package]
 name = "stoat-next"
-version = "0.1.0"
+version = "0.2.0"
 description = "Stoat 桌面客户端（原生界面版）"
 edition = "2021"
 rust-version = "1.80"
@@ -22,11 +22,18 @@ tauri-plugin-window-state = "2"
 keyring = { version = "3", features = ["windows-native", "apple-native"] }
 # 下载附件：Windows 上走系统自带的 TLS（schannel），不用额外装构建工具
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "system-proxy"] }
-tokio = { version = "1", features = ["fs", "io-util"] }
+tokio = { version = "1", features = ["fs", "io-util", "time", "sync", "macros", "rt"] }
 serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 自动升级：升级清单用 ed25519 验签，安装包用 sha256 校验
+ed25519-dalek = "2"
+sha2 = "0.11"
 
 # 按键说话（轮询按键状态）、「正在玩」（列出正在运行的程序）。
 # 按键说话：轮询按键状态，窗口不在前台也能用，而且不会吞掉这个键
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net"] }
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
 # 共享屏幕时抓系统声音（WASAPI 进程回环，排除自己，别人不会听到通话的回声）

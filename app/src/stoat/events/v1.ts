@@ -427,7 +427,9 @@ export async function handleEvent(
             }
           } else if (
             client.user &&
-            event.mentions?.includes(client.user?.id) &&
+            // @ 我、@ 我所在的身份组、@所有人 / @在线 都算，和消息高亮、通知一致
+            // （服务器的推送服务也会把身份组和全体提及记进未读）
+            client.messages.get(event._id)?.mentioned &&
             client.options.syncUnreads
           ) {
             const unread = client.channelUnreads.for(channel);
@@ -488,6 +490,8 @@ export async function handleEvent(
       break;
     }
     case "MessageDelete": {
+      // 被删掉的消息不再算「提到我」
+      client.channelUnreads.get(event.channel)?.messageMentionIds.delete(event.id);
       if (client.messages.getOrPartial(event.id)) {
         const message = client.messages.getUnderlyingObject(event.id);
         client.emit("messageDelete", message);
@@ -496,6 +500,8 @@ export async function handleEvent(
       break;
     }
     case "BulkMessageDelete": {
+      const mentions = client.channelUnreads.get(event.channel)?.messageMentionIds;
+      if (mentions?.size) for (const id of event.ids) mentions.delete(id);
       batch(() =>
         client.emit(
           "messageDeleteBulk",

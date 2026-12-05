@@ -22,6 +22,8 @@ export class VoiceProcessor implements TrackProcessor<Track.Kind.Audio, AudioPro
   private compressor?: DynamicsCompressorNode
   private gain?: GainNode
   private dest?: MediaStreamAudioDestinationNode
+  /** 接在输入音量后面（就是别人听到的声音），给通话卡上的点阵频谱用 */
+  analyser?: AnalyserNode
 
   constructor(private onState: (s: DfnState) => void) {}
 
@@ -89,6 +91,10 @@ export class VoiceProcessor implements TrackProcessor<Track.Kind.Audio, AudioPro
     this.gain.gain.value = getSettings().inputVolume
     this.dest = ctx.createMediaStreamDestination()
     this.gain.connect(this.dest)
+    this.analyser = ctx.createAnalyser()
+    this.analyser.fftSize = 2048
+    this.analyser.smoothingTimeConstant = 0.8
+    this.gain.connect(this.analyser)
     this.processedTrack = this.dest.stream.getAudioTracks()[0]
     // 降噪模型加载好之前先直通
     this.source.connect(this.gain)
@@ -97,7 +103,7 @@ export class VoiceProcessor implements TrackProcessor<Track.Kind.Audio, AudioPro
 
   private teardown() {
     this.generation++
-    for (const n of [this.source, this.highpass, this.dfn, this.compressor, this.gain, this.dest]) n?.disconnect()
-    this.source = this.highpass = this.dfn = this.compressor = this.gain = this.dest = undefined
+    for (const n of [this.source, this.highpass, this.dfn, this.compressor, this.gain, this.dest, this.analyser]) n?.disconnect()
+    this.source = this.highpass = this.dfn = this.compressor = this.gain = this.dest = this.analyser = undefined
   }
 }

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
-import { AudioLines, HeadphoneOff, Headphones, Maximize2, MessageCircle, Mic, MicOff, MonitorUp, MonitorX, PhoneOff, Volume2, VolumeX } from 'lucide-react'
+import { AudioLines, HeadphoneOff, Headphones, Maximize2, MessageCircle, Mic, MicOff, MonitorUp, MonitorX, PhoneOff, Video, VideoOff, Volume2, VolumeX } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { setSettings, useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
-import { joinVoice, leaveVoice, toggleDeafen, toggleMute, toggleShare, useVoice, watchStream } from '../../lib/voice/voice'
+import { joinVoice, leaveVoice, micAnalyser, toggleDeafen, toggleCamera, toggleMute, toggleShare, useVoice, watchVideo, type VideoKind } from '../../lib/voice/voice'
 import { DotTwinkle } from '../../components/DotTwinkle'
 import { Avatar, DotWave, Key, Live, Roll, clock, cx, soft, spring, useNow } from '../../ui'
 import { useVoicePeople, type VoicePerson } from './people'
@@ -13,12 +13,13 @@ import { PersonMenu } from './PersonMenu'
 /*
   语音频道的主画面：
   - 没加入：显示谁在里面，一个大的「加入语音」
-  - 加入后：成员平铺成卡片，说话的人头像出波纹；有人共享屏幕时画面放大在上面，其他人排成一行在下面，点卡片切换看谁
-  - 底部控制栏：静音、关闭声音、共享屏幕、降噪、断开
+  - 加入后：成员平铺成卡片，说话的人头像出波纹，开了摄像头的卡片里是画面；有人共享屏幕时画面放大在上面，
+    其他人排成一行在下面，点卡片切换看谁（摄像头也能点开放大）
+  - 底部控制栏：静音、关闭声音、摄像头、共享屏幕、降噪、断开
 */
 
-/** 屏幕共享画面：订阅轨道、挂到 <video> 上；还没出画面时用点阵闪烁占位 */
-export function Stream({ identity, big }: { identity: string; big?: boolean }) {
+/** 屏幕共享 / 摄像头画面：订阅轨道、挂到 <video> 上；还没出画面时用点阵闪烁占位。自己的摄像头左右镜像，跟照镜子一样 */
+export function Stream({ identity, big, kind = 'screen', mirror, fit = 'contain' }: { identity: string; big?: boolean; kind?: VideoKind; mirror?: boolean; fit?: 'contain' | 'cover' }) {
   const ref = useRef<HTMLVideoElement>(null)
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   useEffect(() => {
@@ -28,52 +29,56 @@ export function Stream({ identity, big }: { identity: string; big?: boolean }) {
     const onSize = () => el.videoWidth && setSize({ w: el.videoWidth, h: el.videoHeight })
     el.addEventListener('resize', onSize)
     el.addEventListener('loadeddata', onSize)
-    const stop = watchStream(identity, el)
+    const stop = watchVideo(identity, kind, el)
     return () => { stop(); el.removeEventListener('resize', onSize); el.removeEventListener('loadeddata', onSize) }
-  }, [identity])
+  }, [identity, kind])
   return (
-    <div className="absolute inset-0 bg-[#2f2c2a]">
-      <video ref={ref} autoPlay playsInline muted className={cx('absolute inset-0 size-full object-contain transition-opacity duration-500', size ? 'opacity-100' : 'opacity-0')} />
+    <div className="absolute inset-0 bg-ink">
+      <video ref={ref} autoPlay playsInline muted className={cx('absolute inset-0 size-full transition-opacity duration-500', fit === 'cover' ? 'object-cover' : 'object-contain', mirror && '-scale-x-100', size ? 'opacity-100' : 'opacity-0')} />
       <AnimatePresence>
         {!size && (
-          <motion.div key="l" className="absolute inset-0 bg-[#fbfaf8]" exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
+          <motion.div key="l" className="absolute inset-0 bg-surface" exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
             <DotTwinkle className="absolute inset-0 size-full" />
-            <span className="lcd absolute top-3 left-3 rounded-lg px-2 py-1 font-mono text-[10.5px] text-sub">正在连接画面…</span>
+            <span className="lcd absolute top-3 left-3 rounded-lg px-2 py-1 font-mono text-[10.5px] text-sub">{kind === 'camera' ? '正在打开摄像头…' : '正在连接画面…'}</span>
           </motion.div>
         )}
       </AnimatePresence>
-      {size && big && <span className="absolute top-3 left-3 rounded-lg bg-black/45 px-2 py-1 font-mono text-[10.5px] text-white/85 backdrop-blur">{size.w}×{size.h}</span>}
+      {size && big && kind === 'screen' && <span className="absolute top-3 left-3 rounded-lg bg-shade/45 px-2 py-1 font-mono text-[10.5px] text-white/85 backdrop-blur">{size.w}×{size.h}</span>}
     </div>
   )
 }
 
 export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: VoicePerson; speaking: boolean; live?: boolean; focused?: boolean; compact?: boolean; onClick?: () => void; me?: boolean }) {
-  const showStream = live && focused
+  // 放大的卡片优先放屏幕共享；没共享、开着摄像头就放摄像头
+  const screen = !!live && !!focused
+  const cam = !screen && !!p.cam
+  const showStream = screen || cam
   const localMuted = !!useSettings().userMutes[p.id]
   const box = useRef<HTMLDivElement>(null)
   return (
     <motion.div layout layoutId={'tile-' + p.id} transition={soft} ref={box} onClick={onClick} role={onClick ? 'button' : undefined}
       className={cx('group overflow-hidden rounded-[22px] text-left', onClick && 'cursor-pointer',
-        showStream ? 'bg-[#2f2c2a]' : 'lcd', compact ? 'relative h-[112px] w-[176px] shrink-0' : focused ? 'absolute inset-0' : 'relative size-full min-h-[120px]',
+        showStream ? 'bg-ink' : 'lcd', compact ? 'relative h-[112px] w-[176px] shrink-0' : focused ? 'absolute inset-0' : 'relative size-full min-h-[120px]',
         speaking && !showStream && 'ring-2 ring-rose/70')}>
       <PersonMenu id={p.id} name={p.name} disabled={me} className="absolute inset-0">
-      {showStream ? <Stream identity={p.id} big={!compact} /> : (
+      {screen ? <Stream identity={p.id} big={!compact} /> : cam ? <Stream identity={p.id} kind="camera" mirror={me} fit={focused ? 'contain' : 'cover'} /> : (
         <div className="absolute inset-0 grid place-items-center">
           <Avatar id={p.id} name={p.name} src={p.avatar} size={compact ? 44 : 76} speaking={speaking} />
         </div>
       )}
       <div className="absolute inset-x-2.5 bottom-2.5 flex items-center gap-1.5">
-        <span className={cx('flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-semibold', showStream ? 'bg-black/45 text-white backdrop-blur' : 'bg-white/80 text-ink')}>
+        <span className={cx('flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-semibold', showStream ? 'bg-shade/45 text-white backdrop-blur' : 'bg-paper/80 text-ink')}>
           <span className="truncate">{p.name}</span>
           {p.micOff && <MicOff size={12} className="shrink-0 text-rose" />}
           {p.deaf && <HeadphoneOff size={12} className="shrink-0 text-rose" />}
           {localMuted && <span title="你在本机把他静音了"><VolumeX size={12} className="shrink-0 text-rose" /></span>}
         </span>
         {live && <Live solid={showStream} />}
+        {cam && !live && <span className="grid size-6 place-items-center rounded-lg bg-shade/45 text-white backdrop-blur"><Video size={12} /></span>}
       </div>
-      {showStream && !compact && (
+      {showStream && !compact && (focused || screen) && (
         <button aria-label="全屏" onClick={(e) => { e.stopPropagation(); box.current?.requestFullscreen().catch(() => {}) }}
-          className="absolute top-3 right-3 grid size-8 place-items-center rounded-lg bg-black/40 text-white opacity-0 backdrop-blur transition-opacity group-hover:opacity-100">
+          className="absolute top-3 right-3 grid size-8 place-items-center rounded-lg bg-shade/40 text-white opacity-0 backdrop-blur transition-opacity group-hover:opacity-100">
           <Maximize2 size={15} />
         </button>
       )}
@@ -93,13 +98,15 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
   const otherName = useSnapshot(() => (v.channelId && v.channelId !== channelId ? c.channels.get(v.channelId)?.name : undefined), [v.channelId, channelId])
   const joined = v.channelId === channelId && v.status !== 'idle'
   const server = useVoicePeople(channelId, serverId)
-  const ppl = joined ? server.map((p) => p.id === meId ? { ...p, micOff: !v.micLive, deaf: v.deafened, live: v.sharing } : { ...p, micOff: v.micOff.includes(p.id) || p.micOff, live: v.streams.includes(p.id) }) : server
+  const ppl = joined ? server.map((p) => p.id === meId ? { ...p, micOff: !v.micLive, deaf: v.deafened, live: v.sharing, cam: v.camera } : { ...p, micOff: v.micOff.includes(p.id) || p.micOff, live: v.streams.includes(p.id), cam: v.cams.includes(p.id) }) : server
   const start = ppl.length ? Math.min(...ppl.map((p) => p.joinedAt)) : now
 
   const streamers = joined ? ppl.filter((p) => v.streams.includes(p.id)).map((p) => p.id) : []
+  // 能点开放大的：在共享屏幕或开着摄像头的人
+  const visual = joined ? ppl.filter((p) => p.live || p.cam).map((p) => p.id) : []
   const [focus, setFocus] = useState<string | null>(null)
-  // 有人开始共享时自动放大；正在看的人停了就换下一个
-  useEffect(() => { if (focus && !streamers.includes(focus)) setFocus(streamers[0] ?? null) }, [streamers.join(), focus])
+  // 有人开始共享时自动放大；正在看的人停了（也没开摄像头）就换下一个
+  useEffect(() => { if (focus && !visual.includes(focus)) setFocus(streamers[0] ?? null) }, [visual.join(), focus])
   useEffect(() => { if (!focus && streamers.length) setFocus(streamers.find((id) => id !== meId) ?? streamers[0]) }, [streamers.join()])
   const others = ppl.filter((p) => p.id !== focus)
   const fp = ppl.find((p) => p.id === focus)
@@ -124,7 +131,7 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
             <div className="lcd relative flex w-[min(460px,100%)] flex-col items-center overflow-hidden rounded-[24px] px-6 py-8">
               <div className="dots-rose absolute inset-0 opacity-15" />
               <div className="relative flex -space-x-2">
-                {ppl.slice(0, 6).map((p) => <span key={p.id} className="rounded-full ring-[3px] ring-[#f6f5f2]"><Avatar id={p.id} name={p.name} src={p.avatar} size={44} /></span>)}
+                {ppl.slice(0, 6).map((p) => <span key={p.id} className="rounded-full ring-[3px] ring-field"><Avatar id={p.id} name={p.name} src={p.avatar} size={44} /></span>)}
                 {!ppl.length && <span className="grid size-12 place-items-center rounded-full bg-rose-soft text-rose"><Volume2 size={22} /></span>}
               </div>
               <div className="relative mt-4 text-[15px] font-bold">{ppl.length ? `${ppl.slice(0, 3).map((p) => p.name).join('、')}${ppl.length > 3 ? ` 等 ${ppl.length} 人` : ''}在聊` : '现在没人'}</div>
@@ -141,15 +148,15 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
               {fp ? (
                 <>
                   <div className="relative min-h-0 flex-1">
-                    <Tile p={fp} me={fp.id === meId} speaking={v.speaking.includes(fp.id)} live focused onClick={() => setFocus(null)} />
+                    <Tile p={fp} me={fp.id === meId} speaking={v.speaking.includes(fp.id)} live={streamers.includes(fp.id)} focused onClick={() => setFocus(null)} />
                   </div>
                   <div className="flex shrink-0 justify-center gap-3 overflow-x-auto">
-                    {others.map((p) => <Tile key={p.id} p={p} me={p.id === meId} compact speaking={v.speaking.includes(p.id)} live={streamers.includes(p.id)} onClick={streamers.includes(p.id) ? () => setFocus(p.id) : undefined} />)}
+                    {others.map((p) => <Tile key={p.id} p={p} me={p.id === meId} compact speaking={v.speaking.includes(p.id)} live={streamers.includes(p.id)} onClick={visual.includes(p.id) ? () => setFocus(p.id) : undefined} />)}
                   </div>
                 </>
               ) : (
                 <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridAutoRows: 'minmax(120px, 1fr)' }}>
-                  {ppl.map((p) => <Tile key={p.id} p={p} me={p.id === meId} speaking={v.speaking.includes(p.id)} live={streamers.includes(p.id)} onClick={streamers.includes(p.id) ? () => setFocus(p.id) : undefined} />)}
+                  {ppl.map((p) => <Tile key={p.id} p={p} me={p.id === meId} speaking={v.speaking.includes(p.id)} live={streamers.includes(p.id)} onClick={visual.includes(p.id) ? () => setFocus(p.id) : undefined} />)}
                 </div>
               )}
             </div>
@@ -160,13 +167,14 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
           <div className="flex shrink-0 justify-center pb-4">
             <div className="raised flex items-center gap-1.5 rounded-[20px] p-2">
               <div className="lcd mr-1 flex h-10 items-center gap-2 rounded-[13px] px-3">
-                <DotWave live={v.micLive && v.speaking.includes(meId)} cols={14} />
+                <DotWave live={v.micLive} source={micAnalyser} cols={14} />
               </div>
               <Key label={v.muted || v.deafened ? '取消静音' : '静音'} on={v.muted || v.deafened} led={v.muted || v.deafened} onClick={toggleMute} size={40}>{v.muted || v.deafened ? <MicOff size={18} /> : <Mic size={18} />}</Key>
               <Key label={v.deafened ? '开启声音' : '关闭声音'} on={v.deafened} led={v.deafened} onClick={toggleDeafen} size={40}>{v.deafened ? <HeadphoneOff size={18} /> : <Headphones size={18} />}</Key>
+              <CamKey size={40} />
               <Key label={v.sharing ? '停止共享' : '共享屏幕'} on={v.sharing} led={v.sharing} onClick={toggleShare} size={40}>{v.sharing ? <MonitorX size={18} /> : <MonitorUp size={18} />}</Key>
               <Key label={nrOn ? (s.noise === 'browser' ? '降噪：系统自带（点击关闭）' : '降噪：DeepFilterNet（点击关闭）') : '降噪已关闭（点击开启）'} on={nrOn} onClick={() => setSettings({ noise: nrOn ? 'off' : 'deepfilter' })} size={40}><AudioLines size={18} /></Key>
-              <span className="mx-1 h-6 w-px bg-[#e3e0db]" />
+              <span className="mx-1 h-6 w-px bg-edge" />
               <motion.button whileTap={{ scale: 0.95 }} transition={spring} onClick={leaveVoice}
                 className="flex h-10 items-center gap-2 rounded-[12px] bg-rose px-4 text-[13.5px] font-semibold text-white hover:brightness-105">
                 <PhoneOff size={17} />断开
@@ -176,5 +184,15 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
         )}
       </div>
     </main>
+  )
+}
+
+/** 摄像头开关；没有 Video 权限时变灰 */
+export function CamKey({ size, icon = 18 }: { size: number; icon?: number }) {
+  const v = useVoice()
+  return (
+    <Key label={!v.canVideo ? '这里不能开摄像头' : v.camera ? '关闭摄像头' : '打开摄像头'} on={v.camera} led={v.camera} onClick={toggleCamera} size={size} disabled={!v.canVideo && !v.camera} className="disabled:opacity-40">
+      {v.camera ? <Video size={icon} /> : <VideoOff size={icon} />}
+    </Key>
   )
 }

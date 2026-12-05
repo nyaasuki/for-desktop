@@ -25,7 +25,7 @@ pub struct Desktop {
     /// 隐藏启动时没恢复最大化（Windows 上最大化会把窗口直接显示出来），第一次显示时补上
     pending_maximize: AtomicBool,
     autostarted: AtomicBool,
-    quitting: AtomicBool,
+    pub quitting: AtomicBool,
 }
 
 fn main_window(app: &AppHandle) -> Option<WebviewWindow> {
@@ -127,6 +127,18 @@ pub fn autostart_set(app: AppHandle, on: bool) -> Result<bool, String> {
     let l = app.autolaunch();
     if on { l.enable() } else { l.disable() }.map_err(|e| e.to_string())?;
     l.is_enabled().map_err(|e| e.to_string())
+}
+
+/// 开机自启记下的是程序的完整路径；程序换了地方（从旧的 MSI 版换成安装程序装的）就重写一次。
+/// 开发时不动，免得开机自启指向开发版
+pub fn refresh_autostart(app: &AppHandle) {
+    if cfg!(debug_assertions) {
+        return;
+    }
+    let l = app.autolaunch();
+    if l.is_enabled().unwrap_or(false) {
+        let _ = l.enable();
+    }
 }
 
 const BADGES: [&[u8]; 10] = [

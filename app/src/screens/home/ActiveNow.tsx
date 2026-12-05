@@ -35,7 +35,7 @@ export function ActiveNow() {
         {rooms.map((r, i) => <Room key={r.id} {...r} delay={(gamers.length + i) * 0.04} />)}
         {empty && (
           <div className="lcd grid h-36 place-items-center rounded-[18px] px-4 text-center font-mono text-[11.5px] leading-relaxed text-faint">
-            现在很安静<br />好友玩游戏、语音频道有人时会出现在这里
+            现在很安静
           </div>
         )}
       </div>
@@ -61,11 +61,11 @@ function Room({ id, name, serverId, server, delay }: { id: string; name: string;
       <div className="truncate font-mono text-[10.5px] text-faint tabular-nums">{server} · {ppl.length} 人 · {clock(now - start)}</div>
       <div className="mt-2.5 flex items-center">
         {ppl.slice(0, 5).map((p, i) => (
-          <span key={p.id} className={cx('rounded-full ring-2 ring-[#fbfaf8]', i > 0 && '-ml-1.5')}><Avatar id={p.id} name={p.name} src={p.avatar} size={26} /></span>
+          <span key={p.id} className={cx('rounded-full ring-2 ring-surface', i > 0 && '-ml-1.5')}><Avatar id={p.id} name={p.name} src={p.avatar} size={26} /></span>
         ))}
-        {ppl.length > 5 && <span className="-ml-1.5 grid h-[26px] min-w-[26px] place-items-center rounded-full bg-[#e4e1dc] px-1.5 font-mono text-[10.5px] font-semibold text-sub ring-2 ring-[#fbfaf8]">+{ppl.length - 5}</span>}
+        {ppl.length > 5 && <span className="-ml-1.5 grid h-[26px] min-w-[26px] place-items-center rounded-full bg-edge px-1.5 font-mono text-[10.5px] font-semibold text-sub ring-2 ring-surface">+{ppl.length - 5}</span>}
         <motion.button whileTap={{ scale: 0.96 }} onClick={() => { if (!mine) joinVoice(c, id); nav.openChannel(serverId, id, 'stage') }}
-          className="ml-auto h-8 rounded-[10px] bg-rose-soft px-3 text-[12.5px] font-semibold text-rose-deep hover:bg-[#f8d5de]">{mine ? '打开' : '加入'}</motion.button>
+          className="ml-auto h-8 rounded-[10px] bg-rose-soft px-3 text-[12.5px] font-semibold text-rose-deep hover:bg-rose-hover">{mine ? '打开' : '加入'}</motion.button>
       </div>
     </motion.div>
   )

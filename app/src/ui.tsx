@@ -1,4 +1,4 @@
-import { useEffect, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
+import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Tooltip } from '@base-ui/react/tooltip'
 
@@ -93,32 +93,74 @@ export function Label({ children, right }: { children: ReactNode; right?: ReactN
   return (
     <div className="flex items-center gap-3 px-1.5 py-1.5">
       <span className="text-[12px] font-semibold tracking-wide text-faint">{children}</span>
-      <span className="h-px flex-1 bg-gradient-to-r from-[#d3d0cb] to-transparent" />
+      <span className="h-px flex-1 bg-gradient-to-r from-dim to-transparent" />
       {right}
     </div>
   )
 }
 
-/** 点阵波形 */
-export function DotWave({ live, cols = 26 }: { live: boolean; cols?: number }) {
-  const [lv, setLv] = useState<number[]>(() => Array(cols).fill(0))
+/** 点阵频谱：`source` 给出真实声音（自己的麦克风）的频谱，每列一段频率，从低到高 */
+export function DotWave({ live, cols = 26, source }: { live: boolean; cols?: number; source?: () => AnalyserNode | undefined }) {
+  const box = useRef<HTMLDivElement>(null)
+  const src = useRef(source)
+  src.current = source
   useEffect(() => {
-    if (!live) { setLv(Array(cols).fill(0)); return }
-    const t = setInterval(() => setLv((p) => p.map((_, i) => {
-      const base = Math.abs(Math.sin(Date.now() / 260 + i * 0.55)) * 3.2 + Math.random() * 2.2
-      return Math.min(5, Math.round(base))
-    })), 110)
-    return () => clearInterval(t)
+    const dots = box.current ? [...box.current.querySelectorAll<HTMLElement>('[data-lit]')] : []
+    const level = new Float32Array(cols)
+    // 每一列一段频率，按对数分：90 Hz 到 7 kHz（人声主要在这里）
+    const edge = (c: number) => 90 * (7000 / 90) ** (c / cols)
+    let buf: Float32Array<ArrayBuffer> | null = null
+    let raf = 0
+    let last = performance.now()
+    const tick = (t: number) => {
+      const dt = Math.min(0.1, (t - last) / 1000)
+      last = t
+      const an = live ? src.current?.() : undefined
+      const target = new Float32Array(cols)
+      if (an) {
+        if (!buf || buf.length !== an.frequencyBinCount) buf = new Float32Array(an.frequencyBinCount)
+        an.getFloatFrequencyData(buf)
+        const hz = an.context.sampleRate / an.fftSize
+        for (let c = 0; c < cols; c++) {
+          const lo = Math.floor(edge(c) / hz)
+          const hi = Math.max(lo, Math.ceil(edge(c + 1) / hz))
+          let db = -Infinity
+          for (let b = lo; b <= hi && b < buf.length; b++) db = Math.max(db, buf[b])
+          // 高频本来就弱，每升一个八度补 4.5 dB，不然右边永远是暗的
+          db += 4.5 * Math.log2(Math.sqrt(edge(c) * edge(c + 1)) / 500)
+          target[c] = Math.max(0, Math.min(1, (db + 86) / 50)) * DOT_ROWS
+        }
+      }
+      // 上升快一点、落下慢一点，看起来是「懒懒地」跟着声音走
+      const up = 1 - Math.exp(-dt * 10)
+      const down = 1 - Math.exp(-dt * 3)
+      let moving = false
+      for (let c = 0; c < cols; c++) {
+        level[c] += (target[c] - level[c]) * (target[c] > level[c] ? up : down)
+        if (level[c] > 0.01) moving = true
+        for (let r = 0; r < DOT_ROWS; r++) {
+          const fill = Math.max(0, Math.min(1, level[c] - (DOT_ROWS - 1 - r)))
+          const dot = dots[r * cols + c]
+          if (dot) dot.style.opacity = fill.toFixed(2)
+        }
+      }
+      raf = live || moving ? requestAnimationFrame(tick) : 0
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
   }, [live, cols])
   return (
-    <div className="grid gap-[2px]" style={{ gridTemplateColumns: `repeat(${cols}, 3px)` }} aria-hidden="true">
-      {Array.from({ length: 5 }).flatMap((_, r) => lv.map((v, c) => (
-        <i key={r + '-' + c} className="block size-[3px] rounded-full transition-colors duration-100"
-          style={{ background: 5 - r <= v ? (r < 2 ? '#e0567a' : '#e88aa3') : 'rgb(60 50 40 / .10)' }} />
+    <div ref={box} className="grid gap-[2px]" style={{ gridTemplateColumns: `repeat(${cols}, 3px)` }} aria-hidden="true">
+      {Array.from({ length: DOT_ROWS }).flatMap((_, r) => Array.from({ length: cols }, (_, c) => (
+        <i key={r + '-' + c} className="relative block size-[3px] rounded-full bg-[color-mix(in_srgb,var(--color-ink)_10%,transparent)]">
+          <b data-lit className="absolute inset-0 rounded-full opacity-0" style={{ background: r < 2 ? 'var(--color-rose)' : 'color-mix(in srgb, var(--color-rose) 65%, transparent)' }} />
+        </i>
       )))}
     </div>
   )
 }
+
+const DOT_ROWS = 5
 
 /** 数字翻滚 */
 export function Roll({ value, className }: { value: string | number; className?: string }) {
@@ -136,7 +178,7 @@ export function Roll({ value, className }: { value: string | number; className?:
 export function Live({ solid }: { solid?: boolean }) {
   return (
     <span className={cx('inline-flex items-center gap-1 rounded-[5px] px-1 pt-[3px] pb-[2px] font-mono text-[9.5px] leading-none font-bold',
-      solid ? 'bg-rose px-1.5 py-[5px] text-white' : 'text-rose-deep ring-1 ring-[#f0b7c6]')}>
+      solid ? 'bg-rose px-1.5 py-[5px] text-white' : 'text-rose-deep ring-1 ring-rose-line')}>
       <span className={cx('size-[5px] animate-pulse rounded-full', solid ? 'bg-white' : 'bg-rose')} />LIVE
     </span>
   )

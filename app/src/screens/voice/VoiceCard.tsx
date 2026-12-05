@@ -3,10 +3,11 @@ import { HeadphoneOff, Headphones, Mic, MicOff, MonitorUp, MonitorX, PhoneOff, T
 import { useClient } from '../../lib/client'
 import { useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
-import { clearVoiceError, leaveVoice, toggleDeafen, toggleMute, toggleShare, useVoice } from '../../lib/voice/voice'
+import { clearVoiceError, leaveVoice, micAnalyser, toggleDeafen, toggleMute, toggleShare, useVoice } from '../../lib/voice/voice'
 import { DotWave, Key, Roll, clock, cx, soft, useNow } from '../../ui'
+import { CamKey } from './VoiceStage'
 
-/* 左下角的通话卡：连接状态、降噪状态、自己的声音波形、频道名，下面一排静音 / 关闭声音 / 共享 / 断开 */
+/* 左下角的通话卡：连接状态、降噪状态、自己的声音波形、频道名，下面一排静音 / 关闭声音 / 摄像头 / 共享 / 断开 */
 
 export function VoiceCard({ onOpen }: { onOpen: (channelId: string) => void }) {
   const { client } = useClient()
@@ -18,11 +19,10 @@ export function VoiceCard({ onOpen }: { onOpen: (channelId: string) => void }) {
     const x = v.channelId ? c.channels.get(v.channelId) : undefined
     return x ? { name: x.type === 'DirectMessage' ? (x.recipient?.displayName ?? '私信') : x.name, server: x.type === 'DirectMessage' ? '私信通话' : x.type === 'Group' ? '群通话' : x.server?.name, count: x.voiceParticipants.size } : null
   }, [v.channelId])
-  const meId = c.user?.id ?? ''
   const on = v.status !== 'idle' && ch
 
   const state = v.status === 'connected' ? { text: '已连接', cls: 'text-mint', dot: 'bg-mint' }
-    : v.status === 'reconnecting' ? { text: '重连中', cls: 'text-[#b07a1a]', dot: 'bg-[#d99a2b]' }
+    : v.status === 'reconnecting' ? { text: '重连中', cls: 'text-warn', dot: 'bg-amber' }
     : { text: '连接中', cls: 'text-faint', dot: 'bg-faint' }
   const nr = s.noise === 'off' ? '降噪关闭' : s.noise === 'browser' ? '系统降噪'
     : v.dfn === 'loading' ? 'DFN 加载中' : v.dfn === 'failed' ? 'DFN 失败' : 'DFN · 48kHz'
@@ -38,7 +38,7 @@ export function VoiceCard({ onOpen }: { onOpen: (channelId: string) => void }) {
                 <span className={cx('flex items-center gap-1.5', state.cls)}><span className={cx('size-1.5 animate-pulse rounded-full', state.dot)} />{state.text}{v.since && v.status === 'connected' ? ` · ${clock(now - v.since)}` : ''}</span>
                 <span className={cx(v.dfn === 'failed' ? 'text-rose-deep' : 'text-faint')}>{micText ?? nr}</span>
               </div>
-              <DotWave live={v.micLive && v.speaking.includes(meId)} />
+              <DotWave live={v.micLive} source={micAnalyser} />
               <div className="mt-2 flex items-baseline justify-between gap-2">
                 <span className="min-w-0 truncate text-[13px] font-semibold">{ch.name}{ch.server && <span className="font-normal text-faint"> · {ch.server}</span>}</span>
                 <span className="shrink-0 font-mono text-[18px] leading-none font-bold text-rose"><Roll value={ch.count} /><span className="text-[11px]">人</span></span>
@@ -51,6 +51,7 @@ export function VoiceCard({ onOpen }: { onOpen: (channelId: string) => void }) {
               <Key label={v.deafened ? '开启声音' : '关闭声音'} on={v.deafened} led={v.deafened} onClick={toggleDeafen} size={36}>
                 {v.deafened ? <HeadphoneOff size={17} /> : <Headphones size={17} />}
               </Key>
+              <CamKey size={36} icon={17} />
               <Key label={v.sharing ? '停止共享' : '共享屏幕'} on={v.sharing} led={v.sharing} onClick={toggleShare} size={36}>
                 {v.sharing ? <MonitorX size={17} /> : <MonitorUp size={17} />}
               </Key>

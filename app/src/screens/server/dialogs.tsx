@@ -12,8 +12,8 @@ import { moveChannel } from './channelDrag'
 /* 服务器管理用到的小弹窗：确认、表单、建频道、建分类、邀请、创建或加入服务器 */
 
 export const popup = 'raised fixed top-1/2 left-1/2 z-[60] -translate-x-1/2 -translate-y-1/2 rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
-export const backdrop = 'fixed inset-0 z-[60] bg-[#2f2c2a]/20 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0'
-export const input = 'well h-10 w-full rounded-[12px] px-3 text-[14px] outline-none focus:shadow-[0_0_0_2px_#f0b7c6]'
+export const backdrop = 'fixed inset-0 z-[60] bg-veil/20 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0'
+export const input = 'well h-10 w-full rounded-[12px] px-3 text-[14px] outline-none focus:shadow-[0_0_0_2px_var(--color-rose-line)]'
 const cancel = 'h-9 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05]'
 const primary = 'h-9 rounded-[11px] bg-rose px-4 text-[13.5px] font-bold text-white hover:brightness-105 disabled:opacity-50'
 
@@ -124,7 +124,7 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
       <div className="mb-3 grid grid-cols-2 gap-2">
         {([['Text', '文字频道', '发消息、图片、文件', Hash], ['Voice', '语音频道', '一起说话、共享屏幕', Volume2]] as const).map(([v, t, d, Icon]) => (
           <button key={v} type="button" onClick={() => setType(v)} aria-pressed={type === v}
-            className={cx('flex items-center gap-2.5 rounded-[14px] p-3 text-left ring-1 transition-colors', type === v ? 'bg-rose-soft ring-[#f0b7c6]' : 'ring-[#e3e0db] hover:bg-black/[0.03]')}>
+            className={cx('flex items-center gap-2.5 rounded-[14px] p-3 text-left ring-1 transition-colors', type === v ? 'bg-rose-soft ring-rose-line' : 'ring-edge hover:bg-black/[0.03]')}>
             <Icon size={18} className={type === v ? 'text-rose' : 'text-faint'} />
             <span className="leading-tight"><span className="block text-[13.5px] font-semibold">{t}</span><span className="text-[11.5px] text-faint">{d}</span></span>
           </button>

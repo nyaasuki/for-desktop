@@ -1,0 +1,159 @@
+import { useSyncExternalStore } from 'react'
+import { ulid } from 'ulid'
+import type { Client } from '../../stoat'
+import { errorText } from '../../lib/client'
+
+/*
+  发件箱：按回车以后消息先放这里，显示在列表最下面（「发送中…」），输入框马上清空可以接着打字。
+  同一个频道按顺序一条条发；发出去了就去掉（真正的消息由服务器推过来）。
+  失败的留着，可以重试、放回输入框或者删掉。
+
+  重复发送：每条带一个 Idempotency-Key（服务器存成消息的 nonce）。服务器一收到请求就把这个 key 记下，
+  之后同一个 key 一律回 409，不管上次成没成。所以：
+    - 服务器推来的消息带着我们的 nonce → 已经发出去了（哪怕 HTTP 回复还没到或者丢了），直接去掉
+    - 失败后先查一下频道里有没有这个 nonce 的消息，有就是其实发成了
+    - 没有：服务器明确拒绝过（有错误类型、限流、409）就换个新 key 重试；断网、网关超时这种说不准的，沿用旧 key
+*/
+
+export type Payload = { content?: string; attachments?: string[]; replies?: { id: string; mention: boolean }[] }
+
+export type Outgoing = {
+  key: string
+  channelId: string
+  payload: Payload
+  /** 发给服务器的 Idempotency-Key，也就是发出去以后消息上的 nonce */
+  nonce: string
+  /** 显示用的文字（输入框里的样子） */
+  text: string
+  files: number
+  status: 'sending' | 'failed'
+  error?: string
+  /** 放回输入框要用的东西（输入框自己知道怎么用） */
+  draft: unknown
+  /** 发出去或删掉以后要做的清理（比如释放图片预览） */
+  done?: () => void
+}
+
+let items: Outgoing[] = []
+const subs = new Set<() => void>()
+const emit = () => subs.forEach((f) => f())
+const sub = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
+const running = new Set<string>()
+const restorers = new Map<string, (draft: unknown) => void>()
+const watching = new WeakSet<Client>()
+
+function set(key: string, patch: Partial<Outgoing>) {
+  items = items.map((x) => (x.key === key ? { ...x, ...patch } : x))
+  emit()
+}
+function drop(key: string) {
+  const x = items.find((i) => i.key === key)
+  if (!x) return
+  items = items.filter((i) => i.key !== key)
+  x.done?.()
+  emit()
+}
+
+/** 服务器推来的消息带着发件箱里某条的 nonce：那条已经发出去了，去掉（免得和真消息同时出现，或者回复丢了还显示失败） */
+function watch(c: Client) {
+  if (watching.has(c)) return
+  watching.add(c)
+  c.on('messageCreate', (m) => {
+    const n = m.nonce
+    const x = n ? items.find((i) => i.nonce === n) : undefined
+    if (x) drop(x.key)
+  })
+}
+
+/** 这个 nonce 的消息是不是已经在频道里了（本地缓存里找，找不到再问服务器最新一页） */
+async function landed(c: Client, channelId: string, nonce: string) {
+  if (c.messages.find((m) => m.channelId === channelId && m.nonce === nonce)) return true
+  try {
+    const list = await c.api.get(`/channels/${channelId as ''}/messages`, { limit: 20 }) as { nonce?: string }[]
+    return list.some((m) => m.nonce === nonce)
+  } catch {
+    return false
+  }
+}
+
+/** 服务器明确回了「不行」（这次的 key 已经用掉了，重试要换新的）；断网、网关错误这种说不准的算 false */
+function rejected(e: unknown) {
+  if (typeof e === 'string') {
+    if (/<title>409\b/.test(e)) return true
+    try { e = JSON.parse(e) } catch { return false }
+  }
+  return typeof e === 'object' && !!e && ('type' in e || 'retry_after' in e)
+}
+
+async function pump(c: Client, channelId: string) {
+  if (running.has(channelId)) return
+  running.add(channelId)
+  try {
+    for (;;) {
+      const next = items.find((x) => x.channelId === channelId && x.status === 'sending')
+      if (!next) break
+      const ch = c.channels.get(channelId)
+      try {
+        if (!ch) throw new Error('频道不见了')
+        await ch.sendMessage(next.payload as never, next.nonce)
+        drop(next.key)
+      } catch (e) {
+        if (!items.some((i) => i.key === next.key)) continue
+        // 回复丢了、或者上次其实发成了这次撞了 409：消息已经在频道里，就当发成了
+        if (ch && await landed(c, channelId, next.nonce)) { drop(next.key); continue }
+        set(next.key, { status: 'failed', error: errorText(e), ...(rejected(e) ? { nonce: ulid() } : {}) })
+      }
+    }
+  } finally {
+    running.delete(channelId)
+  }
+}
+
+export function enqueue(c: Client, x: Omit<Outgoing, 'key' | 'status' | 'nonce'>) {
+  watch(c)
+  const key = ulid()
+  items = [...items, { ...x, key, nonce: key, status: 'sending' }]
+  emit()
+  void pump(c, x.channelId)
+}
+export function retry(c: Client, key: string) {
+  const x = items.find((i) => i.key === key)
+  if (!x) return
+  set(key, { status: 'sending', error: undefined })
+  void pump(c, x.channelId)
+}
+
+export const discard = (key: string) => drop(key)
+
+/** 放回输入框：从发件箱拿掉，交给那个频道的输入框 */
+export function restore(key: string) {
+  const x = items.find((i) => i.key === key)
+  const fn = x && restorers.get(x.channelId)
+  if (!x || !fn) return
+  items = items.filter((i) => i.key !== key)
+  emit()
+  fn(x.draft)
+}
+
+/** 输入框挂上自己的「放回」处理 */
+export function onRestore(channelId: string, fn: (draft: unknown) => void) {
+  restorers.set(channelId, fn)
+  return () => { if (restorers.get(channelId) === fn) restorers.delete(channelId) }
+}
+
+const EMPTY: Outgoing[] = []
+const cache = new Map<string, { all: Outgoing[]; list: Outgoing[] }>()
+function forChannel(channelId: string) {
+  const hit = cache.get(channelId)
+  if (hit && hit.all === items) return hit.list
+  const list = items.filter((x) => x.channelId === channelId)
+  // 内容没变就还给同一个数组，免得 React 以为变了
+  const same = hit && hit.list.length === list.length && hit.list.every((x, i) => x === list[i])
+  const out = same ? hit.list : list.length ? list : EMPTY
+  cache.set(channelId, { all: items, list: out })
+  return out
+}
+
+export function useOutbox(channelId: string) {
+  return useSyncExternalStore(sub, () => forChannel(channelId))
+}

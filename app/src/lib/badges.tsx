@@ -1,6 +1,7 @@
-import { useEffect, useId, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { useClient } from './client'
 import { apiUrl } from './session'
+import type { Client } from '../stoat'
 import { Tip, cx } from '../ui'
 
 /*
@@ -126,48 +127,96 @@ const fallback = (id: string, name: string, desc: string): Badge => B(id, name, 
 
 export type ServerBadge = { _id: string; name: string; description?: string; icon_url?: string; order?: number }
 
-let defs: { instance: string; list: ServerBadge[] } | null = null
+let defs: { instance: string; list: ServerBadge[]; at: number } | null = null
 let loading: string | null = null
 const subs = new Set<() => void>()
 
-async function load(instance: string) {
-  if (loading === instance || defs?.instance === instance) return
+async function load(instance: string, force = false) {
+  if (loading === instance || (!force && defs?.instance === instance)) return
   loading = instance
   try {
     const res = await fetch(apiUrl(instance) + '/custom/badges')
     const list = res.ok ? ((await res.json()) as ServerBadge[]) : []
-    defs = { instance, list: Array.isArray(list) ? list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [] }
+    defs = { instance, list: Array.isArray(list) ? list.sort((a, b) => (a.order ?? 0) - (b.order ?? 0)) : [], at: Date.now() }
   } catch {
-    defs = { instance, list: [] }
+    if (defs?.instance !== instance) defs = { instance, list: [], at: Date.now() }
   } finally {
     loading = null
     subs.forEach((f) => f())
   }
 }
 
-/** 重新拉一次（管理员改了徽章以后） */
-export function reloadBadges() { const i = defs?.instance; defs = null; if (i) void load(i) }
-
-function useDefs() {
-  const { instance } = useClient()
-  useEffect(() => { void load(instance) }, [instance])
-  return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => defs)
+/**
+  调管理接口（新建 / 改 / 删徽章，发 / 收回）。stoat-api 只给它认识的路径带请求体，/custom/... 这些它不认识，
+  会发一个空的 {}，所以这里自己发。出错时和 stoat-api 一样抛响应正文，errorText 能读。
+*/
+export async function badgeApi(c: Client, method: 'PUT' | 'DELETE', path: string, body?: unknown) {
+  const api = c.api as unknown as { baseURL: string; config: { headers?: Record<string, string> } }
+  const res = await fetch(api.baseURL + path, {
+    method,
+    headers: { ...(api.config.headers ?? {}), ...(body !== undefined ? { 'content-type': 'application/json' } : {}) },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  })
+  const text = res.status === 204 ? '' : await res.text()
+  if (!res.ok) throw text || { type: String(res.status) }
+  return text ? JSON.parse(text) : null
 }
 
-type Shown = { id: string; name: string; desc: string; pixel?: Badge; img?: string }
+/** 重新拉一次（管理员改了徽章以后）；拉到之前照旧显示原来的 */
+export function reloadBadges() { if (defs) return load(defs.instance, true) }
+
+/** 服务器上的徽章定义（按顺序）；还没拉到是 null */
+export function useBadgeDefs() {
+  const { instance } = useClient()
+  useEffect(() => { void load(instance) }, [instance])
+  return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => defs)?.list ?? null
+}
+
+/*
+  管理员画的像素徽章存在 icon_url 的 # 后面（服务器只有 name、description、icon_url、order 四个字段，icon_url 要是 https，最长 512）：
+  https://<实例>/custom/badges/<id>#stoatpx1:<特效>:<闪烁的颜色键或 ->:<键+六位颜色>…:<行/行/…>
+  12×12 的图大约 300 字。别的客户端不认识这个地址，就当没有图标。
+*/
+const PX = /#stoatpx1:(shine|twinkle|blink|bob|none):([a-z-]):((?:[a-z][0-9a-f]{6})*):([.a-z/]+)$/
+
+export function encodePixel(base: string, b: Pick<Badge, 'rows' | 'pal' | 'fx' | 'blink'>) {
+  const used = new Set(b.rows.join(''))
+  const pal = Object.entries(b.pal).filter(([k]) => used.has(k)).map(([k, c]) => k + c.replace('#', '').toLowerCase()).join('')
+  return `${base}#stoatpx1:${b.fx}:${b.blink ?? '-'}:${pal}:${b.rows.join('/')}`
+}
+
+export function decodePixel(url: string | undefined, id: string, name: string, desc: string): Badge | null {
+  const m = url ? PX.exec(url) : null
+  if (!m) return null
+  const pal: Record<string, string> = {}
+  for (let i = 0; i < m[3].length; i += 7) pal[m[3][i]] = '#' + m[3].slice(i + 1, i + 7)
+  const rows = m[4].split('/')
+  if (!rows.length || rows.some((r) => r.length !== rows.length)) return null
+  return { id, name, desc, rows, pal, fx: m[1] as Fx, ...(m[2] !== '-' ? { blink: m[2] } : {}) }
+}
+
+export type Shown = { id: string; name: string; desc: string; pixel?: Badge; img?: string }
+
+/** 一个徽章定义要怎么画：内置的 ID 用内置图，管理员画的解开像素，其他有图片用图片，都没有画个小菱形 */
+export function artOf(b: ServerBadge): Shown {
+  const desc = b.description ?? ''
+  const known = builtin.find((x) => x.id === b._id)
+  const drawn = known ? null : decodePixel(b.icon_url, b._id, b.name, desc)
+  return {
+    id: b._id, name: b.name, desc,
+    pixel: known ? { ...known, name: b.name, desc } : drawn ?? (b.icon_url ? undefined : fallback(b._id, b.name, desc)),
+    img: known || drawn ? undefined : b.icon_url,
+  }
+}
 
 /** 把用户身上的徽章 ID 换成要画的东西，按服务器的顺序排 */
 export function useBadgeList(ids: string[] | undefined): Shown[] {
-  const d = useDefs()
-  if (!ids?.length || !d) return []
-  return d.list.filter((b) => ids.includes(b._id)).map((b) => {
-    const known = builtin.find((x) => x.id === b._id)
-    return {
-      id: b._id, name: b.name, desc: b.description ?? '',
-      pixel: known ?? (b.icon_url ? undefined : fallback(b._id, b.name, b.description ?? '')),
-      img: known ? undefined : b.icon_url,
-    }
-  })
+  const list = useBadgeDefs()
+  // 徽章定义改了不推送：看到不认识的 ID，过一分钟以上就再拉一次
+  const unknown = !!list && !!ids?.some((id) => !list.some((b) => b._id === id))
+  useEffect(() => { if (unknown && defs && Date.now() - defs.at > 60_000) void reloadBadges() }, [unknown])
+  if (!ids?.length || !list) return []
+  return list.filter((b) => ids.includes(b._id)).map(artOf)
 }
 
 /* ---------- 渲染 ---------- */
@@ -176,47 +225,51 @@ const GOLD = '#f5b40a'
 const GOLD_D = '#c98a00'
 
 /** 十字星：白芯金边，从一个点长成大十字再收回，然后停一会儿（11 帧，2.2 秒） */
-function Sparkle({ c, r }: { c: number; r: number }) {
-  const P = (x: number, y: number, fill: string) => <rect key={x + '-' + y + fill} x={x} y={y} width={1.02} height={1.02} fill={fill} />
-  const frame = (on: number[]) => <animate attributeName="opacity" values={on.join(';')} dur="2.2s" repeatCount="indefinite" calcMode="discrete" />
-  const plus = (d: number, fill: string) => [P(c - d, r, fill), P(c + d, r, fill), P(c, r - d, fill), P(c, r + d, fill)]
-  return (
-    <g>
-      <g opacity="0">{P(c, r, '#fff')}{plus(1, GOLD)}{frame([1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0])}</g>
-      <g opacity="0">{P(c, r, '#fff')}{plus(1, '#fff')}{plus(2, GOLD)}{[P(c - 1, r - 1, GOLD), P(c + 1, r - 1, GOLD), P(c - 1, r + 1, GOLD), P(c + 1, r + 1, GOLD)]}{frame([0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0])}</g>
-      <g opacity="0">{P(c, r, '#fff')}{plus(1, '#fff')}{plus(2, GOLD)}{plus(3, GOLD_D)}{frame([0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])}</g>
-    </g>
-  )
+function sparkle(c: number, r: number) {
+  const P = (x: number, y: number, fill: string) => `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${fill}"/>`
+  const frame = (on: number[]) => `<animate attributeName="opacity" values="${on.join(';')}" dur="2.2s" repeatCount="indefinite" calcMode="discrete"/>`
+  const plus = (d: number, fill: string) => P(c - d, r, fill) + P(c + d, r, fill) + P(c, r - d, fill) + P(c, r + d, fill)
+  return '<g>'
+    + `<g opacity="0">${P(c, r, '#fff')}${plus(1, GOLD)}${frame([1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0])}</g>`
+    + `<g opacity="0">${P(c, r, '#fff')}${plus(1, '#fff')}${plus(2, GOLD)}${P(c - 1, r - 1, GOLD)}${P(c + 1, r - 1, GOLD)}${P(c - 1, r + 1, GOLD)}${P(c + 1, r + 1, GOLD)}${frame([0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0])}</g>`
+    + `<g opacity="0">${P(c, r, '#fff')}${plus(1, '#fff')}${plus(2, GOLD)}${plus(3, GOLD_D)}${frame([0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])}</g>`
+    + '</g>'
+}
+
+/*
+  像素徽章画成一张 SVG 图片（data URL），每种徽章只生成一次。
+  以前每个徽章是几百个 <rect>，消息多的时候一屏几万个节点，切频道明显变慢；
+  做成 <img> 以后一条消息只多一个节点，动画（SMIL）在图片里照样会动。
+*/
+const svgCache = new Map<string, string>()
+function badgeUrl(b: Badge) {
+  // 按内容缓存：管理员改了图，同一个 ID 也要重新画
+  const key = `${b.fx}|${b.blink ?? ''}|${JSON.stringify(b.pal)}|${b.rows.join('/')}`
+  const hit = svgCache.get(key)
+  if (hit) return hit
+  const N = b.rows.length // 一般 12×12，樱花这种细节多的用 15×15
+  const byColour = new Map<string, string>()
+  let all = ''
+  b.rows.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (!b.pal[ch]) return
+    const d = `M${x} ${y}h1.02v1.02h-1.02z`
+    byColour.set(ch, (byColour.get(ch) ?? '') + d)
+    all += d
+  }))
+  const blink = b.blink ?? 'r'
+  const paths = [...byColour].map(([ch, d]) => `<path fill="${b.pal[ch]}" d="${d}">${b.fx === 'blink' && ch === blink ? '<animate attributeName="opacity" values="1;1;.15;.15" dur="1s" repeatCount="indefinite" calcMode="discrete"/>' : ''}</path>`).join('')
+  // 一道斜向白光按像素一格一格扫过，然后停一会儿
+  const shine = b.fx === 'shine'
+    ? `<defs><clipPath id="c"><path d="${all}"/></clipPath></defs><g clip-path="url(#c)"><polygon points="0,0 2,0 -2,12 -4,12" fill="#fff" opacity=".75"><animateTransform attributeName="transform" type="translate" dur="2.4s" repeatCount="indefinite" calcMode="discrete" values="${[...[-2, 0, 2, 4, 6, 8, 10, 12, 14, 16].map((x) => x + ' 0'), ...Array(12).fill('18 0')].join(';')}"/></polygon></g>`
+    : ''
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${N} ${N}" shape-rendering="crispEdges">${paths}${shine}${b.fx === 'twinkle' ? sparkle(N - 3, 2) : ''}</svg>`
+  const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+  svgCache.set(key, url)
+  return url
 }
 
 export function PixelBadge({ b, size = 16 }: { b: Badge; size?: number }) {
-  const uid = useId().replace(/:/g, '')
-  const N = b.rows.length // 一般 12×12，樱花这种细节多的用 15×15
-  const cells: { x: number; y: number; c: string }[] = []
-  b.rows.forEach((row, y) => [...row].forEach((ch, x) => { if (b.pal[ch]) cells.push({ x, y, c: ch }) }))
-  const rects = cells.map(({ x, y, c }) => (
-    <rect key={x + '-' + y} x={x} y={y} width={1.02} height={1.02} fill={b.pal[c]}>
-      {b.fx === 'blink' && c === (b.blink ?? 'r') && <animate attributeName="opacity" values="1;1;.15;.15" dur="1s" repeatCount="indefinite" calcMode="discrete" />}
-    </rect>
-  ))
-  return (
-    <svg viewBox={`0 0 ${N} ${N}`} width={size} height={size} shapeRendering="crispEdges" className={cx('inline-block shrink-0', b.fx === 'bob' && 'px-bob')} aria-label={b.name}>
-      <defs>
-        <clipPath id={'c' + uid}>{cells.map(({ x, y }) => <rect key={x + '-' + y} x={x} y={y} width={1.02} height={1.02} />)}</clipPath>
-      </defs>
-      {rects}
-      {b.fx === 'shine' && (
-        <g clipPath={`url(#c${uid})`}>
-          {/* 一道斜向白光按像素一格一格扫过，然后停一会儿 */}
-          <polygon points="0,0 2,0 -2,12 -4,12" fill="#fff" opacity=".75">
-            <animateTransform attributeName="transform" type="translate" dur="2.4s" repeatCount="indefinite" calcMode="discrete"
-              values={[...[-2, 0, 2, 4, 6, 8, 10, 12, 14, 16].map((x) => x + ' 0'), ...Array(12).fill('18 0')].join(';')} />
-          </polygon>
-        </g>
-      )}
-      {b.fx === 'twinkle' && <Sparkle c={N - 3} r={2} />}
-    </svg>
-  )
+  return <img src={badgeUrl(b)} alt={b.name} width={size} height={size} draggable={false} className={cx('inline-block shrink-0', b.fx === 'bob' && 'px-bob')} />
 }
 
 /** 名字后面那一串徽章，悬停显示名字和说明 */

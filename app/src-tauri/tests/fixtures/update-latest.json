@@ -1,0 +1,4 @@
+{
+  "manifest": "{\"product\":\"stoat\",\"channel\":\"stable\",\"version\":\"0.2.1\",\"date\":\"2026-12-05\",\"notes\":\"### 新增\\n- 客户端里自动升级\\n- \\\"引号\\\" 和 \\\\ 反斜杠\",\"package\":{\"path\":\"releases/0.2.1/Stoat-Setup-0.2.1.exe\",\"size\":1234567,\"sha256\":\"abababababababababababababababababababababababababababababababab\"}}",
+  "signature": "e5032bcd88ec1f14ec32523b1fe7082a7ffbafe6bc436bdba0afb4cb66838c4343d6051e3c652795492f069ee65e7f3b43fedd56f58c8440530e75156a6eaa0d"
+}

@@ -2,13 +2,15 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { Popover } from '@base-ui/react/popover'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
-import { BellDot, Copy, Fingerprint, Link2, NotebookPen, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, Flag } from 'lucide-react'
+import { BellDot, CheckSquare, Copy, Fingerprint, Forward, Link2, NotebookPen, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, Flag } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
 import { cx } from '../../ui'
 import { Key } from '../../ui'
 import { EmojiPicker, type Picked } from './EmojiPicker'
 import { useChat } from './context'
 import { openReport } from '../Report'
+import { startSelect } from './select'
+import { openForward } from './Forward'
 
 /* 消息上的操作：右键菜单、鼠标悬停时右上角的小工具条、行内编辑、删除确认 */
 
@@ -58,6 +60,7 @@ function useActions(id: string) {
 
 export function MessageMenu({ id, perms, children, onDelete }: { id: string; perms: Perms; children: ReactNode; onDelete: (skipConfirm: boolean) => void }) {
   const a = useActions(id)
+  const chat = useChat()
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger render={<div />}>{children}</ContextMenu.Trigger>
@@ -76,6 +79,7 @@ export function MessageMenu({ id, perms, children, onDelete }: { id: string; per
             {perms.canPin && (a.pinned()
               ? <ContextMenu.Item className={item} onClick={a.togglePin}><PinOff size={15} />取消置顶</ContextMenu.Item>
               : <ContextMenu.Item className={item} onClick={a.togglePin}><Pin size={15} />置顶消息</ContextMenu.Item>)}
+            <ContextMenu.Item className={item} onClick={() => openForward(id)}><Forward size={15} />转发</ContextMenu.Item>
             {!a.inNotes() && <ContextMenu.Item className={item} onClick={() => void a.saveToNotes()}><NotebookPen size={15} />存到笔记</ContextMenu.Item>}
             {!a.inNotes() && <ContextMenu.Item className={item} onClick={a.markUnread}><BellDot size={15} />从这里标为未读</ContextMenu.Item>}
             <ContextMenu.Item className={item} onClick={a.copyText}><Copy size={15} />复制文字</ContextMenu.Item>
@@ -84,7 +88,8 @@ export function MessageMenu({ id, perms, children, onDelete }: { id: string; per
             {!perms.mine && !a.inNotes() && <ContextMenu.Item className={item} onClick={() => openReport({ type: 'Message', id })}><Flag size={15} />举报消息</ContextMenu.Item>}
             {perms.canDelete && (
               <>
-                <ContextMenu.Separator className="mx-2 my-1.5 h-px bg-[#dcd9d4]" />
+                <ContextMenu.Separator className="mx-2 my-1.5 h-px bg-edge" />
+                {perms.canPin && <ContextMenu.Item className={item} onClick={() => startSelect(chat.channelId, id)}><CheckSquare size={15} />选择多条消息</ContextMenu.Item>}
                 <ContextMenu.Item className={cx(item, 'text-rose-deep data-highlighted:bg-rose data-highlighted:text-white')} onClick={(e) => onDelete(e.shiftKey)}><Trash2 size={15} />删除消息</ContextMenu.Item>
               </>
             )}
@@ -154,7 +159,7 @@ export function EditBox({ id, initial, onDeleteAsk }: { id: string; initial: str
           className="w-full resize-none bg-transparent text-[14.5px] leading-relaxed outline-none" />
       </div>
       <div className="mt-1 font-mono text-[11px] text-faint">
-        {err ? <span className="text-rose-deep">{err}</span> : <>Esc <button className="text-[#2f6fd6] hover:underline" onClick={done}>取消</button> · 回车 <button className="text-[#2f6fd6] hover:underline" onClick={save}>保存</button></>}
+        {err ? <span className="text-rose-deep">{err}</span> : <>Esc <button className="text-link hover:underline" onClick={done}>取消</button> · 回车 <button className="text-link hover:underline" onClick={save}>保存</button></>}
       </div>
     </div>
   )
@@ -165,7 +170,7 @@ export function DeleteDialog({ open, setOpen, onConfirm, preview }: { open: bool
   return (
     <AlertDialog.Root open={open} onOpenChange={setOpen}>
       <AlertDialog.Portal>
-        <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-[#2f2c2a]/25 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0" />
+        <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-veil/25 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0" />
         <AlertDialog.Popup className="raised fixed top-1/2 left-1/2 z-50 w-[440px] -translate-x-1/2 -translate-y-1/2 rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <AlertDialog.Title className="text-[17px] font-bold">删除这条消息？</AlertDialog.Title>
           <AlertDialog.Description className="mt-1 text-[13px] text-sub">删了就找不回来了。下次可以按住 Shift 点删除，跳过这一步。</AlertDialog.Description>

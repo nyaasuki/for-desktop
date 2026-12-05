@@ -1,0 +1,96 @@
+/**
+ * 准备一个版本，放到更新服务器上。不上传任何东西：文件按服务器上的样子摆在 installer/build/publish/，
+ * 再打印上传的顺序。
+ *
+ *   node installer/scripts/publish.mjs [--skip-build] [--skip-app] [--level <1-19>]
+ *
+ * 版本号决定渠道：正式版（0.2.0）写 latest.json，所有客户端都读；候选版（0.2.1-rc.1）写 latest-dev.json，
+ * 只有设置里选了「测试版」的客户端读。一次只写自己渠道的那个文件，发候选版不会碰 latest.json。
+ *
+ *   1. 核对三处版本号、发布密钥、CHANGELOG.md 里这个版本的说明
+ *   2. 构建安装程序（build.mjs，带上给的选项）；--skip-build 用 installer/build/ 里已有的
+ *   3. 写清单，用发布密钥签名（release-key.mjs 生成的，%USERPROFILE%\.stoat-release）
+ *   4. 摆好 installer/build/publish/：
+ *        latest.json（候选版是 latest-dev.json）
+ *        releases/<版本>/Stoat-Setup-<版本>.exe
+ *        releases/<版本>/CHANGELOG.md
+ *   5. 打印上传顺序：先 releases/<版本>/，清单最后，再刷新它的 CDN 缓存
+ */
+
+import { spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { APP, changelogSection, channelOf, compiledPublicKey, envelope, fileSha256, keyFile, makeManifest, manifestFile, openEnvelope, publicHex, readKey, setupIndex } from './release-lib.mjs';
+
+const INSTALLER = join(APP, 'installer');
+const BUILD = join(INSTALLER, 'build');
+const OUT = join(BUILD, 'publish');
+const CDN = process.env.STOAT_UPDATE_URL || 'https://link.nyaasuki.com/cdn/stoat';
+const args = process.argv.slice(2);
+const fail = (message) => { console.error(`publish: ${message}`); process.exit(1); };
+
+// 1. 版本号三处一致：客户端拿清单里的版本和自己编译时的版本比
+const version = JSON.parse(readFileSync(join(APP, 'package.json'), 'utf8')).version;
+const cargo = /^version = "([^"]+)"/m.exec(readFileSync(join(APP, 'src-tauri', 'Cargo.toml'), 'utf8'))?.[1];
+const setupCargo = /^version = "([^"]+)"/m.exec(readFileSync(join(INSTALLER, 'Cargo.toml'), 'utf8'))?.[1];
+if (cargo !== version || setupCargo !== version) fail(`版本号不一致：app/package.json ${version}，src-tauri/Cargo.toml ${cargo}，installer/Cargo.toml ${setupCargo}`);
+let channel;
+try { channel = channelOf(version); } catch (error) { fail(error.message); }
+const latestName = manifestFile(channel);
+
+// 密钥先查：免得构建完才发现没有
+if (!existsSync(keyFile())) fail(`没有发布密钥 ${keyFile()}；先运行一次 node installer/scripts/release-key.mjs`);
+const key = readKey();
+if (publicHex(key) !== compiledPublicKey()) fail(`发布密钥 ${keyFile()} 和客户端编译用的公钥（src-tauri/update-key.pub）不是一对`);
+
+const changelog = readFileSync(join(APP, 'CHANGELOG.md'), 'utf8');
+let section;
+try { section = changelogSection(changelog, version); } catch (error) { fail(error.message); }
+const date = section.date ?? new Date().toISOString().slice(0, 10);
+
+// 2. 安装程序
+if (!args.includes('--skip-build')) {
+  const passed = args.filter((arg, at) => arg === '--skip-app' || arg === '--level' || args[at - 1] === '--level');
+  const build = spawnSync(process.execPath, [join(INSTALLER, 'scripts', 'build.mjs'), ...passed], { stdio: 'inherit' });
+  if (build.status !== 0) fail('构建失败');
+}
+const setup = join(BUILD, `Stoat-Setup-${version}.exe`);
+if (!existsSync(setup)) fail(`没有 ${setup}：先构建（去掉 --skip-build）`);
+const carried = setupIndex(setup);
+if (carried.version !== version) fail(`安装程序是 ${carried.version}，不是 ${version}：重新构建`);
+
+// 3. 清单
+const base = `releases/${version}`;
+const manifest = makeManifest({ version, date, notes: section.notes, package: { path: `${base}/Stoat-Setup-${version}.exe`, size: statSync(setup).size, sha256: await fileSha256(setup) } });
+const latest = envelope(manifest, key);
+// 按客户端的方式读回来，用客户端编译用的公钥
+const opened = openEnvelope(latest, compiledPublicKey());
+if (opened.version !== version || opened.channel !== channel) fail(`${latestName} 读不回来`);
+
+// 4. 摆好
+rmSync(OUT, { recursive: true, force: true });
+mkdirSync(join(OUT, base), { recursive: true });
+copyFileSync(setup, join(OUT, manifest.package.path));
+writeFileSync(join(OUT, base, 'CHANGELOG.md'), changelog);
+writeFileSync(join(OUT, latestName), latest);
+writeFileSync(join(BUILD, `release-notes-${version}.md`), `${section.notes}\n`);
+if (await fileSha256(join(OUT, manifest.package.path)) !== manifest.package.sha256) fail('复制时安装程序变了');
+
+// 5. 接下来做什么
+const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
+const candidate = channel === 'dev';
+console.log(`
+Stoat ${version}（${date}，${candidate ? '测试版渠道' : '正式版'}）已经摆在 ${OUT}
+
+  ${latestName}
+  ${manifest.package.path}   ${mb(manifest.package.size)}  sha256 ${manifest.package.sha256}
+  ${base}/CHANGELOG.md
+
+按这个顺序上传到 ${CDN}/：
+  1. 整个 ${base}/ 文件夹。在浏览器里打开确认能下载。
+  2. 最后传 ${latestName}：从它传上去那一刻起，${candidate ? '选了测试版的客户端' : '所有装好的客户端'}就会找到 ${version}。${candidate ? '\n     latest.json 不用动：正式版的客户端看不到候选版。' : ''}
+  3. 刷新 CDN 上 ${latestName} 的缓存。
+${candidate ? '  4. 候选版不用在 GitHub 上发布。' : `  4. 在版本提交上打标签 v${version} 并推送标签，然后在 GitHub（nyaasuki/for-desktop）上建 release，
+     说明贴 ${join(BUILD, `release-notes-${version}.md`)} 的内容。不要挂安装程序。`}
+
+什么都没上传。`);

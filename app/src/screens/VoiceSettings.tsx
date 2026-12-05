@@ -1,20 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { setSettings, useSettings, type NoiseMode, type ShareQuality } from '../lib/settings'
 import { keyName, mouseCode, pausePtt } from '../lib/voice/ptt'
-import { shareQualities, useVoice } from '../lib/voice/voice'
+import { camError, shareQualities, useVoice } from '../lib/voice/voice'
 import { DeepFilterNode } from '../lib/voice/deepfilter'
 import { isTauri } from '../lib/native'
 import { cx } from '../ui'
 import { Block, Row, Seg, Switch, btn, field } from '../components/form'
 
-/* 设置 → 语音和视频：设备、音量、降噪、按键说话、屏幕共享 */
+/* 设置 → 语音和视频：设备、音量、降噪、按键说话、摄像头、屏幕共享 */
 
 type Dev = { id: string; label: string }
 
 function useDevices() {
   const [mics, setMics] = useState<Dev[]>([])
   const [outs, setOuts] = useState<Dev[]>([])
+  const [cams, setCams] = useState<Dev[]>([])
   const [needPerm, setNeedPerm] = useState(false)
+  const [needCamPerm, setNeedCamPerm] = useState(false)
   const load = async () => {
     try {
       const all = await navigator.mediaDevices.enumerateDevices()
@@ -22,6 +24,8 @@ function useDevices() {
         .map((d, i) => ({ id: d.deviceId, label: d.label || `设备 ${i + 1}` }))
       setMics(pick('audioinput'))
       setOuts(pick('audiooutput'))
+      setCams(pick('videoinput'))
+      setNeedCamPerm(all.some((d) => d.kind === 'videoinput' && !d.label))
       // 没给过麦克风权限时拿不到设备名
       setNeedPerm(all.some((d) => d.kind === 'audioinput' && !d.label))
     } catch { /* 没有媒体设备 */ }
@@ -35,7 +39,11 @@ function useDevices() {
     try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()) } catch { /* 拒绝了 */ }
     load()
   }
-  return { mics, outs, needPerm, ask }
+  const askCam = async () => {
+    try { (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks().forEach((t) => t.stop()) } catch { /* 拒绝了 */ }
+    load()
+  }
+  return { mics, outs, cams, needPerm, needCamPerm, ask, askCam }
 }
 
 function Slider({ value, set, max = 2, label }: { value: number; set: (v: number) => void; max?: number; label: string }) {
@@ -115,9 +123,40 @@ function MicTest() {
       </div>
       <div className="lcd mt-3 flex h-9 items-center gap-[3px] rounded-[12px] px-3" aria-hidden="true">
         {Array.from({ length: cols }).map((_, i) => (
-          <i key={i} className="block h-3 flex-1 rounded-full transition-colors duration-75" style={{ background: i / cols < level ? (i / cols > 0.8 ? '#e0567a' : '#e88aa3') : 'rgb(60 50 40 / .10)' }} />
+          <i key={i} className="block h-3 flex-1 rounded-full transition-colors duration-75" style={{ background: i / cols < level ? (i / cols > 0.8 ? '#e0567a' : '#e88aa3') : 'color-mix(in srgb, var(--color-ink) 10%, transparent)' }} />
         ))}
       </div>
+    </div>
+  )
+}
+
+/** 摄像头预览：只在本机看，不发出去；左右镜像 */
+function CamTest() {
+  const s = useSettings()
+  const [on, setOn] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const ref = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    if (!on) return
+    let stream: MediaStream | undefined
+    let stop = false
+    setNote(null)
+    navigator.mediaDevices.getUserMedia({ video: { deviceId: s.camId ? { exact: s.camId } : undefined, width: 1280, height: 720 } })
+      .then((st) => { if (stop) { st.getTracks().forEach((t) => t.stop()); return } stream = st; if (ref.current) ref.current.srcObject = st })
+      .catch((e) => { setNote(camError(e)); setOn(false) })
+    return () => { stop = true; stream?.getTracks().forEach((t) => t.stop()) }
+  }, [on, s.camId])
+  return (
+    <div className="py-3.5">
+      <div className="flex items-center gap-3">
+        <button className={cx(btn, on && '!text-rose-deep')} onClick={() => setOn(!on)}>{on ? '关掉预览' : '预览摄像头'}</button>
+        {note && <span className="text-[12px] text-rose-deep">{note}</span>}
+      </div>
+      {on && (
+        <div className="lcd relative mt-3 aspect-video w-[360px] overflow-hidden rounded-[16px]">
+          <video ref={ref} aria-label="摄像头预览" autoPlay playsInline muted className="absolute inset-0 size-full -scale-x-100 object-cover" />
+        </div>
+      )}
     </div>
   )
 }
@@ -150,7 +189,7 @@ export function VoiceSettings() {
   return (
     <>
       <Block title="设备">
-        <Row title="麦克风" desc={d.needPerm ? <>还没有麦克风权限，看不到设备名。<button className="text-[#2f6fd6] hover:underline" onClick={d.ask}>允许</button></> : undefined}>
+        <Row title="麦克风" desc={d.needPerm ? <>还没有麦克风权限，看不到设备名。<button className="text-link hover:underline" onClick={d.ask}>允许</button></> : undefined}>
           <select aria-label="麦克风" value={s.micId} onChange={(e) => setSettings({ micId: e.target.value })} className={cx(field.replace('w-full', ''), 'w-[260px] shrink-0')}>
             <option value="">系统默认</option>
             {d.mics.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
@@ -192,6 +231,16 @@ export function VoiceSettings() {
         )}
       </Block>
 
+      <Block title="摄像头">
+        <Row title="摄像头" desc={d.needCamPerm ? <>还没有摄像头权限，看不到设备名。<button className="text-link hover:underline" onClick={d.askCam}>允许</button></> : '在语音频道和通话里点摄像头按钮打开，别人就能看到你'}>
+          <select aria-label="摄像头" value={s.camId} onChange={(e) => setSettings({ camId: e.target.value })} className={cx(field.replace('w-full', ''), 'w-[260px] shrink-0')}>
+            <option value="">系统默认</option>
+            {d.cams.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+          </select>
+        </Row>
+        <CamTest />
+      </Block>
+
       <Block title="屏幕共享">
         <Row title="清晰度" desc="看文字、代码选「原画」；打游戏、看视频选 1080p">
           <Seg<ShareQuality> id="share" value={s.shareQuality} set={(x) => setSettings({ shareQuality: x })} options={shareQualities.map((q) => ({ v: q.id, label: q.label }))} />
@@ -200,7 +249,7 @@ export function VoiceSettings() {
       </Block>
 
       <Block title="提示音">
-        <Row title="语音提示音" desc="自己或别人进出频道、静音、开始共享时响一下"><Switch label="语音提示音" on={s.voiceSounds} set={(x) => setSettings({ voiceSounds: x })} /></Row>
+        <Row title="语音提示音" desc="自己或别人进出频道、静音、关闭声音、开始共享、打电话等对方接时响"><Switch label="语音提示音" on={s.voiceSounds} set={(x) => setSettings({ voiceSounds: x })} /></Row>
       </Block>
     </>
   )

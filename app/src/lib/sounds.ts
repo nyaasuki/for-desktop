@@ -1,0 +1,73 @@
+/*
+  提示音：自己做的马林巴音效（src/assets/sounds，和网页端同一套、同样的文件名）。
+  第一次用到时下载并解码，之后用缓存；都走一个 AudioContext。没有声卡、解码失败都不影响别的。
+*/
+
+const files = import.meta.glob('../assets/sounds/*.ogg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
+const url = (name: SoundName) => files[`../assets/sounds/${name}.ogg`]
+
+export type SoundName =
+  | 'message_sound' | 'mute' | 'unmute' | 'deafen' | 'undeafen'
+  | 'user_join_voice' | 'user_leave_voice' | 'user_moved'
+  | 'stream_start' | 'stream_end' | 'stream_viewer_join' | 'stream_viewer_leave'
+  | 'ringtone_incoming' | 'ringtone_outgoing'
+
+/** 整体音量：原始文件是满幅的，提示音不该比说话声还响 */
+const VOLUME = 0.6
+
+let ctx: AudioContext | undefined
+const buffers = new Map<SoundName, Promise<AudioBuffer | null>>()
+
+function load(name: SoundName) {
+  let p = buffers.get(name)
+  if (!p) {
+    p = fetch(url(name)).then((r) => r.arrayBuffer()).then((b) => (ctx ??= new AudioContext()).decodeAudioData(b)).catch(() => null)
+    buffers.set(name, p)
+  }
+  return p
+}
+
+/** 放一次。返回停止函数（铃声要能马上停） */
+export function play(name: SoundName, volume = 1): () => void {
+  let source: AudioBufferSourceNode | undefined
+  let stopped = false
+  void (async () => {
+    try {
+      const buffer = await load(name)
+      if (!buffer || stopped) return
+      ctx ??= new AudioContext()
+      if (ctx.state === 'suspended') await ctx.resume().catch(() => {})
+      source = ctx.createBufferSource()
+      source.buffer = buffer
+      const gain = ctx.createGain()
+      gain.gain.value = VOLUME * volume
+      source.connect(gain).connect(ctx.destination)
+      source.start()
+    } catch { /* 没有声卡也不影响 */ }
+  })()
+  return () => { stopped = true; try { source?.stop() } catch { /* 已经停了 */ } }
+}
+
+/** 循环放（铃声）：放完停 gap 毫秒再放，最长 max 毫秒。返回停止函数 */
+export function loop(name: SoundName, gap = 900, max = 30_000): () => void {
+  let stopCurrent = play(name)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let done = false
+  const started = Date.now()
+  const next = async () => {
+    const buffer = await load(name)
+    if (done) return
+    timer = setTimeout(() => {
+      if (done || Date.now() - started > max) return
+      stopCurrent = play(name)
+      void next()
+    }, (buffer?.duration ?? 3) * 1000 + gap)
+  }
+  void next()
+  return () => { done = true; clearTimeout(timer); stopCurrent() }
+}
+
+/** 提前解码几个常用的，第一次响的时候不卡 */
+export function warmSounds(names: SoundName[] = ['message_sound', 'user_join_voice', 'user_leave_voice', 'mute', 'unmute']) {
+  names.forEach((n) => void load(n))
+}

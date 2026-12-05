@@ -6,7 +6,7 @@ import { Shell } from './screens/Shell'
 import { TitleBar } from './components/TitleBar'
 
 function Connecting() {
-  const { instance } = useClient()
+  const { instance, error } = useClient()
   return (
     <div className="flex h-full flex-col bg-body">
       <TitleBar />
@@ -14,6 +14,8 @@ function Connecting() {
         <div className="flex flex-col items-center gap-6">
           <DotLogo dot={6} />
           <div className="font-mono text-[12px] tracking-wider text-faint">正在连接 {instance.replace(/^https?:\/\//, '')}…</div>
+          {/* 服务器连不上时（比如开机自启网络还没好）说一声，会自己重试，网络恢复或切回窗口时马上再试 */}
+          {error && <div className="-mt-3 text-center text-[12px] text-faint">{error}<br />会自动重试，网络恢复后马上连上</div>}
         </div>
       </div>
     </div>

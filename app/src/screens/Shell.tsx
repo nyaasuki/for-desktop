@@ -1,7 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
-import { Popover } from '@base-ui/react/popover'
-import { BellOff, ChevronDown, NotebookPen, Hash, LogOut, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
+import { BellOff, ChevronDown, ChevronLeft, ChevronRight, NotebookPen, Hash, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
@@ -9,20 +8,18 @@ import { Chat } from './chat/Chat'
 import { useOnce } from '../lib/lazy'
 import { bindNotifications, setActiveChannel } from '../lib/notify'
 import { apply as applySettings, bindZoomKeys, useSettings } from '../lib/settings'
-import { Avatar, Key, Label, Roll, Tip, cx, presenceText, soft, spring, type Presence } from '../ui'
+import { Avatar, Key, Label, Roll, Tip, cx, soft, spring, type Presence } from '../ui'
 import { VoiceChannel } from './voice/VoiceChannel'
 import { VoiceCard } from './voice/VoiceCard'
 import { VoiceStage } from './voice/VoiceStage'
 import { IncomingCall } from './voice/IncomingCall'
 import { QuickSwitch } from './QuickSwitch'
+import { Inbox } from './Inbox'
 import { bindRinging, fakeIncoming } from '../lib/voice/ring'
 import { bindPushToTalk } from '../lib/voice/ptt'
 import { resetVoice } from '../lib/voice/voice'
 import { clearActivity, startGameDetect } from '../lib/games/detect'
 import { onBeforeQuit, setBadge } from '../lib/desktop'
-import { activityOf } from '../lib/games'
-import { ActivityCard, ActivityLine } from '../lib/games/ui'
-import { UserBadges } from '../lib/badges'
 import { NavContext, type Nav } from '../lib/nav'
 import { FriendsPage, useIncomingCount } from './home/Friends'
 import { ActiveNow } from './home/ActiveNow'
@@ -32,7 +29,11 @@ import { bindOrdering } from '../lib/ordering'
 import { CreateGroup, DmMenu } from './chat/Group'
 import { InviteJoin } from './chat/InviteCard'
 import { ReportHost } from './Report'
+import { ForwardHost } from './chat/Forward'
+import { UpdateChip, UpdateHost } from './Update'
+import { MeCard } from './MeCard'
 import { bindShortcuts } from '../lib/shortcuts'
+import { useNavHistory } from '../lib/history'
 import { onMessageLink } from '../lib/invite'
 import { bindNotifyPrefs, channelMutedOnly, levelFor, serverMuted } from '../lib/notifyPrefs'
 import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
@@ -76,6 +77,7 @@ export function Shell() {
   useEffect(() => bindNotifications(c), [c])
   useEffect(() => { applySettings(); return bindZoomKeys() }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsPage, setSettingsPage] = useState<string>()
   const settingsMounted = useOnce(settingsOpen)
   // 语音频道在主区域显示语音画面还是文字聊天
   const [voiceView, setVoiceView] = useState<Record<string, 'stage' | 'chat'>>({})
@@ -119,6 +121,10 @@ export function Shell() {
     else open(x.sid, x.id)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [c])
+  // Alt ← →、鼠标侧键、标题栏箭头：回到刚才看的地方
+  const hist = useNavHistory({ server, channel: current ?? '' },
+    (l) => { setServer(l.server); setChannel((m) => ({ ...m, [l.server]: l.channel })) },
+    (l) => l.server === HOME ? (!l.channel || l.channel === FRIENDS || !!c.channels.get(l.channel)) : !!c.servers.get(l.server) && (!l.channel || !!c.channels.get(l.channel)))
   // Ctrl + , 打开设置；Ctrl K 快速跳转
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -140,13 +146,19 @@ export function Shell() {
     }}>
       <TitleBar>
         <div className="flex items-center gap-3">
+          <div className="flex items-center" onDoubleClick={(e) => e.stopPropagation()}>
+            <Tip side="bottom" label="后退（Alt ←）"><button onClick={hist.back} disabled={!hist.canBack} aria-label="后退" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronLeft size={17} /></button></Tip>
+            <Tip side="bottom" label="前进（Alt →）"><button onClick={hist.forward} disabled={!hist.canForward} aria-label="前进" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronRight size={17} /></button></Tip>
+          </div>
           <button onClick={() => setSwitchOpen(true)} onDoubleClick={(e) => e.stopPropagation()} className="well flex h-8 w-[min(420px,40vw)] items-center gap-2 rounded-[11px] px-3 text-[12.5px] text-faint hover:text-sub">
             <Search size={14} />跳到频道、私信、服务器…<span className="ml-auto rounded-md bg-black/[0.05] px-1.5 font-mono text-[10.5px]">Ctrl K</span>
           </button>
+          <Inbox />
+          <UpdateChip />
           <AnimatePresence>
             {reconnecting && (
               <motion.span initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}
-                className="flex items-center gap-1.5 rounded-[10px] bg-[#f6ead2] px-2.5 py-1 text-[12px] font-semibold text-[#8a5a12]">
+                className="flex items-center gap-1.5 rounded-[10px] bg-warn-soft px-2.5 py-1 text-[12px] font-semibold text-warn">
                 <WifiOff size={13} />连接断开，正在重连…
               </motion.span>
             )}
@@ -160,7 +172,7 @@ export function Shell() {
             {server === HOME ? <DmList active={channel[HOME]} setActive={(id) => setChannel((m) => ({ ...m, [HOME]: id }))} />
               : <ChannelList key={server} serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} />}
             <VoiceCard onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} />
-            <UserCard openSettings={() => setSettingsOpen(true)} />
+            <UserCard openSettings={(page) => { setSettingsPage(page); setSettingsOpen(true) }} />
           </aside>
           {server === HOME && (!current || current === FRIENDS || !currentExists) ? (
             <><FriendsPage /><ActiveNow /></>
@@ -171,11 +183,13 @@ export function Shell() {
           ) : <Placeholder instance={instance} />}
         </div>
       </div>
-      {settingsMounted && <Suspense fallback={null}><SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} /></Suspense>}
+      {settingsMounted && <Suspense fallback={null}><SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} page={settingsPage} /></Suspense>}
       <IncomingCall />
       <QuickSwitch open={switchOpen} setOpen={setSwitchOpen} openServer={setServer} />
       <InviteJoin />
       <ReportHost />
+      <ForwardHost />
+      <UpdateHost />
     </div>
     </NavContext.Provider>
   )
@@ -196,7 +210,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
       cats: s.orderedChannels.map((cat) => ({
         id: cat.id, title: cat.title,
         channels: cat.channels.filter(Boolean).map((ch) => ({
-          id: ch.id, name: ch.name, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: levelFor(ch) === 'none' ? 0 : ch.mentions?.size ?? 0, inVoice: ch.voiceParticipants.size,
+          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: levelFor(ch) === 'none' ? 0 : ch.mentions?.size ?? 0, inVoice: ch.voiceParticipants.size,
         })),
       })),
     }
@@ -262,7 +276,8 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
                           className={cx('relative mt-1 flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
                             on || ch.unread ? 'font-semibold text-ink' : ch.muted ? 'text-faint/80 hover:text-sub' : 'text-sub hover:text-ink')}>
                           {on && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
-                          <span className={cx('relative', on ? 'text-rose' : 'text-faint')}>{ch.voice ? <Volume2 size={16} /> : <Hash size={16} />}</span>
+                          {ch.icon ? <img src={ch.icon} alt="" className="relative size-[18px] shrink-0 rounded-[6px] object-cover" />
+                            : <span className={cx('relative', on ? 'text-rose' : 'text-faint')}>{ch.voice ? <Volume2 size={16} /> : <Hash size={16} />}</span>}
                           <span className="relative min-w-0 flex-1 truncate text-left">{ch.name}</span>
                           {ch.inVoice > 0 && <span className="relative font-mono text-[11px] text-mint">{ch.inVoice} 人</span>}
                           {ch.ownMute && <BellOff size={13} className="relative text-faint" aria-label="已静音" />}
@@ -312,7 +327,7 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
   return (
     <>
       <div className="raised flex h-[76px] shrink-0 items-center rounded-[20px] px-3">
-        <label className="well flex h-11 w-full items-center gap-2 rounded-[14px] px-3 text-[13px] text-faint focus-within:shadow-[0_0_0_2px_#f0b7c6]">
+        <label className="well flex h-11 w-full items-center gap-2 rounded-[14px] px-3 text-[13px] text-faint focus-within:shadow-[0_0_0_2px_var(--color-rose-line)]">
           <Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="找人或开始对话" aria-label="搜索私信" className="h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint" />
         </label>
       </div>
@@ -337,7 +352,7 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
             const on = active === d.id
             return (
               <DmMenu key={d.id} channelId={d.id} name={d.name}>
-              <button onClick={() => setActive(d.id)} className={cx('relative mt-1 flex h-[48px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left transition-colors', !on && 'hover:bg-white/45', d.muted && !on && 'opacity-60')}>
+              <button onClick={() => setActive(d.id)} className={cx('relative mt-1 flex h-[48px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left transition-colors', !on && 'hover:bg-paper/45', d.muted && !on && 'opacity-60')}>
                 {on && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
                 <span className="relative"><Avatar id={d.uid} name={d.name} src={d.avatar} size={32} presence={d.presence} /></span>
                 <span className={cx('relative min-w-0 flex-1 truncate text-[13.5px]', on || d.unread ? 'font-semibold text-ink' : 'text-sub')}>{d.name}</span>
@@ -357,45 +372,11 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
 
 /* ---------- 用户卡 ---------- */
 
-function UserCard({ openSettings }: { openSettings: () => void }) {
-  const { client, logout } = useClient()
-  const c = client!
-  const me = useSnapshot(() => {
-    const u = c.user
-    return u ? { id: u.id, name: u.displayName, username: u.username, disc: u.discriminator, avatar: u.avatar ? u.avatarURL : undefined, presence: u.presence as Presence, status: u.statusMessage(), activity: activityOf(u), badges: u.customBadges } : null
-  })
-  if (!me) return null
+function UserCard({ openSettings }: { openSettings: (page?: string) => void }) {
   return (
     <div className="flex shrink-0 items-center gap-1">
-    <Popover.Root>
-      <Popover.Trigger className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[14px] px-1 py-1 text-left outline-none hover:bg-white/45 data-[popup-open]:bg-white/60">
-        <Avatar id={me.id} name={me.name} src={me.avatar} size={34} presence={me.presence} />
-        <div className="min-w-0 flex-1 leading-tight">
-          <div className="truncate text-[13.5px] font-semibold">{me.name}</div>
-          {me.activity ? <ActivityLine a={me.activity} className="font-mono text-[10.5px] text-sub" />
-            : <div className="truncate font-mono text-[10.5px] text-faint">{me.status ?? `#${me.disc} · ${presenceText[me.presence]}`}</div>}
-        </div>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Positioner side="top" align="start" sideOffset={8}>
-          <Popover.Popup className="raised w-[236px] origin-[var(--transform-origin)] rounded-[18px] p-1.5 outline-none transition-[scale,opacity] duration-200 ease-[cubic-bezier(.2,.9,.3,1.2)] data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
-            <div className="px-2.5 pt-2 pb-2.5">
-              <div className="flex items-center gap-1.5"><span className="min-w-0 truncate text-[14px] font-bold">{me.name}</span><UserBadges ids={me.badges} /></div>
-              <div className="font-mono text-[11px] text-faint">{me.username}#{me.disc}</div>
-              {me.activity && <div className="mt-2"><ActivityCard a={me.activity} /></div>}
-            </div>
-            <div className="my-1 h-px bg-[#ebe8e3]" />
-            <Popover.Close onClick={openSettings} className="flex h-9 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[13.5px] outline-none hover:bg-rose-soft hover:text-rose-deep">
-              <Gear size={16} />设置<span className="ml-auto font-mono text-[10.5px] text-faint">Ctrl ,</span>
-            </Popover.Close>
-            <Popover.Close onClick={() => logout()} className="flex h-9 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[13.5px] text-rose-deep outline-none hover:bg-rose-soft">
-              <LogOut size={16} />退出登录
-            </Popover.Close>
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
-    <Key label="设置" size={34} onClick={openSettings}><Gear size={17} /></Key>
+      <MeCard openSettings={openSettings} />
+      <Key label="设置" size={34} onClick={() => openSettings()}><Gear size={17} /></Key>
     </div>
   )
 }

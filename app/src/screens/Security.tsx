@@ -6,13 +6,14 @@ import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { Block, Row, btn, field } from '../components/form'
 import { cx } from '../ui'
+import { QRCodeSVG } from 'qrcode.react'
 
 /*
   设置 → 账号安全：邮箱、密码、用户名、两步验证（验证器 App + 恢复码）、停用 / 删除账号。
   要确认身份的操作先拿一张「票」（ConfirmIdentity）：开了两步验证输验证码（或恢复码），没开输密码。每张票只能用一次。
 */
 
-const backdrop = 'fixed inset-0 z-[60] bg-[#2f2c2a]/20 transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0'
+const backdrop = 'fixed inset-0 z-[60] bg-veil/20 transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0'
 const popup = 'raised fixed top-1/2 left-1/2 z-[60] w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
 const primary = 'h-9 rounded-[11px] bg-rose px-4 text-[13.5px] font-bold text-white hover:brightness-105 disabled:opacity-50'
 const cancel = 'h-9 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05]'
@@ -157,7 +158,14 @@ function EnableTotp({ secret, onClose }: { secret: string | null; onClose: () =>
     try { await (await client!.account.mfa()).enableAuthenticator(code.replace(/\s/g, '')); onClose() } catch (e) { setErr(errorText(e)) } finally { setBusy(false) }
   }
   return (
-    <Modal open={!!secret} setOpen={(v) => !v && onClose()} title="开启验证器" desc="在验证器 App（Google Authenticator、Microsoft Authenticator、1Password 等）里选「输入设置密钥」，把下面的密钥填进去，类型选「基于时间」。">
+    <Modal open={!!secret} setOpen={(v) => !v && onClose()} title="开启验证器" desc="用验证器 App（Google Authenticator、Microsoft Authenticator、1Password 等）扫下面的二维码。扫不了就选「输入设置密钥」，把密钥填进去，类型选「基于时间」。">
+      {uri && (
+        <div className="mt-4 flex justify-center">
+          <div className="rounded-[18px] bg-white p-3 ring-1 ring-black/[0.06]">
+            <QRCodeSVG value={uri} size={168} marginSize={0} level="M" bgColor="#ffffff" fgColor="#2f2c2a" title="用验证器 App 扫这个二维码" />
+          </div>
+        </div>
+      )}
       <div className="lcd mt-4 rounded-[16px] p-4">
         <div className="font-mono text-[10.5px] tracking-wider text-faint">密钥 · 账号 {name}</div>
         <div className="mt-1.5 flex items-center gap-2">

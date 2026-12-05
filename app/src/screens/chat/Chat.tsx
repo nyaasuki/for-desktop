@@ -10,13 +10,16 @@ import { PinsPanel } from './PinsPanel'
 import { onMessageLink, takeJump } from '../../lib/invite'
 import { joinVoice, useVoice } from '../../lib/voice/voice'
 import { DmCall } from '../voice/DmCall'
+import { SelectBar } from './SelectBar'
+import { setSelectOrder, stopSelect, useSelecting } from './select'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { useMessages } from '../../lib/messages'
-import { Avatar, Key, spring, type Presence } from '../../ui'
+import { Avatar, Key, cx, spring, type Presence } from '../../ui'
 import { MessageItem, dayLabel, sameDay } from './Message'
 import { Members } from './Members'
 import { Composer } from './Composer'
+import { discard, restore, retry, useOutbox } from './outbox'
 import { ChatContext, useChat, type ChatCtx } from './context'
 
 /*
@@ -30,15 +33,18 @@ const GROUP_GAP = 7 * 60 * 1000
 export function Chat({ channelId, serverId, onVoice }: { channelId: string; serverId?: string; onVoice?: () => void }) {
   const { client } = useClient()
   const c = client!
+  const selecting = useSelecting(channelId)
+  // 换频道、关掉聊天时退出选择
+  useEffect(() => () => stopSelect(), [channelId])
   const head = useSnapshot(() => {
     const x = c.channels.get(channelId)
     if (!x) return null
     const u = x.type === 'DirectMessage' ? x.recipient : undefined
     const notes = x.type === 'SavedMessages'
     return {
-      name: notes ? '笔记' : u ? u.displayName : (x.name ?? ''), topic: notes ? '只有你自己看得到' : u ? u.statusMessage() : x.description,
+      name: notes ? '笔记' : u ? u.displayName : (x.name ?? ''), topic: notes ? '或许是树洞？' : u ? u.statusMessage() : x.description,
       kind: notes ? ('notes' as const) : u ? ('dm' as const) : x.type === 'Group' ? ('group' as const) : x.isVoice ? ('voice' as const) : ('text' as const),
-      uid: u?.id, avatar: u?.avatar ? u.avatarURL : undefined, activity: activityOf(u), badges: u?.customBadges ?? [], presence: u ? (u.online ? u.presence : 'Invisible') as Presence : undefined,
+      uid: u?.id, avatar: u?.avatar ? u.avatarURL : undefined, icon: !u && x.icon ? x.iconURL : undefined, activity: activityOf(u), badges: u?.customBadges ?? [], presence: u ? (u.online ? u.presence : 'Invisible') as Presence : undefined,
       canSend: x.havePermission('SendMessage'),
       canUpload: x.havePermission('UploadFiles'),
       mature: !!x.mature || !!x.server?.mature,
@@ -118,7 +124,7 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
           <AnimatePresence>
             {drag > 0 && (
               <motion.div key="drop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}
-                className="pointer-events-none absolute inset-0 z-30 grid place-items-center rounded-[26px] bg-[#fbfaf8]/85 backdrop-blur-[3px]">
+                className="pointer-events-none absolute inset-0 z-30 grid place-items-center rounded-[26px] bg-surface/85 backdrop-blur-[3px]">
                 <motion.div initial={{ scale: 0.94 }} animate={{ scale: 1 }} transition={spring} className="relative grid h-[220px] w-[360px] place-items-center overflow-hidden rounded-[26px] border-2 border-dashed border-rose/60">
                   <div className="dots-rose absolute inset-0 opacity-25" />
                   <div className="relative text-center">
@@ -132,6 +138,7 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
           </AnimatePresence>
           <header className="flex h-16 shrink-0 items-center gap-3 px-6">
             {head.kind === 'dm' ? <ProfilePopover userId={head.uid!} side="bottom"><Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} /></ProfilePopover>
+              : head.icon ? <img src={head.icon} alt="" className="size-9 shrink-0 rounded-xl object-cover" />
               : <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : <Hash size={18} />}</div>}
             <div className="min-w-0 leading-tight">
               <div className="flex items-center gap-1.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.name}</span><UserBadges ids={head.badges} /></div>
@@ -152,7 +159,8 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
           {(head.kind === 'dm' || head.kind === 'group') && <DmCall channelId={channelId} />}
           <MessageList channelId={channelId} title={head.name} kind={head.kind} />
           <Typing channelId={channelId} />
-          <Composer title={head.kind === 'dm' ? '@' + head.name : head.kind === 'group' || head.kind === 'notes' ? head.name : '#' + head.name} canSend={head.canSend} canUpload={head.canUpload} />
+          {selecting ? <SelectBar channelId={channelId} />
+            : <Composer title={head.kind === 'dm' ? '@' + head.name : head.kind === 'group' || head.kind === 'notes' ? head.name : '#' + head.name} canSend={head.canSend} canUpload={head.canUpload} />}
         </div>
       </main>
       <AnimatePresence initial={false}>
@@ -171,6 +179,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   const c = client!
   const list = useMessages(c, channelId)
   const { ids, loading, atStart, loadingOlder, loadOlder } = list
+  setSelectOrder(ids)
   const me = c.user?.id
 
   // 打开频道那一刻的已读位置，用来画「新消息」分隔线
@@ -220,6 +229,9 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
     // 下一帧之后出现的才算「新消息」，带入场动画
     requestAnimationFrame(() => ids.forEach((id) => knownIds.current.add(id)))
   }, [ids, unreadFrom])
+
+  // 贴底的时候列表超过 400 条就只留最新 250 条（离开底部往上翻时不动）
+  useEffect(() => { if (ids.length > 400 && stick.current && !loadingOlder) list.trim(250) }, [ids.length, loadingOlder]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 图片加载完内容会变高；输入框变高（多行、附件栏、回复条）消息区会变矮：贴底时都继续贴底
   useEffect(() => {
@@ -281,6 +293,13 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
     return onMessageLink((l) => { if (l.cid === channelId) go() })
   }, [loaded, channelId, chat])
 
+  // 自己按了发送：不管滚在哪都回到底部，看得到「发送中」的那条
+  useEffect(() => {
+    const on = (e: Event) => { if ((e as CustomEvent).detail === channelId && box.current) { stick.current = true; box.current.scrollTop = box.current.scrollHeight } }
+    window.addEventListener('stoat:sent', on)
+    return () => window.removeEventListener('stoat:sent', on)
+  }, [channelId])
+
   const toBottom = () => { const el = box.current; if (el) { stick.current = true; el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }) } }
 
   return (
@@ -305,6 +324,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
                   </Fragment>
                 )
               })}
+              <Outbox channelId={channelId} />
             </>
           )}
         </div>
@@ -329,12 +349,43 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   )
 }
 
+/** 还在发的、发失败的消息（发件箱），排在列表最下面 */
+function Outbox({ channelId }: { channelId: string }) {
+  const { client } = useClient()
+  const c = client!
+  const list = useOutbox(channelId)
+  if (!list.length) return null
+  return (
+    <>
+      {list.map((x) => (
+        <div key={x.key} data-outbox={x.status} className="flex gap-3.5 rounded-2xl px-4 py-0.5">
+          <span className="w-[38px] shrink-0" />
+          <div className="min-w-0 flex-1">
+            <div className={cx('text-[14.5px] leading-relaxed break-words whitespace-pre-wrap text-text transition-opacity', x.status === 'sending' && 'opacity-55')}>
+              {x.text}{x.files > 0 && <span className="ml-1 text-[12.5px] text-faint">[{x.files} 个附件]</span>}
+              {x.status === 'sending' && <span className="ml-2 font-mono text-[10.5px] text-faint opacity-0 [animation:fadein_.2s_1s_forwards]">发送中…</span>}
+            </div>
+            {x.status === 'failed' && (
+                <div role="alert" className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px]">
+                  <span className="font-semibold text-rose-deep">没发出去{x.error ? `：${x.error}` : ''}</span>
+                  <button onClick={() => retry(c, x.key)} className="font-semibold text-sub underline-offset-2 hover:text-ink hover:underline">重试</button>
+                  <button onClick={() => restore(x.key)} className="font-semibold text-sub underline-offset-2 hover:text-ink hover:underline">放回输入框</button>
+                  <button onClick={() => discard(x.key)} className="font-semibold text-sub underline-offset-2 hover:text-ink hover:underline">删除</button>
+                </div>
+            )}
+          </div>
+        </div>
+      ))}
+    </>
+  )
+}
+
 function DayLine({ label }: { label: string }) {
   return (
     <div className="flex items-center gap-3 px-5 pt-4 pb-1">
-      <span className="h-px flex-1 bg-[#e1ded9]" />
+      <span className="h-px flex-1 bg-edge" />
       <span className="font-mono text-[11px] text-faint">{label}</span>
-      <span className="h-px flex-1 bg-[#e1ded9]" />
+      <span className="h-px flex-1 bg-edge" />
     </div>
   )
 }
@@ -342,7 +393,7 @@ function DayLine({ label }: { label: string }) {
 function UnreadLine() {
   return (
     <div data-divider className="flex items-center gap-3 px-5 pt-3 pb-1">
-      <span className="h-px flex-1 bg-[#e0567a]/50" />
+      <span className="h-px flex-1 bg-rose/50" />
       <span className="rounded-md bg-rose px-1.5 py-px font-mono text-[10.5px] font-bold text-white">新消息</span>
     </div>
   )
@@ -354,7 +405,7 @@ function Welcome({ title, kind }: { title: string; kind: string }) {
       <div className="dots-ink fade-l absolute inset-0" />
       <div className="relative">
         <div className="text-[30px] leading-none font-extrabold tracking-tight text-rose">{kind === 'dm' ? '@' : kind === 'group' || kind === 'notes' ? '' : '#'}{title}</div>
-        <div className="mt-2 text-[13px] text-sub">{kind === 'dm' ? `这是你和 ${title} 私信的开始。` : kind === 'group' ? '这是群聊的开始。' : kind === 'notes' ? '这里只有你自己看得到。可以给自己发文字、图片和文件，也可以右键别处的消息「存到笔记」。' : '频道从这里开始。'}</div>
+        <div className="mt-2 text-[13px] text-sub">{kind === 'dm' ? `这是你和 ${title} 私信的开始。` : kind === 'group' ? '这是群聊的开始。' : kind === 'notes' ? '只有你自己能看见的对话，不会有人回复哦' : '频道从这里开始。'}</div>
       </div>
     </div>
   )

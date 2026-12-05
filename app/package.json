@@ -1,7 +1,7 @@
 {
   "name": "stoat-next",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -26,6 +26,7 @@
     "livekit-client": "^2.26.2",
     "lucide-react": "^1.87.0",
     "motion": "^15.0.0",
+    "qrcode.react": "^4.2.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "solid-js": "^1.9.14",

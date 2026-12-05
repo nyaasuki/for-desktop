@@ -66,3 +66,10 @@ export const permGroups: { title: string; perms: { k: PermKey; name: string; des
 ]
 /** 身份组颜色的预设 */
 export const COLOURS = ['#e0567a', '#d99a2b', '#3aa57a', '#4f8ac9', '#8b6fd6', '#c2410c', '#8a847e']
+
+/*
+  权限是 64 位的位图，JS 的 & | ~ 只算低 32 位：Video（2^32）以上的权限（语音管理、@所有人、查看审计日志、外部表情…）
+  用普通数字算会全丢。这里转成 BigInt 再算，存回普通数字（最高用到 2^41，在安全整数范围内）。
+*/
+export const hasPerm = (v: number, k: PermKey) => (BigInt(v) & Permission[k]) !== 0n
+export const withPerm = (v: number, k: PermKey, on: boolean) => Number(on ? BigInt(v) | Permission[k] : BigInt(v) & ~Permission[k])

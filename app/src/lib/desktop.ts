@@ -15,7 +15,7 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
 /** 退出前要做的事（各自最多等 1.5 秒） */
 const quitHooks = new Set<() => Promise<unknown>>()
 export function onBeforeQuit(fn: () => Promise<unknown>) { quitHooks.add(fn); return () => { quitHooks.delete(fn) } }
-const beforeQuit = () => Promise.allSettled([...quitHooks].map((f) => Promise.race([f(), new Promise((r) => setTimeout(r, 1500))])))
+export const beforeQuit = () => Promise.allSettled([...quitHooks].map((f) => Promise.race([f(), new Promise((r) => setTimeout(r, 1500))])))
 
 let bound = false
 /** 启动时调用一次 */

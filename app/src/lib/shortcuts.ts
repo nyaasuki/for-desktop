@@ -6,6 +6,7 @@ import { orderedServerIds } from './ordering'
   全局快捷键（设置 → 快捷键 里有完整列表）：
     Alt ↑ / ↓          同一个服务器（或私信列表）里的上一个 / 下一个文字频道
     Alt Shift ↑ / ↓    上一个 / 下一个有未读的地方（跨服务器，静音的不算）
+    Alt ← / →          后退 / 前进（lib/history.ts，Shell 里接上）
     Esc                把正在看的频道标为已读；Shift Esc 把整个服务器标为已读
     Ctrl Shift M / D   语音里静音麦克风 / 关闭声音
   Ctrl K、Ctrl F、Ctrl ,、Ctrl +/-/0 在各自的地方处理。
@@ -88,6 +89,7 @@ export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
     ['Ctrl K', '快速跳转到频道、私信、服务器、好友'],
     ['Alt ↑ / ↓', '上一个 / 下一个频道'],
     ['Alt Shift ↑ / ↓', '上一个 / 下一个有未读的地方'],
+    ['Alt ← / →', '后退 / 前进到刚才看的地方（鼠标侧键也行）'],
     ['Ctrl F', '搜这个频道的消息'],
     ['Ctrl ,', '打开设置'],
   ] },
@@ -99,6 +101,8 @@ export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
     ['Shift Esc', '把整个服务器标为已读'],
     ['Shift 点删除', '删除消息不用确认'],
     ['Ctrl V', '粘贴图片直接上传'],
+    ['Ctrl B / I / E', '选中的文字加粗 / 斜体 / 行内代码（再按一次去掉）'],
+    ['Ctrl Shift X', '选中的文字加删除线'],
   ] },
   { group: '语音', items: [
     ['Ctrl Shift M', '静音 / 取消静音麦克风'],

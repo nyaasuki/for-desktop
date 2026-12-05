@@ -2,7 +2,7 @@ import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 
 /** 语音频道里的人：名字、头像优先用服务器昵称；状态来自服务器（没加入的频道也能看到） */
-export type VoicePerson = { id: string; name: string; avatar?: string; colour?: string; micOff: boolean; deaf: boolean; live: boolean; joinedAt: number }
+export type VoicePerson = { id: string; name: string; avatar?: string; colour?: string; micOff: boolean; deaf: boolean; live: boolean; cam?: boolean; joinedAt: number }
 
 export function useVoicePeople(channelId: string, serverId?: string): VoicePerson[] {
   const { client } = useClient()
@@ -21,6 +21,7 @@ export function useVoicePeople(channelId: string, serverId?: string): VoicePerso
         micOff: !v.isPublishing(),
         deaf: !v.isReceiving(),
         live: v.isScreensharing(),
+        cam: v.isCamera(),
         joinedAt: v.joinedAt.getTime(),
       }
     }).sort((a, b) => a.joinedAt - b.joinedAt)

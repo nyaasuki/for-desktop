@@ -5,14 +5,14 @@ import { Popover } from '@base-ui/react/popover'
 import { Menu } from '@base-ui/react/menu'
 import { ArrowDown, ArrowUp, Ban, Check, Copy, Image, MoreHorizontal, Plus, Search, Trash2, Upload, UserMinus, X } from 'lucide-react'
 import type { Server } from '../../stoat'
-import { Permission } from '../../stoat/permissions/definitions'
 import { errorText, useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { uploadFile } from '../../lib/upload'
 import { Avatar, cx, spring } from '../../ui'
 import { Block, Row, Switch } from '../../components/form'
 import { Confirm, Field, copyText, input, inviteLink, useAction } from './dialogs'
-import { COLOURS, allowed, pages, permGroups, type PermKey, type ServerPage } from './perms'
+import { useSaveQueue } from './savequeue'
+import { COLOURS, allowed, hasPerm, pages, permGroups, withPerm, type PermKey, type ServerPage } from './perms'
 export type { ServerPage } from './perms'
 
 /*
@@ -62,7 +62,7 @@ function Overview({ serverId }: { serverId: string }) {
       <div className="mb-6 flex gap-5">
         <button onClick={() => iconRef.current?.click()} aria-label="更换图标" className="group relative grid size-[104px] shrink-0 place-items-center overflow-hidden rounded-[30px] bg-rose-soft text-[36px] font-bold text-rose-deep ring-1 ring-black/5">
           {s.icon ? <img src={s.icon} alt="" className="size-full object-cover" /> : [...s.name][0]}
-          <span className="absolute inset-0 grid place-items-center bg-black/35 text-white opacity-0 transition-opacity group-hover:opacity-100"><Image size={18} /></span>
+          <span className="absolute inset-0 grid place-items-center bg-shade/35 text-white opacity-0 transition-opacity group-hover:opacity-100"><Image size={18} /></span>
         </button>
         <input ref={iconRef} type="file" accept="image/*" hidden onChange={upload('icons')} />
         <div className="flex-1">
@@ -73,12 +73,12 @@ function Overview({ serverId }: { serverId: string }) {
       </div>
       <div className="raised relative mb-6 h-[120px] overflow-hidden rounded-[20px]">
         {s.banner ? <img src={s.banner} alt="" className="absolute inset-0 size-full object-cover" />
-          : <><div className="absolute inset-0 bg-gradient-to-r from-[#fbe4ea] to-[#f4b3c3]" /><div className="dots-rose fade-l absolute inset-0 opacity-60" /></>}
+          : <><div className="absolute inset-0 bg-gradient-to-r from-rose-soft to-rose-pale" /><div className="dots-rose fade-l absolute inset-0 opacity-60" /></>}
         <div className="relative flex h-full items-end justify-between p-4">
-          <span className="rounded-md bg-white/70 px-1.5 font-mono text-[11px] tracking-wider text-rose-deep">服务器横幅 · 960×240</span>
+          <span className="rounded-md bg-paper/70 px-1.5 font-mono text-[11px] tracking-wider text-rose-deep">服务器横幅 · 960×240</span>
           <span className="flex gap-2">
-            {s.banner && <button onClick={() => run(() => server().edit({ remove: ['Banner'] }))} className="rounded-[10px] bg-white/85 px-3 py-1.5 text-[12.5px] font-semibold text-sub">移除</button>}
-            <button onClick={() => bannerRef.current?.click()} className="rounded-[10px] bg-white/85 px-3 py-1.5 text-[12.5px] font-semibold text-sub">更换</button>
+            {s.banner && <button onClick={() => run(() => server().edit({ remove: ['Banner'] }))} className="rounded-[10px] bg-paper/85 px-3 py-1.5 text-[12.5px] font-semibold text-sub">移除</button>}
+            <button onClick={() => bannerRef.current?.click()} className="rounded-[10px] bg-paper/85 px-3 py-1.5 text-[12.5px] font-semibold text-sub">更换</button>
           </span>
         </div>
         <input ref={bannerRef} type="file" accept="image/*" hidden onChange={upload('banners')} />
@@ -120,16 +120,15 @@ function Roles({ serverId }: { serverId: string }) {
   useEffect(() => { if (sel !== 'default' && !role) setSel('default') }, [sel, role])
   const server = () => c.servers.get(serverId)!
 
-  // 权限开关：先在本地改，避免等服务器事件时开关跳回去
-  const [local, setLocal] = useState<Record<string, number>>({})
-  const allow = local[sel] ?? (role ? role.a : data.def)
-  useEffect(() => setLocal({}), [data])
-  const toggle = (k: PermKey) => {
-    const bit = Number(Permission[k])
-    const next = allow & bit ? allow - bit : allow + bit
-    setLocal((m) => ({ ...m, [sel]: next }))
-    void run(() => server().setPermissions(sel, sel === 'default' ? next : { allow: next, deny: role!.d & ~next }))
-  }
+  // 权限开关：界面马上变，后台排队提交（见 savequeue.ts），失败了弹回去
+  const serverAllow = useMemo(() => ({ default: data.def, ...Object.fromEntries(data.roles.map((r) => [r.id, r.a])) }) as Record<string, number>, [data])
+  const perms = useSaveQueue<number>(serverAllow, (id, next) => {
+    // 允许了的权限不能同时在拒绝里
+    const r = data.roles.find((x) => x.id === id)
+    return server().setPermissions(id, id === 'default' ? next : { allow: next, deny: r ? Number(BigInt(r.d) & ~BigInt(next)) : 0 })
+  }, (a, b) => a === b)
+  const allow = perms.local[sel] ?? (role ? role.a : data.def)
+  const toggle = (k: PermKey) => perms.change(sel, withPerm(allow, k, !hasPerm(allow, k)))
   const create = () => run(async () => {
     const r = await server().createRole('新身份组')
     setSel(r.id)
@@ -150,7 +149,7 @@ function Roles({ serverId }: { serverId: string }) {
         {data.canRole && <button onClick={create} className="mb-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-[11px] bg-rose text-[13px] font-semibold text-white"><Plus size={15} />新建身份组</button>}
         <LayoutGroup id="roles">
           {[...data.roles, { id: 'default', name: '@所有人', colour: '#8a847e' }].map((r) => (
-            <button key={r.id} onClick={() => { setSel(r.id); setErr('') }} className={cx('relative flex h-10 w-full items-center gap-2.5 rounded-[12px] px-3 text-[13.5px]', sel === r.id ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+            <button key={r.id} onClick={() => { setSel(r.id); setErr(''); perms.setErr('') }} className={cx('relative flex h-10 w-full items-center gap-2.5 rounded-[12px] px-3 text-[13.5px]', sel === r.id ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
               {sel === r.id && <motion.span layoutId="role-pill" transition={spring} className="raised absolute inset-0 rounded-[12px]" />}
               <span className="relative size-2.5 shrink-0 rounded-full" style={{ background: r.colour ?? '#b5b0aa' }} />
               <span className="relative min-w-0 flex-1 truncate text-left">{r.name}</span>
@@ -166,12 +165,12 @@ function Roles({ serverId }: { serverId: string }) {
             {role && <RoleHead key={role.id} serverId={serverId} role={role} canEdit={data.canRole} onDelete={() => setDel(true)}
               onMove={move} first={data.roles[0]?.id === role.id} last={data.roles.at(-1)?.id === role.id} />}
             {sel === 'default' && <div className="lcd mb-5 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">这里的权限每个成员都有。给某些人更多权限，就新建一个身份组再分给他们。</div>}
-            {err && <div className="mb-3 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
+            {(err || perms.err) && <div className="mb-3 text-[12.5px] font-semibold text-rose-deep">{err || `没保存上，开关已经弹回去了：${perms.err}`}</div>}
             {permGroups.map((g) => (
               <Block key={g.title} title={g.title + '权限'}>
                 {g.perms.map((p) => (
                   <Row key={p.k} title={p.name} desc={p.desc}>
-                    <span className={cx(!data.canPerm && 'pointer-events-none opacity-50')}><Switch on={!!(allow & Number(Permission[p.k]))} set={() => toggle(p.k)} label={p.name} /></span>
+                    <span className={cx(!data.canPerm && 'pointer-events-none opacity-50')}><Switch on={hasPerm(allow, p.k)} set={() => toggle(p.k)} label={p.name} /></span>
                   </Row>
                 ))}
               </Block>
@@ -210,7 +209,7 @@ function RoleHead({ serverId, role, canEdit, onDelete, onMove, first, last }: {
                 {role.colour === col && <Check size={14} className="text-white" strokeWidth={3} />}
               </button>
             ))}
-            <label className="relative grid size-7 cursor-pointer place-items-center rounded-full ring-1 ring-[#e3e0db]" title="自定义颜色" style={{ background: role.colour && !COLOURS.includes(role.colour) ? solid : undefined }}>
+            <label className="relative grid size-7 cursor-pointer place-items-center rounded-full ring-1 ring-edge" title="自定义颜色" style={{ background: role.colour && !COLOURS.includes(role.colour) ? solid : undefined }}>
               {!COLOURS.includes(role.colour ?? '') && role.colour ? <Check size={14} className="text-white" strokeWidth={3} /> : <Plus size={13} className="text-faint" />}
               <input type="color" disabled={!canEdit} value={solid} onChange={(e) => edit({ colour: e.target.value })} className="absolute inset-0 cursor-pointer opacity-0" />
             </label>
@@ -264,7 +263,7 @@ function Members({ serverId }: { serverId: string }) {
   const roleOf = (id: string) => data.roles.find((r) => r.id === id)
   return (
     <>
-      <label className="well mb-4 flex h-10 items-center gap-2 rounded-[12px] px-3 text-[13px] text-faint focus-within:shadow-[0_0_0_2px_#f0b7c6]">
+      <label className="well mb-4 flex h-10 items-center gap-2 rounded-[12px] px-3 text-[13px] text-faint focus-within:shadow-[0_0_0_2px_var(--color-rose-line)]">
         <Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`搜索 ${data.list.length} 位成员`} className="h-full flex-1 bg-transparent text-ink outline-none placeholder:text-faint" />
       </label>
       {err && <div className="mb-2 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
@@ -273,14 +272,14 @@ function Members({ serverId }: { serverId: string }) {
         const higher = m.id === data.owner || (m.rank ?? Infinity) <= data.myRank
         const editable = data.canAssign && m.id !== data.owner
         return (
-          <div key={m.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_96px_40px] items-center gap-2 rounded-[14px] px-3 py-2 hover:bg-white/70">
+          <div key={m.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_96px_40px] items-center gap-2 rounded-[14px] px-3 py-2 hover:bg-paper/70">
             <span className="flex min-w-0 items-center gap-2.5">
               <Avatar id={m.id} name={m.name} src={m.avatar} size={30} />
               <span className="min-w-0 leading-tight"><span className="block truncate text-[13.5px] font-semibold">{m.name}{m.id === data.owner && <span className="ml-1.5 font-mono text-[10px] text-amber">所有者</span>}</span><span className="block truncate font-mono text-[10.5px] text-faint">{m.username}</span></span>
             </span>
             <span className="flex flex-wrap items-center gap-1">
               {m.roles.map(roleOf).filter(Boolean).map((r) => (
-                <span key={r!.id} className="flex items-center gap-1 rounded-md bg-white px-1.5 py-0.5 text-[11.5px] font-semibold text-sub ring-1 ring-[#e6e3de]">
+                <span key={r!.id} className="flex items-center gap-1 rounded-md bg-paper px-1.5 py-0.5 text-[11.5px] font-semibold text-sub ring-1 ring-edge">
                   <span className="size-1.5 rounded-full" style={{ background: r!.colour }} />{r!.name}
                   {editable && (r!.rank ?? 0) > data.myRank && <button aria-label={`去掉 ${r!.name}`} onClick={() => setRoles(m.id, m.roles.filter((x) => x !== r!.id))} className="-mr-0.5 text-faint hover:text-rose-deep"><X size={11} /></button>}
                 </span>
@@ -318,7 +317,7 @@ function RolePicker({ roles, onPick }: { roles: { id: string; name: string; colo
   if (!roles.length) return null
   return (
     <Popover.Root>
-      <Popover.Trigger aria-label="添加身份组" className="grid size-[22px] place-items-center rounded-md text-faint ring-1 ring-[#e6e3de] hover:text-rose"><Plus size={12} /></Popover.Trigger>
+      <Popover.Trigger aria-label="添加身份组" className="grid size-[22px] place-items-center rounded-md text-faint ring-1 ring-edge hover:text-rose"><Plus size={12} /></Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="start" sideOffset={6} className="z-[70]">
           <Popover.Popup className="raised max-h-64 w-48 overflow-y-auto rounded-[14px] p-1.5 outline-none">
@@ -352,14 +351,14 @@ function Bans({ serverId }: { serverId: string }) {
       {err && <div className="mb-2 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
       <AnimatePresence initial={false}>
         {list.map((b) => (
-          <motion.div key={b.id} layout exit={{ opacity: 0, x: -16 }} className="flex items-center gap-3 rounded-[16px] px-3 py-3 hover:bg-white/70">
-            <span className="grid size-9 place-items-center rounded-full bg-[#e6e3de] text-faint"><Ban size={16} /></span>
+          <motion.div key={b.id} layout exit={{ opacity: 0, x: -16 }} className="flex items-center gap-3 rounded-[16px] px-3 py-3 hover:bg-paper/70">
+            <span className="grid size-9 place-items-center rounded-full bg-edge text-faint"><Ban size={16} /></span>
             <div className="min-w-0 flex-1 leading-tight">
               <div className="truncate font-mono text-[13.5px] font-semibold">{b.name}</div>
               <div className="mt-0.5 truncate text-[12px] text-faint">{b.reason ? `原因：${b.reason}` : '没有写原因'}</div>
             </div>
             <button onClick={() => run(async () => { await c.servers.get(serverId)!.unbanUser(b.id); setList((l) => l!.filter((x) => x.id !== b.id)) })}
-              className="h-9 rounded-[11px] px-3.5 text-[13px] font-semibold text-rose-deep ring-1 ring-[#f0b7c6] hover:bg-rose-soft">解除封禁</button>
+              className="h-9 rounded-[11px] px-3.5 text-[13px] font-semibold text-rose-deep ring-1 ring-rose-line hover:bg-rose-soft">解除封禁</button>
           </motion.div>
         ))}
       </AnimatePresence>
@@ -414,7 +413,7 @@ function Emojis({ serverId }: { serverId: string }) {
     <>
       <div className="lcd mb-6 flex items-center gap-4 rounded-[20px] p-4">
         <button onClick={() => fileRef.current?.click()} aria-label="选择图片"
-          className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-[16px] border-2 border-dashed border-[#d8d3cd] bg-white/60 text-faint hover:border-rose/60 hover:text-rose">
+          className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-[16px] border-2 border-dashed border-dim bg-paper/60 text-faint hover:border-rose/60 hover:text-rose">
           {preview ? <img src={preview} alt="" className="size-12 object-contain" /> : <Upload size={20} />}
         </button>
         <input ref={fileRef} type="file" accept="image/png,image/gif,image/webp,image/jpeg" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = '' }} />
@@ -447,12 +446,12 @@ function Emojis({ serverId }: { serverId: string }) {
         <AnimatePresence initial={false}>
           {list.map((e) => (
             <motion.div key={e.id} layout initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={spring}
-              className="group flex items-center gap-2.5 rounded-[14px] px-2.5 py-2 hover:bg-white/70">
+              className="group flex items-center gap-2.5 rounded-[14px] px-2.5 py-2 hover:bg-paper/70">
               <img src={e.url} alt={e.name} className="size-9 shrink-0 object-contain" />
               <div className="min-w-0 flex-1 leading-tight">
                 <input defaultValue={e.name} key={e.name} aria-label={`表情 ${e.name} 的名字`} maxLength={32}
                   onBlur={(ev) => rename(e.id, ev.target.value)} onKeyDown={(ev) => { if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur() }}
-                  className="w-full rounded-md bg-transparent px-1 font-mono text-[13px] font-semibold outline-none focus:bg-white focus:shadow-[0_0_0_1.5px_#e0567a]" />
+                  className="w-full rounded-md bg-transparent px-1 font-mono text-[13px] font-semibold outline-none focus:bg-paper focus:shadow-[0_0_0_1.5px_#e0567a]" />
                 <div className="truncate px-1 text-[11px] text-faint">{e.by ? `${e.by} 上传` : ''}{e.animated ? ' · 动图' : ''}</div>
               </div>
               <button aria-label={`删除 ${e.name}`} onClick={() => setDel({ id: e.id, name: e.name })} className="grid size-8 shrink-0 place-items-center rounded-[10px] text-faint opacity-0 group-hover:opacity-100 hover:bg-rose-soft hover:text-rose-deep focus:opacity-100"><Trash2 size={15} /></button>
@@ -504,7 +503,7 @@ function Invites({ serverId }: { serverId: string }) {
       <AnimatePresence initial={false}>
         {(list ?? []).map((i) => (
           <motion.div key={i.code} layout initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -16 }} transition={spring}
-            className="grid grid-cols-[1fr_130px_110px_80px] items-center gap-2 rounded-[14px] px-3 py-2.5 hover:bg-white/70">
+            className="grid grid-cols-[1fr_130px_110px_80px] items-center gap-2 rounded-[14px] px-3 py-2.5 hover:bg-paper/70">
             <span className="font-mono text-[14px] font-bold tracking-[0.15em] text-rose-deep">{i.code}{i.uses !== undefined && <span className="ml-2 text-[11px] font-normal tracking-normal text-faint">用了 {i.uses} 次</span>}</span>
             <span className="flex min-w-0 items-center gap-2 text-[13px]"><Avatar id={i.by} name={i.byName} src={i.byAvatar} size={22} /><span className="truncate">{i.byName}</span></span>
             <span className="truncate text-[12.5px] text-sub"># {i.channel}</span>
@@ -540,7 +539,7 @@ export function ServerSettings({ serverId, open, setOpen, page, setPage }: { ser
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-40 bg-[#d9d6d1]/55 backdrop-blur-[6px] transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
+        <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim/55 backdrop-blur-[6px] transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 z-40 flex h-[min(700px,90vh)] w-[min(1000px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[30px] bg-shell shadow-[0_30px_80px_-24px_rgb(60_50_40/.5)] ring-1 ring-black/5 outline-none transition-[scale,opacity] duration-250 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <Dialog.Title className="sr-only">服务器设置</Dialog.Title>
           <nav className="flex w-[232px] shrink-0 flex-col gap-1 overflow-y-auto p-4">
