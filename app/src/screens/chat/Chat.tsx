@@ -200,6 +200,8 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   const stick = useRef(true)
   const [atBottom, setAtBottom] = useState(true)
   const initial = useRef(true)
+  // 第一批消息画出来、滚到未读或底部以后才算「看到了」，之前不标已读
+  const [positioned, setPositioned] = useState(false)
   const knownIds = useRef(new Set<string>())
   const prevFirst = useRef<string | undefined>(undefined)
   const prevLast = useRef<string | undefined>(undefined)
@@ -209,6 +211,8 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   useLayoutEffect(() => {
     const el = box.current
     if (!el || !ids.length) return
+    // 第一页还没回来（列表里只有加载期间实时来的几条）：先不定位
+    if (initial.current && loading) return
     if (initial.current) {
       initial.current = false
       const target = unreadFrom ? el.querySelector(`[data-divider]`) : null
@@ -216,6 +220,8 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
         el.scrollTop = target.offsetTop - el.clientHeight * 0.3
         stick.current = false
       } else el.scrollTop = el.scrollHeight
+      setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 120)
+      setPositioned(true)
     } else if (prevFirst.current && ids[0] !== prevFirst.current) {
       el.scrollTop = el.scrollHeight - fromBottom.current
     } else {
@@ -228,7 +234,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
     prevLast.current = ids[ids.length - 1]
     // 下一帧之后出现的才算「新消息」，带入场动画
     requestAnimationFrame(() => ids.forEach((id) => knownIds.current.add(id)))
-  }, [ids, unreadFrom])
+  }, [ids, unreadFrom, loading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 贴底的时候列表超过 400 条就只留最新 250 条（离开底部往上翻时不动）
   useEffect(() => { if (ids.length > 400 && stick.current && !loadingOlder) list.trim(250) }, [ids.length, loadingOlder]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -258,11 +264,12 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   // 看到底了而且窗口在前台 → 标为已读
   const unread = useSnapshot(() => c.channels.get(channelId)?.unread ?? false, [channelId])
   useEffect(() => {
-    const ack = () => { if (atBottom && document.hasFocus() && c.channels.get(channelId)?.unread) c.channels.get(channelId)?.ack() }
+    const seen = positioned || (!loading && !ids.length)
+    const ack = () => { if (seen && atBottom && document.hasFocus() && c.channels.get(channelId)?.unread) c.channels.get(channelId)?.ack() }
     ack()
     window.addEventListener('focus', ack)
     return () => window.removeEventListener('focus', ack)
-  }, [c, channelId, atBottom, unread, ids.length])
+  }, [c, channelId, atBottom, unread, ids.length, positioned, loading])
 
   // 跳到某条消息：先确保加载到了，再滚到中间闪一下
   const chat = useChat()

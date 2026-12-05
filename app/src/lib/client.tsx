@@ -122,6 +122,8 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   const teardown = useCallback(() => {
     resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOutbox(); resetMemberRoles()
     pending.current = null
+    // 还在等的启动检查、登录结果都作废
+    gen.current++
   }, [])
 
   const dispose = useCallback((c: Client | null) => {
@@ -200,15 +202,36 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   /** 有了会话以后：账号还没起用户名（新注册、或者上次起名前就关了）先 onboard，不然直接连 */
   const resume = useCallback(async (s: StoredSession, inst: string) => {
     const api = new API({ baseURL: apiUrl(inst), authentication: { revolt: s.token } })
-    // 问不到（断网之类）就先连上，连接自己会重试；真要起名的账号连上后服务器会拒绝，再登录一次就会问
-    const hello = await api.get('/onboard/hello').catch(() => ({ onboarding: false }))
+    // 服务器确认不用起名才进聊天。问不到（断网、服务器在重启）就停在「连接中」隔一会儿再问；
+    // 期间退出登录或换了服务器就不问了
+    const g = gen.current
+    let hello: { onboarding: boolean } | null = null
+    for (let tries = 0; !hello; tries++) {
+      try {
+        hello = await api.get('/onboard/hello')
+      } catch (e) {
+        if (g !== gen.current) return
+        // 会话本身不认了（服务器回的是错误内容，不是网络错误）：回登录页
+        let body: unknown = e
+        if (typeof body === 'string') { try { body = JSON.parse(body) } catch { /* 不是 JSON */ } }
+        const type = body && typeof body === 'object' ? (body as { type?: string }).type : undefined
+        if (type === 'InvalidSession' || type === 'NotAuthenticated') { teardown(); await setSession(null); setError('登录已失效，请重新登录'); setPhase('login'); return }
+        setPhase('connecting')
+        setError(errorText(e))
+        setReconnecting(true)
+        await new Promise((r) => setTimeout(r, Math.min(30, 2 * 2 ** tries) * 1000))
+        if (g !== gen.current) return
+      }
+    }
+    setReconnecting(false)
+    setError(null)
     if (hello.onboarding) {
       pending.current = s
       setPhase('onboard')
       return
     }
     await connect(s, inst)
-  }, [connect])
+  }, [connect, teardown])
 
   // 启动：有保存的会话就连它所属的那个服务器
   useEffect(() => {

@@ -4,7 +4,8 @@ import { getInstance } from './session'
 
 /*
   邀请链接：消息里的「https://服务器/invite/邀请码」显示成卡片，点链接也不去浏览器，直接在客户端里看、加入。
-  认自己服务器的地址，也认官方的 stoat.chat、旧的 revolt 域名和 rvlt.gg 短链。
+  认自己服务器的地址；官方的 stoat.chat、旧的 revolt 域名和 rvlt.gg 短链只在连的就是官方服务器时才认
+  （自建服务器上点官方的邀请，邀请码在这边查不到，还是去浏览器）。
 */
 
 const KNOWN = ['stoat.chat', 'app.stoat.chat', 'revolt.chat', 'app.revolt.chat', 'rvlt.gg']
@@ -14,8 +15,9 @@ export function inviteCode(url: string): string | null {
   let u: URL
   try { u = new URL(url) } catch { return null }
   let host = ''
-  try { host = new URL(getInstance()).host } catch { /* 地址不对就只认官方域名 */ }
-  if (u.host !== host && !KNOWN.includes(u.host)) return null
+  try { host = new URL(getInstance()).host } catch { /* 地址不对就什么都不认 */ }
+  const official = /(^|\.)(stoat|revolt)\.chat$/.test(host)
+  if (!host || (u.host !== host && !(official && KNOWN.includes(u.host)))) return null
   const m = u.host === 'rvlt.gg' ? /^\/([A-Za-z0-9]{4,})\/?$/.exec(u.pathname) : /^\/invite\/([A-Za-z0-9]{4,})\/?$/.exec(u.pathname)
   return m ? m[1] : null
 }
@@ -32,9 +34,11 @@ export function inviteCodes(text?: string | null): string[] {
   return out
 }
 
-/** 同一个邀请码只查一次 */
-const cache = new Map<string, Promise<ServerPublicInvite | null>>()
+/** 同一个客户端（一次登录、一个服务器）里同一个邀请码只查一次；换号、换服务器就是另一份缓存 */
+const caches = new WeakMap<Client, Map<string, Promise<ServerPublicInvite | null>>>()
 export function fetchInvite(c: Client, code: string) {
+  let cache = caches.get(c)
+  if (!cache) { cache = new Map(); caches.set(c, cache) }
   let p = cache.get(code)
   if (!p) {
     p = c.api.get(`/invites/${code as ''}`)
@@ -42,7 +46,8 @@ export function fetchInvite(c: Client, code: string) {
       .catch(() => null)
     cache.set(code, p)
     // 失效的邀请过一会儿可以再查
-    void p.then((v) => { if (!v) setTimeout(() => cache.delete(code), 60_000) })
+    const own = cache
+    void p.then((v) => { if (!v) setTimeout(() => own.delete(code), 60_000) })
   }
   return p
 }

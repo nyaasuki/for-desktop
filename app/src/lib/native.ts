@@ -24,7 +24,13 @@ export function deviceName() {
 }
 
 /** 外部链接用系统浏览器打开（Tauri 里 target=_blank 不会自己开） */
+/** 只放行能交给浏览器 / 邮件程序的地址；别的协议（file:、javascript:、自定义协议）不打开 */
+export function safeExternal(url: string): boolean {
+  try { return ['http:', 'https:', 'mailto:'].includes(new URL(url).protocol) } catch { return false }
+}
+
 export async function openExternal(url: string) {
+  if (!safeExternal(url)) { console.warn('[link] 不打开这个地址', url); return }
   if (!isTauri) { window.open(url, '_blank', 'noopener'); return }
   const { openUrl } = await import('@tauri-apps/plugin-opener')
   await openUrl(url)

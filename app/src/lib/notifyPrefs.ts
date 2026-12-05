@@ -67,6 +67,10 @@ export function muteUntil(kind: 'server' | 'channel', id: string) { return prefs
 export function serverLevel(id: string): Level { return prefs().server[id] ?? 'mention' }
 /** 这个频道自己设的级别（没设是 undefined，跟服务器） */
 export function channelOwnLevel(id: string): Level | undefined { return prefs().channel[id] }
+/** 频道或服务器明确设过的级别；都没设是 undefined（这时由设置里的总开关决定） */
+export function explicitLevel(ch: Channel): Level | undefined {
+  return prefs().channel[ch.id] ?? (ch.serverId ? prefs().server[ch.serverId] : undefined)
+}
 export function levelFor(ch: Channel): Level {
   const own = prefs().channel[ch.id]
   if (own) return own
