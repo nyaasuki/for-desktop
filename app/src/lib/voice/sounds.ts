@@ -1,5 +1,5 @@
 import { getSettings } from '../settings'
-import { play, type SoundName } from '../sounds'
+import { play, rewarm, type SoundName } from '../sounds'
 
 /*
   语音提示音（马林巴音效，见 lib/sounds.ts）；设置里关了「语音提示音」就不响。
@@ -10,7 +10,7 @@ import { play, type SoundName } from '../sounds'
 
 let callCtx: AudioContext | null = null
 /** voice.ts 连上时设成通话的 AudioContext，断开时清掉 */
-export function setCueContext(c: AudioContext | null) { callCtx = c }
+export function setCueContext(c: AudioContext | null) { callCtx = c; if (c) rewarm(c) }
 
 const cue = (name: SoundName) => () => { if (getSettings().voiceSounds) play(name, 1, callCtx ?? undefined) }
 

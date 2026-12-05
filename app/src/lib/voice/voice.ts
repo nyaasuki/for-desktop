@@ -148,12 +148,14 @@ export async function joinVoice(c: Client, channelId: string) {
 
     set({ status: 'connected', since: Date.now() })
     r.startAudio().catch(() => {})
+    // 提示音从现在起走通话那一路；它刚开始出声，先让它稳一会儿（开麦克风的这段时间正好）
+    setCueContext(callAudioContext())
     for (const p of r.remoteParticipants.values()) subscribeAudio(p)
     recompute()
     await syncMic()
     // 提示音等麦克风和降噪都开好再放：开麦克风那一下（打开设备、加载 DeepFilterNet、
     // 蓝牙耳机切通话模式）会让同时在放的声音卡顿、出现齿音。退出时没有这一步，所以退出音一直是好的
-    if (mine === attempt && room === r) { setCueContext(callAudioContext()); sounds.join() }
+    if (mine === attempt && room === r) sounds.join()
   } catch (e) {
     if (mine !== attempt) return
     console.error('[voice] 加入失败', e)
