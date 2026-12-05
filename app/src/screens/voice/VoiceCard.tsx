@@ -3,7 +3,7 @@ import { HeadphoneOff, Headphones, Mic, MicOff, MonitorUp, MonitorX, PhoneOff, T
 import { useClient } from '../../lib/client'
 import { useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
-import { clearVoiceError, leaveVoice, toggleDeafen, toggleMute, toggleShare, useVoice } from '../../lib/voice/voice'
+import { clearVoiceError, leaveVoice, micAnalyser, toggleDeafen, toggleMute, toggleShare, useVoice } from '../../lib/voice/voice'
 import { DotWave, Key, Roll, clock, cx, soft, useNow } from '../../ui'
 import { CamKey } from './VoiceStage'
 
@@ -19,7 +19,6 @@ export function VoiceCard({ onOpen }: { onOpen: (channelId: string) => void }) {
     const x = v.channelId ? c.channels.get(v.channelId) : undefined
     return x ? { name: x.type === 'DirectMessage' ? (x.recipient?.displayName ?? '私信') : x.name, server: x.type === 'DirectMessage' ? '私信通话' : x.type === 'Group' ? '群通话' : x.server?.name, count: x.voiceParticipants.size } : null
   }, [v.channelId])
-  const meId = c.user?.id ?? ''
   const on = v.status !== 'idle' && ch
 
   const state = v.status === 'connected' ? { text: '已连接', cls: 'text-mint', dot: 'bg-mint' }
@@ -39,7 +38,7 @@ export function VoiceCard({ onOpen }: { onOpen: (channelId: string) => void }) {
                 <span className={cx('flex items-center gap-1.5', state.cls)}><span className={cx('size-1.5 animate-pulse rounded-full', state.dot)} />{state.text}{v.since && v.status === 'connected' ? ` · ${clock(now - v.since)}` : ''}</span>
                 <span className={cx(v.dfn === 'failed' ? 'text-rose-deep' : 'text-faint')}>{micText ?? nr}</span>
               </div>
-              <DotWave live={v.micLive && v.speaking.includes(meId)} />
+              <DotWave live={v.micLive} source={micAnalyser} />
               <div className="mt-2 flex items-baseline justify-between gap-2">
                 <span className="min-w-0 truncate text-[13px] font-semibold">{ch.name}{ch.server && <span className="font-normal text-faint"> · {ch.server}</span>}</span>
                 <span className="shrink-0 font-mono text-[18px] leading-none font-bold text-rose"><Roll value={ch.count} /><span className="text-[11px]">人</span></span>

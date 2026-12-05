@@ -62,7 +62,7 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
         out.push({ key: ch.id, kind: 'dm', name: u.displayName, sub: u.username !== u.displayName ? u.username : undefined, avatarId: u.id, avatar: u.avatar ? u.avatarURL : undefined,
           unread: ch.unread, weight: (ch.lastMessageId ? 2 : 0) + (ch.unread ? 3 : 0), open: () => nav.openDm(ch.id) })
       } else if (ch.type === 'SavedMessages') {
-        out.push({ key: ch.id, kind: 'notes', name: '笔记', sub: '只有你自己看得到', weight: 1, open: () => nav.openDm(ch.id) })
+        out.push({ key: ch.id, kind: 'notes', name: '笔记', sub: '或许是树洞？', weight: 1, open: () => nav.openDm(ch.id) })
       } else if (ch.type === 'Group') {
         out.push({ key: ch.id, kind: 'group', name: ch.name ?? '群聊', sub: `${ch.recipientIds.size} 人`, avatarId: ch.id, avatar: ch.iconURL,
           unread: ch.unread, weight: 2 + (ch.unread ? 3 : 0), open: () => nav.openDm(ch.id) })

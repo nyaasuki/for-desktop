@@ -4,7 +4,7 @@ import { AudioLines, HeadphoneOff, Headphones, Maximize2, MessageCircle, Mic, Mi
 import { useClient } from '../../lib/client'
 import { setSettings, useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
-import { joinVoice, leaveVoice, toggleDeafen, toggleCamera, toggleMute, toggleShare, useVoice, watchVideo, type VideoKind } from '../../lib/voice/voice'
+import { joinVoice, leaveVoice, micAnalyser, toggleDeafen, toggleCamera, toggleMute, toggleShare, useVoice, watchVideo, type VideoKind } from '../../lib/voice/voice'
 import { DotTwinkle } from '../../components/DotTwinkle'
 import { Avatar, DotWave, Key, Live, Roll, clock, cx, soft, spring, useNow } from '../../ui'
 import { useVoicePeople, type VoicePerson } from './people'
@@ -167,7 +167,7 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
           <div className="flex shrink-0 justify-center pb-4">
             <div className="raised flex items-center gap-1.5 rounded-[20px] p-2">
               <div className="lcd mr-1 flex h-10 items-center gap-2 rounded-[13px] px-3">
-                <DotWave live={v.micLive && v.speaking.includes(meId)} cols={14} />
+                <DotWave live={v.micLive} source={micAnalyser} cols={14} />
               </div>
               <Key label={v.muted || v.deafened ? '取消静音' : '静音'} on={v.muted || v.deafened} led={v.muted || v.deafened} onClick={toggleMute} size={40}>{v.muted || v.deafened ? <MicOff size={18} /> : <Mic size={18} />}</Key>
               <Key label={v.deafened ? '开启声音' : '关闭声音'} on={v.deafened} led={v.deafened} onClick={toggleDeafen} size={40}>{v.deafened ? <HeadphoneOff size={18} /> : <Headphones size={18} />}</Key>

@@ -42,7 +42,7 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
     const u = x.type === 'DirectMessage' ? x.recipient : undefined
     const notes = x.type === 'SavedMessages'
     return {
-      name: notes ? '笔记' : u ? u.displayName : (x.name ?? ''), topic: notes ? '只有你自己看得到' : u ? u.statusMessage() : x.description,
+      name: notes ? '笔记' : u ? u.displayName : (x.name ?? ''), topic: notes ? '或许是树洞？' : u ? u.statusMessage() : x.description,
       kind: notes ? ('notes' as const) : u ? ('dm' as const) : x.type === 'Group' ? ('group' as const) : x.isVoice ? ('voice' as const) : ('text' as const),
       uid: u?.id, avatar: u?.avatar ? u.avatarURL : undefined, icon: !u && x.icon ? x.iconURL : undefined, activity: activityOf(u), badges: u?.customBadges ?? [], presence: u ? (u.online ? u.presence : 'Invisible') as Presence : undefined,
       canSend: x.havePermission('SendMessage'),
@@ -405,7 +405,7 @@ function Welcome({ title, kind }: { title: string; kind: string }) {
       <div className="dots-ink fade-l absolute inset-0" />
       <div className="relative">
         <div className="text-[30px] leading-none font-extrabold tracking-tight text-rose">{kind === 'dm' ? '@' : kind === 'group' || kind === 'notes' ? '' : '#'}{title}</div>
-        <div className="mt-2 text-[13px] text-sub">{kind === 'dm' ? `这是你和 ${title} 私信的开始。` : kind === 'group' ? '这是群聊的开始。' : kind === 'notes' ? '这里只有你自己看得到。可以给自己发文字、图片和文件，也可以右键别处的消息「存到笔记」。' : '频道从这里开始。'}</div>
+        <div className="mt-2 text-[13px] text-sub">{kind === 'dm' ? `这是你和 ${title} 私信的开始。` : kind === 'group' ? '这是群聊的开始。' : kind === 'notes' ? '只有你自己能看见的对话，不会有人回复哦' : '频道从这里开始。'}</div>
       </div>
     </div>
   )

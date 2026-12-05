@@ -77,6 +77,8 @@ function set(patch: Partial<VoiceSnap>) {
 
 export function getVoice() { return snap }
 export function getRoom() { return room }
+/** 自己麦克风处理后的声音（别人听到的），画频谱用；没在通话就是 undefined */
+export function micAnalyser() { return processor?.analyser }
 
 /** 通话状态变了就调用 fn（来电铃声用来判断自己是不是已经进了这个通话） */
 export function subscribeVoice(fn: () => void) { subs.add(fn); return () => { subs.delete(fn) } }

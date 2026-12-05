@@ -35,7 +35,7 @@ export function ActiveNow() {
         {rooms.map((r, i) => <Room key={r.id} {...r} delay={(gamers.length + i) * 0.04} />)}
         {empty && (
           <div className="lcd grid h-36 place-items-center rounded-[18px] px-4 text-center font-mono text-[11.5px] leading-relaxed text-faint">
-            现在很安静<br />好友玩游戏、语音频道有人时会出现在这里
+            现在很安静
           </div>
         )}
       </div>
