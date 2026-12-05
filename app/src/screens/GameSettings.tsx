@@ -42,7 +42,7 @@ function OverlaySettings() {
           <div className="pb-3.5">
             {/* 预览：一块假的游戏画面 */}
             <div aria-label="覆盖层预览" className="relative h-[190px] overflow-hidden rounded-[14px] bg-[linear-gradient(135deg,#2b3a4a,#4a3a52_55%,#6b4a3a)]">
-              <div className="absolute inset-3"><OverlayView s={demo} /></div>
+              <div className="absolute inset-3"><OverlayView s={demo} height={166} /></div>
             </div>
             <p className="mt-2 text-[12.5px] leading-relaxed text-faint">独占全屏的游戏上看不到，把游戏的显示模式改成「无边框窗口」就行。</p>
           </div>

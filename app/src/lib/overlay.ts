@@ -28,28 +28,23 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
 
 let latest: OverlayState | null = null
 let sentKey = ''
-let readyBound = false
 
 async function emit(s: OverlayState) {
   const { emitTo } = await import('@tauri-apps/api/event')
   await emitTo('overlay', 'overlay-state', s)
 }
 
-/** 把最新的语音状态推给覆盖层（没变就不推） */
+/** 把最新的语音状态推给覆盖层（没变就不推；没推出去下次再推） */
 export function pushOverlay(s: OverlayState) {
   latest = s
   if (!isTauri) return
   const k = JSON.stringify(s)
   if (k === sentKey) return
   sentKey = k
-  emit(s).catch(() => {})
-  if (!readyBound) {
-    readyBound = true
-    import('@tauri-apps/api/event').then(({ listen }) => listen('overlay-ready', () => { if (latest) emit(latest).catch(() => {}) })).catch(() => {})
-  }
+  emit(s).catch(() => { if (sentKey === k) sentKey = '' })
 }
 
-type Fg = { path: string; hwnd: number }
+type Fg = { path: string; hwnd: number; pid: number }
 
 /** 开始看前台是不是游戏，返回停止函数（离开语音、关掉覆盖层时调用，会把窗口关掉） */
 export function startOverlayWatch() {
@@ -57,6 +52,12 @@ export function startOverlayWatch() {
   let stopped = false
   let shown = false
   let timer: ReturnType<typeof setTimeout> | undefined
+  // 覆盖层页面订阅好了会通知一声（覆盖层每次新建都会），这时把现在的名单再推一次
+  let unready: (() => void) | undefined
+  import('@tauri-apps/api/event').then(({ listen }) => listen('overlay-ready', () => { if (latest) { sentKey = ''; pushOverlay(latest) } }))
+    .then((un) => { if (stopped) un(); else unready = un }).catch((e) => console.error('[overlay]', e))
+  // 会话号：离开语音后，还在路上的「显示」请求作废，不会再把窗口建出来
+  const session = invoke<number>('overlay_begin').catch(() => 0)
   const cache = new Map<string, boolean>()
   const isGame = async (path: string) => {
     const s = getSettings()
@@ -71,7 +72,7 @@ export function startOverlayWatch() {
     if (stopped) return
     if (fg?.path && await isGame(fg.path)) {
       if (stopped) return
-      await invoke('overlay_show', { hwnd: fg.hwnd, corner: getSettings().overlayCorner }).catch((e) => console.error('[overlay]', e))
+      await invoke('overlay_show', { session: await session, hwnd: fg.hwnd, pid: fg.pid, corner: getSettings().overlayCorner }).catch((e) => console.error('[overlay]', e))
       shown = true
     } else if (shown) {
       shown = false
@@ -86,7 +87,9 @@ export function startOverlayWatch() {
   return () => {
     stopped = true
     clearTimeout(timer)
+    unready?.()
     sentKey = ''
-    invoke('overlay_close').catch(() => {})
+    latest = null
+    session.then((s) => invoke('overlay_close', { session: s })).catch(() => {})
   }
 }

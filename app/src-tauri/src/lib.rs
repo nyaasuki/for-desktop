@@ -62,6 +62,7 @@ pub fn run() {
         .manage(download::Downloads::default())
         .manage(sysaudio::SysAudio::default())
         .manage(desktop::Desktop::default())
+        .manage(overlay::Overlay::default())
         .setup(|app| {
             // 主窗口在这里建（tauri.conf.json 里 create: false），为了能处理权限请求：
             // 页面只有我们自己的界面，麦克风、摄像头、通知、自动播放直接允许，不弹 WebView2 的询问框。
@@ -112,6 +113,8 @@ pub fn run() {
             download::download_reveal,
             procs::list_processes,
             overlay::foreground_app,
+            overlay::overlay_begin,
+            overlay::overlay_ready,
             overlay::overlay_show,
             overlay::overlay_hide,
             overlay::overlay_close,
