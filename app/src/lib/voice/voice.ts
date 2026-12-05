@@ -70,6 +70,17 @@ export function useVoice(): VoiceSnap {
   return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => snap)
 }
 
+/*
+  通话用的 AudioContext 自己建，固定 48 kHz。LiveKit 默认用系统默认采样率建，
+  很多 Windows 声卡默认是 44.1 kHz，DeepFilterNet 只能跑 48 kHz，降噪就会直接「失败」。
+  交给 LiveKit 的 context 它不会关，所以整个页面复用一个，退出通话时挂起。
+*/
+let callCtx: AudioContext | null = null
+function callAudioContext() {
+  if (!callCtx || callCtx.state === 'closed') callCtx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
+  return callCtx
+}
+
 /* ---------- 进出频道 ---------- */
 
 /** 挑一个能连上、最快回应的节点；都测不出来就用第一个 */
@@ -105,8 +116,8 @@ export async function joinVoice(c: Client, channelId: string) {
     const r = new Room({
       adaptiveStream: true,
       dynacast: true,
-      // 每个人的音量走 WebAudio，才能调到 100% 以上
-      webAudioMix: true,
+      // 每个人的音量走 WebAudio，才能调到 100% 以上；48 kHz 是为了 DeepFilterNet（见 callAudioContext）
+      webAudioMix: { audioContext: callAudioContext() },
       audioCaptureDefaults: captureOptions(s),
       audioOutput: s.speakerId ? { deviceId: s.speakerId } : undefined,
       publishDefaults: { dtx: true, red: true, screenShareEncoding: ScreenSharePresets.h1080fps30.encoding },
@@ -144,7 +155,8 @@ function disconnect(withSound: boolean) {
   processor = null
   if (r) {
     r.removeAllListeners()
-    r.disconnect().catch(() => {})
+    // 断开后挂起共用的 AudioContext（下次加入时 LiveKit 会自己 resume）
+    r.disconnect().catch(() => {}).finally(() => { if (!room && callCtx?.state === 'running') callCtx.suspend().catch(() => {}) })
   }
   if (audioBox) audioBox.replaceChildren()
   if (snap.status !== 'idle') {
