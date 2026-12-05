@@ -149,7 +149,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
           <Markdown text={v.content} after={v.edited && <span title={'编辑于 ' + fullTime(v.edited)} className="ml-1.5 align-baseline font-mono text-[10.5px] text-faint">(已编辑)</span>} />
         </div>
       )}
-      {v.attachments.length > 0 && <div className="mt-1.5 flex flex-wrap gap-2">{v.attachments.map((a) => <Attachment key={a.id} a={a} mid={id} />)}</div>}
+      {v.attachments.length > 0 && <div className="mt-1.5 flex flex-wrap items-start gap-2">{v.attachments.map((a) => <Attachment key={a.id} a={a} mid={id} />)}</div>}
       {v.embeds.map((e, i) => <EmbedView key={i} e={e} />)}
       {v.invites.map((code) => <InviteCard key={code} code={code} />)}
       {v.reactions.length > 0 && (
@@ -361,7 +361,7 @@ function EmbedView({ e }: { e: Embed }) {
   if (!e.title && !e.desc && !e.image) return null
   return (
     <div className="raised relative mt-1.5 flex max-w-[440px] flex-col gap-1.5 overflow-hidden rounded-[16px] p-3 pl-4">
-      <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: e.colour || '#e0567a' }} />
+      <span className="absolute inset-y-0 left-0 w-[3px]" style={{ background: e.colour || 'var(--color-rose)' }} />
       {(e.site || e.icon) && (
         <div className="flex items-center gap-1.5 text-[11.5px] text-faint">
           {e.icon && <img src={e.icon} alt="" className="size-4 rounded" />}{e.site}
