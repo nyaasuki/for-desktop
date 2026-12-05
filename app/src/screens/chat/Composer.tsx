@@ -256,7 +256,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
             </>
           )}
           <label className="flex min-w-0 flex-1"><span className="sr-only">消息</span>
-            <textarea ref={ref} rows={1} value={text} placeholder={`给 ${title} 发消息`}
+            <textarea data-composer ref={ref} rows={1} value={text} placeholder={`给 ${title} 发消息`}
               onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(null); if (e.target.value) c.channels.get(channelId)?.startTyping() }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               onPaste={(e) => {
@@ -275,7 +275,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
                   if (e.key === 'Escape') { e.preventDefault(); setDismissed(`${trigger!.start}${trigger!.kind}`); return }
                 }
                 if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); return }
-                if (e.key === 'ArrowUp' && !text) { e.preventDefault(); editLast(); return }
+                if (e.key === 'ArrowUp' && !text && !e.altKey && !e.ctrlKey) { e.preventDefault(); editLast(); return }
                 if (e.key === 'Escape' && chat.replies.length) { e.preventDefault(); chat.setReplies(() => []) }
               }}
               className="max-h-[40vh] min-h-[36px] flex-1 resize-none bg-transparent px-2 py-[7px] text-[14.5px] leading-[22px] outline-none placeholder:text-faint" />

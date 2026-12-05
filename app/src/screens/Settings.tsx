@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { AppWindow, Bell, Camera, Gamepad2, Info, Laptop, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
+import { AppWindow, Bell, Camera, Gamepad2, Info, Keyboard, Laptop, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
 import { Block, Row, Seg, Switch, btn, field } from '../components/form'
 import { VoiceSettings } from './VoiceSettings'
 import { GameSettings } from './GameSettings'
@@ -14,11 +14,12 @@ import { SCALES, setSettings, useSettings } from '../lib/settings'
 import { autostart } from '../lib/desktop'
 import { ding, ensurePermission, show } from '../lib/notify'
 import { relative } from '../lib/markdown'
+import { SHORTCUTS } from '../lib/shortcuts'
 import { Avatar, cx, presenceColor, presenceText, spring, type Presence } from '../ui'
 
 /*
   设置窗口：左边分组导航，右边内容（和原型同一个样子）。
-  现在有：我的账号、登录设备、语音和视频、游戏、通知、窗口和启动、外观、关于。隐私、快捷键等后面阶段补。
+  现在有：我的账号、登录设备、语音和视频、游戏、通知、窗口和启动、外观、快捷键、关于。隐私、快捷键等后面阶段补。
 */
 
 const nav = [
@@ -32,6 +33,7 @@ const nav = [
     { id: 'notify', label: '通知', icon: Bell },
     { id: 'desktop', label: '窗口和启动', icon: AppWindow },
     { id: 'look', label: '外观', icon: Palette },
+    { id: 'keys', label: '快捷键', icon: Keyboard },
   ] },
   { group: '', items: [{ id: 'about', label: '关于', icon: Info }] },
 ]
@@ -296,6 +298,25 @@ function Look() {
   )
 }
 
+/* ---------- 快捷键 ---------- */
+
+function Keys() {
+  return (
+    <>
+      {SHORTCUTS.map((g) => (
+        <Block key={g.group} title={g.group}>
+          {g.items.map(([k, what]) => (
+            <Row key={k} title={what}>
+              <span className="flex shrink-0 gap-1">{k.split(' ').map((part, i) => part === '/' ? <span key={i} className="self-center text-faint">/</span>
+                : <kbd key={i} className="well min-w-7 rounded-[8px] px-2 py-1 text-center font-mono text-[11.5px] font-semibold text-sub">{part}</kbd>)}</span>
+            </Row>
+          ))}
+        </Block>
+      ))}
+    </>
+  )
+}
+
 /* ---------- 关于 ---------- */
 
 function About() {
@@ -371,7 +392,7 @@ export function SettingsDialog({ open, setOpen }: { open: boolean; setOpen: (v: 
             <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
               <AnimatePresence mode="wait">
                 <motion.div key={page} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
-                  {page === 'account' ? <Account /> : page === 'sessions' ? <Sessions /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : <About />}
+                  {page === 'account' ? <Account /> : page === 'sessions' ? <Sessions /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : page === 'keys' ? <Keys /> : <About />}
                 </motion.div>
               </AnimatePresence>
             </div>

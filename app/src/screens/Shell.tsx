@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
 import { BellOff, ChevronDown, Hash, LogOut, MessageCircle, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
@@ -30,6 +30,7 @@ import { ServerMenu } from './server/ServerMenu'
 import { ServerRailMenu } from './server/NotifyMenu'
 import { CreateGroup, DmMenu } from './chat/Group'
 import { InviteJoin } from './chat/InviteCard'
+import { bindShortcuts } from '../lib/shortcuts'
 import { bindNotifyPrefs, channelMutedOnly, levelFor, serverMuted } from '../lib/notifyPrefs'
 import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
 import { AddServer } from './server/dialogs'
@@ -102,6 +103,14 @@ export function Shell() {
   // 私信、群聊在 SDK 里也算 isVoice（可以发起通话），但默认打开文字聊天；这里只认服务器里的语音频道
   const currentVoice = useSnapshot(() => { const x = current ? c.channels.get(current) : undefined; return !!x?.isVoice && x.type !== 'DirectMessage' && x.type !== 'Group' }, [current])
   const [switchOpen, setSwitchOpen] = useState(false)
+  // Alt ↑↓ 切频道、Alt Shift ↑↓ 跳未读、Esc 标为已读、Ctrl Shift M/D 语音（lib/shortcuts.ts）
+  const where = useRef({ server, channel: current })
+  where.current = { server, channel: current }
+  useEffect(() => bindShortcuts(c, () => where.current, (x) => {
+    if (x.sid === HOME) nav.openDm(x.id)
+    else open(x.sid, x.id)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [c])
   // Ctrl + , 打开设置；Ctrl K 快速跳转
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

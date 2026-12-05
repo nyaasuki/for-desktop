@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { Crown, Settings2, UserMinus, UserPlus } from 'lucide-react'
+import { Clock, Crown, Settings2, UserMinus, UserPlus } from 'lucide-react'
+import { MemberMenu, timeoutText } from '../server/MemberMenu'
 import { AddMembers, GroupSettings } from './Group'
 import { Confirm } from '../server/dialogs'
 import { menuItem, menuPopup } from '../server/NotifyMenu'
@@ -16,10 +17,11 @@ import { ActivityLine } from '../../lib/games/ui'
 
 /*
   右侧成员列表。服务器：先按「单独显示」的身份组分组，其余在线的放「在线」，离线的放最后。
+  服务器成员右键可以管理（server/MemberMenu）。
   群聊：上面是添加成员、群设置，列出群成员（群主有皇冠），群主可以右键把人移出群。私信不显示这一栏。
 */
 
-type Row = { id: string; name: string; avatar?: string; presence: Presence; colour?: string; status?: string; bot: boolean; activity?: Activity; badges: string[] }
+type Row = { id: string; name: string; avatar?: string; presence: Presence; colour?: string; status?: string; bot: boolean; activity?: Activity; badges: string[]; timeout?: Date }
 type Group = { key: string; title: string; rows: Row[] }
 
 export function Members({ serverId, channelId }: { serverId?: string; channelId: string }) {
@@ -55,7 +57,7 @@ export function Members({ serverId, channelId }: { serverId?: string; channelId:
     for (const m of c.serverMembers.filter((m) => m.id.server === serverId)) {
       const u = m.user
       if (!u) continue
-      const row = toRow(u, m.nickname, m.avatar ? m.avatarURL : undefined, m.roleColour)
+      const row = { ...toRow(u, m.nickname, m.avatar ? m.avatarURL : undefined, m.roleColour), timeout: m.timeout && m.timeout > new Date() ? m.timeout : undefined }
       if (row.presence === 'Invisible') { offline.push(row); continue }
       const h = m.hoistedRole
       if (h && hoisted.has(h.id)) hoisted.get(h.id)!.rows.push(row)
@@ -73,7 +75,7 @@ export function Members({ serverId, channelId }: { serverId?: string; channelId:
   const [dlg, setDlg] = useState<'' | 'add' | 'settings'>('')
   const [kick, setKick] = useState<{ id: string; name: string } | null>(null)
   const kickable = (id: string) => !!group && group.owner === group.me && id !== group.me
-  const row = (id: string, name: string, el: ReactNode) => !kickable(id) ? el : (
+  const row = (id: string, name: string, el: ReactNode) => serverId ? <MemberMenu key={id} serverId={serverId} userId={id}>{el}</MemberMenu> : !kickable(id) ? el : (
     <ContextMenu.Root key={id}>
       <ContextMenu.Trigger render={<div />}>{el}</ContextMenu.Trigger>
       <ContextMenu.Portal>
@@ -106,6 +108,7 @@ export function Members({ serverId, channelId }: { serverId?: string; channelId:
                   <div className="flex items-center gap-1.5">
                     <span className="min-w-0 truncate text-[13.5px] font-semibold" style={nameStyle(r.colour)}>{r.name}</span>
                     <UserBadges ids={r.badges} size={14} />
+                    {r.timeout && <span title={timeoutText(r.timeout)} className="shrink-0 text-rose"><Clock size={12} /></span>}
                     {group?.owner === r.id && <span title="群主" className="shrink-0 text-[#d4a017]"><Crown size={13} /></span>}
                     {r.bot && <span className="rounded-md bg-[#dfe8f7] px-1 font-mono text-[9.5px] font-bold text-[#3a64a8]">BOT</span>}
                   </div>
