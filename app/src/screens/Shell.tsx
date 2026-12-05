@@ -15,6 +15,7 @@ import { VoiceCard } from './voice/VoiceCard'
 import { VoiceStage } from './voice/VoiceStage'
 import { IncomingCall } from './voice/IncomingCall'
 import { QuickSwitch } from './QuickSwitch'
+import { Inbox } from './Inbox'
 import { bindRinging, fakeIncoming } from '../lib/voice/ring'
 import { bindPushToTalk } from '../lib/voice/ptt'
 import { resetVoice } from '../lib/voice/voice'
@@ -143,6 +144,7 @@ export function Shell() {
           <button onClick={() => setSwitchOpen(true)} onDoubleClick={(e) => e.stopPropagation()} className="well flex h-8 w-[min(420px,40vw)] items-center gap-2 rounded-[11px] px-3 text-[12.5px] text-faint hover:text-sub">
             <Search size={14} />跳到频道、私信、服务器…<span className="ml-auto rounded-md bg-black/[0.05] px-1.5 font-mono text-[10.5px]">Ctrl K</span>
           </button>
+          <Inbox />
           <AnimatePresence>
             {reconnecting && (
               <motion.span initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}
