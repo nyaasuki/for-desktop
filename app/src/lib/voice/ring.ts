@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react'
 import type { Client } from '../../stoat'
 import { getVoice, joinVoice, subscribeVoice } from './voice'
 import { show } from '../notify'
+import { loop } from '../sounds'
 
 /*
   私信、群聊来电。
@@ -20,41 +21,19 @@ export function useIncoming() {
   return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => incoming)
 }
 
-/* ---------- 铃声：两声「嘟」，每 2.4 秒一次，WebAudio 现合成 ---------- */
+/* ---------- 铃声：马林巴来电铃，一遍一遍地响，30 秒没人理就停 ---------- */
 
-let ctx: AudioContext | undefined
-let loop: ReturnType<typeof setInterval> | undefined
+let stopLoop: (() => void) | undefined
 let timeout: ReturnType<typeof setTimeout> | undefined
-
-function beep() {
-  try {
-    ctx ??= new AudioContext()
-    const t0 = ctx.currentTime + 0.02
-    ;[0, 0.45].forEach((d) => {
-      const t = t0 + d
-      ;[587, 740].forEach((f) => {
-        const o = ctx!.createOscillator(), g = ctx!.createGain()
-        o.type = 'sine'; o.frequency.value = f
-        g.gain.setValueAtTime(0, t)
-        g.gain.linearRampToValueAtTime(0.05, t + 0.02)
-        g.gain.setValueAtTime(0.05, t + 0.3)
-        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.4)
-        o.connect(g).connect(ctx!.destination)
-        o.start(t); o.stop(t + 0.42)
-      })
-    })
-  } catch { /* 没有声卡也不影响 */ }
-}
 
 function startRing() {
   stopRing()
-  beep()
-  loop = setInterval(beep, 2400)
+  stopLoop = loop('ringtone_incoming')
   timeout = setTimeout(() => dismissCall(), 30_000)
 }
 
 function stopRing() {
-  clearInterval(loop); loop = undefined
+  stopLoop?.(); stopLoop = undefined
   clearTimeout(timeout); timeout = undefined
 }
 

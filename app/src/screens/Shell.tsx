@@ -375,7 +375,7 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
 function UserCard({ openSettings }: { openSettings: (page?: string) => void }) {
   return (
     <div className="flex shrink-0 items-center gap-1">
-      <MeCard editProfile={() => openSettings('account')} />
+      <MeCard openSettings={openSettings} />
       <Key label="设置" size={34} onClick={() => openSettings()}><Gear size={17} /></Key>
     </div>
   )

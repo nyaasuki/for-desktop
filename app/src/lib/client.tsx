@@ -73,6 +73,8 @@ export function errorText(e: unknown): string {
     MissingPermission: '你没有这个权限',
     AlreadyInServer: '已经在这个服务器里了',
     BotIsPrivate: '这个机器人是私有的，只有主人能加',
+    NotPrivileged: '要全站管理员账号才能做',
+    InvalidProperty: '填的内容格式不对',
   }
   if (map[type]) return map[type]
   // 限流时服务器返回的是 { retry_after: 毫秒 }，没有 type

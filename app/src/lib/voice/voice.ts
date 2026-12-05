@@ -351,7 +351,7 @@ function syncMic() {
 
 export function toggleMute() {
   // 关闭声音时点麦克风：等于同时打开声音和麦克风
-  if (snap.deafened) { set({ deafened: false, muted: false }); applyVolumes(); sounds.unmute(); return syncMic() }
+  if (snap.deafened) { set({ deafened: false, muted: false }); applyVolumes(); sounds.undeafen(); return syncMic() }
   set({ muted: !snap.muted })
   ;(snap.muted ? sounds.mute : sounds.unmute)()
   return syncMic()
@@ -359,7 +359,7 @@ export function toggleMute() {
 
 export function toggleDeafen() {
   set({ deafened: !snap.deafened })
-  ;(snap.deafened ? sounds.mute : sounds.unmute)()
+  ;(snap.deafened ? sounds.deafen : sounds.undeafen)()
   applyVolumes()
   return syncMic()
 }

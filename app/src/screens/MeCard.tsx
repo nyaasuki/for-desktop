@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Popover } from '@base-ui/react/popover'
-import { Check, ChevronRight, IdCard, LogOut, Pencil, Plus } from 'lucide-react'
+import { Award, Check, ChevronRight, IdCard, LogOut, Pencil, Plus } from 'lucide-react'
 import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { UserBadges } from '../lib/badges'
@@ -20,12 +20,12 @@ const myPresence = (p: Presence) => (p === 'Invisible' ? '隐身' : presenceText
 const PRESENCES: { p: Presence; desc?: string }[] = [
   { p: 'Online' },
   { p: 'Idle', desc: '看起来不在电脑前' },
-  { p: 'Focus', desc: '在忙，但消息照常收' },
-  { p: 'Busy', desc: '不弹桌面通知' },
-  { p: 'Invisible', desc: '别人看到你离线，你照常用' },
+  { p: 'Focus', desc: '忙到没时间陪兄弟' },
+  { p: 'Busy', desc: '消失の他' },
+  { p: 'Invisible', desc: '你看不到我' },
 ]
 
-export function MeCard({ editProfile }: { editProfile: () => void }) {
+export function MeCard({ openSettings }: { openSettings: (page: string) => void }) {
   const { client, logout } = useClient()
   const c = client!
   const me = useSnapshot(() => {
@@ -51,7 +51,7 @@ export function MeCard({ editProfile }: { editProfile: () => void }) {
       <Popover.Portal>
         <Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={10} className="z-40">
           <Popover.Popup className="raised w-[300px] origin-[var(--transform-origin)] overflow-hidden rounded-[24px] outline-none transition-[scale,opacity] duration-200 ease-[cubic-bezier(.2,.9,.3,1.2)] data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
-            <Card me={me} editProfile={() => { setOpen(false); editProfile() }} logout={() => { setOpen(false); logout() }} />
+            <Card me={me} openPage={(page) => { setOpen(false); openSettings(page) }} logout={() => { setOpen(false); logout() }} />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -64,7 +64,8 @@ type Me = {
   activity: ReturnType<typeof activityOf>; badges: string[] | undefined
 }
 
-function Card({ me, editProfile, logout }: { me: Me; editProfile: () => void; logout: () => void }) {
+function Card({ me, openPage, logout }: { me: Me; openPage: (page: string) => void; logout: () => void }) {
+  const editProfile = () => openPage('account')
   const { client } = useClient()
   const c = client!
   const [banner, setBanner] = useState<string | undefined>()
@@ -104,6 +105,7 @@ function Card({ me, editProfile, logout }: { me: Me; editProfile: () => void; lo
         <Group>
           <Item icon={<Pencil size={15} />} onClick={editProfile}>编辑个人资料</Item>
           <PresencePicker value={me.presence} set={setPresence} />
+          <Item icon={<Award size={15} />} onClick={() => openPage('badges')}>徽章</Item>
         </Group>
         <Group>
           <Item icon={copied ? <Check size={15} className="text-mint" /> : <IdCard size={15} />} onClick={copyId}>{copied ? '已复制用户 ID' : '复制用户 ID'}</Item>
