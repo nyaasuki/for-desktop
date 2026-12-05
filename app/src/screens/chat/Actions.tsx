@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { Popover } from '@base-ui/react/popover'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
-import { Copy, Fingerprint, Link2, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2 } from 'lucide-react'
+import { BellDot, Copy, Fingerprint, Link2, NotebookPen, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2 } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
 import { cx } from '../../ui'
 import { Key } from '../../ui'
@@ -29,6 +29,22 @@ function useActions(id: string) {
     copyLink: () => { const x = m(); if (x) navigator.clipboard.writeText(x.url ?? x.path) },
     copyId: () => navigator.clipboard.writeText(id),
     pinned: () => !!m()?.pinned,
+    inNotes: () => m()?.channel?.type === 'SavedMessages',
+    /** 从这条开始标为未读：已读位置挪到它前一条（跳过下一次自动标已读，不然看着它就又已读了） */
+    markUnread: () => {
+      const x = m(); const ch = x?.channel; if (!x || !ch) return
+      const before = c.messages.filter((y) => y.channelId === ch.id && y.id < id).reduce<string | undefined>((a, y) => (!a || y.id > a ? y.id : a), undefined)
+      void ch.ack(before ?? '0'.repeat(26), true, false, true)
+    },
+    /** 存到笔记：把文字、附件链接和原消息链接发到自己的笔记频道 */
+    saveToNotes: async () => {
+      const x = m(); if (!x) return
+      const notes = c.channels.find((ch) => ch.type === 'SavedMessages') ?? await c.user!.openDM()
+      const where = x.channel?.type === 'DirectMessage' ? '私信' : x.channel?.type === 'Group' ? x.channel.name ?? '群聊' : '#' + (x.channel?.name ?? '')
+      const files = (x.attachments ?? []).map((f) => f.originalUrl).filter(Boolean)
+      const body = [x.content?.trim(), ...files].filter(Boolean).join('\n')
+      await notes.sendMessage({ content: `${body}\n\n— ${x.username ?? '有人'} · [${where}](${x.url ?? ''})`.slice(0, 2000) }).catch(() => {})
+    },
     /** 置顶 / 取消置顶；服务器回 MessageUpdate 之前先在本地改掉，图钉马上出现 */
     togglePin: () => {
       const x = m(); if (!x) return
@@ -59,6 +75,8 @@ export function MessageMenu({ id, perms, children, onDelete }: { id: string; per
             {perms.canPin && (a.pinned()
               ? <ContextMenu.Item className={item} onClick={a.togglePin}><PinOff size={15} />取消置顶</ContextMenu.Item>
               : <ContextMenu.Item className={item} onClick={a.togglePin}><Pin size={15} />置顶消息</ContextMenu.Item>)}
+            {!a.inNotes() && <ContextMenu.Item className={item} onClick={() => void a.saveToNotes()}><NotebookPen size={15} />存到笔记</ContextMenu.Item>}
+            {!a.inNotes() && <ContextMenu.Item className={item} onClick={a.markUnread}><BellDot size={15} />从这里标为未读</ContextMenu.Item>}
             <ContextMenu.Item className={item} onClick={a.copyText}><Copy size={15} />复制文字</ContextMenu.Item>
             <ContextMenu.Item className={item} onClick={a.copyLink}><Link2 size={15} />复制消息链接</ContextMenu.Item>
             <ContextMenu.Item className={item} onClick={a.copyId}><Fingerprint size={15} />复制消息 ID</ContextMenu.Item>

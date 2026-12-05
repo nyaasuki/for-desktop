@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
-import { BellOff, ChevronDown, Hash, LogOut, MessageCircle, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
+import { BellOff, ChevronDown, NotebookPen, Hash, LogOut, MessageCircle, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
@@ -31,6 +31,7 @@ import { ServerRailMenu } from './server/NotifyMenu'
 import { CreateGroup, DmMenu } from './chat/Group'
 import { InviteJoin } from './chat/InviteCard'
 import { bindShortcuts } from '../lib/shortcuts'
+import { onMessageLink } from '../lib/invite'
 import { bindNotifyPrefs, channelMutedOnly, levelFor, serverMuted } from '../lib/notifyPrefs'
 import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
 import { AddServer } from './server/dialogs'
@@ -105,6 +106,8 @@ export function Shell() {
   const currentExists = useSnapshot(() => !!current && !!c.channels.get(current), [current])
   const currentVoice = useSnapshot(() => { const x = current ? c.channels.get(current) : undefined; return !!x?.isVoice && x.type !== 'DirectMessage' && x.type !== 'Group' }, [current])
   const [switchOpen, setSwitchOpen] = useState(false)
+  // 点了消息链接：切到那个频道（Chat 打开后自己跳到那条消息）
+  useEffect(() => onMessageLink((l) => { if (l.sid) open(l.sid, l.cid, 'chat'); else nav.openDm(l.cid) }), []) // eslint-disable-line react-hooks/exhaustive-deps
   // Alt ↑↓ 切频道、Alt Shift ↑↓ 跳未读、Esc 标为已读、Ctrl Shift M/D 语音（lib/shortcuts.ts）
   const where = useRef({ server, channel: current })
   where.current = { server, channel: current }
@@ -326,7 +329,11 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
   const incoming = useIncomingCount()
   const [q, setQ] = useState('')
   const shown = q.trim() ? dms.filter((d) => d.name.toLowerCase().includes(q.trim().toLowerCase())) : dms
-  const friendsOn = !active || active === FRIENDS || !dms.some((d) => d.id === active)
+  const notesId = useSnapshot(() => c.channels.find((ch) => ch.type === 'SavedMessages')?.id)
+  const notesOn = !!active && active === notesId
+  const friendsOn = !notesOn && (!active || active === FRIENDS || !dms.some((d) => d.id === active))
+  // 笔记频道第一次用时服务器才建：打开自己的「私信」就是笔记
+  const openNotes = async () => { if (notesId) setActive(notesId); else { const ch = await c.user!.openDM(); setActive(ch.id) } }
   const [newGroup, setNewGroup] = useState(false)
   return (
     <>
@@ -343,6 +350,12 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
           <Users size={17} className={cx('relative', friendsOn ? 'text-rose' : 'text-faint')} />
           <span className="relative flex-1 text-left">好友</span>
           {incoming > 0 && <span className="relative rounded-md bg-rose px-1.5 font-mono text-[11px] font-bold text-white">{incoming}</span>}
+        </button>
+        <button onClick={() => void openNotes()}
+          className={cx('relative mt-1 flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors', notesOn ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+          {notesOn && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+          <NotebookPen size={17} className={cx('relative', notesOn ? 'text-rose' : 'text-faint')} />
+          <span className="relative flex-1 text-left">笔记</span>
         </button>
         <div className="mt-3"><Label right={<Tip label="创建群聊"><button onClick={() => setNewGroup(true)} aria-label="创建群聊" className="grid size-6 place-items-center rounded-[8px] text-faint hover:bg-black/[0.05] hover:text-ink"><Plus size={14} /></button></Tip>}>私信</Label></div>
         {shown.length === 0 && <div className="px-2 py-6 text-center text-[12.5px] text-faint">{q.trim() ? '没有找到，去「好友」里找找' : '还没有私信'}</div>}

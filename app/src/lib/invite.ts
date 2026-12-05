@@ -54,3 +54,28 @@ export function openInvite(code: string | null) { pending = code; subs.forEach((
 export function usePendingInvite() {
   return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => pending)
 }
+
+/* 消息链接（「复制消息链接」或笔记里的来源）：点了在客户端里跳过去，不去浏览器 */
+export type MsgLink = { sid?: string; cid: string; mid?: string }
+export function messageLink(c: Client | null, url: string): MsgLink | null {
+  let u: URL
+  try { u = new URL(url) } catch { return null }
+  const hosts = new Set<string>()
+  try { hosts.add(new URL(getInstance()).host) } catch { /* 忽略 */ }
+  try { if (c?.configuration?.app) hosts.add(new URL(c.configuration.app).host) } catch { /* 忽略 */ }
+  if (!hosts.has(u.host)) return null
+  const m = /^(?:\/server\/([0-9A-Z]+))?\/channel\/([0-9A-Z]+)(?:\/([0-9A-Z]+))?\/?$/.exec(u.pathname)
+  if (!m || !c?.channels.get(m[2])) return null
+  return { sid: m[1], cid: m[2], mid: m[3] }
+}
+let jump: MsgLink | null = null
+const jumpSubs = new Set<(l: MsgLink) => void>()
+/** Shell 负责切过去；Chat 打开后取走要跳的消息 */
+export function openMessageLink(l: MsgLink) { jump = l; jumpSubs.forEach((f) => f(l)) }
+export function onMessageLink(f: (l: MsgLink) => void) { jumpSubs.add(f); return () => { jumpSubs.delete(f) } }
+export function takeJump(cid: string): string | undefined {
+  if (!jump || jump.cid !== cid) return undefined
+  const mid = jump.mid
+  jump = null
+  return mid
+}

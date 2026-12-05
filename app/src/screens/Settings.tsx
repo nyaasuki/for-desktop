@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { AppWindow, Bell, Camera, Gamepad2, Info, Keyboard, Laptop, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
+import { AppWindow, Bell, Camera, Gamepad2, Info, Keyboard, Laptop, ShieldCheck, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
 import { Block, Row, Seg, Switch, btn, field } from '../components/form'
 import { VoiceSettings } from './VoiceSettings'
 import { GameSettings } from './GameSettings'
@@ -15,16 +15,18 @@ import { autostart } from '../lib/desktop'
 import { ding, ensurePermission, show } from '../lib/notify'
 import { relative } from '../lib/markdown'
 import { SHORTCUTS } from '../lib/shortcuts'
+import { ConfirmIdentity, Security } from './Security'
 import { Avatar, cx, presenceColor, presenceText, spring, type Presence } from '../ui'
 
 /*
   设置窗口：左边分组导航，右边内容（和原型同一个样子）。
-  现在有：我的账号、登录设备、语音和视频、游戏、通知、窗口和启动、外观、快捷键、关于。隐私、快捷键等后面阶段补。
+  现在有：我的账号、账号安全、登录设备、语音和视频、游戏、通知、窗口和启动、外观、快捷键、关于。隐私、快捷键等后面阶段补。
 */
 
 const nav = [
   { group: '用户设置', items: [
     { id: 'account', label: '我的账号', icon: User },
+    { id: 'security', label: '账号安全', icon: ShieldCheck },
     { id: 'sessions', label: '登录设备', icon: Laptop },
   ] },
   { group: '应用设置', items: [
@@ -172,48 +174,6 @@ function Sessions() {
           await load()
         }} />
     </>
-  )
-}
-
-/** 敏感操作前确认身份：开了两步验证就输验证码，没开就输密码 */
-function ConfirmIdentity({ open, onClose, what, onTicket }: { open: boolean; onClose: () => void; what: string; onTicket: (t: Parameters<Session['delete']>[0]) => Promise<void> }) {
-  const { client } = useClient()
-  const [method, setMethod] = useState<'Password' | 'Totp' | null>(null)
-  const [value, setValue] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-  useEffect(() => {
-    if (!open) return
-    setValue(''); setErr(null); setMethod(null)
-    client?.account.mfa().then((m) => setMethod(m.authenticatorEnabled ? 'Totp' : 'Password')).catch(() => setMethod('Password'))
-  }, [open, client])
-  const go = async () => {
-    if (!client || !value) return
-    setBusy(true); setErr(null)
-    try {
-      const mfa = await client.account.mfa()
-      const ticket = await mfa.createTicket(method === 'Totp' ? { totp_code: value } : { password: value })
-      await onTicket(ticket)
-      onClose()
-    } catch (e) { setErr(errorText(e)) } finally { setBusy(false) }
-  }
-  return (
-    <Dialog.Root open={open} onOpenChange={(v) => !v && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-[60] bg-[#2f2c2a]/20 transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <Dialog.Popup className="raised fixed top-1/2 left-1/2 z-[60] w-[400px] -translate-x-1/2 -translate-y-1/2 rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
-          <Dialog.Title className="text-[17px] font-bold">确认是你本人</Dialog.Title>
-          <Dialog.Description className="mt-1 text-[13px] text-sub">要{what}，请先{method === 'Totp' ? '输入验证器 App 里的 6 位数字' : '输入登录密码'}。</Dialog.Description>
-          <input autoFocus type={method === 'Totp' ? 'text' : 'password'} inputMode={method === 'Totp' ? 'numeric' : undefined} aria-label={method === 'Totp' ? '验证码' : '密码'}
-            value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} className={cx(field, 'mt-4')} />
-          {err && <div className="mt-2 text-[12.5px] text-rose-deep">{err}</div>}
-          <div className="mt-4 flex justify-end gap-2">
-            <Dialog.Close className="h-9 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05]">取消</Dialog.Close>
-            <button disabled={busy || !value || !method} onClick={go} className="h-9 rounded-[11px] bg-rose px-4 text-[13.5px] font-bold text-white hover:brightness-105 disabled:opacity-50">确认</button>
-          </div>
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
   )
 }
 
@@ -392,7 +352,7 @@ export function SettingsDialog({ open, setOpen }: { open: boolean; setOpen: (v: 
             <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
               <AnimatePresence mode="wait">
                 <motion.div key={page} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
-                  {page === 'account' ? <Account /> : page === 'sessions' ? <Sessions /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : page === 'keys' ? <Keys /> : <About />}
+                  {page === 'account' ? <Account /> : page === 'security' ? <Security /> : page === 'sessions' ? <Sessions /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : page === 'keys' ? <Keys /> : <About />}
                 </motion.div>
               </AnimatePresence>
             </div>

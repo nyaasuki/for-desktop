@@ -5,7 +5,7 @@ import { Check, Copy } from 'lucide-react'
 import { useClient } from './client'
 import { useSnapshot } from './solid'
 import { openExternal } from './native'
-import { inviteCode, openInvite } from './invite'
+import { inviteCode, messageLink, openInvite, openMessageLink } from './invite'
 import { cx } from '../ui'
 
 /*
@@ -171,8 +171,16 @@ function inline(text: string, depth = 0): ReactNode[] {
 }
 
 function Link({ href, children }: { href: string; children: ReactNode }) {
+  const { client } = useClient()
   return (
-    <a href={href} title={href} onClick={(e) => { e.preventDefault(); const code = inviteCode(href); if (code) openInvite(code); else openExternal(href) }}
+    <a href={href} title={href} onClick={(e) => {
+      e.preventDefault()
+      const code = inviteCode(href)
+      const msg = code ? null : messageLink(client, href)
+      if (code) openInvite(code)
+      else if (msg) openMessageLink(msg)
+      else openExternal(href)
+    }}
       className="text-[#2f6fd6] underline-offset-2 hover:underline">{children}</a>
   )
 }
