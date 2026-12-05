@@ -74,8 +74,8 @@ function addCredential() {
 }
 function hasCredential() {
   // cmdkey /list:<名字> 找不到时也会把名字印出来（「Currently stored credentials for …」），要看凭据那一行。
-  // 那一行的开头跟着系统语言变（英文「Target:」、中文「目标:」），只认语言无关的「target=名字」
-  if (WINDOWS) return spawnSync('cmdkey', [`/list:me.${SERVICE}`], { encoding: 'utf8' }).stdout.split('\n').some((line) => line.toLowerCase().includes(`target=me.${SERVICE}`.toLowerCase()));
+  // 那一行的开头跟着系统语言变（英文「Target: LegacyGeneric:target=名字」、中文「目标: 名字」），只看它以「 名字」或「=名字」结尾
+  if (WINDOWS) return spawnSync('cmdkey', [`/list:me.${SERVICE}`], { encoding: 'utf8' }).stdout.split('\n').some((line) => / |=/.test(line.trim().slice(-`me.${SERVICE}`.length - 1, -`me.${SERVICE}`.length)) && line.trim().endsWith(`me.${SERVICE}`));
   return existsSync(join(FAKE, 'credentials', SERVICE));
 }
 function cleanSystem() {

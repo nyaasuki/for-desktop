@@ -794,6 +794,8 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
     if let Err(stop) = put {
         // 只删这次真放进去的，再把旧的挪回来，记录也还原成旧的。挪不回去的旧文件留在备份文件夹里，告诉用户
         unplace(&long(dir), &placed);
+        // 换文件记录先关掉：开着的话 Windows 上改不了备份文件夹的名字
+        drop(journal);
         let restored = restore(&long(dir), &backup, &moved);
         if let Some(version) = &found.installed {
             let _ = system::write_record(&places.key, version, dir, EXE, index.bytes);
@@ -806,6 +808,7 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
         });
     }
     let _ = std::fs::remove_dir_all(long(&incoming));
+    drop(journal);
     drop_backup(&backup);
 
     // 新版本放好了，再卸旧的 MSI 版和装在别处的 NSIS 旧版（在建快捷方式之前：它们的快捷方式和我们的同名，后卸会把我们的也删了）
