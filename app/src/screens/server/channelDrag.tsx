@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { Hash, Volume2, Folder } from 'lucide-react'
 import type { Client } from '../../stoat'
+import { errorText } from '../../lib/client'
 
 /*
   频道列表里拖动排序（要有「管理频道」权限）：
@@ -43,6 +44,9 @@ export function useChannelDrag(c: Client, serverId: string, enabled: boolean) {
   const [drag, setDrag] = useState<{ id: string; kind: Row['kind']; label: string; voice?: boolean; x: number; y: number } | null>(null)
   const [intent, setIntent] = useState<ChannelIntent | null>(null)
   const swallow = useRef(false)
+  // 存失败（比如操作太频繁）时在松手的地方提示一下，不然看起来就是拖了没反应
+  const [fail, setFail] = useState<{ text: string; x: number; y: number } | null>(null)
+  const failTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const reg = (id: string, kind: Row['kind'], cat: string) => (el: HTMLElement | null) => {
     const key = kind + ':' + id
@@ -83,12 +87,16 @@ export function useChannelDrag(c: Client, serverId: string, enabled: boolean) {
     return null
   }
 
-  const apply = (id: string, kind: Row['kind'], to: ChannelIntent) => {
+  const apply = (id: string, kind: Row['kind'], to: ChannelIntent, at: { x: number; y: number }) => {
     const s = c.servers.get(serverId)
     if (!s) return
     const raw: RawCat[] = (s.categories ?? []).map((k) => ({ id: k.id, title: k.title, channels: [...k.channels] }))
     const next = to.kind === 'cat' ? moveCategory(raw, id, to.before) : kind === 'channel' ? moveChannel(raw, id, to.cat, to.before) : raw
-    if (!same(raw, next)) void s.edit({ categories: next }).catch(() => {})
+    if (!same(raw, next)) void s.edit({ categories: next }).catch((e) => {
+      setFail({ text: '没排成：' + errorText(e), ...at })
+      clearTimeout(failTimer.current)
+      failTimer.current = setTimeout(() => setFail(null), 3500)
+    })
   }
 
   const press = (id: string, kind: Row['kind'], label: string, voice?: boolean) => (e: React.PointerEvent) => {
@@ -97,9 +105,13 @@ export function useChannelDrag(c: Client, serverId: string, enabled: boolean) {
     const sy = e.clientY
     let on = false
     let last: ChannelIntent | null = null
+    let px = sx
+    let py = sy
     const moveFn = (ev: PointerEvent) => {
       if (!on && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return
       on = true
+      px = ev.clientX
+      py = ev.clientY
       last = intentAt(id, kind, ev.clientX, ev.clientY)
       setDrag({ id, kind, label, voice, x: ev.clientX, y: ev.clientY })
       setIntent(last)
@@ -111,7 +123,7 @@ export function useChannelDrag(c: Client, serverId: string, enabled: boolean) {
       if (on) {
         swallow.current = true
         setTimeout(() => { swallow.current = false }, 0)
-        if (ok && last) apply(id, kind, last)
+        if (ok && last) apply(id, kind, last, { x: px, y: py })
       }
       setDrag(null)
       setIntent(null)
@@ -126,13 +138,16 @@ export function useChannelDrag(c: Client, serverId: string, enabled: boolean) {
   /** 拖完松手时浏览器还会补一个 click，吞掉它 */
   const onClickCapture = (e: React.MouseEvent) => { if (swallow.current) { e.stopPropagation(); e.preventDefault() } }
 
-  const ghost = drag && (
+  const ghost = <>{drag && (
     <div className="pointer-events-none fixed z-[60] flex h-9 max-w-[220px] items-center gap-2 rounded-xl bg-card px-3 text-[14px] font-semibold opacity-90 shadow-lg ring-1 ring-black/10"
       style={{ left: drag.x + 8, top: drag.y - 18 }}>
       <span className="text-faint">{drag.kind === 'cat' ? <Folder size={15} /> : drag.voice ? <Volume2 size={16} /> : <Hash size={16} />}</span>
       <span className="truncate">{drag.label}</span>
     </div>
-  )
+  )}{fail && (
+    <div role="alert" className="pointer-events-none fixed z-[60] max-w-[260px] rounded-xl bg-ink px-3 py-2 text-[12.5px] text-white shadow-lg"
+      style={{ left: fail.x + 8, top: fail.y + 12 }}>{fail.text}</div>
+  )}</>
 
   return { box, reg, press, onClickCapture, drag, intent, ghost }
 }

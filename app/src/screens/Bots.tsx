@@ -4,6 +4,7 @@ import { Bot as BotIcon, Camera, ChevronDown, Copy, Eye, EyeOff, Plus, RotateCcw
 import { Block, Row, Switch, btn, field } from '../components/form'
 import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
+import { hydrate } from '../stoat/hydration'
 import { uploadFile } from '../lib/upload'
 import { Avatar, cx, soft } from '../ui'
 import { Confirm, Field, FormDialog, copyText, input } from './server/dialogs'
@@ -96,6 +97,8 @@ function BotDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
   useEffect(() => { if (!target && servers[0]) setTarget(servers[0].id) }, [servers, target])
   if (!b) return null
   const bot = () => c.bots.get(id)!
+  // 名字、头像在机器人的用户对象上，服务器不会把它的 UserUpdate 推给主人，改完自己更新缓存（列表和输入框才会变）
+  const syncUser = (data: unknown) => c.users.updateUnderlyingObject(id, hydrate('user', data as never, c, false) as never)
 
   const run = async (fn: () => Promise<unknown>, ok = '已保存') => {
     setBusy(true); setMsg(null)
@@ -106,7 +109,7 @@ function BotDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
     setPct(0)
     await run(async () => {
       const file = await uploadFile(c, f, { tag: 'avatars', onProgress: setPct })
-      await c.api.patch(`/users/${id as ''}` as never, { avatar: file } as never)
+      syncUser(await c.api.patch(`/users/${id as ''}` as never, { avatar: file } as never))
     }, '头像已更新')
     setPct(null)
   }
@@ -130,7 +133,7 @@ function BotDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
         <div className="flex items-end gap-2 py-3">
           <label className="block flex-1"><div className="mb-1.5 text-[13px] font-semibold text-sub">名字</div>
             <input className={field} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} /></label>
-          <button disabled={busy || !name.trim() || name.trim() === b.name} onClick={() => run(() => bot().edit({ name: name.trim() }))} className={btn}>保存名字</button>
+          <button disabled={busy || !name.trim() || name.trim() === b.name} onClick={() => run(async () => { await bot().edit({ name: name.trim() }); syncUser(await c.api.get(`/users/${id as ''}` as never)) })} className={btn}>保存名字</button>
         </div>
         <Row title="公开" desc="打开后别人知道 ID 也能把它加到自己的服务器；关着只有你能加。">
           <Switch label="公开" on={b.public} set={(v) => run(() => bot().edit({ public: v }), v ? '已公开' : '已设为私有')} />
