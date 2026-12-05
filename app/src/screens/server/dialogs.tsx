@@ -7,6 +7,7 @@ import { useSnapshot } from '../../lib/solid'
 import { useNav } from '../../lib/nav'
 import { getInstance } from '../../lib/session'
 import { cx } from '../../ui'
+import { moveChannel } from './channelDrag'
 
 /* 服务器管理用到的小弹窗：确认、表单、建频道、建分类、邀请、创建或加入服务器 */
 
@@ -112,12 +113,9 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
     const s = c.servers.get(serverId)!
     const ch = await s.createChannel({ type, name: name.trim() })
     if (cat) {
-      await s.edit({
-        categories: s.orderedChannels.filter((k) => k.id !== 'default').map((k) => ({
-          id: k.id, title: k.title,
-          channels: [...k.channels.map((x) => x.id).filter((id) => id !== ch.id), ...(k.id === cat ? [ch.id] : [])],
-        })),
-      })
+      // 用服务器上原始的分类列表，看不到的频道也留在原处
+      const raw = (s.categories ?? []).map((k) => ({ id: k.id, title: k.title, channels: [...k.channels] }))
+      await s.edit({ categories: moveChannel(raw, ch.id, cat) })
     }
     nav.openChannel(serverId, ch.id, type === 'Voice' ? 'stage' : 'chat')
   }
