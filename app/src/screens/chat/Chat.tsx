@@ -222,6 +222,9 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
     requestAnimationFrame(() => ids.forEach((id) => knownIds.current.add(id)))
   }, [ids, unreadFrom])
 
+  // 贴底的时候列表超过 400 条就只留最新 250 条（离开底部往上翻时不动）
+  useEffect(() => { if (ids.length > 400 && stick.current && !loadingOlder) list.trim(250) }, [ids.length, loadingOlder]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // 图片加载完内容会变高；输入框变高（多行、附件栏、回复条）消息区会变矮：贴底时都继续贴底
   useEffect(() => {
     const el = box.current, content = inner.current

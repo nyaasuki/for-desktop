@@ -8,6 +8,7 @@ import type { Client } from '../stoat'
     - 往上滚调 loadOlder 拉更早的
     - 新消息 / 删除走 WebSocket 事件实时改列表；编辑不用管，消息对象本身是响应式的
     - 断线重连后重新拉一次最新的，补上断线期间漏掉的
+    - 停在底部时列表太长就丢掉最上面的（trim），频道开一整天也不会越来越卡；往上滚会重新拉
 */
 
 const PAGE = 50
@@ -24,6 +25,8 @@ export type MessageList = {
   /** 一直往前加载，直到列表里有这条消息（最多 2000 条），找到了返回 true */
   loadUntil: (id: string) => Promise<boolean>
   reload: () => void
+  /** 只留最新的 keep 条（停在底部、列表太长时用） */
+  trim: (keep: number) => void
 }
 
 export function useMessages(client: Client, channelId: string): MessageList {
@@ -149,7 +152,13 @@ export function useMessages(client: Client, channelId: string): MessageList {
     }
   }, [client, channelId])
 
-  return { ids, loading, atStart, loadingOlder, error, loadOlder, loadUntil, reload: () => setNonce((n) => n + 1) }
+  const trim = useCallback((keep: number) => {
+    if (busy.current || idsRef.current.length <= keep) return
+    setIds((list) => (list.length > keep ? list.slice(-keep) : list))
+    setAtStart(false)
+  }, [])
+
+  return { ids, loading, atStart, loadingOlder, error, loadOlder, loadUntil, reload: () => setNonce((n) => n + 1), trim }
 }
 
 /** ULID 按字符串比较就是按时间排序 */
