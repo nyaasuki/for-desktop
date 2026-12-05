@@ -30,6 +30,12 @@ Tauri 2 + React 写的原生界面客户端，用来替代「外壳加载网页�
 - 按键说话：Rust 轮询按键状态，窗口在后台、在游戏里也能用，键不会被吞掉；支持鼠标侧键
 - 共享屏幕的系统声音：Windows 10 20348 / Windows 11 上用 WASAPI 进程回环抓，排除 Stoat 自己，别人不会听到回声
 
+阶段 2B 加上了「正在玩」和徽章（需要 nyaasuki/stoatchat 的 custom 后端，接口见那边的 FORK.md；官方后端上这两样不显示，也不报错）：
+- 正在玩：每 15 秒看一眼正在运行的程序（只看程序路径），和 Discord 公开的游戏表比对（`src/lib/games/`），认出来就写进自己的状态，游戏关了、关窗口、退出登录时清掉；隐身时不发
+- 常见游戏显示中文名，补了国服客户端的程序名（yuanshen.exe 等）；表里没有的可以在 设置 → 游戏 里从正在运行的程序里挑一个加上，也可以让某个游戏不显示
+- 成员栏、私信标题、自己的用户卡显示「正在玩 XXX」，用户卡弹窗里有商店小图和玩了多久
+- 自定义徽章：启动时拉一次 `/custom/badges`，名字后面显示像素徽章（消息、成员栏、私信标题、用户卡）；已知 id 用内置像素图，其他用服务器给的图片，都没有就画一个菱形
+
 服务器管理在后面的阶段接上。
 
 ## 开发
@@ -60,16 +66,18 @@ app/
 │  │  ├─ notify.ts    系统通知
 │  │  ├─ downloads.ts 附件下载（Rust 端下载，进度和状态）
 │  │  ├─ paste.ts     粘贴时把网页里的代码块转回 Markdown
+│  │  ├─ games/       正在玩：游戏表（detectable.json）、匹配、上报（detect.ts）、显示组件
+│  │  ├─ badges.tsx   自定义徽章：像素图标和 /custom/badges
 │  │  ├─ voice/       语音：voice.ts（LiveKit 连接和状态）、processor.ts（降噪链）、deepfilter/、ptt.ts（按键说话）、sysaudio.ts（系统声音）
 │  │  ├─ settings.ts  本机设置（缩放、紧凑、通知开关）
 │  │  ├─ solid.ts     useSnapshot：把 stoat.js 的 Solid 响应式数据接到 React
 │  │  └─ native.ts    和 Tauri 打交道的地方（窗口控制、外部链接），浏览器里是空操作
-│  ├─ screens/        Login（登录、两步验证、起用户名）、Shell（三栏主界面）、Settings、VoiceSettings
+│  ├─ screens/        Login（登录、两步验证、起用户名）、Shell（三栏主界面）、Settings、VoiceSettings、GameSettings
 │  │  ├─ voice/       语音频道列表项、通话卡、语音画面、右键调音量
 │  │  └─ chat/        聊天区：消息、输入框、表情面板、右键菜单、成员栏
 │  ├─ components/     TitleBar
 │  └─ ui.tsx          原型里沉淀下来的小组件：头像、提示、按键、点阵动画
-└─ src-tauri/         Rust 外壳（窗口、单实例、外链、系统通知、钥匙串、下载、按键说话、系统声音）
+└─ src-tauri/         Rust 外壳（窗口、单实例、外链、系统通知、钥匙串、下载、按键说话、系统声音、进程列表）
 ```
 
 ## stoat.js 和 React
@@ -78,6 +86,7 @@ stoat.js 内部用 Solid 的响应式存数据。React 这边用 `useSnapshot(()
 
 ## 已知问题和待办
 
-- 主包约 1.4 MB（加了 LiveKit），后面按页面拆分
+- 主包约 1.4 MB（加了 LiveKit），后面按页面拆分；游戏表 726 KB 单独一个包，第一次识别时才加载
+- 私信和群聊的语音通话还没做（现在点开私信只显示文字聊天）
 - 点系统通知还不能直接跳到那条消息（Tauri 的 Windows 通知没有点击回调），现在会闪任务栏提醒
 - 窗口位置记忆、托盘、开机自启、任务栏角标：从旧外壳（`claude/project-thread-wxyoq8` 分支的 `src-tauri/`）搬过来

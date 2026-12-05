@@ -956,6 +956,14 @@ export async function handleEvent(
                   text: undefined,
                 };
                 break;
+              // nyaasuki/stoatchat fork：清掉「正在玩」
+              case "StatusActivity" as never:
+                changes["status"] = {
+                  ...(previousUser.status ?? {}),
+                  ...(changes["status"] ?? {}),
+                  activity: undefined,
+                } as never;
+                break;
               case "Pronouns":
                 changes["pronouns"] = undefined;
                 break;

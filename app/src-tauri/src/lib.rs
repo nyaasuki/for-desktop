@@ -2,6 +2,7 @@ use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::Manager;
 
 mod download;
+mod procs;
 mod ptt;
 mod sysaudio;
 
@@ -37,7 +38,7 @@ mod secret {
     }
 }
 
-/// 界面全在 React 里，这里只放必须由系统做的事：窗口、单实例、外链、通知、钥匙串、下载附件、按键说话。
+/// 界面全在 React 里，这里只放必须由系统做的事：窗口、单实例、外链、通知、钥匙串、下载附件、按键说话、列出进程（识别游戏）。
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -85,6 +86,7 @@ pub fn run() {
             download::download_cancel,
             download::download_open,
             download::download_reveal,
+            procs::list_processes,
             ptt::ptt_watch,
             ptt::ptt_stop,
             sysaudio::sysaudio_supported,

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { Bell, Camera, Info, Laptop, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
+import { Bell, Camera, Gamepad2, Info, Laptop, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
 import { VoiceSettings } from './VoiceSettings'
+import { GameSettings } from './GameSettings'
 import type { Session } from '../stoat'
 import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
@@ -15,7 +16,7 @@ import { Avatar, cx, presenceColor, presenceText, spring, type Presence } from '
 
 /*
   设置窗口：左边分组导航，右边内容（和原型同一个样子）。
-  现在有：我的账号、登录设备、语音和视频、通知、外观、关于。隐私、快捷键等后面阶段补。
+  现在有：我的账号、登录设备、语音和视频、游戏、通知、外观、关于。隐私、快捷键等后面阶段补。
 */
 
 const nav = [
@@ -25,6 +26,7 @@ const nav = [
   ] },
   { group: '应用设置', items: [
     { id: 'voice', label: '语音和视频', icon: Mic },
+    { id: 'games', label: '游戏', icon: Gamepad2 },
     { id: 'notify', label: '通知', icon: Bell },
     { id: 'look', label: '外观', icon: Palette },
   ] },
@@ -379,7 +381,7 @@ export function SettingsDialog({ open, setOpen }: { open: boolean; setOpen: (v: 
             <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
               <AnimatePresence mode="wait">
                 <motion.div key={page} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
-                  {page === 'account' ? <Account /> : page === 'sessions' ? <Sessions /> : page === 'voice' ? <VoiceSettings /> : page === 'notify' ? <Notify /> : page === 'look' ? <Look /> : <About />}
+                  {page === 'account' ? <Account /> : page === 'sessions' ? <Sessions /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'look' ? <Look /> : <About />}
                 </motion.div>
               </AnimatePresence>
             </div>

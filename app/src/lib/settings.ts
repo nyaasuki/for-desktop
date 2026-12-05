@@ -38,12 +38,19 @@ export type Settings = {
   userVolumes: Record<string, number>
   /** 在本机静音的人 */
   userMutes: Record<string, boolean>
+  /** 自动识别正在玩的游戏，显示给别人 */
+  gameDetect: boolean
+  /** 自己加的游戏：可执行文件名（小写）→ 显示的名字 */
+  customGames: { exe: string; name: string }[]
+  /** 不想让别人看到的游戏（名字） */
+  hiddenGames: string[]
 }
 
 const DEFAULTS: Settings = {
   scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true,
   micId: '', speakerId: '', inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
   ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, userVolumes: {}, userMutes: {},
+  gameDetect: true, customGames: [], hiddenGames: [],
 }
 const KEY = 'stoat:settings'
 

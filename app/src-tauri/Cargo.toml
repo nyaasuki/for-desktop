@@ -23,9 +23,10 @@ reqwest = { version = "0.13", default-features = false, features = ["native-tls"
 tokio = { version = "1", features = ["fs", "io-util"] }
 serde = { version = "1", features = ["derive"] }
 
+# 按键说话（轮询按键状态）、「正在玩」（列出正在运行的程序）。
 # 按键说话：轮询按键状态，窗口不在前台也能用，而且不会吞掉这个键
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "0.61", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading"] }
 # 共享屏幕时抓系统声音（WASAPI 进程回环，排除自己，别人不会听到通话的回声）
 wasapi = "0.28"
 

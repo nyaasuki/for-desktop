@@ -108,6 +108,13 @@ export class User {
   }
 
   /**
+   * 实例自定义徽章（nyaasuki/stoatchat fork）
+   */
+  get customBadges(): string[] {
+    return this.#collection.getUnderlyingObject(this.id).customBadges ?? [];
+  }
+
+  /**
    * User Status
    */
   get status():

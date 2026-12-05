@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { UserBadges } from '../../lib/badges'
 import { motion, useReducedMotion } from 'motion/react'
 import { FileText, Reply } from 'lucide-react'
 import { ImageViewer, useDownloadUi } from './Download'
@@ -33,6 +34,7 @@ function view(c: Client, m: SMessage) {
     colour: m.roleColour ?? undefined,
     avatar: hasAvatar ? m.avatarURL : undefined,
     bot: !!u?.bot || !!m.webhook,
+    badges: m.webhook ? [] : (u?.customBadges ?? []),
     content: m.content,
     edited: m.editedAt,
     at: m.createdAt,
@@ -159,6 +161,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
             {!grouped && (
               <div className="flex h-5 items-center gap-2">
                 <span className="truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: '#2f2c2a' }}>{v.name}</span>
+                <UserBadges ids={v.badges} size={15} />
                 {v.bot && <span className="rounded-md bg-[#dfe8f7] px-1.5 font-mono text-[10px] font-bold text-[#3a64a8]">BOT</span>}
                 <span title={fullTime(v.at)} className="font-mono text-[10.5px] leading-none text-faint">{dayLabel(v.at, true)}{clock(v.at)}</span>
               </div>
