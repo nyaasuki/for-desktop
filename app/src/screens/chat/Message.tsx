@@ -187,7 +187,8 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
 function ReplyLine({ id, channelId }: { id: string; channelId: string }) {
   const { client } = useClient()
   const c = client!
-  const chatServer = useChat().serverId
+  const chat = useChat()
+  const chatServer = chat.serverId
   const r = useSnapshot(() => {
     const m = c.messages.get(id)
     return m ? { name: m.username ?? '未知用户', text: m.content || (m.attachments?.length ? '[附件]' : ''), colour: m.roleColour ?? undefined, avatar: m.author?.avatar ? m.avatarURL : undefined, uid: m.authorId ?? id } : null
@@ -198,7 +199,8 @@ function ReplyLine({ id, channelId }: { id: string; channelId: string }) {
     c.channels.get(channelId)?.fetchMessage(id).catch(() => setMissing(true))
   }, [c, id, channelId])
   return (
-    <div className="mb-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] text-faint">
+    <button type="button" onClick={() => { if (r) void chat.jumpTo(id) }} title={r ? '跳到原消息' : undefined}
+      className="mb-0.5 flex w-full min-w-0 items-center gap-1.5 text-left text-[12.5px] text-faint hover:text-sub">
       <Reply size={12} className="shrink-0 -scale-x-100" />
       {r ? (
         <>
@@ -207,7 +209,7 @@ function ReplyLine({ id, channelId }: { id: string; channelId: string }) {
           <span className="truncate">{plain(r.text, c, chatServer)}</span>
         </>
       ) : <span className="italic">{missing ? '原消息已删除' : '加载中…'}</span>}
-    </div>
+    </button>
   )
 }
 

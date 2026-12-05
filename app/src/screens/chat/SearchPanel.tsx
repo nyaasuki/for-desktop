@@ -1,0 +1,106 @@
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { Search, X } from 'lucide-react'
+import { errorText, useClient } from '../../lib/client'
+import { plain } from '../../lib/markdown'
+import { Avatar, cx, soft } from '../../ui'
+import { useChat } from './context'
+import { dayLabel } from './Message'
+
+/*
+  右边的搜消息面板（Ctrl F）：在这个频道里按关键字搜（服务器做全文搜索），
+  可以按「最相关 / 最新 / 最早」排序；点结果跳到那条消息。
+*/
+
+type Sort = 'Relevance' | 'Latest' | 'Oldest'
+type Hit = { id: string; uid: string; name: string; avatar?: string; at: Date; text: string }
+
+/** 把搜索词在文字里标出来（不分大小写） */
+function mark(text: string, q: string): ReactNode {
+  const words = q.trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  if (!words.length) return text
+  const re = new RegExp(`(${words.join('|')})`, 'gi')
+  return text.split(re).map((part, i) => (i % 2 ? <mark key={i} className="rounded-[4px] bg-rose-soft px-0.5 text-rose-deep">{part}</mark> : part))
+}
+
+export function SearchPanel({ onClose }: { onClose: () => void }) {
+  const { client } = useClient()
+  const c = client!
+  const chat = useChat()
+  const [q, setQ] = useState('')
+  const [sort, setSort] = useState<Sort>('Relevance')
+  const [hits, setHits] = useState<Hit[] | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [lost, setLost] = useState('')
+  const inputRef = useRef<HTMLInputElement>(null)
+  const seq = useRef(0)
+  useEffect(() => { inputRef.current?.focus() }, [])
+
+  const search = async (query = q, s = sort) => {
+    const text = query.trim().slice(0, 64)
+    if (!text) { setHits(null); return }
+    const mine = ++seq.current
+    setBusy(true); setErr('')
+    try {
+      const { messages } = await c.channels.get(chat.channelId)!.searchWithUsers({ query: text, limit: 50, sort: s })
+      if (mine !== seq.current) return
+      setHits(messages.map((m) => ({
+        id: m.id, uid: m.authorId ?? m.id, name: m.username ?? '未知用户',
+        avatar: m.author?.avatar || m.masquerade?.avatar ? m.avatarURL : undefined,
+        at: m.createdAt, text: plain(m.content ?? '', c, chat.serverId) || (m.attachments?.length ? '[附件]' : ''),
+      })))
+    } catch (e) {
+      if (mine === seq.current) { setErr(errorText(e)); setHits([]) }
+    } finally {
+      if (mine === seq.current) setBusy(false)
+    }
+  }
+  const open = async (id: string) => {
+    setLost('')
+    if (!(await chat.jumpTo(id))) setLost(id)
+  }
+
+  return (
+    <motion.aside aria-label="搜索消息" initial={{ width: 0, opacity: 0 }} animate={{ width: 320, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={soft} className="shrink-0 overflow-hidden">
+      <div className="flex h-full w-[320px] flex-col py-2 pl-1">
+        <div className="raised flex min-h-0 flex-1 flex-col rounded-[26px]">
+          <form className="flex shrink-0 items-center gap-2 p-3" onSubmit={(e) => { e.preventDefault(); void search() }}>
+            <div className="well flex h-10 flex-1 items-center gap-2 rounded-[12px] px-3">
+              <Search size={15} className="shrink-0 text-faint" />
+              <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}
+                placeholder="搜这个频道的消息，回车搜" maxLength={64} aria-label="搜索消息" className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-faint" />
+            </div>
+            <button type="button" aria-label="关闭搜索" onClick={onClose} className="grid size-9 shrink-0 place-items-center rounded-[11px] text-sub hover:bg-black/[0.05]"><X size={17} /></button>
+          </form>
+          <div className="flex shrink-0 gap-1 px-3 pb-2">
+            {([['Relevance', '最相关'], ['Latest', '最新'], ['Oldest', '最早']] as const).map(([v, label]) => (
+              <button key={v} onClick={() => { setSort(v); if (q.trim()) void search(q, v) }} aria-pressed={sort === v}
+                className={cx('h-7 rounded-[9px] px-2.5 text-[12px] font-semibold', sort === v ? 'bg-rose-soft text-rose-deep' : 'text-faint hover:text-ink')}>{label}</button>
+            ))}
+            <span className="ml-auto self-center font-mono text-[11px] text-faint">{busy ? '搜索中…' : hits ? `${hits.length}${hits.length === 50 ? '+' : ''} 条` : ''}</span>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+            {err && <div className="mx-2 rounded-xl bg-rose-soft px-3 py-2 text-[12.5px] text-rose-deep">{err}</div>}
+            {!hits && !busy && <div className="px-4 pt-6 text-center text-[12.5px] leading-relaxed text-faint">按词搜索，几个词用空格分开。<br />中文最好搜完整的词。</div>}
+            {hits && !hits.length && !err && <div className="px-4 pt-6 text-center text-[12.5px] text-faint">没有找到</div>}
+            <AnimatePresence initial={false}>
+              {hits?.map((h) => (
+                <motion.button key={h.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} onClick={() => open(h.id)}
+                  className="flex w-full gap-2.5 rounded-[14px] px-2.5 py-2 text-left hover:bg-white/70">
+                  <Avatar id={h.uid} name={h.name} src={h.avatar} size={28} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline gap-1.5"><span className="truncate text-[12.5px] font-bold">{h.name}</span>
+                      <span className="shrink-0 font-mono text-[10.5px] text-faint">{dayLabel(h.at, true)}{h.at.toTimeString().slice(0, 5)}</span></div>
+                    <div className="mt-0.5 line-clamp-3 text-[12.5px] leading-relaxed break-words text-sub">{mark(h.text, q)}</div>
+                    {lost === h.id && <div className="mt-1 text-[11.5px] text-rose-deep">消息太早了，往上翻翻看</div>}
+                  </div>
+                </motion.button>
+              ))}
+            </AnimatePresence>
+          </div>
+        </div>
+      </div>
+    </motion.aside>
+  )
+}

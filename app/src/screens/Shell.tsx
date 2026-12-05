@@ -14,6 +14,7 @@ import { VoiceChannel } from './voice/VoiceChannel'
 import { VoiceCard } from './voice/VoiceCard'
 import { VoiceStage } from './voice/VoiceStage'
 import { IncomingCall } from './voice/IncomingCall'
+import { QuickSwitch } from './QuickSwitch'
 import { bindRinging, fakeIncoming } from '../lib/voice/ring'
 import { bindPushToTalk } from '../lib/voice/ptt'
 import { resetVoice } from '../lib/voice/voice'
@@ -84,9 +85,14 @@ export function Shell() {
   }), [])
   // 私信、群聊在 SDK 里也算 isVoice（可以发起通话），但默认打开文字聊天；这里只认服务器里的语音频道
   const currentVoice = useSnapshot(() => { const x = current ? c.channels.get(current) : undefined; return !!x?.isVoice && x.type !== 'DirectMessage' && x.type !== 'Group' }, [current])
-  // Ctrl + , 打开设置
+  const [switchOpen, setSwitchOpen] = useState(false)
+  // Ctrl + , 打开设置；Ctrl K 快速跳转
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); setSettingsOpen(true) } }
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+      if (e.key === ',') { e.preventDefault(); setSettingsOpen(true) }
+      else if (e.key.toLowerCase() === 'k') { e.preventDefault(); setSwitchOpen((v) => !v) }
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
@@ -101,9 +107,9 @@ export function Shell() {
     }}>
       <TitleBar>
         <div className="flex items-center gap-3">
-          <div className="well flex h-8 w-[min(420px,40vw)] items-center gap-2 rounded-[11px] px-3 text-[12.5px] text-faint">
-            <Search size={14} />搜索频道、消息、成员<span className="ml-auto rounded-md bg-black/[0.05] px-1.5 font-mono text-[10.5px]">Ctrl K</span>
-          </div>
+          <button onClick={() => setSwitchOpen(true)} onDoubleClick={(e) => e.stopPropagation()} className="well flex h-8 w-[min(420px,40vw)] items-center gap-2 rounded-[11px] px-3 text-[12.5px] text-faint hover:text-sub">
+            <Search size={14} />跳到频道、私信、服务器…<span className="ml-auto rounded-md bg-black/[0.05] px-1.5 font-mono text-[10.5px]">Ctrl K</span>
+          </button>
           <AnimatePresence>
             {reconnecting && (
               <motion.span initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}
@@ -134,6 +140,7 @@ export function Shell() {
       </div>
       <SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} />
       <IncomingCall />
+      <QuickSwitch open={switchOpen} setOpen={setSwitchOpen} openServer={setServer} />
     </div>
     </NavContext.Provider>
   )
