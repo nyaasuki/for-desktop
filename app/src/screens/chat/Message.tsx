@@ -14,6 +14,9 @@ import { openExternal, safeExternal } from '../../lib/native'
 import { Avatar, Tip, cx, spring } from '../../ui'
 import { DeleteDialog, EditBox, HoverBar, MessageMenu, type Perms } from './Actions'
 import { useChat } from './context'
+import { SystemLine } from './SystemLine'
+import { clock, nameStyle } from './format'
+export { clock, nameStyle } from './format'
 import { toggleSelect, useIsSelected, useSelecting } from './select'
 
 /* 一条消息。所有显示用的字段都在 snapshot 里一次取出来，消息被编辑、加回应时自动刷新。 */
@@ -54,9 +57,7 @@ function view(c: Client, m: SMessage) {
     at: m.createdAt,
     mentioned: m.mentioned,
     replyIds: m.replyIds ?? [],
-    system: m.systemMessage ? systemText(m) : null,
-    /** 置顶 / 取消置顶的系统消息：被置顶的那条，点一下跳过去 */
-    systemTarget: (m.systemMessage as { messageId?: string } | undefined)?.messageId,
+    system: !!m.systemMessage,
     pinned: m.pinned,
     attachments: (m.attachments ?? []).map((f): Att => {
       const md = f.metadata as { type: string; width?: number; height?: number }
@@ -90,38 +91,7 @@ function view(c: Client, m: SMessage) {
   }
 }
 
-function systemText(m: SMessage): string {
-  const s = m.systemMessage as unknown as Record<string, unknown> & { type: string }
-  const who = (k: string) => (s[k] as { displayName?: string } | undefined)?.displayName ?? '有人'
-  switch (s.type) {
-    case 'text': return String(s.content ?? '')
-    case 'user_added': return `${who('user')} 被 ${who('by')} 拉进了群`
-    case 'user_remove': return `${who('user')} 被 ${who('by')} 移出了群`
-    case 'user_joined': return `${who('user')} 加入了服务器`
-    case 'user_left': return `${who('user')} 离开了`
-    case 'user_kicked': return `${who('user')} 被踢出了服务器`
-    case 'user_banned': return `${who('user')} 被封禁了`
-    // 这三种只有群聊会发（服务器频道改名不发系统消息）
-    case 'channel_renamed': return `${who('by')} 把群名改成了「${String(s.name)}」`
-    case 'channel_description_changed': return `${who('by')} 修改了群简介`
-    case 'channel_icon_changed': return `${who('by')} 换了群图标`
-    case 'channel_ownership_changed': return `${who('from')} 把群主转给了 ${who('to')}`
-    case 'message_pinned': return `${who('by')} 置顶了一条消息`
-    case 'message_unpinned': return `${who('by')} 取消置顶了一条消息`
-    case 'call_started': return `${who('by')} 发起了通话`
-    default: return m.content || s.type
-  }
-}
-
-export const clock = (d: Date) => d.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
 const fullTime = (d: Date) => d.toLocaleString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long', hour: '2-digit', minute: '2-digit' })
-
-/** 名字颜色：身份组颜色可能是 CSS 渐变 */
-export function nameStyle(colour?: string): CSSProperties | undefined {
-  if (!colour) return undefined
-  if (colour.includes('gradient')) return { backgroundImage: colour, WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }
-  return { color: colour }
-}
 
 export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boolean; fresh: boolean }) {
   const { client } = useClient()
@@ -145,15 +115,8 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
   if (!v) return null
   const del = (skip: boolean) => { if (skip) c.messages.get(id)?.delete().catch(() => {}); else setConfirm(true) }
 
-  if (v.system) {
-    return (
-      <div className="flex items-center gap-3 px-4 py-1.5 text-[12.5px] text-faint">
-        <span className="w-[38px] shrink-0 text-center font-mono text-[10.5px]">{clock(v.at)}</span>
-        <span className="min-w-0"><Markdown text={v.system} className="inline" /></span>
-        {v.systemTarget && <button onClick={() => chat.jumpTo(v.systemTarget!)} className="shrink-0 font-semibold text-rose-deep hover:underline">看看是哪条</button>}
-      </div>
-    )
-  }
+  // 系统消息（有人加入、置顶之类）单独一种样子
+  if (v.system) return <SystemLine id={id} />
 
   const body = (
     <>
