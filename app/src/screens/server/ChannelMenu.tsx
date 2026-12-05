@@ -73,7 +73,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
             return (
               <button type="button" onClick={() => fileRef.current?.click()} aria-label="更换频道图标" className="group relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-[16px] bg-rose-soft text-rose ring-1 ring-black/5">
                 {shown ? <img src={shown} alt="" className="size-full object-cover" /> : ch.voice ? <Volume2 size={22} /> : <Hash size={22} />}
-                <span className="absolute inset-0 grid place-items-center bg-black/35 text-white opacity-0 transition-opacity group-hover:opacity-100">{pct !== null ? <span className="font-mono text-[11px]">{pct}%</span> : <Camera size={16} />}</span>
+                <span className="absolute inset-0 grid place-items-center bg-shade/35 text-white opacity-0 transition-opacity group-hover:opacity-100">{pct !== null ? <span className="font-mono text-[11px]">{pct}%</span> : <Camera size={16} />}</span>
               </button>
             )
           })()}

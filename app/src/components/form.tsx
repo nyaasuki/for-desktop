@@ -7,7 +7,7 @@ import { cx, spring } from '../ui'
 export function Switch({ on, set, label }: { on: boolean; set: (v: boolean) => void; label: string }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => set(!on)}
-      className={cx('relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-200', on ? 'bg-rose' : 'bg-[#dcd8d3]')}>
+      className={cx('relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-200', on ? 'bg-rose' : 'bg-[#dcd8d3] dark:bg-dim')}>
       <motion.span layout transition={spring} className="absolute top-[3px] size-5 rounded-full bg-white shadow-[0_1px_3px_rgb(60_50_40/.3)]" style={{ left: on ? 21 : 3 }} />
     </button>
   )

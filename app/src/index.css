@@ -1,6 +1,8 @@
 @import '@fontsource-variable/inter';
 @import '@fontsource-variable/jetbrains-mono';
 @import "tailwindcss";
+/* dark: 跟着 html.dark 走（设置里选的主题），不是只看系统 */
+@custom-variant dark (&:where(.dark, .dark *));
 
 /*
   VOICE  安静、实体、有手感：像一台做工讲究的桌面小设备

@@ -62,7 +62,7 @@ function Overview({ serverId }: { serverId: string }) {
       <div className="mb-6 flex gap-5">
         <button onClick={() => iconRef.current?.click()} aria-label="更换图标" className="group relative grid size-[104px] shrink-0 place-items-center overflow-hidden rounded-[30px] bg-rose-soft text-[36px] font-bold text-rose-deep ring-1 ring-black/5">
           {s.icon ? <img src={s.icon} alt="" className="size-full object-cover" /> : [...s.name][0]}
-          <span className="absolute inset-0 grid place-items-center bg-black/35 text-white opacity-0 transition-opacity group-hover:opacity-100"><Image size={18} /></span>
+          <span className="absolute inset-0 grid place-items-center bg-shade/35 text-white opacity-0 transition-opacity group-hover:opacity-100"><Image size={18} /></span>
         </button>
         <input ref={iconRef} type="file" accept="image/*" hidden onChange={upload('icons')} />
         <div className="flex-1">
@@ -73,7 +73,7 @@ function Overview({ serverId }: { serverId: string }) {
       </div>
       <div className="raised relative mb-6 h-[120px] overflow-hidden rounded-[20px]">
         {s.banner ? <img src={s.banner} alt="" className="absolute inset-0 size-full object-cover" />
-          : <><div className="absolute inset-0 bg-gradient-to-r from-[#fbe4ea] to-[#f4b3c3]" /><div className="dots-rose fade-l absolute inset-0 opacity-60" /></>}
+          : <><div className="absolute inset-0 bg-gradient-to-r from-[#fbe4ea] to-[#f4b3c3] dark:from-rose-soft dark:to-[#5c2a3b]" /><div className="dots-rose fade-l absolute inset-0 opacity-60" /></>}
         <div className="relative flex h-full items-end justify-between p-4">
           <span className="rounded-md bg-paper/70 px-1.5 font-mono text-[11px] tracking-wider text-rose-deep">服务器横幅 · 960×240</span>
           <span className="flex gap-2">
@@ -414,7 +414,7 @@ function Emojis({ serverId }: { serverId: string }) {
     <>
       <div className="lcd mb-6 flex items-center gap-4 rounded-[20px] p-4">
         <button onClick={() => fileRef.current?.click()} aria-label="选择图片"
-          className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-[16px] border-2 border-dashed border-[#d8d3cd] bg-paper/60 text-faint hover:border-rose/60 hover:text-rose">
+          className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-[16px] border-2 border-dashed border-[#d8d3cd] dark:border-dim bg-paper/60 text-faint hover:border-rose/60 hover:text-rose">
           {preview ? <img src={preview} alt="" className="size-12 object-contain" /> : <Upload size={20} />}
         </button>
         <input ref={fileRef} type="file" accept="image/png,image/gif,image/webp,image/jpeg" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = '' }} />

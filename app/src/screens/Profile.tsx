@@ -93,7 +93,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
         <div className="flex items-center gap-2">
           <span className="min-w-0 truncate text-[19px] leading-6 font-bold" style={solid ? { color: solid } : undefined}>{d.name}</span>
           <UserBadges ids={d.badges} size={18} />
-          {d.bot && <span className="rounded-md bg-[#dfe8f7] px-1.5 font-mono text-[10px] font-bold text-[#3a64a8]">BOT</span>}
+          {d.bot && <span className="rounded-md bg-[#dfe8f7] px-1.5 font-mono text-[10px] font-bold text-[#3a64a8] dark:bg-[#26344d] dark:text-[#9dbcf0]">BOT</span>}
         </div>
         <div className="font-mono text-[11.5px] text-faint">{d.username}#{d.disc}{d.pronouns && <span className="font-sans"> · {d.pronouns}</span>}{d.rel === 'Friend' && ' · 好友'}</div>
         <div className="mt-1 flex items-center gap-1.5 text-[12.5px] text-sub">

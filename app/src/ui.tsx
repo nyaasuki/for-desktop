@@ -93,7 +93,7 @@ export function Label({ children, right }: { children: ReactNode; right?: ReactN
   return (
     <div className="flex items-center gap-3 px-1.5 py-1.5">
       <span className="text-[12px] font-semibold tracking-wide text-faint">{children}</span>
-      <span className="h-px flex-1 bg-gradient-to-r from-[#d3d0cb] to-transparent" />
+      <span className="h-px flex-1 bg-gradient-to-r from-[#d3d0cb] dark:from-dim to-transparent" />
       {right}
     </div>
   )

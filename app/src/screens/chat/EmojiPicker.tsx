@@ -60,7 +60,7 @@ export function EmojiPicker({ serverId, onPick, autoFocus = true }: { serverId?:
   )
   const section = (k: string, title: string, children: React.ReactNode) => (
     <section key={k} data-sec={k}>
-      <div className="sticky top-0 z-[1] bg-[#f7f6f4]/95 px-1 pt-2 pb-1 text-[11.5px] font-semibold text-faint backdrop-blur-sm">{title}</div>
+      <div className="sticky top-0 z-[1] bg-[#f7f6f4]/95 dark:bg-surface/95 px-1 pt-2 pb-1 text-[11.5px] font-semibold text-faint backdrop-blur-sm">{title}</div>
       <div className="grid grid-cols-9 gap-0.5">{children}</div>
     </section>
   )

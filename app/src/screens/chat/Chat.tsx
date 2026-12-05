@@ -343,9 +343,9 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
 function DayLine({ label }: { label: string }) {
   return (
     <div className="flex items-center gap-3 px-5 pt-4 pb-1">
-      <span className="h-px flex-1 bg-[#e1ded9]" />
+      <span className="h-px flex-1 bg-[#e1ded9] dark:bg-edge" />
       <span className="font-mono text-[11px] text-faint">{label}</span>
-      <span className="h-px flex-1 bg-[#e1ded9]" />
+      <span className="h-px flex-1 bg-[#e1ded9] dark:bg-edge" />
     </div>
   )
 }
