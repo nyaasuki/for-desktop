@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { Bell, BellOff, Check, CheckCheck, ChevronRight, Copy } from 'lucide-react'
+import { Bell, BellOff, Check, CheckCheck, ChevronRight, Copy, FolderInput, FolderMinus, FolderPlus } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { channelOwnLevel, muteUntil, serverLevel, setLevel, setMute, untilText, channelMutedOnly, serverMuted, type Level } from '../../lib/notifyPrefs'
 import { copyText } from './dialogs'
+import { createFolder, entries, folderOf, folders, move, placeInFolder, setOrder } from '../../lib/ordering'
 
 /*
   右键菜单里的「静音」和「通知设置」两个子菜单，频道、服务器、私信共用。
@@ -76,6 +77,21 @@ export function ServerRailMenu({ serverId, children }: { serverId: string; child
   const { client } = useClient()
   const c = client!
   const name = useSnapshot(() => c.servers.get(serverId)?.name ?? '', [serverId])
+  const known = () => c.servers.toList().map((s) => s.id)
+  // 文件夹列表；mine 是它现在在的文件夹，after 是移出来后放在那个文件夹后面
+  const box = useSnapshot(() => {
+    const ids = known()
+    const top = entries(ids).map((e) => e.id)
+    const mine = folderOf(serverId)?.id
+    return { list: folders().map((f) => ({ id: f.id, name: f.name, colour: f.colour })), top, mine, after: mine ? top[top.indexOf(mine) + 1] : undefined }
+  }, [serverId])
+  const newFolder = () => {
+    const at = box.mine ? box.top.indexOf(box.mine) + 1 : box.top.indexOf(serverId)
+    const fid = createFolder('新文件夹', [serverId])
+    const top = box.top.filter((id) => id !== serverId)
+    top.splice(at === -1 ? top.length : Math.min(at, top.length), 0, fid)
+    setOrder(top)
+  }
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger render={<div />}>{children}</ContextMenu.Trigger>
@@ -86,6 +102,16 @@ export function ServerRailMenu({ serverId, children }: { serverId: string; child
             <ContextMenu.Item onClick={() => { c.servers.get(serverId)?.ack().catch(() => {}) }} className={menuItem}><CheckCheck size={15} />全部标为已读</ContextMenu.Item>
             <div className="my-1 h-px bg-[#ebe8e3]" />
             <NotifyItems kind="server" id={serverId} what="服务器" />
+            <div className="my-1 h-px bg-[#ebe8e3]" />
+            <Sub label="放进文件夹" icon={<FolderInput size={15} />}>
+              {box.list.filter((f) => f.id !== box.mine).map((f) => (
+                <ContextMenu.Item key={f.id} onClick={() => { placeInFolder(f.id, serverId); setOrder(box.top.filter((id) => id !== serverId)) }} className={menuItem}>
+                  <span className="size-2.5 shrink-0 rounded-full" style={{ background: f.colour ?? '#8a847e' }} /><span className="min-w-0 flex-1 truncate">{f.name || '文件夹'}</span>
+                </ContextMenu.Item>
+              ))}
+              <ContextMenu.Item onClick={newFolder} className={menuItem}><FolderPlus size={15} />新文件夹</ContextMenu.Item>
+            </Sub>
+            {box.mine && <ContextMenu.Item onClick={() => move(known(), serverId, box.after)} className={menuItem}><FolderMinus size={15} />移出文件夹</ContextMenu.Item>}
             <div className="my-1 h-px bg-[#ebe8e3]" />
             <ContextMenu.Item onClick={() => copyText(serverId)} className={menuItem}><Copy size={15} />复制服务器 ID</ContextMenu.Item>
           </ContextMenu.Popup>

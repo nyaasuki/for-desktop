@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
-import { BellOff, ChevronDown, NotebookPen, Hash, LogOut, MessageCircle, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
+import { BellOff, ChevronDown, NotebookPen, Hash, LogOut, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
@@ -27,14 +27,14 @@ import { NavContext, type Nav } from '../lib/nav'
 import { FriendsPage, useIncomingCount } from './home/Friends'
 import { ActiveNow } from './home/ActiveNow'
 import { ServerMenu } from './server/ServerMenu'
-import { ServerRailMenu } from './server/NotifyMenu'
+import { ServerRail } from './ServerRail'
+import { bindOrdering } from '../lib/ordering'
 import { CreateGroup, DmMenu } from './chat/Group'
 import { InviteJoin } from './chat/InviteCard'
 import { bindShortcuts } from '../lib/shortcuts'
 import { onMessageLink } from '../lib/invite'
 import { bindNotifyPrefs, channelMutedOnly, levelFor, serverMuted } from '../lib/notifyPrefs'
 import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
-import { AddServer } from './server/dialogs'
 
 /*
   阶段 0 的主界面：服务器栏、频道列表、用户卡都读真实数据（stoat.js 实时同步）。
@@ -70,6 +70,7 @@ export function Shell() {
   useEffect(() => { localStorage.setItem('stoat:last-channel', JSON.stringify(channel)) }, [channel])
   useEffect(() => { setActiveChannel(channel[server] ?? null) }, [channel, server])
   useEffect(() => bindNotifyPrefs(c), [c])
+  useEffect(() => bindOrdering(c), [c])
   useEffect(() => bindNotifications(c), [c])
   useEffect(() => { applySettings(); return bindZoomKeys() }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -172,57 +173,6 @@ export function Shell() {
       <InviteJoin />
     </div>
     </NavContext.Provider>
-  )
-}
-
-/* ---------- 服务器栏 ---------- */
-
-function ServerRail({ servers, active, setActive, homeBadge }: {
-  servers: { id: string; name: string; icon?: string; unread: boolean; mentions: number; muted: boolean }[]; active: string; setActive: (id: string) => void; homeBadge: number
-}) {
-  const list = [{ id: HOME, name: '私信', icon: undefined, unread: false, mentions: homeBadge, muted: false }, ...servers]
-  const [add, setAdd] = useState(false)
-  return (
-    <nav aria-label="服务器" className="flex w-[76px] shrink-0 flex-col items-center gap-2 overflow-y-auto pt-2 pb-3">
-      <LayoutGroup id="rail">
-        {list.map((s) => {
-          const on = active === s.id
-          const btn = (
-              <button aria-label={s.name} aria-current={on} onClick={() => setActive(s.id)} className="group relative grid w-[76px] place-items-center">
-                {on && <motion.span layoutId="rail-pill" transition={spring} className="absolute left-0 h-8 w-1 rounded-r-full bg-rose" />}
-                {!on && s.unread && <span className="absolute left-0 h-2 w-1 rounded-r-full bg-ink/40" />}
-                <motion.div whileHover={{ scale: 1.06 }} transition={spring}
-                  className={cx('grid size-11 place-items-center overflow-hidden rounded-[15px] text-[16px] font-bold ring-1 ring-black/[0.06] transition-[filter,opacity] duration-200',
-                    !on && 'opacity-85 saturate-[.6] group-hover:opacity-100 group-hover:saturate-100',
-                    !s.icon && (on ? 'bg-rose-soft text-rose-deep' : 'bg-card text-sub'))}>
-                  {s.id === HOME ? <MessageCircle size={20} /> : s.icon ? <img src={s.icon} alt="" className="size-full object-cover" draggable={false} /> : [...s.name][0]}
-                </motion.div>
-                <AnimatePresence>
-                  {s.mentions > 0 && (
-                    <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={spring}
-                      className="absolute top-[-4px] right-[12px] grid h-[18px] min-w-[18px] place-items-center rounded-full bg-rose px-1 font-mono text-[10.5px] font-bold text-white ring-2 ring-body">
-                      <Roll value={s.mentions} />
-                    </motion.span>
-                  )}
-                </AnimatePresence>
-                {s.muted && <span title="已静音" className="absolute right-[12px] bottom-[-3px] grid size-[18px] place-items-center rounded-full bg-card text-faint ring-2 ring-body"><BellOff size={10} /></span>}
-              </button>
-          )
-          return (
-            <Tip key={s.id} label={s.muted ? `${s.name}（已静音）` : s.name} side="right">
-              {s.id === HOME ? btn : <ServerRailMenu serverId={s.id}>{btn}</ServerRailMenu>}
-            </Tip>
-          )
-        })}
-      </LayoutGroup>
-      <Tip label="创建或加入服务器" side="right">
-        <motion.button whileHover={{ scale: 1.06 }} transition={spring} onClick={() => setAdd(true)} aria-label="创建或加入服务器"
-          className="grid size-11 place-items-center rounded-[15px] border border-dashed border-[#cfcac4] text-faint transition-colors hover:border-rose hover:text-rose">
-          <Plus size={20} />
-        </motion.button>
-      </Tip>
-      <AddServer open={add} setOpen={setAdd} />
-    </nav>
   )
 }
 

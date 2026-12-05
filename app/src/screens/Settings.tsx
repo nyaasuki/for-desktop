@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { AppWindow, Bell, Camera, Gamepad2, Info, Keyboard, Laptop, ShieldCheck, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
+import { AppWindow, Bell, Camera, Gamepad2, ImagePlus, Info, Keyboard, Laptop, ShieldCheck, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
 import { Block, Row, Seg, Switch, btn, field } from '../components/form'
 import { VoiceSettings } from './VoiceSettings'
 import { GameSettings } from './GameSettings'
@@ -56,7 +56,10 @@ function Account() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [avatarPct, setAvatarPct] = useState<number | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-  useEffect(() => { c.user?.fetchProfile().then((p) => setBio(p.content ?? '')).catch(() => setBio('')) }, [c])
+  const [banner, setBanner] = useState<string | undefined>()
+  const [bannerPct, setBannerPct] = useState<number | null>(null)
+  const bannerRef = useRef<HTMLInputElement>(null)
+  useEffect(() => { c.user?.fetchProfile().then((p) => { setBio(p.content ?? ''); setBanner(p.bannerURL) }).catch(() => setBio('')) }, [c])
   if (!me) return null
 
   const run = async (fn: () => Promise<unknown>, ok = '已保存') => {
@@ -83,11 +86,32 @@ function Account() {
     }, '头像已更新')
     setAvatarPct(null)
   }
+  // 资料卡顶上的背景图（服务器会裁到 1280×720 以内，最大 6 MB）
+  const pickBanner = async (f?: File) => {
+    if (!f) return
+    setBannerPct(0)
+    await run(async () => {
+      const id = await uploadFile(c, f, { tag: 'backgrounds', onProgress: setBannerPct })
+      await c.user!.edit({ profile: { background: id } } as never)
+      setBanner((await c.user!.fetchProfile()).bannerURL)
+    }, '背景图已更新')
+    setBannerPct(null)
+  }
+  const dropBanner = () => run(async () => { await c.user!.edit({ remove: ['ProfileBackground'] } as never); setBanner(undefined) }, '已移除背景图')
 
   return (
     <>
       <div className="raised mb-6 overflow-hidden rounded-[22px]">
-        <div className="relative h-[84px] bg-[#f4b3c3]"><div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" /></div>
+        <div className="group/bn relative h-[110px] bg-[#f4b3c3] bg-cover bg-center" style={banner ? { backgroundImage: `url("${banner}")` } : undefined}>
+          {!banner && <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" />}
+          <div className="absolute top-3 right-3 flex gap-2 opacity-0 transition-opacity group-hover/bn:opacity-100 focus-within:opacity-100">
+            {banner && <button disabled={saving} onClick={dropBanner} className="h-8 rounded-[10px] bg-black/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-black/60">移除背景</button>}
+            <button disabled={saving} onClick={() => bannerRef.current?.click()} className="flex h-8 items-center gap-1.5 rounded-[10px] bg-black/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-black/60">
+              <ImagePlus size={14} />{bannerPct !== null ? `${bannerPct}%` : banner ? '换背景图' : '加背景图'}
+            </button>
+          </div>
+          <input ref={bannerRef} type="file" accept="image/*" hidden onChange={(e) => { pickBanner(e.target.files?.[0]); e.target.value = '' }} />
+        </div>
         <div className="flex items-end gap-4 px-5 pb-4">
           <button onClick={() => fileRef.current?.click()} aria-label="更换头像" className="group/av relative -mt-9 rounded-full bg-[#fbfaf8] p-1">
             <Avatar id={me.id} name={me.name} src={me.avatar} size={76} />

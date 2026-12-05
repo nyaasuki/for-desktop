@@ -1,5 +1,6 @@
 import type { Client } from '../stoat'
 import { getVoice, toggleDeafen, toggleMute } from './voice/voice'
+import { orderedServerIds } from './ordering'
 
 /*
   全局快捷键（设置 → 快捷键 里有完整列表）：
@@ -20,7 +21,9 @@ export function spots(c: Client): Spot[] {
   const dms = c.channels.filter((ch) => (ch.type === 'DirectMessage' && ch.active) || ch.type === 'Group')
     .sort((a, b) => ((a.lastMessageId ?? '') < (b.lastMessageId ?? '') ? 1 : -1))
   for (const ch of dms) out.push({ sid: HOME, id: ch.id, unread: ch.unread && !ch.muted })
-  for (const s of c.servers.toList()) {
+  for (const sid of orderedServerIds(c.servers.toList().map((x) => x.id))) {
+    const s = c.servers.get(sid)
+    if (!s) continue
     for (const cat of s.orderedChannels) {
       for (const ch of cat.channels) {
         // 语音频道点了会直接进语音，快捷键跳过它们

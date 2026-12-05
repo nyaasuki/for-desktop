@@ -3,6 +3,7 @@ import { API } from 'stoat-api'
 import { Client } from '../stoat'
 import { deviceName } from './native'
 import { channelMutedOnly, isMuted, resetNotifyPrefs } from './notifyPrefs'
+import { resetOrdering } from './ordering'
 import { apiUrl, getInstance, getSession, setInstance, setSession, type StoredSession } from './session'
 
 /*
@@ -97,7 +98,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     c.on('ready', () => { setReconnecting(false); setPhase('ready') })
     c.on('connected', () => setReconnecting(false))
     c.on('disconnected', () => setReconnecting(true))
-    c.on('logout', () => { resetNotifyPrefs(); setSession(null); setClient(null); setPhase('login') })
+    c.on('logout', () => { resetNotifyPrefs(); resetOrdering(); setSession(null); setClient(null); setPhase('login') })
     c.on('error', (e) => {
       const type = typeof e === 'object' && e && 'type' in e ? (e as { type: string }).type : ''
       if (type === 'InvalidSession') {
