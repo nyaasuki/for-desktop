@@ -268,7 +268,7 @@ function DesktopSettings() {
         {err && <p className="py-2 text-[12.5px] text-rose-deep">没改成：{err}</p>}
       </Block>
       <Block title="任务栏">
-        <Row title="显示未读提示" desc="任务栏图标右下角：@ 我的消息和未读私信显示数字，其他未读消息显示小红点，正在语音时显示小绿点">
+        <Row title="显示未读提示" desc="任务栏图标上显示未读数（@ 我、私信和有未读的频道），正在语音时显示小绿点；托盘图标有未读时带红点">
           <Switch label="任务栏未读提示" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} />
         </Row>
       </Block>

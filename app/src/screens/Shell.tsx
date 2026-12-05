@@ -70,6 +70,9 @@ export function Shell() {
       id: s.id, name: s.name, icon: s.iconURL, muted: serverMuted(s.id),
       unread: seen.some((ch) => ch.unread && !ch.muted),
       mentions: seen.reduce((n, ch) => n + mentionCount(c, ch), 0),
+      // 任务栏角标：每个没静音的频道算 @ 我的条数，没 @ 我但有未读算 1。
+      // ch.muted 也包括整个服务器静音，静音频道里的 @ 不点亮任务栏和托盘
+      badge: seen.filter((ch) => !ch.muted).reduce((n, ch) => n + (mentionCount(c, ch) || (ch.unread ? 1 : 0)), 0),
     }
   }))
   const dmMentions = useSnapshot(() => c.channels.filter((ch) => (ch.type === 'DirectMessage' || ch.type === 'Group') && ch.unread && !ch.muted).length)
@@ -106,18 +109,17 @@ export function Shell() {
   useEffect(() => { if (import.meta.env.DEV) Object.assign(window, { __fakeCall: fakeIncoming }) }, [])
   // 退出前清掉「正在玩」（服务器也会在断线时清，这里让别人马上看到）
   useEffect(() => onBeforeQuit(clearActivity), [])
-  // 任务栏角标，按这个顺序只显示一种：服务器里 @ 我的数量 + 有未读的私信显示红色数字；
-  // 有别的未读（静音的频道和服务器不算）显示小红点；都没有、人在语音里显示小绿点
+  // 任务栏角标是一个数字：@ 我的条数 + 有未读的私信 + 其他有未读的频道（每个算 1，静音的频道和服务器不算）；
+  // 没有未读、人在语音里显示小绿点。托盘图标跟着变：有未读红点，只在语音里绿点
   const { taskbarBadge } = useSettings()
-  const badge = servers.reduce((n, s) => n + s.mentions, 0) + dmMentions
-  const anyUnread = servers.some((s) => s.unread && !s.muted)
+  const badge = servers.reduce((n, s) => n + s.badge, 0) + dmMentions
   // 真连上了才算在语音里（还在拿凭据、建立连接时不亮）；已经连上后掉线重连，绿点保留
   const vs = useVoice().status
   const inVoice = vs === 'connected' || vs === 'reconnecting'
   useEffect(() => {
-    const tip = ['Stoat', badge ? `${badge} 条新消息` : anyUnread ? '有未读消息' : '', inVoice ? '语音中' : ''].filter(Boolean).join(' · ')
-    setBadge(!taskbarBadge ? 0 : badge || (anyUnread ? -1 : inVoice ? -2 : 0), tip)
-  }, [badge, anyUnread, inVoice, taskbarBadge])
+    const tip = ['Stoat', badge ? `${badge} 条未读` : '', inVoice ? '语音中' : ''].filter(Boolean).join(' · ')
+    setBadge(!taskbarBadge ? 0 : badge || (inVoice ? -2 : 0), tip)
+  }, [badge, inVoice, taskbarBadge])
   useEffect(() => () => setBadge(0, 'Stoat'), [])
   const open = (sid: string, id: string, view?: 'stage' | 'chat') => {
     setServer(sid)
