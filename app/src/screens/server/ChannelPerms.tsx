@@ -1,14 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
 import { Check, Slash, X } from 'lucide-react'
-import { Permission } from '../../stoat/permissions/definitions'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { cx, spring } from '../../ui'
 import { Block, Row } from '../../components/form'
-import { permGroups, type PermKey } from './perms'
-import { useAction } from './dialogs'
+import { useSaveQueue } from './savequeue'
+import { hasPerm, permGroups, withPerm, type PermKey } from './perms'
 
 /*
   频道权限：在这个频道里给某个身份组（或「@所有人」）单独允许 / 拒绝某些权限，其余跟服务器设置走（继承）。
@@ -57,19 +56,20 @@ export function ChannelPerms({ channelId, open, setOpen }: { channelId: string; 
     }
   }, [channelId])
   const [sel, setSel] = useState('default')
-  const [local, setLocal] = useState<Record<string, Ov>>({})
-  useEffect(() => setLocal({}), [data])
-  const { err, setErr, run } = useAction()
+  // 界面马上变，后台排队提交（见 savequeue.ts），失败了弹回去
+  const over = useMemo(() => data?.over ?? {}, [data])
+  const q = useSaveQueue<Ov>(over, (id, next) => c.channels.get(channelId)!.setPermissions(id, { allow: next.a, deny: next.d } as never), (x, y) => x.a === y.a && x.d === y.d)
+  const local = q.local
+  const err = q.err
+  const setErr = q.setErr
   useEffect(() => { if (open) { setErr(''); setSel('default') } }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!data) return null
 
   const cur = local[sel] ?? data.over[sel] ?? { a: 0, d: 0 }
-  const state = (k: PermKey): Tri => { const b = Number(Permission[k]); return cur.a & b ? 'allow' : cur.d & b ? 'deny' : 'inherit' }
+  const state = (k: PermKey): Tri => (hasPerm(cur.a, k) ? 'allow' : hasPerm(cur.d, k) ? 'deny' : 'inherit')
   const set = (k: PermKey, v: Tri) => {
-    const b = Number(Permission[k])
-    const next = { a: v === 'allow' ? cur.a | b : cur.a & ~b, d: v === 'deny' ? cur.d | b : cur.d & ~b }
-    setLocal((m) => ({ ...m, [sel]: next }))
-    void run(() => c.channels.get(channelId)!.setPermissions(sel, { allow: next.a, deny: next.d } as never))
+    const next = { a: withPerm(cur.a, k, v === 'allow'), d: withPerm(cur.d, k, v === 'deny') }
+    q.change(sel, next)
   }
   const groups = [
     ...permGroups.filter((g) => g.title === '文字' || (data.voice && g.title === '语音')),
@@ -104,7 +104,7 @@ export function ChannelPerms({ channelId, open, setOpen }: { channelId: string; 
             <header className="flex h-16 shrink-0 items-center gap-3 px-7">
               <div className="text-[16px] font-bold">{sel === 'default' ? '@所有人' : data.roles.find((r) => r.id === sel)?.name}</div>
               <div className="flex-1" />
-              {changed(sel) && <button onClick={() => { setLocal((m) => ({ ...m, [sel]: { a: 0, d: 0 } })); void run(() => c.channels.get(channelId)!.setPermissions(sel, { allow: 0, deny: 0 } as never)) }}
+              {changed(sel) && <button onClick={() => q.change(sel, { a: 0, d: 0 })}
                 className="h-8 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">全部改回继承</button>}
               <Dialog.Close aria-label="关闭频道权限" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]"><X size={17} /></Dialog.Close>
             </header>
@@ -113,7 +113,7 @@ export function ChannelPerms({ channelId, open, setOpen }: { channelId: string; 
                 <span className="flex gap-2 font-mono text-[11px]"><span className="text-rose-deep">✕ 拒绝</span><span>／ 继承</span><span className="text-mint">✓ 允许</span></span>
                 <span>「继承」就是照服务器里身份组的设置。拒绝和允许只在这个频道生效。</span>
               </div>
-              {err && <div className="mb-3 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
+              {err && <div className="mb-3 text-[12.5px] font-semibold text-rose-deep">没保存上，已经弹回去了：{err}</div>}
               <AnimatePresence mode="wait">
                 <motion.div key={sel} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.15 }}>
                   {groups.map((g) => (

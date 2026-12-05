@@ -5,14 +5,14 @@ import { Popover } from '@base-ui/react/popover'
 import { Menu } from '@base-ui/react/menu'
 import { ArrowDown, ArrowUp, Ban, Check, Copy, Image, MoreHorizontal, Plus, Search, Trash2, Upload, UserMinus, X } from 'lucide-react'
 import type { Server } from '../../stoat'
-import { Permission } from '../../stoat/permissions/definitions'
 import { errorText, useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { uploadFile } from '../../lib/upload'
 import { Avatar, cx, spring } from '../../ui'
 import { Block, Row, Switch } from '../../components/form'
 import { Confirm, Field, copyText, input, inviteLink, useAction } from './dialogs'
-import { COLOURS, allowed, pages, permGroups, type PermKey, type ServerPage } from './perms'
+import { useSaveQueue } from './savequeue'
+import { COLOURS, allowed, hasPerm, pages, permGroups, withPerm, type PermKey, type ServerPage } from './perms'
 export type { ServerPage } from './perms'
 
 /*
@@ -120,16 +120,15 @@ function Roles({ serverId }: { serverId: string }) {
   useEffect(() => { if (sel !== 'default' && !role) setSel('default') }, [sel, role])
   const server = () => c.servers.get(serverId)!
 
-  // 权限开关：先在本地改，避免等服务器事件时开关跳回去
-  const [local, setLocal] = useState<Record<string, number>>({})
-  const allow = local[sel] ?? (role ? role.a : data.def)
-  useEffect(() => setLocal({}), [data])
-  const toggle = (k: PermKey) => {
-    const bit = Number(Permission[k])
-    const next = allow & bit ? allow - bit : allow + bit
-    setLocal((m) => ({ ...m, [sel]: next }))
-    void run(() => server().setPermissions(sel, sel === 'default' ? next : { allow: next, deny: role!.d & ~next }))
-  }
+  // 权限开关：界面马上变，后台排队提交（见 savequeue.ts），失败了弹回去
+  const serverAllow = useMemo(() => ({ default: data.def, ...Object.fromEntries(data.roles.map((r) => [r.id, r.a])) }) as Record<string, number>, [data])
+  const perms = useSaveQueue<number>(serverAllow, (id, next) => {
+    // 允许了的权限不能同时在拒绝里
+    const r = data.roles.find((x) => x.id === id)
+    return server().setPermissions(id, id === 'default' ? next : { allow: next, deny: r ? Number(BigInt(r.d) & ~BigInt(next)) : 0 })
+  }, (a, b) => a === b)
+  const allow = perms.local[sel] ?? (role ? role.a : data.def)
+  const toggle = (k: PermKey) => perms.change(sel, withPerm(allow, k, !hasPerm(allow, k)))
   const create = () => run(async () => {
     const r = await server().createRole('新身份组')
     setSel(r.id)
@@ -150,7 +149,7 @@ function Roles({ serverId }: { serverId: string }) {
         {data.canRole && <button onClick={create} className="mb-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-[11px] bg-rose text-[13px] font-semibold text-white"><Plus size={15} />新建身份组</button>}
         <LayoutGroup id="roles">
           {[...data.roles, { id: 'default', name: '@所有人', colour: '#8a847e' }].map((r) => (
-            <button key={r.id} onClick={() => { setSel(r.id); setErr('') }} className={cx('relative flex h-10 w-full items-center gap-2.5 rounded-[12px] px-3 text-[13.5px]', sel === r.id ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+            <button key={r.id} onClick={() => { setSel(r.id); setErr(''); perms.setErr('') }} className={cx('relative flex h-10 w-full items-center gap-2.5 rounded-[12px] px-3 text-[13.5px]', sel === r.id ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
               {sel === r.id && <motion.span layoutId="role-pill" transition={spring} className="raised absolute inset-0 rounded-[12px]" />}
               <span className="relative size-2.5 shrink-0 rounded-full" style={{ background: r.colour ?? '#b5b0aa' }} />
               <span className="relative min-w-0 flex-1 truncate text-left">{r.name}</span>
@@ -166,12 +165,12 @@ function Roles({ serverId }: { serverId: string }) {
             {role && <RoleHead key={role.id} serverId={serverId} role={role} canEdit={data.canRole} onDelete={() => setDel(true)}
               onMove={move} first={data.roles[0]?.id === role.id} last={data.roles.at(-1)?.id === role.id} />}
             {sel === 'default' && <div className="lcd mb-5 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">这里的权限每个成员都有。给某些人更多权限，就新建一个身份组再分给他们。</div>}
-            {err && <div className="mb-3 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
+            {(err || perms.err) && <div className="mb-3 text-[12.5px] font-semibold text-rose-deep">{err || `没保存上，开关已经弹回去了：${perms.err}`}</div>}
             {permGroups.map((g) => (
               <Block key={g.title} title={g.title + '权限'}>
                 {g.perms.map((p) => (
                   <Row key={p.k} title={p.name} desc={p.desc}>
-                    <span className={cx(!data.canPerm && 'pointer-events-none opacity-50')}><Switch on={!!(allow & Number(Permission[p.k]))} set={() => toggle(p.k)} label={p.name} /></span>
+                    <span className={cx(!data.canPerm && 'pointer-events-none opacity-50')}><Switch on={hasPerm(allow, p.k)} set={() => toggle(p.k)} label={p.name} /></span>
                   </Row>
                 ))}
               </Block>
