@@ -167,6 +167,25 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
     setText(next)
     pendingCaret.current = start + s.length
   }
+  /** Ctrl B / I / E、Ctrl Shift X：给选中的文字加上（或去掉）Markdown 标记；没选中就放一对标记，光标在中间 */
+  const wrap = (l: string, r = l) => {
+    const el = ref.current
+    if (!el) return
+    const a = el.selectionStart, b = el.selectionEnd
+    const sel = text.slice(a, b)
+    if (sel && text.slice(a - l.length, a) === l && text.slice(b, b + r.length) === r) {
+      setText(text.slice(0, a - l.length) + sel + text.slice(b + r.length))
+      pendingCaret.current = b - l.length
+      return
+    }
+    setText(text.slice(0, a) + l + sel + r + text.slice(b))
+    pendingCaret.current = sel ? b + l.length + r.length : a + l.length
+  }
+  /** 太长发不出去：把文字变成 .txt 附件 */
+  const asFile = () => {
+    addFiles([new File([text], '消息.txt', { type: 'text/plain' })])
+    setText('')
+  }
   const choose = (s: Suggest) => {
     if (!trigger) return
     if (s.token) tokens.current.set(s.token[0], s.token[1])
@@ -295,12 +314,20 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
                   if (e.key === 'Escape') { e.preventDefault(); setDismissed(`${trigger!.start}${trigger!.kind}`); return }
                 }
                 if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); return }
+                if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+                  const k = e.key.toLowerCase()
+                  const mark = !e.shiftKey ? { b: '**', i: '*', e: '`' }[k] : k === 'x' ? '~~' : undefined
+                  if (mark) { e.preventDefault(); wrap(mark); return }
+                }
                 if (e.key === 'ArrowUp' && !text && !e.altKey && !e.ctrlKey) { e.preventDefault(); editLast(); return }
                 if (e.key === 'Escape' && chat.replies.length) { e.preventDefault(); chat.setReplies(() => []) }
               }}
               className="max-h-[40vh] min-h-[36px] flex-1 resize-none bg-transparent px-2 py-[7px] text-[14.5px] leading-[22px] outline-none placeholder:text-faint" />
           </label>
           {text.length > maxLen * 0.9 && <span className={cx('self-center font-mono text-[11px]', text.length > maxLen ? 'text-rose-deep' : 'text-faint')}>{maxLen - text.length}</span>}
+          {text.length > maxLen && canUpload && (
+            <button onClick={asFile} title="消息超过字数上限，改成一个 .txt 文件发出去" className="self-center rounded-[9px] bg-rose-soft px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-rose-deep hover:brightness-95">改成文件发送</button>
+          )}
           <Key label="提及" size={36} onClick={() => { const el = ref.current; const a = el?.selectionStart ?? text.length; insertAt(a, el?.selectionEnd ?? a, (a && !/\s$/.test(text.slice(0, a)) ? ' ' : '') + '@') }}><AtSign size={17} /></Key>
           <Popover.Root open={emojiOpen} onOpenChange={setEmojiOpen}>
             <Popover.Trigger render={<Key label="表情" size={36} on={emojiOpen}><Smile size={17} /></Key>} />

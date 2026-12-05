@@ -99,6 +99,8 @@ export const SHORTCUTS: { group: string; items: [string, string][] }[] = [
     ['Shift Esc', '把整个服务器标为已读'],
     ['Shift 点删除', '删除消息不用确认'],
     ['Ctrl V', '粘贴图片直接上传'],
+    ['Ctrl B / I / E', '选中的文字加粗 / 斜体 / 行内代码（再按一次去掉）'],
+    ['Ctrl Shift X', '选中的文字加删除线'],
   ] },
   { group: '语音', items: [
     ['Ctrl Shift M', '静音 / 取消静音麦克风'],
