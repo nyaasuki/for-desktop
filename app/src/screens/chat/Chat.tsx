@@ -4,7 +4,8 @@ import { ProfilePopover } from '../Profile'
 import { activityOf } from '../../lib/games'
 import { ActivityLine } from '../../lib/games/ui'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDown, Hash, MessageCircle, Paperclip, Phone, Users, Volume2 } from 'lucide-react'
+import { ArrowDown, Hash, MessageCircle, Paperclip, Phone, Search, Users, Volume2 } from 'lucide-react'
+import { SearchPanel } from './SearchPanel'
 import { joinVoice, useVoice } from '../../lib/voice/voice'
 import { DmCall } from '../voice/DmCall'
 import { useClient } from '../../lib/client'
@@ -14,7 +15,7 @@ import { Avatar, Key, spring, type Presence } from '../../ui'
 import { MessageItem, dayLabel, sameDay } from './Message'
 import { Members } from './Members'
 import { Composer } from './Composer'
-import { ChatContext, type ChatCtx } from './context'
+import { ChatContext, useChat, type ChatCtx } from './context'
 
 /*
   中间的聊天区：标题栏、消息列表、输入框，右边可开成员栏。
@@ -43,12 +44,14 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
   const [editing, setEditing] = useState<string | null>(null)
   const addRef = useRef<(f: File[]) => void>(() => {})
   const focusRef = useRef<() => void>(() => {})
+  const jumpRef = useRef<(id: string) => Promise<boolean>>(async () => false)
   const ctx = useMemo((): ChatCtx => ({
     channelId, serverId, replies, editing, setEditing,
     setReplies: (fn) => setReplies(fn),
     reply: (id) => { setReplies((rs) => (rs.some((r) => r.id === id) ? rs : [...rs, { id, mention: true }].slice(-5))); focusRef.current() },
     addFiles: (f) => addRef.current(f), bindAddFiles: (fn) => { addRef.current = fn },
     focusComposer: () => focusRef.current(), bindFocus: (fn) => { focusRef.current = fn },
+    jumpTo: (id) => jumpRef.current(id), bindJump: (fn) => { jumpRef.current = fn },
   }), [channelId, serverId, replies, editing])
   const [drag, setDrag] = useState(0)
   // 在消息区随手打字直接进输入框（和 Discord 一样）
@@ -64,6 +67,13 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
   const voice = useVoice()
   const inCall = voice.channelId === channelId && voice.status !== 'idle'
   const [showMembers, setShowMembers] = useState(() => localStorage.getItem('stoat:members') !== '0')
+  const [searching, setSearching] = useState(false)
+  // Ctrl F 搜这个频道的消息
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); setSearching(true) } }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   useEffect(() => { localStorage.setItem('stoat:members', showMembers ? '1' : '0') }, [showMembers])
 
   if (!head) return <main className="flex-1" />
@@ -105,8 +115,9 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
             {(head.kind === 'dm' || head.kind === 'group') && !inCall && (
               <Key label={head.kind === 'dm' ? '语音通话' : '发起群通话'} side="bottom" onClick={() => joinVoice(c, channelId)}><Phone size={16} /></Key>
             )}
+            <Key label="搜索消息（Ctrl F）" side="bottom" on={searching} onClick={() => setSearching(!searching)}><Search size={16} /></Key>
             {membersAllowed && (
-              <Key label={showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={showMembers} onClick={() => setShowMembers(!showMembers)}><Users size={16} /></Key>
+              <Key label={showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={showMembers && !searching} onClick={() => { setSearching(false); setShowMembers(searching ? true : !showMembers) }}><Users size={16} /></Key>
             )}
           </header>
           {(head.kind === 'dm' || head.kind === 'group') && <DmCall channelId={channelId} />}
@@ -116,7 +127,8 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
         </div>
       </main>
       <AnimatePresence initial={false}>
-        {membersAllowed && showMembers && <Members key="members" serverId={serverId} channelId={channelId} />}
+        {searching ? <SearchPanel key="search" onClose={() => setSearching(false)} />
+          : membersAllowed && showMembers && <Members key="members" serverId={serverId} channelId={channelId} />}
       </AnimatePresence>
     </ChatContext.Provider>
   )
@@ -202,6 +214,26 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
     window.addEventListener('focus', ack)
     return () => window.removeEventListener('focus', ack)
   }, [c, channelId, atBottom, unread, ids.length])
+
+  // 跳到某条消息：先确保加载到了，再滚到中间闪一下
+  const chat = useChat()
+  const { loadUntil } = list
+  useEffect(() => chat.bindJump(async (id) => {
+    const ok = await loadUntil(id)
+    if (!ok) return false
+    stick.current = false
+    // 等 React 把加载出来的消息画上去
+    let el: Element | null | undefined
+    for (let i = 0; i < 30 && !(el = box.current?.querySelector(`[data-mid="${id}"]`)); i++) await new Promise((r) => requestAnimationFrame(r))
+    await new Promise((r) => requestAnimationFrame(r))
+    const scroller = box.current
+    if (!(el instanceof HTMLElement) || !scroller) return false
+    stick.current = false
+    scroller.scrollTop = Math.max(0, el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - scroller.clientHeight / 3)
+    el.removeAttribute('data-flash'); void el.offsetWidth; el.setAttribute('data-flash', '')
+    setTimeout(() => el.removeAttribute('data-flash'), 2000)
+    return true
+  }), [chat, loadUntil])
 
   const toBottom = () => { const el = box.current; if (el) { stick.current = true; el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }) } }
 

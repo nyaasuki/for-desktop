@@ -21,6 +21,8 @@ export type MessageList = {
   loadingOlder: boolean
   error: string | null
   loadOlder: () => Promise<void>
+  /** 一直往前加载，直到列表里有这条消息（最多 2000 条），找到了返回 true */
+  loadUntil: (id: string) => Promise<boolean>
   reload: () => void
 }
 
@@ -111,7 +113,43 @@ export function useMessages(client: Client, channelId: string): MessageList {
     }
   }, [client, channelId])
 
-  return { ids, loading, atStart, loadingOlder, error, loadOlder, reload: () => setNonce((n) => n + 1) }
+  const loadUntil = useCallback(async (target: string) => {
+    const ch = client.channels.get(channelId)
+    if (!ch) return false
+    while (busy.current) await new Promise((r) => setTimeout(r, 50))
+    busy.current = true
+    setLoadingOlder(true)
+    try {
+      // 先把要的几页都拉下来，最后一次性放进列表，免得每页都重新渲染一遍
+      let list = idsRef.current
+      let start = false
+      for (let i = 0; i < 20 && !list.includes(target); i++) {
+        const first = list[0]
+        // 比最早的那条还新却不在列表里：消息被删了
+        if (!first || target > first) break
+        const { messages } = await ch.fetchMessagesWithUsers({ limit: 100, before: first, sort: 'Latest' })
+        const older = messages.map((m) => m.id).reverse()
+        list = [...older.filter((x) => !list.includes(x)), ...list]
+        if (messages.length < 100) { start = true; break }
+      }
+      if (list !== idsRef.current) {
+        const fresh = idsRef.current
+        // 等待期间来的新消息也留着
+        const merged = [...list, ...fresh.filter((x) => x > list[list.length - 1])]
+        idsRef.current = merged
+        setIds(merged)
+      }
+      if (start) setAtStart(true)
+      return list.includes(target)
+    } catch {
+      return false
+    } finally {
+      busy.current = false
+      setLoadingOlder(false)
+    }
+  }, [client, channelId])
+
+  return { ids, loading, atStart, loadingOlder, error, loadOlder, loadUntil, reload: () => setNonce((n) => n + 1) }
 }
 
 /** ULID 按字符串比较就是按时间排序 */
