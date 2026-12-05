@@ -5,7 +5,7 @@ import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { plain } from '../lib/markdown'
 import { openMessageLink } from '../lib/invite'
-import { levelFor } from '../lib/notifyPrefs'
+import { mentionIds } from '../lib/mentionCount'
 import { Avatar, Roll, cx } from '../ui'
 
 /*
@@ -22,12 +22,13 @@ export function Inbox() {
   const c = client!
   const [open, setOpen] = useState(false)
   const rows = useSnapshot((): Row[] => c.channels
-    .filter((ch) => !!ch.mentions?.size && levelFor(ch) !== 'none')
-    .map((ch) => ({
+    .map((ch) => ({ ch, ids: mentionIds(c, ch) }))
+    .filter((x) => x.ids.length)
+    .map(({ ch, ids }) => ({
       cid: ch.id, sid: ch.serverId || undefined,
       where: ch.type === 'DirectMessage' ? (ch.recipient?.displayName ?? '私信') : ch.type === 'Group' ? (ch.name ?? '群聊') : '#' + (ch.name ?? ''),
       server: ch.server?.name, dm: ch.type === 'DirectMessage' || ch.type === 'Group',
-      ids: [...ch.mentions!].sort().reverse(),
+      ids: ids.sort().reverse(),
     }))
     .sort((a, b) => (a.ids[0] < b.ids[0] ? 1 : -1)))
   const total = rows.reduce((n, r) => n + r.ids.length, 0)

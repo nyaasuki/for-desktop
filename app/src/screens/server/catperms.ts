@@ -3,7 +3,8 @@ import type { Channel } from '../../stoat'
 /*
   分类权限。Stoat 后端的分类只是分组，不带权限，所以由客户端补一层：
   - 一个频道的「覆盖」= @所有人 和每个身份组的 allow / deny。
-  - 分类的权限 = 分类里最多频道共用的那一套覆盖（一样多时取排在前面的）。不用另外存，谁打开看到的都一样。
+  - 分类的权限 = 上次认定的那一套（只要分类里还有频道用着它）；没有认定过、或者已经没有频道用它了，
+    才取分类里最多频道共用的那一套（一样多时取排在前面的）。这样私密频道删得只剩少数时，分类也不会变成公开的那套。
   - 和分类那套一模一样的频道算「已同步」，改分类权限时一起改；单独改过的算「自定义」，可以一键重新同步。
   - 分类里还没有频道时，设的权限先存在这台电脑上，之后建进来的频道照着用。
 */
@@ -28,8 +29,9 @@ export function chSet(ch: Channel): OvSet {
 
 export const setKey = (s: OvSet) => JSON.stringify(Object.keys(s).filter((k) => !isZero(s[k])).sort().map((k) => [k, s[k].a, s[k].d]))
 
-/** 最多频道共用的那一套；一样多时优先 prefer（上次认定的分类权限），再取排在前面的；没有频道时返回 null */
+/** prefer（上次认定的分类权限）还有频道在用就是它；不然取最多频道共用的那一套，一样多时取排在前面的；没有频道时返回 null */
 export function modeSet(sets: OvSet[], prefer?: string): OvSet | null {
+  if (prefer !== undefined) { const hit = sets.find((s) => setKey(s) === prefer); if (hit) return hit }
   const count = new Map<string, { n: number; s: OvSet }>()
   for (const s of sets) { const k = setKey(s); const e = count.get(k); if (e) e.n++; else count.set(k, { n: 1, s }) }
   let best: { n: number; s: OvSet; k: string } | null = null
@@ -50,8 +52,8 @@ export function setPendingCat(id: string, s: OvSet | null) {
 }
 
 /**
-  记住上次认定的分类权限。两个频道的分类里改了其中一个，两套就一样多了；
-  这时还认原来那套，改过的那个才算「自定义」，不会反过来。
+  记住上次认定的分类权限（存在本机）。之后只要还有频道用着这一套，分类就一直认它：
+  改了其中一个频道，改过的那个算「自定义」，不会反过来；私密频道删得比公开的少了，分类也还是私密的。
 */
 export function rememberCat(id: string, s: OvSet) {
   const all = readAll(LAST)

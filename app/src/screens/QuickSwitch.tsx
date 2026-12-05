@@ -4,6 +4,7 @@ import { CornerDownLeft, Hash, MessageCircle, NotebookPen, Search, Server, User,
 import { useClient } from '../lib/client'
 import { useNav } from '../lib/nav'
 import { useSnapshot } from '../lib/solid'
+import { mentionCount } from '../lib/mentionCount'
 import { Avatar, cx } from '../ui'
 
 /*
@@ -69,7 +70,7 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
       } else if (ch.server && ch.type === 'TextChannel') {
         if (!ch.havePermission('ViewChannel')) continue
         const sid = ch.server.id
-        const mentions = ch.mentions?.size ?? 0
+        const mentions = mentionCount(c, ch)
         out.push({ key: ch.id, kind: ch.isVoice ? 'voice' : 'channel', name: ch.name ?? '', sub: ch.server.name,
           unread: ch.unread && !ch.muted, mentions, weight: (ch.unread && !ch.muted ? 3 : 0) + (mentions ? 5 : 0) + 1, open: () => nav.openChannel(sid, ch.id, ch.isVoice ? 'stage' : undefined) })
       }

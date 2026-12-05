@@ -31,6 +31,16 @@ function useFeatures() {
 /** 邮件里的链接或者链接最后那一段都行：取最后一段当 token */
 export const tokenOf = (v: string) => v.trim().split(/[/?#\s]+/).filter(Boolean).pop() ?? ''
 
+const hostOf = (u: string) => { try { return new URL(u).host.toLowerCase() } catch { return '' } }
+/** 贴进来的是完整链接、又不是当前服务器的：令牌不能发过去（不然会把令牌和新密码交给别的服务器） */
+export function wrongHost(v: string, instance: string): string | null {
+  const t = v.trim()
+  if (!/^https?:\/\//i.test(t)) return null
+  const a = hostOf(t)
+  const b = hostOf(/^https?:\/\//i.test(instance) ? instance : 'https://' + instance)
+  return a && b && a !== b ? `这个链接是 ${a} 的，现在登录的是 ${b}，先回登录页切换服务器` : null
+}
+
 const api = (instance: string) => new API({ baseURL: apiUrl(instance) })
 
 function PasswordInput({ value, set, auto, label = '密码', autoFocus }: { value: string; set: (v: string) => void; auto: string; label?: string; autoFocus?: boolean }) {
@@ -264,6 +274,8 @@ function VerifyStep({ go, email, setEmail, verified }: { go: (s: Step) => void; 
   const verify = async () => {
     const t = tokenOf(link)
     if (busy || !t) return
+    const wrong = wrongHost(link, instance)
+    if (wrong) { setErr(wrong); return }
     setBusy('verify'); setErr(null); setNote(null)
     try { await api(instance).post(`/auth/account/verify/${t}` as '/auth/account/verify/{code}'); verified() }
     catch (e) { const s = errorText(e); setErr(s === errorText({ type: 'InvalidToken' }) ? '链接不对或者已经过期了，点下面重发一封' : s) } finally { setBusy('') }
@@ -316,6 +328,8 @@ function ForgotStep({ go, email, setEmail, reset }: { go: (s: Step) => void; ema
   const save = async () => {
     const token = tokenOf(link)
     if (busy || !token || !pw || bad || pw !== pw2) return
+    const wrong = wrongHost(link, instance)
+    if (wrong) { setErr(wrong); return }
     setBusy(true); setErr(null)
     try { await api(instance).patch('/auth/account/reset_password', { token, password: pw, remove_sessions: logoutAll }); reset() }
     catch (e) { const s = errorText(e); setErr(s === errorText({ type: 'InvalidToken' }) ? '链接不对或者已经过期了，重新发一封' : s) } finally { setBusy(false) }

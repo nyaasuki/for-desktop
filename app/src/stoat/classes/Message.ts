@@ -196,6 +196,22 @@ export class Message {
   }
 
   /**
+   * 为什么提到了我：direct 直接 @ 我，everyone 是 @所有人 / @在线，roles 是 @ 我在的身份组（不看屏蔽设置）
+   */
+  get mentionReasons(): ("direct" | "everyone" | "roles")[] {
+    const client = this.#collection.client;
+    const out: ("direct" | "everyone" | "roles")[] = [];
+    if (client.user && this.mentionIds?.includes(client.user.id)) out.push("direct");
+    if (
+      !!(this.flags & (1 << MessageFlags.MentionsEveryone)) ||
+      !!(this.flags & (1 << MessageFlags.MentionsOnline))
+    )
+      out.push("everyone");
+    if (this.roleMentions?.some((role) => role.assigned)) out.push("roles");
+    return out;
+  }
+
+  /**
    * Whether this message mentions us
    */
   get mentioned(): boolean {

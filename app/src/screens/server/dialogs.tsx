@@ -70,13 +70,14 @@ export function FormDialog({ open, setOpen, title, desc, action, disabled, onSub
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Backdrop className={backdrop} />
-        <Dialog.Popup className={popup} style={{ width }}>
-          <Dialog.Title className="text-[17px] font-bold">{title}</Dialog.Title>
-          {desc && <Dialog.Description className="mt-1 text-[13px] leading-relaxed text-sub">{desc}</Dialog.Description>}
-          <form className="mt-4" onSubmit={async (e) => { e.preventDefault(); if (!disabled && !busy && await run(onSubmit)) setOpen(false) }}>
-            {children}
-            {err && <div className="mt-3 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
-            <div className="mt-5 flex justify-end gap-2">
+        {/* 内容多（比如身份组很多）时中间滚动，按钮始终在窗口里 */}
+        <Dialog.Popup className={cx(popup, 'flex max-h-[90vh] flex-col')} style={{ width }}>
+          <Dialog.Title className="shrink-0 text-[17px] font-bold">{title}</Dialog.Title>
+          {desc && <Dialog.Description className="mt-1 shrink-0 text-[13px] leading-relaxed text-sub">{desc}</Dialog.Description>}
+          <form className="mt-4 flex min-h-0 flex-col" onSubmit={async (e) => { e.preventDefault(); if (!disabled && !busy && await run(onSubmit)) setOpen(false) }}>
+            <div className="-mx-1 min-h-0 overflow-y-auto px-1">{children}</div>
+            {err && <div className="mt-3 shrink-0 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
+            <div className="mt-5 flex shrink-0 justify-end gap-2">
               <Dialog.Close type="button" className={cancel}>取消</Dialog.Close>
               <button type="submit" disabled={disabled || busy} className={primary}>{busy ? '请稍等…' : action}</button>
             </div>
@@ -163,18 +164,23 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
   const submit = async () => {
     const s = c.servers.get(serverId)!
     const base = catBase()
+    // 后端建频道时不能带权限，只能建好马上改。私密的话第一件事就是写「@所有人 不能查看」，
+    // 之后任何一步失败都把这个频道删掉，不留下一个大家都看得到、权限只改了一半的频道
+    const want = canPerms ? withVisibility(base, priv, roles, s.orderedRoles.map((r) => r.id)) : {}
     const ch = await s.createChannel({ type, name: name.trim() })
-    if (cat) {
-      // 用服务器上原始的分类列表，看不到的频道也留在原处
-      const raw = (s.categories ?? []).map((k) => ({ id: k.id, title: k.title, channels: [...k.channels] }))
-      await s.edit({ categories: moveChannel(raw, ch.id, cat) })
+    try {
+      const order = Object.entries(want).filter(([, o]) => o.a || o.d).sort(([a], [b]) => (a === 'default' ? -1 : b === 'default' ? 1 : 0))
+      for (const [r, o] of order) await ch.setPermissions(r, { allow: o.a, deny: o.d } as never)
+      if (cat) {
+        // 用服务器上原始的分类列表，看不到的频道也留在原处
+        const raw = (s.categories ?? []).map((k) => ({ id: k.id, title: k.title, channels: [...k.channels] }))
+        await s.edit({ categories: moveChannel(raw, ch.id, cat) })
+      }
+    } catch (e) {
+      await ch.delete().catch(() => {})
+      throw e
     }
-    if (canPerms) {
-      // 照分类的权限来（和分类同步），再按「私密」开关改谁能看到
-      const want = withVisibility(base, priv, roles, s.orderedRoles.map((r) => r.id))
-      for (const [r, o] of Object.entries(want)) if (o.a || o.d) await ch.setPermissions(r, { allow: o.a, deny: o.d } as never)
-      if (cat) setPendingCat(cat, null)
-    }
+    if (canPerms && cat) setPendingCat(cat, null)
     nav.openChannel(serverId, ch.id, type === 'Voice' ? 'stage' : 'chat')
   }
   return (

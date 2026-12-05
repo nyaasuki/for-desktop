@@ -37,7 +37,8 @@ import { MeCard } from './MeCard'
 import { bindShortcuts } from '../lib/shortcuts'
 import { useNavHistory } from '../lib/history'
 import { onMessageLink } from '../lib/invite'
-import { bindNotifyPrefs, channelMutedOnly, levelFor, serverFlag, serverMuted, setServerFlag } from '../lib/notifyPrefs'
+import { allServerFlags, bindNotifyPrefs, channelMutedOnly, serverFlag, serverMuted, setServerFlag } from '../lib/notifyPrefs'
+import { mentionCount, resolveMentionReasons } from '../lib/mentionCount'
 import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
 import { DropLine, useChannelDrag } from './server/channelDrag'
 
@@ -64,7 +65,7 @@ export function Shell() {
     return {
       id: s.id, name: s.name, icon: s.iconURL, muted: serverMuted(s.id),
       unread: seen.some((ch) => ch.unread && !ch.muted),
-      mentions: seen.reduce((n, ch) => n + (levelFor(ch) === 'none' ? 0 : ch.mentions?.size ?? 0), 0),
+      mentions: seen.reduce((n, ch) => n + mentionCount(c, ch), 0),
     }
   }))
   const dmMentions = useSnapshot(() => c.channels.filter((ch) => (ch.type === 'DirectMessage' || ch.type === 'Group') && ch.unread && !ch.muted).length)
@@ -75,6 +76,14 @@ export function Shell() {
   useEffect(() => { localStorage.setItem('stoat:last-channel', JSON.stringify(channel)) }, [channel])
   useEffect(() => { setActiveChannel(channel[server] ?? null) }, [channel, server])
   useEffect(() => bindNotifyPrefs(c), [c])
+  // 屏蔽了 @所有人 / 身份组提及的服务器：上线前就在的未读 @ 要拉消息看是为什么提到我
+  const flagKey = useSnapshot(() => JSON.stringify(allServerFlags()))
+  useEffect(() => {
+    const run = () => { void resolveMentionReasons(c) }
+    run()
+    c.on('ready', run)
+    return () => { c.off('ready', run) }
+  }, [c, flagKey])
   useEffect(() => bindOrdering(c), [c])
   useEffect(() => bindNotifications(c), [c])
   useEffect(() => { applySettings(); return bindZoomKeys() }, [])
@@ -213,7 +222,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
       cats: s.orderedChannels.map((cat) => ({
         id: cat.id, title: cat.title,
         channels: cat.channels.filter(Boolean).map((ch) => ({
-          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: levelFor(ch) === 'none' ? 0 : ch.mentions?.size ?? 0, inVoice: ch.voiceParticipants.size,
+          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: mentionCount(c, ch), inVoice: ch.voiceParticipants.size,
         })),
       })),
     }

@@ -114,6 +114,11 @@ export async function joinVoice(c: Client, channelId: string) {
   if (snap.channelId === channelId && snap.status !== 'idle') return
   const channel = c.channels.get(channelId)
   if (!channel) return
+  // 进不去的先说清楚，别把现在的通话挂掉
+  const nodes = c.configuration?.features.livekit?.nodes ?? []
+  const why = !channel.havePermission('Connect') ? '没有加入这个语音频道的权限'
+    : !c.configuration?.features.livekit?.enabled || !nodes.length ? '这个服务器没有开启语音' : null
+  if (why) { set({ error: why }); return }
   disconnect(false)
   const mine = ++attempt
   myId = c.user?.id ?? ''
@@ -122,9 +127,6 @@ export async function joinVoice(c: Client, channelId: string) {
   set({ ...IDLE, muted: snap.muted, deafened: snap.deafened, status: 'connecting', channelId, canSpeak, canVideo })
 
   try {
-    if (!channel.havePermission('Connect')) throw new Error('没有加入这个语音频道的权限')
-    const nodes = c.configuration?.features.livekit?.nodes ?? []
-    if (!c.configuration?.features.livekit?.enabled || !nodes.length) throw new Error('这个服务器没有开启语音')
     const node = await pickNode(nodes)
     if (mine !== attempt) return
     const [auth] = await Promise.all([channel.joinCall(node), loadLiveKit()])

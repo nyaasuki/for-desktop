@@ -74,16 +74,20 @@ export function levelFor(ch: Channel): Level {
   return 'all'
 }
 
+// 本地改了还没发出去（dirty）时，不让服务器推来的旧值盖掉，包括自己上一次保存的回执
 let saveTimer: ReturnType<typeof setTimeout> | undefined
+let dirty = false
 function update(fn: (p: Prefs) => void) {
   const next = structuredClone(prefs())
   fn(next)
   setPrefs(next)
+  dirty = true
   clearTimeout(saveTimer)
   saveTimer = setTimeout(save, 400)
 }
 async function save() {
   if (!client) return
+  dirty = false
   ts = Date.now()
   await client.api.post('/sync/settings/set' as never, { timestamp: ts, [KEY]: JSON.stringify(prefs()) } as never).catch(() => {})
 }
@@ -99,25 +103,30 @@ export function setMute(kind: 'server' | 'channel', id: string, mute: boolean, m
   })
 }
 
+/** 所有服务器的屏蔽开关（变了要重新判断哪些 @ 算数） */
+export const allServerFlags = () => suppress()
 export function serverFlag(serverId: string, flag: ServerFlag) { return !!suppress()[serverId]?.[flag] }
 /** 这个服务器里 @所有人 和 @在线（everyone）/ 身份组提及（roles）是不是屏蔽了 */
 export function mentionSuppressed(serverId: string, kind: 'everyone' | 'roles') { return serverFlag(serverId, kind) }
 let saveTimer2: ReturnType<typeof setTimeout> | undefined
+let dirty2 = false
 export function setServerFlag(serverId: string, kind: ServerFlag, on: boolean) {
   const next = structuredClone(suppress())
   const e = { ...(next[serverId] ?? {}) }
   if (on) e[kind] = true; else delete e[kind]
   if (Object.keys(e).length) next[serverId] = e; else delete next[serverId]
   setSuppressSig(next)
+  dirty2 = true
   clearTimeout(saveTimer2)
   saveTimer2 = setTimeout(() => {
     if (!client) return
+    dirty2 = false
     ts2 = Date.now()
     void client.api.post('/sync/settings/set' as never, { timestamp: ts2, [KEY2]: JSON.stringify(suppress()) } as never).catch(() => {})
   }, 400)
 }
 function apply2(remoteTs: number, json: string) {
-  if (remoteTs < ts2) return
+  if (dirty2 || remoteTs < ts2) return
   try {
     const v = JSON.parse(json) as Suppress
     const out: Suppress = {}
@@ -131,7 +140,7 @@ function apply2(remoteTs: number, json: string) {
 }
 
 function apply(remoteTs: number, json: string) {
-  if (remoteTs < ts) return
+  if (dirty || remoteTs < ts) return
   try { ts = remoteTs; setPrefs(clean(JSON.parse(json))) } catch { /* 坏数据不管 */ }
 }
 
@@ -148,7 +157,10 @@ export function bindNotifyPrefs(c: Client) {
 }
 
 /** 退出登录时清掉，免得下个账号看到 */
-export function resetNotifyPrefs() { setPrefs(empty()); ts = 0; setSuppressSig({}); ts2 = 0 }
+export function resetNotifyPrefs() {
+  clearTimeout(saveTimer); clearTimeout(saveTimer2); dirty = false; dirty2 = false
+  setPrefs(empty()); ts = 0; setSuppressSig({}); ts2 = 0
+}
 
 /** 「静音到…」的文字 */
 export function untilText(until?: number) {

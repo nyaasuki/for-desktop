@@ -3,6 +3,7 @@ import { API } from 'stoat-api'
 import { Client, ConnectionState } from '../stoat'
 import { deviceName } from './native'
 import { channelMutedOnly, isMuted, mentionSuppressed, resetNotifyPrefs } from './notifyPrefs'
+import { resetMentionReasons } from './mentionCount'
 import { resetOrdering } from './ordering'
 import { apiUrl, getInstance, getSession, setInstance, setSession, type StoredSession } from './session'
 
@@ -123,7 +124,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     c.on('ready', () => { setReconnecting(false); setPhase('ready'); try { c.events.send({ type: 'Ping', data: Date.now() }) } catch { /* 刚好断了 */ } })
     c.on('connected', () => setReconnecting(false))
     c.on('disconnected', () => setReconnecting(true))
-    c.on('logout', () => { unwake.get(c)?.(); resetNotifyPrefs(); resetOrdering(); setSession(null); setClient(null); setPhase('login') })
+    c.on('logout', () => { unwake.get(c)?.(); resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); setSession(null); setClient(null); setPhase('login') })
     c.on('error', (e) => {
       const type = typeof e === 'object' && e && 'type' in e ? (e as { type: string }).type : ''
       if (type === 'InvalidSession') {
