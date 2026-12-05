@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
-import { ChevronDown, Hash, LogOut, MessageCircle, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
+import { BellOff, ChevronDown, Hash, LogOut, MessageCircle, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
@@ -27,6 +27,8 @@ import { NavContext, type Nav } from '../lib/nav'
 import { FriendsPage, useIncomingCount } from './home/Friends'
 import { ActiveNow } from './home/ActiveNow'
 import { ServerMenu } from './server/ServerMenu'
+import { DmMenu, ServerRailMenu } from './server/NotifyMenu'
+import { bindNotifyPrefs, channelMutedOnly, levelFor, serverMuted } from '../lib/notifyPrefs'
 import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
 import { AddServer } from './server/dialogs'
 
@@ -47,14 +49,23 @@ export function Shell() {
   const [server, setServer] = useState<string>(() => localStorage.getItem('stoat:last-server') ?? HOME)
   const [channel, setChannel] = useState<Record<string, string>>(() => JSON.parse(localStorage.getItem('stoat:last-channel') ?? '{}'))
 
-  const servers = useSnapshot(() => c.servers.toList().map((s) => ({ id: s.id, name: s.name, icon: s.iconURL, unread: s.unread, mentions: s.mentions.length })))
-  const dmMentions = useSnapshot(() => c.channels.filter((ch) => (ch.type === 'DirectMessage' || ch.type === 'Group') && ch.unread).length)
+  // 静音的频道不算未读；设成「不通知」的频道不算 @ 我
+  const servers = useSnapshot(() => c.servers.toList().map((s) => {
+    const seen = s.channels.filter((ch) => ch.havePermission('ViewChannel'))
+    return {
+      id: s.id, name: s.name, icon: s.iconURL, muted: serverMuted(s.id),
+      unread: seen.some((ch) => ch.unread && !ch.muted),
+      mentions: seen.reduce((n, ch) => n + (levelFor(ch) === 'none' ? 0 : ch.mentions?.size ?? 0), 0),
+    }
+  }))
+  const dmMentions = useSnapshot(() => c.channels.filter((ch) => (ch.type === 'DirectMessage' || ch.type === 'Group') && ch.unread && !ch.muted).length)
 
   // 选中的服务器被删了 / 被踢了就回主页
   useEffect(() => { if (server !== HOME && servers.length && !servers.some((s) => s.id === server)) setServer(HOME) }, [servers, server])
   useEffect(() => { localStorage.setItem('stoat:last-server', server) }, [server])
   useEffect(() => { localStorage.setItem('stoat:last-channel', JSON.stringify(channel)) }, [channel])
   useEffect(() => { setActiveChannel(channel[server] ?? null) }, [channel, server])
+  useEffect(() => bindNotifyPrefs(c), [c])
   useEffect(() => bindNotifications(c), [c])
   useEffect(() => { applySettings(); return bindZoomKeys() }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -152,17 +163,16 @@ export function Shell() {
 /* ---------- 服务器栏 ---------- */
 
 function ServerRail({ servers, active, setActive, homeBadge }: {
-  servers: { id: string; name: string; icon?: string; unread: boolean; mentions: number }[]; active: string; setActive: (id: string) => void; homeBadge: number
+  servers: { id: string; name: string; icon?: string; unread: boolean; mentions: number; muted: boolean }[]; active: string; setActive: (id: string) => void; homeBadge: number
 }) {
-  const list = [{ id: HOME, name: '私信', icon: undefined, unread: false, mentions: homeBadge }, ...servers]
+  const list = [{ id: HOME, name: '私信', icon: undefined, unread: false, mentions: homeBadge, muted: false }, ...servers]
   const [add, setAdd] = useState(false)
   return (
     <nav aria-label="服务器" className="flex w-[76px] shrink-0 flex-col items-center gap-2 overflow-y-auto pt-2 pb-3">
       <LayoutGroup id="rail">
         {list.map((s) => {
           const on = active === s.id
-          return (
-            <Tip key={s.id} label={s.name} side="right">
+          const btn = (
               <button aria-label={s.name} aria-current={on} onClick={() => setActive(s.id)} className="group relative grid w-[76px] place-items-center">
                 {on && <motion.span layoutId="rail-pill" transition={spring} className="absolute left-0 h-8 w-1 rounded-r-full bg-rose" />}
                 {!on && s.unread && <span className="absolute left-0 h-2 w-1 rounded-r-full bg-ink/40" />}
@@ -180,7 +190,12 @@ function ServerRail({ servers, active, setActive, homeBadge }: {
                     </motion.span>
                   )}
                 </AnimatePresence>
+                {s.muted && <span title="已静音" className="absolute right-[12px] bottom-[-3px] grid size-[18px] place-items-center rounded-full bg-card text-faint ring-2 ring-body"><BellOff size={10} /></span>}
               </button>
+          )
+          return (
+            <Tip key={s.id} label={s.muted ? `${s.name}（已静音）` : s.name} side="right">
+              {s.id === HOME ? btn : <ServerRailMenu serverId={s.id}>{btn}</ServerRailMenu>}
             </Tip>
           )
         })}
@@ -211,7 +226,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
       cats: s.orderedChannels.map((cat) => ({
         id: cat.id, title: cat.title,
         channels: cat.channels.filter(Boolean).map((ch) => ({
-          id: ch.id, name: ch.name, voice: ch.isVoice, unread: ch.unread, mentions: ch.mentions?.size ?? 0, inVoice: ch.voiceParticipants.size,
+          id: ch.id, name: ch.name, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: levelFor(ch) === 'none' ? 0 : ch.mentions?.size ?? 0, inVoice: ch.voiceParticipants.size,
         })),
       })),
     }
@@ -256,11 +271,12 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
                         <ChannelMenu key={ch.id} channelId={ch.id}>
                         <motion.button whileTap={{ scale: 0.98 }} onClick={() => setActive(ch.id)}
                           className={cx('relative mt-1 flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
-                            on || ch.unread ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+                            on || ch.unread ? 'font-semibold text-ink' : ch.muted ? 'text-faint/80 hover:text-sub' : 'text-sub hover:text-ink')}>
                           {on && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
                           <span className={cx('relative', on ? 'text-rose' : 'text-faint')}>{ch.voice ? <Volume2 size={16} /> : <Hash size={16} />}</span>
                           <span className="relative min-w-0 flex-1 truncate text-left">{ch.name}</span>
                           {ch.inVoice > 0 && <span className="relative font-mono text-[11px] text-mint">{ch.inVoice} 人</span>}
+                          {ch.ownMute && <BellOff size={13} className="relative text-faint" aria-label="已静音" />}
                           {ch.mentions > 0 && <span className="relative rounded-md bg-rose-soft px-1.5 font-mono text-[11px] font-bold text-rose-deep"><Roll value={ch.mentions} /></span>}
                         </motion.button>
                         </ChannelMenu>
@@ -288,7 +304,7 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
       const u = ch.type === 'DirectMessage' ? ch.recipient : undefined
       return {
         id: ch.id, name: u ? u.displayName : ch.name, uid: u?.id ?? ch.id, avatar: u?.avatar ? u.avatarURL : ch.iconURL,
-        presence: u ? (u.presence as Presence) : undefined, unread: ch.unread, last: ch.lastMessageId ?? '',
+        presence: u ? (u.presence as Presence) : undefined, unread: ch.unread && !ch.muted, muted: ch.muted, last: ch.lastMessageId ?? '',
         inCall: ch.voiceParticipants.size,
       }
     })
@@ -318,13 +334,16 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
           {shown.map((d) => {
             const on = active === d.id
             return (
-              <button key={d.id} onClick={() => setActive(d.id)} className={cx('relative mt-1 flex h-[48px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left transition-colors', !on && 'hover:bg-white/45')}>
+              <DmMenu key={d.id} channelId={d.id} name={d.name}>
+              <button onClick={() => setActive(d.id)} className={cx('relative mt-1 flex h-[48px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left transition-colors', !on && 'hover:bg-white/45', d.muted && !on && 'opacity-60')}>
                 {on && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
                 <span className="relative"><Avatar id={d.uid} name={d.name} src={d.avatar} size={32} presence={d.presence} /></span>
                 <span className={cx('relative min-w-0 flex-1 truncate text-[13.5px]', on || d.unread ? 'font-semibold text-ink' : 'text-sub')}>{d.name}</span>
                 {d.inCall > 0 && <span className="relative flex items-center gap-1 rounded-md bg-mint/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-mint" title="正在通话"><Phone size={11} />{d.inCall}</span>}
+                {d.muted && <BellOff size={13} className="relative text-faint" aria-label="已静音" />}
                 {d.unread && <span className="relative size-2 rounded-full bg-rose" />}
               </button>
+              </DmMenu>
             )
           })}
         </LayoutGroup>

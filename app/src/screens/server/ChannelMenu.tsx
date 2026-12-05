@@ -6,20 +6,19 @@ import { useSnapshot } from '../../lib/solid'
 import { cx } from '../../ui'
 import { Confirm, CreateChannel, Field, FormDialog, copyText, input } from './dialogs'
 import { useOnce } from '../../lib/lazy'
+import { NotifyItems, menuItem as item, menuPopup as popup } from './NotifyMenu'
 
 const ChannelPerms = lazy(() => import('./ChannelPerms').then((m) => ({ default: m.ChannelPerms })))
 
-/* 频道和分类的右键菜单：标为已读、编辑、频道权限、删除；分类里可以直接建频道 */
+/* 频道和分类的右键菜单：标为已读、静音、通知设置、编辑、频道权限、删除；分类里可以直接建频道 */
 
-const popup = 'raised w-52 origin-[var(--transform-origin)] rounded-[16px] p-1.5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
-const item = 'flex h-9 cursor-default items-center gap-2.5 rounded-xl px-2.5 text-[13.5px] outline-none select-none data-highlighted:bg-rose-soft data-highlighted:text-rose-deep'
 
 export function ChannelMenu({ channelId, children }: { channelId: string; children: ReactNode }) {
   const { client } = useClient()
   const c = client!
   const ch = useSnapshot(() => {
     const x = c.channels.get(channelId)
-    return x ? { name: x.name ?? '', desc: x.description ?? '', manage: x.havePermission('ManageChannel'), perms: x.havePermission('ManagePermissions'), voice: x.isVoice } : null
+    return x ? { name: x.name ?? '', desc: x.description ?? '', manage: x.havePermission('ManageChannel'), perms: x.havePermission('ManagePermissions'), voice: x.isVoice, server: x.serverId } : null
   }, [channelId])
   const [dlg, setDlg] = useState<'' | 'edit' | 'perms' | 'delete'>('')
   const permsMounted = useOnce(dlg === 'perms')
@@ -37,6 +36,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
             <ContextMenu.Popup className={popup}>
               <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{ch.voice ? '🔊' : '#'} {ch.name}</div>
               <ContextMenu.Item onClick={() => channel().ack()} className={item}><CheckCheck size={15} />标为已读</ContextMenu.Item>
+              <NotifyItems kind="channel" id={channelId} serverId={ch.server} what="频道" />
               <ContextMenu.Item onClick={() => copyText(channelId)} className={item}><Copy size={15} />复制频道 ID</ContextMenu.Item>
               {(ch.manage || ch.perms) && <div className="my-1 h-px bg-[#ebe8e3]" />}
               {ch.manage && <ContextMenu.Item onClick={() => setDlg('edit')} className={item}><Pencil size={15} />编辑频道</ContextMenu.Item>}

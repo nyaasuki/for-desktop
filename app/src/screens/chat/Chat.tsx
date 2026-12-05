@@ -4,8 +4,9 @@ import { ProfilePopover } from '../Profile'
 import { activityOf } from '../../lib/games'
 import { ActivityLine } from '../../lib/games/ui'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDown, Hash, MessageCircle, Paperclip, Phone, Search, Users, Volume2 } from 'lucide-react'
+import { ArrowDown, Hash, MessageCircle, Paperclip, Phone, Pin, Search, Users, Volume2 } from 'lucide-react'
 import { SearchPanel } from './SearchPanel'
+import { PinsPanel } from './PinsPanel'
 import { joinVoice, useVoice } from '../../lib/voice/voice'
 import { DmCall } from '../voice/DmCall'
 import { useClient } from '../../lib/client'
@@ -67,10 +68,12 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
   const voice = useVoice()
   const inCall = voice.channelId === channelId && voice.status !== 'idle'
   const [showMembers, setShowMembers] = useState(() => localStorage.getItem('stoat:members') !== '0')
-  const [searching, setSearching] = useState(false)
+  // 右边栏：成员（默认）/ 搜索 / 置顶消息
+  const [panel, setPanel] = useState<'' | 'search' | 'pins'>('')
+  const toggle = (p: 'search' | 'pins') => setPanel((x) => (x === p ? '' : p))
   // Ctrl F 搜这个频道的消息
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); setSearching(true) } }
+    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); setPanel('search') } }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
@@ -115,9 +118,10 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
             {(head.kind === 'dm' || head.kind === 'group') && !inCall && (
               <Key label={head.kind === 'dm' ? '语音通话' : '发起群通话'} side="bottom" onClick={() => joinVoice(c, channelId)}><Phone size={16} /></Key>
             )}
-            <Key label="搜索消息（Ctrl F）" side="bottom" on={searching} onClick={() => setSearching(!searching)}><Search size={16} /></Key>
+            <Key label="置顶消息" side="bottom" on={panel === 'pins'} onClick={() => toggle('pins')}><Pin size={16} /></Key>
+            <Key label="搜索消息（Ctrl F）" side="bottom" on={panel === 'search'} onClick={() => toggle('search')}><Search size={16} /></Key>
             {membersAllowed && (
-              <Key label={showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={showMembers && !searching} onClick={() => { setSearching(false); setShowMembers(searching ? true : !showMembers) }}><Users size={16} /></Key>
+              <Key label={showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={showMembers && !panel} onClick={() => { setShowMembers(panel ? true : !showMembers); setPanel('') }}><Users size={16} /></Key>
             )}
           </header>
           {(head.kind === 'dm' || head.kind === 'group') && <DmCall channelId={channelId} />}
@@ -127,7 +131,8 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
         </div>
       </main>
       <AnimatePresence initial={false}>
-        {searching ? <SearchPanel key="search" onClose={() => setSearching(false)} />
+        {panel === 'search' ? <SearchPanel key="search" onClose={() => setPanel('')} />
+          : panel === 'pins' ? <PinsPanel key={'pins' + channelId} onClose={() => setPanel('')} />
           : membersAllowed && showMembers && <Members key="members" serverId={serverId} channelId={channelId} />}
       </AnimatePresence>
     </ChatContext.Provider>

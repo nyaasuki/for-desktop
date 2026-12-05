@@ -2,7 +2,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { UserBadges } from '../../lib/badges'
 import { ProfilePopover } from '../Profile'
 import { motion, useReducedMotion } from 'motion/react'
-import { FileText, Reply } from 'lucide-react'
+import { FileText, Pin, Reply } from 'lucide-react'
 import { ImageViewer, useDownloadUi } from './Download'
 import type { Client, Message as SMessage } from '../../stoat'
 import { useClient } from '../../lib/client'
@@ -43,6 +43,9 @@ function view(c: Client, m: SMessage) {
     mentioned: m.mentioned,
     replyIds: m.replyIds ?? [],
     system: m.systemMessage ? systemText(m) : null,
+    /** 置顶 / 取消置顶的系统消息：被置顶的那条，点一下跳过去 */
+    systemTarget: (m.systemMessage as { messageId?: string } | undefined)?.messageId,
+    pinned: m.pinned,
     attachments: (m.attachments ?? []).map((f): Att => {
       const md = f.metadata as { type: string; width?: number; height?: number }
       const kind = md.type === 'Image' ? 'image' : md.type === 'Video' ? 'video' : md.type === 'Audio' ? 'audio' : 'file'
@@ -111,7 +114,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
     const m = c.messages.get(id)
     const ch = m?.channel
     const mine = !!m && m.authorId === c.user?.id && !m.webhook
-    return { mine, canReply: !!ch?.havePermission('SendMessage'), canReact: !!ch?.havePermission('React'), canDelete: mine || !!ch?.havePermission('ManageMessages') }
+    return { mine, canReply: !!ch?.havePermission('SendMessage'), canReact: !!ch?.havePermission('React'), canDelete: mine || !!ch?.havePermission('ManageMessages'), canPin: !!ch?.havePermission('ManageMessages') }
   }, [id])
   const chat = useChat()
   const editing = chat.editing === id
@@ -125,6 +128,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
       <div className="flex items-center gap-3 px-4 py-1.5 text-[12.5px] text-faint">
         <span className="w-[38px] shrink-0 text-center font-mono text-[10.5px]">{clock(v.at)}</span>
         <span className="min-w-0"><Markdown text={v.system} className="inline" /></span>
+        {v.systemTarget && <button onClick={() => chat.jumpTo(v.systemTarget!)} className="shrink-0 font-semibold text-rose-deep hover:underline">看看是哪条</button>}
       </div>
     )
   }
@@ -170,8 +174,10 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
                 <UserBadges ids={v.badges} size={15} />
                 {v.bot && <span className="rounded-md bg-[#dfe8f7] px-1.5 font-mono text-[10px] font-bold text-[#3a64a8]">BOT</span>}
                 <span title={fullTime(v.at)} className="font-mono text-[10.5px] leading-none text-faint">{dayLabel(v.at, true)}{clock(v.at)}</span>
+                {v.pinned && <Pinned />}
               </div>
             )}
+            {grouped && v.pinned && <div className="flex h-5 items-center"><Pinned /></div>}
             <div className={grouped ? '' : 'mt-0.5'}>{body}</div>
           </div>
           {!editing && <HoverBar id={id} perms={perms} onDelete={del} />}
@@ -182,6 +188,8 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
     </motion.div>
   )
 }
+
+const Pinned = () => <span title="已置顶" className="flex items-center gap-0.5 font-mono text-[10.5px] leading-none text-rose"><Pin size={11} />置顶</span>
 
 /** 回复引用：被回复的消息不在缓存里就去拉一次 */
 function ReplyLine({ id, channelId }: { id: string; channelId: string }) {
