@@ -201,21 +201,25 @@ export function ClientProvider({ children }: { children: ReactNode }) {
 
   /** 有了会话以后：账号还没起用户名（新注册、或者上次起名前就关了）先 onboard，不然直接连 */
   const resume = useCallback(async (s: StoredSession, inst: string) => {
-    const api = new API({ baseURL: apiUrl(inst), authentication: { revolt: s.token } })
     // 服务器确认不用起名才进聊天。问不到（断网、服务器在重启）就停在「连接中」隔一会儿再问；
     // 期间退出登录或换了服务器就不问了
     const g = gen.current
     let hello: { onboarding: boolean } | null = null
     for (let tries = 0; !hello; tries++) {
+      let status = 0
       try {
-        hello = await api.get('/onboard/hello')
+        // 自己发请求：stoat-api 出错时只抛响应正文，看不到状态码
+        const res = await fetch(`${apiUrl(inst)}/onboard/hello`, { headers: { 'X-Session-Token': s.token } })
+        status = res.status
+        const text = await res.text()
+        if (!res.ok) throw text || `HTTP ${res.status}`
+        hello = JSON.parse(text) as { onboarding: boolean }
       } catch (e) {
         if (g !== gen.current) return
-        // 会话本身不认了（服务器回的是错误内容，不是网络错误）：回登录页
-        let body: unknown = e
-        if (typeof body === 'string') { try { body = JSON.parse(body) } catch { /* 不是 JSON */ } }
-        const type = body && typeof body === 'object' ? (body as { type?: string }).type : undefined
-        if (type === 'InvalidSession' || type === 'NotAuthenticated') { teardown(); await setSession(null); setError('登录已失效，请重新登录'); setPhase('login'); return }
+        // 会话本身不认了（401，或者服务器明说会话无效）：回登录页，不再重试
+        let type: string | undefined
+        try { type = (JSON.parse(String(e)) as { type?: string }).type } catch { /* 不是 JSON */ }
+        if (status === 401 || type === 'InvalidSession' || type === 'NotAuthenticated') { teardown(); await setSession(null); setError('登录已失效，请重新登录'); setPhase('login'); return }
         setPhase('connecting')
         setError(errorText(e))
         setReconnecting(true)
@@ -287,7 +291,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       const s = pending.current
       if (!s) return
       const inst = s.instance ?? instance
-      const api = new API({ baseURL: apiUrl(inst), authentication: { revolt: s.token } })
+      const api = new API({ baseURL: apiUrl(inst), authentication: { rauth: s.token } })
       await api.post('/onboard/complete', { username })
       pending.current = null
       await connect(s, inst)
