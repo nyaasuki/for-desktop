@@ -146,10 +146,35 @@ cd app
 npm install
 npm run tauri dev      # 开桌面窗口，改代码自动刷新
 npm run dev            # 只在浏览器里调界面，http://localhost:1420
-npm run tauri build    # 出安装包，在 src-tauri/target/release/bundle/msi/
+node installer/scripts/build.mjs   # 出安装程序 installer/build/Stoat-Setup-<版本>.exe
 ```
 
-安装包只出 MSI：之前 NSIS 的插件 dll 被 McAfee 误报过。
+安装程序是自己写的（`installer/`，见里面的 README），不用 Tauri 的 MSI / NSIS。`npm run tauri build` 还能出 MSI，
+只在需要旧格式时用；新安装程序会把装着的 MSI 版换掉。
+
+## 发布
+
+版本号在三处：`package.json`、`src-tauri/Cargo.toml`、`installer/Cargo.toml`，要一样。正式版 `0.2.0` 发给所有人，
+候选版 `0.2.1-rc.1` 只发给设置里选了「测试版」的人。
+
+第一次发布前，在自己电脑上生成发布密钥（只做一次，私钥留在 `%USERPROFILE%\.stoat-release\`，不进 git、不发给任何人）：
+
+```powershell
+node installer/scripts/release-key.mjs   # 写出私钥，并把公钥写进 src-tauri/update-key.pub（这个要提交）
+```
+
+`update-key.pub` 是空的时候，客户端不检查更新。
+
+每次发布：
+
+1. 改三处版本号；在 `CHANGELOG.md` 写这个版本的说明（`## [0.2.0]`，候选版可以先写在 `## [未发布]`）
+2. `node installer/scripts/publish.mjs`：核对版本号、密钥和说明，构建，签名，文件摆在 `installer/build/publish/`
+3. 按它打印的顺序上传到 `link.nyaasuki.com/cdn/stoat/`：先 `releases/<版本>/`，清单（`latest.json` 或 `latest-dev.json`）最后，再刷新清单的 CDN 缓存
+4. 在 GitHub 上发一个 Release，只放说明（`installer/build/release-notes-<版本>.md`），不放安装包
+
+客户端启动 20 秒后检查一次，之后每 6 小时一次；验过签名、核对过大小和 SHA-256 才算下好，标题栏出现「重启更新」。
+只有用新安装程序装的副本能自动更新（程序旁边有 `install-manifest.json`），开发版和旧的 MSI 版只显示有没有新版本。
+`STOAT_UPDATE_URL` 环境变量可以把更新地址换成别的（测试用）。
 
 ## 目录
 
@@ -163,6 +188,7 @@ app/
 │  │  ├─ messages.ts  一个频道的消息列表（分页、实时、重连补拉）
 │  │  ├─ markdown.tsx 消息渲染（不用 innerHTML）
 │  │  ├─ notify.ts    系统通知
+│  │  ├─ update.ts    自动升级的状态和操作（检查、下载、验签在 Rust 的 update.rs）
 │  │  ├─ downloads.ts 附件下载（Rust 端下载，进度和状态）
 │  │  ├─ highlight.ts 代码块语法高亮
 │  │  ├─ paste.ts     粘贴时把网页里的代码块转回 Markdown
@@ -179,7 +205,9 @@ app/
 │  │  └─ chat/        聊天区：消息、输入框、表情面板、右键菜单、成员栏
 │  ├─ components/     TitleBar
 │  └─ ui.tsx          原型里沉淀下来的小组件：头像、提示、按键、点阵动画
-└─ src-tauri/         Rust 外壳（窗口、托盘、开机自启、任务栏角标、单实例、外链、系统通知、钥匙串、下载、按键说话、系统声音、进程列表）
+├─ src-tauri/        Rust 外壳（窗口、托盘、开机自启、任务栏角标、单实例、外链、系统通知、钥匙串、下载、按键说话、系统声音、进程列表、自动升级）
+├─ installer/        自己的安装程序和发布脚本
+└─ CHANGELOG.md      每个版本的更新说明（会显示在客户端里）
 ```
 
 ## stoat.js 和 React

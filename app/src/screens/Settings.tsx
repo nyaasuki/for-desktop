@@ -17,6 +17,7 @@ import { relative } from '../lib/markdown'
 import { SHORTCUTS } from '../lib/shortcuts'
 import { ConfirmIdentity, Security } from './Security'
 import { Bots } from './Bots'
+import { UpdateBlock } from './Update'
 import { Avatar, cx, presenceColor, presenceText, spring, type Presence } from '../ui'
 
 /*
@@ -334,6 +335,7 @@ function About() {
           <div className="mt-1 text-[13px] text-sub">和朋友们的小窝。原生桌面客户端，Tauri + React。</div>
         </div>
       </div>
+      <UpdateBlock />
       <Block title="版本">
         {rows.map(([k, v]) => <Row key={k} title={k}><span className="font-mono text-[12.5px] text-sub">{v}</span></Row>)}
       </Block>

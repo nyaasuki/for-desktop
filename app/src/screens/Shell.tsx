@@ -34,6 +34,7 @@ import { CreateGroup, DmMenu } from './chat/Group'
 import { InviteJoin } from './chat/InviteCard'
 import { ReportHost } from './Report'
 import { ForwardHost } from './chat/Forward'
+import { UpdateChip, UpdateHost } from './Update'
 import { bindShortcuts } from '../lib/shortcuts'
 import { useNavHistory } from '../lib/history'
 import { onMessageLink } from '../lib/invite'
@@ -155,6 +156,7 @@ export function Shell() {
             <Search size={14} />跳到频道、私信、服务器…<span className="ml-auto rounded-md bg-black/[0.05] px-1.5 font-mono text-[10.5px]">Ctrl K</span>
           </button>
           <Inbox />
+          <UpdateChip />
           <AnimatePresence>
             {reconnecting && (
               <motion.span initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}
@@ -189,6 +191,7 @@ export function Shell() {
       <InviteJoin />
       <ReportHost />
       <ForwardHost />
+      <UpdateHost />
     </div>
     </NavContext.Provider>
   )
