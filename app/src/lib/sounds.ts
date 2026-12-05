@@ -16,12 +16,14 @@ export type SoundName =
 const VOLUME = 0.6
 
 let ctx: AudioContext | undefined
+// 提示音不在乎那几十毫秒延迟：要大一点的缓冲，CPU 忙的时候（进语音、开降噪）也不容易断断续续
+const newContext = () => new AudioContext({ latencyHint: 'playback' })
 const buffers = new Map<SoundName, Promise<AudioBuffer | null>>()
 
 function load(name: SoundName) {
   let p = buffers.get(name)
   if (!p) {
-    p = fetch(url(name)).then((r) => r.arrayBuffer()).then((b) => (ctx ??= new AudioContext()).decodeAudioData(b)).catch(() => null)
+    p = fetch(url(name)).then((r) => r.arrayBuffer()).then((b) => (ctx ??= newContext()).decodeAudioData(b)).catch(() => null)
     buffers.set(name, p)
   }
   return p
@@ -35,7 +37,7 @@ export function play(name: SoundName, volume = 1): () => void {
     try {
       const buffer = await load(name)
       if (!buffer || stopped) return
-      ctx ??= new AudioContext()
+      ctx ??= newContext()
       if (ctx.state === 'suspended') await ctx.resume().catch(() => {})
       source = ctx.createBufferSource()
       source.buffer = buffer
