@@ -10,7 +10,7 @@ import type { Client, Message as SMessage } from '../../stoat'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { Markdown, plain } from '../../lib/markdown'
-import { openExternal } from '../../lib/native'
+import { openExternal, safeExternal } from '../../lib/native'
 import { Avatar, Tip, cx, spring } from '../../ui'
 import { DeleteDialog, EditBox, HoverBar, MessageMenu, type Perms } from './Actions'
 import { useChat } from './context'
@@ -19,12 +19,21 @@ import { toggleSelect, useIsSelected, useSelecting } from './select'
 /* 一条消息。所有显示用的字段都在 snapshot 里一次取出来，消息被编辑、加回应时自动刷新。 */
 
 type Att = { id: string; name: string; url: string; preview: string; kind: 'image' | 'video' | 'audio' | 'text' | 'file'; w?: number; h?: number; size: string; bytes?: number; spoiler: boolean }
+/** ext：媒体在别人的服务器上（实例没开 January 代理），打开频道时先不加载，点了才请求 */
 type Embed =
-  | { t: 'image'; url: string; w: number; h: number }
-  | { t: 'video'; url: string; w: number; h: number }
-  | { t: 'site'; url?: string; site?: string; title?: string; desc?: string; icon?: string; colour?: string; image?: { url: string; w: number; h: number }; large: boolean }
+  | { t: 'image'; url: string; w: number; h: number; ext: boolean }
+  | { t: 'video'; url: string; w: number; h: number; ext: boolean }
+  | { t: 'site'; url?: string; site?: string; title?: string; desc?: string; icon?: string; colour?: string; image?: { url: string; w: number; h: number; ext: boolean }; large: boolean }
 
 export type MsgView = ReturnType<typeof view>
+
+/** 这个地址是不是走自己服务器（January 代理、Autumn 文件服务、实例本身）：是的话自动加载不会把查看者暴露给第三方 */
+function ownMedia(c: Client, url: string) {
+  const f = c.configuration?.features
+  const bases = [f?.january?.enabled ? f.january.url : undefined, f?.autumn?.url].filter((x): x is string => !!x)
+  if (bases.some((b) => url.startsWith(b.replace(/\/?$/, '/')))) return true
+  try { return new URL(url).host === new URL(c.configuration?.app ?? 'invalid:').host } catch { return false }
+}
 
 function view(c: Client, m: SMessage) {
   const me = c.user?.id
@@ -56,8 +65,10 @@ function view(c: Client, m: SMessage) {
     }),
     embeds: (m.embeds ?? []).flatMap((e): Embed[] => {
       const x = e as unknown as Record<string, unknown> & { type: string }
-      if (x.type === 'Image') return [{ t: 'image', url: (x.proxiedURL as string) ?? (x.url as string), w: x.width as number, h: x.height as number }]
-      if (x.type === 'Video') return [{ t: 'video', url: (x.proxiedURL as string) ?? (x.url as string), w: x.width as number, h: x.height as number }]
+      if (x.type === 'Image' || x.type === 'Video') {
+        const url = (x.proxiedURL as string) ?? (x.url as string)
+        return [{ t: x.type === 'Image' ? 'image' : 'video', url, w: x.width as number, h: x.height as number, ext: !ownMedia(c, url) }]
+      }
       // 邀请链接用下面的邀请卡，不显示网站预览
       if (x.type === 'Website' && typeof x.url === 'string' && inviteCode(x.url)) return []
       if (x.type === 'Website' || x.type === 'Text') {
@@ -65,8 +76,10 @@ function view(c: Client, m: SMessage) {
         const media = x.media as { previewUrl: string; metadata: { width?: number; height?: number } } | undefined
         return [{
           t: 'site', url: x.url as string | undefined, site: x.siteName as string | undefined, title: x.title as string | undefined, desc: x.description as string | undefined,
-          icon: x.proxiedIconURL as string | undefined, colour: x.colour as string | undefined,
-          image: img ? { url: img.proxiedURL ?? img.url, w: img.width, h: img.height } : media ? { url: media.previewUrl, w: media.metadata.width ?? 400, h: media.metadata.height ?? 300 } : undefined,
+          // 网站小图标不值得点开加载：不走自己服务器的就不显示
+          icon: typeof x.proxiedIconURL === 'string' && ownMedia(c, x.proxiedIconURL) ? x.proxiedIconURL : undefined, colour: x.colour as string | undefined,
+          image: img ? { url: img.proxiedURL ?? img.url, w: img.width, h: img.height, ext: !ownMedia(c, img.proxiedURL ?? img.url) }
+            : media ? { url: media.previewUrl, w: media.metadata.width ?? 400, h: media.metadata.height ?? 300, ext: !ownMedia(c, media.previewUrl) } : undefined,
           large: img?.size === 'Large',
         }]
       }
@@ -355,9 +368,24 @@ function FileLine({ a }: { a: Att }) {
   )
 }
 
+/** 外部媒体的占位：点了才去请求 */
+function Deferred({ url, style, className, onLoad }: { url: string; style: CSSProperties; className: string; onLoad: () => void }) {
+  let host = ''
+  try { host = new URL(url).host } catch { /* 显示不了来源就不显示 */ }
+  return (
+    <button onClick={onLoad} style={style} title={url} className={cx(className, 'well grid place-items-center px-3 text-center text-[12.5px] text-faint hover:text-sub')}>
+      <span>外部{host ? `（${host}）` : ''}的图片或视频<br /><span className="font-semibold text-link">点一下加载</span></span>
+    </button>
+  )
+}
+
 function EmbedView({ e }: { e: Embed }) {
-  if (e.t === 'image') return <img src={e.url} alt="" draggable={false} className="raised mt-1.5 rounded-[16px] object-cover" style={fit(e.w, e.h)} />
-  if (e.t === 'video') return <video src={e.url} controls muted loop preload="metadata" className="raised mt-1.5 rounded-[16px]" style={fit(e.w, e.h)} />
+  const [load, setLoad] = useState(false)
+  const show = (m: { ext: boolean }) => load || !m.ext
+  if (e.t === 'image') return show(e) ? <img src={e.url} alt="" draggable={false} className="raised mt-1.5 rounded-[16px] object-cover" style={fit(e.w, e.h)} />
+    : <Deferred url={e.url} style={fit(e.w, e.h)} className="mt-1.5 rounded-[16px]" onLoad={() => setLoad(true)} />
+  if (e.t === 'video') return show(e) ? <video src={e.url} controls muted loop preload="metadata" className="raised mt-1.5 rounded-[16px]" style={fit(e.w, e.h)} />
+    : <Deferred url={e.url} style={fit(e.w, e.h)} className="mt-1.5 rounded-[16px]" onLoad={() => setLoad(true)} />
   if (!e.title && !e.desc && !e.image) return null
   return (
     <div className="raised relative mt-1.5 flex max-w-[440px] flex-col gap-1.5 overflow-hidden rounded-[16px] p-3 pl-4">
@@ -369,13 +397,15 @@ function EmbedView({ e }: { e: Embed }) {
       )}
       {e.title && (e.url ? <Linkish href={e.url}><span className="text-[14px] font-bold text-link">{e.title}</span></Linkish> : <div className="text-[14px] font-bold">{e.title}</div>)}
       {e.desc && <div className="line-clamp-4 text-[13px] text-sub"><Markdown text={e.desc} /></div>}
-      {e.image && <img src={e.image.url} alt="" draggable={false} className="mt-1 rounded-[12px] object-cover" style={e.large ? fit(e.image.w, e.image.h, 410, 260) : { width: 80, height: 80 }} />}
+      {e.image && (show(e.image)
+        ? <img src={e.image.url} alt="" draggable={false} className="mt-1 rounded-[12px] object-cover" style={e.large ? fit(e.image.w, e.image.h, 410, 260) : { width: 80, height: 80 }} />
+        : <Deferred url={e.image.url} style={e.large ? fit(e.image.w, e.image.h, 410, 260) : { width: 80, height: 80 }} className="mt-1 rounded-[12px]" onLoad={() => setLoad(true)} />)}
     </div>
   )
 }
 
 function Linkish({ href, children }: { href: string; children: ReactNode }) {
-  return <a href={href} onClick={(ev) => { ev.preventDefault(); openExternal(href) }} className="hover:underline">{children}</a>
+  return <a href={safeExternal(href) ? href : undefined} onClick={(ev) => { ev.preventDefault(); void openExternal(href) }} className="cursor-pointer hover:underline">{children}</a>
 }
 
 /* ---------- 日期 ---------- */

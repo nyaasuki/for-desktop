@@ -13,6 +13,9 @@ export function uploadFile(client: Client, file: File, opts: { tag?: string; onP
     const [k, v] = client.authenticationHeader
     xhr.setRequestHeader(k, v)
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) opts.onProgress?.(Math.round((e.loaded / e.total) * 100)) }
+    // 传完（成功、失败、取消）就不再听取消信号
+    const onAbort = () => xhr.abort()
+    xhr.onloadend = () => opts.signal?.removeEventListener('abort', onAbort)
     xhr.onload = () => {
       try {
         const body = JSON.parse(xhr.responseText)
@@ -22,7 +25,8 @@ export function uploadFile(client: Client, file: File, opts: { tag?: string; onP
     }
     xhr.onerror = () => reject(new TypeError('network'))
     xhr.onabort = () => reject({ type: 'Aborted' })
-    opts.signal?.addEventListener('abort', () => xhr.abort())
+    if (opts.signal?.aborted) { reject({ type: 'Aborted' }); return }
+    opts.signal?.addEventListener('abort', onAbort)
     const body = new FormData()
     body.append('file', file)
     xhr.send(body)

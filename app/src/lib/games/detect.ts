@@ -31,62 +31,69 @@ async function listProcesses(): Promise<string[]> {
   return import.meta.env.DEV ? ((window as { __procs?: string[] }).__procs ?? []) : []
 }
 
-let client: Client | undefined
-let sent: string | undefined // 服务器上现在挂着的（name + id），没有就是 undefined
+/** 一次登录的识别：客户端、服务器上挂着的状态、发请求的队列都跟着它。退出或换号后旧的一轮写不进新的 */
+type Session = { c: Client; sent?: string; chain: Promise<unknown>; stopped: boolean }
+let session: Session | undefined
 
-async function push(g: Detected | undefined, since: number | undefined) {
-  const c = client
-  const me = c?.user
-  if (!c || !me) return
-  // 隐身的时候服务器不存 activity（也会清掉），不用发；回到在线后下一轮会重新发
-  if (me.presence === 'Invisible') { sent = undefined; return }
-  const key = g ? g.name + '|' + g.exe : undefined
-  if (key === sent) return
-  try {
-    if (g) await me.edit({ status: { activity: toActivity(g, new Date(since ?? Date.now())) } } as never)
-    else await me.edit({ remove: ['StatusActivity'] } as never)
-    sent = key
-  } catch { /* 服务器不支持（官方后端）或者网络问题，下一轮再试 */ }
+/** 排进这一轮的队列，一个一个发：首次发布还没回来时清除也会等它，不会漏清 */
+function push(ss: Session, g: Detected | undefined, since: number | undefined): Promise<unknown> {
+  const run = ss.chain.then(async () => {
+    const me = ss.c.user
+    if (!me) return
+    // 隐身的时候服务器不存 activity（也会清掉），不用发；回到在线后下一轮会重新发
+    if (me.presence === 'Invisible') { ss.sent = undefined; return }
+    const key = g ? g.name + '|' + g.exe : undefined
+    if (key === ss.sent) return
+    try {
+      if (g) await me.edit({ status: { activity: toActivity(g, new Date(since ?? Date.now())) } } as never)
+      else await me.edit({ remove: ['StatusActivity'] } as never)
+      ss.sent = key
+    } catch { /* 服务器不支持（官方后端）或者网络问题，下一轮再试 */ }
+  })
+  ss.chain = run.catch(() => {})
+  return run
 }
 
-async function tick() {
+async function tick(ss: Session) {
   const s = getSettings()
   const procs = await listProcesses()
   const g = s.gameDetect ? await matchGame(procs, s.customGames, s.hiddenGames) : undefined
+  // 扫描的时候已经退出或者换号了：结果不要了
+  if (ss.stopped || session !== ss) return
   const same = g?.name === state.game?.name && g?.exe === state.game?.exe
   const since = same ? state.since : g ? Date.now() : undefined
   set({ procs, game: g, since })
-  await push(g, since)
+  await push(ss, g, since)
 }
 
-/** 关窗口前清掉（最多等 1.5 秒） */
-export async function clearActivity() {
-  if (!sent) return
-  await Promise.race([push(undefined, undefined), new Promise((r) => setTimeout(r, 1500))])
+/** 清掉服务器上挂着的（最多等 1.5 秒）。关窗口前用；退出登录时 startGameDetect 返回的函数会调 */
+export async function clearActivity(ss = session) {
+  if (!ss) return
+  // 还在排队的首次发布也算：排在它后面清
+  await Promise.race([push(ss, undefined, undefined), new Promise((r) => setTimeout(r, 1500))])
 }
 
 /** 登录后开始识别，返回停止函数（退出登录时调用，顺便清掉） */
 export function startGameDetect(c: Client) {
-  client = c
-  sent = undefined
+  const ss: Session = { c, chain: Promise.resolve(), stopped: false }
+  session = ss
   let timer: ReturnType<typeof setTimeout> | undefined
-  let stopped = false
   let busy = false
   let again = false
   const loop = async (): Promise<void> => {
-    if (stopped) return
+    if (ss.stopped) return
     if (busy) { again = true; return }
     busy = true
     clearTimeout(timer)
-    await tick().catch(() => {})
+    await tick(ss).catch(() => {})
     busy = false
-    if (stopped) return
+    if (ss.stopped) return
     if (again) { again = false; return loop() }
     timer = setTimeout(loop, EVERY)
   }
   const now = () => { void loop() }
   // 重连后服务器那边已经清掉了，重新发
-  const onReady = () => { sent = undefined; const { game, since } = state; void push(game, since) }
+  const onReady = () => { if (ss.stopped) return; ss.sent = undefined; const { game, since } = state; void push(ss, game, since) }
   c.on('ready', onReady)
   const unsub = subscribeSettings(() => {
     const s = getSettings()
@@ -96,11 +103,14 @@ export function startGameDetect(c: Client) {
   let last = JSON.stringify([getSettings().gameDetect, getSettings().customGames, getSettings().hiddenGames])
   void loop()
   return () => {
-    stopped = true
+    ss.stopped = true
     clearTimeout(timer)
     unsub()
     c.off('ready', onReady)
-    void clearActivity()
-    set({ game: undefined, since: undefined })
+    void clearActivity(ss)
+    if (session === ss) {
+      session = undefined
+      set({ game: undefined, since: undefined })
+    }
   }
 }

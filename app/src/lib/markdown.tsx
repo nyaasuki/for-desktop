@@ -52,6 +52,9 @@ export function plain(text: string, c?: Client | null, serverId?: string) {
     .trim()
 }
 
+/** 标题行：1–3 个 # 加空格，后面要有真正的字（单独一个「# 」不算标题，当普通文字） */
+const HEAD = /^(#{1,3})\s+(\S.*)$/
+
 function blocks(text: string): ReactNode[] {
   const out: ReactNode[] = []
   // 先切出代码块，代码块里面什么都不解析
@@ -74,7 +77,7 @@ function blocks(text: string): ReactNode[] {
         out.push(<blockquote key={`q${pi}-${i}`} className="my-1 border-l-[3px] border-rose/40 pl-3 text-sub">{blocks(q.join('\n'))}</blockquote>)
         continue
       }
-      const h = /^(#{1,3})\s+(.+)$/.exec(line)
+      const h = HEAD.exec(line)
       if (h) {
         const size = ['text-[20px]', 'text-[17.5px]', 'text-[15.5px]'][h[1].length - 1]
         out.push(<div key={`h${pi}-${i}`} className={cx('mt-1 font-bold', size)}>{inline(h[2])}</div>)
@@ -96,9 +99,9 @@ function blocks(text: string): ReactNode[] {
         )
         continue
       }
-      // 普通段落：一直收到下一个特殊行
-      const para: string[] = []
-      while (i < lines.length && !/^>\s?/.test(lines[i]) && !/^(#{1,3})\s+/.test(lines[i]) && !/^\s*([-*+]|\d+\.)\s+/.test(lines[i])) para.push(lines[i++])
+      // 普通段落：一直收到下一个特殊行。第一行无论如何都收进来，保证每轮至少往前走一行（不然像「# 」这种行会死循环）
+      const para: string[] = [lines[i++]]
+      while (i < lines.length && !/^>\s?/.test(lines[i]) && !HEAD.test(lines[i]) && !/^\s*([-*+]|\d+\.)\s+/.test(lines[i])) para.push(lines[i++])
       out.push(<div key={`p${pi}-${i}`} className="whitespace-pre-wrap">{inline(para.join('\n'))}</div>)
     }
   })
@@ -161,7 +164,7 @@ function inline(text: string, depth = 0): ReactNode[] {
       case 'channel': out.push(<ChannelMention key={k} id={g} />); break
       case 'mass': out.push(<span key={k} className={pill} title={'@' + g}>@{g === 'everyone' ? '所有人' : '在线'}</span>); break
       case 'emoji': out.push(<CustomEmoji key={k} id={g} />); break
-      case 'time': out.push(<Timestamp key={k} unix={Number(m[1])} fmt={m[2]} />); break
+      case 'time': out.push(<Timestamp key={k} unix={Number(m[1])} fmt={m[2]} raw={m[0]} />); break
       case 'mlink': out.push(<Link key={k} href={m[2]}>{inline(m[1], depth + 1)}</Link>); break
       case 'link': out.push(<Link key={k} href={g}>{g}</Link>); break
       case 'bold': out.push(<strong key={k} className="font-bold">{inline(g, depth + 1)}</strong>); break
@@ -241,13 +244,16 @@ const timeFmt: Record<string, Intl.DateTimeFormatOptions> = {
   F: { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long', hour: '2-digit', minute: '2-digit' },
 }
 
-function Timestamp({ unix, fmt = 'f' }: { unix: number; fmt?: string }) {
+function Timestamp({ unix, fmt = 'f', raw }: { unix: number; fmt?: string; raw: string }) {
   const d = new Date(unix * 1000)
+  // 超出日期范围（比如 <t:99999999999999999>）：原样显示，不让整条消息渲染失败
+  if (Number.isNaN(d.getTime())) return <>{raw}</>
   const text = fmt === 'R' ? relative(d) : d.toLocaleString('zh-CN', timeFmt[fmt] ?? timeFmt.f)
   return <span title={d.toLocaleString('zh-CN', timeFmt.F)} className="rounded-md bg-black/[0.05] px-1">{text}</span>
 }
 
 export function relative(d: Date) {
+  if (Number.isNaN(d.getTime())) return ''
   const s = Math.round((d.getTime() - Date.now()) / 1000)
   const rtf = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' })
   const abs = Math.abs(s)

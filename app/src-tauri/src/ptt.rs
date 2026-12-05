@@ -22,12 +22,12 @@ fn is_down(_vk: i32) -> bool {
     false
 }
 
-/// vk：Windows 虚拟键码。返回 false 表示这个系统不支持，界面就只在窗口里监听。
+/// vk：Windows 虚拟键码。返回这次监听的编号（停的时候用）；`None` 表示这个系统不支持，界面就只在窗口里监听。
 #[tauri::command]
-pub fn ptt_watch(vk: i32, on_change: Channel<bool>) -> bool {
+pub fn ptt_watch(vk: i32, on_change: Channel<bool>) -> Option<u64> {
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     if !cfg!(windows) || !(1..=0xFE).contains(&vk) {
-        return false;
+        return None;
     }
     std::thread::spawn(move || {
         let mut down = false;
@@ -43,10 +43,18 @@ pub fn ptt_watch(vk: i32, on_change: Channel<bool>) -> bool {
             std::thread::sleep(Duration::from_millis(15));
         }
     });
-    true
+    Some(generation)
 }
 
+/// 停掉编号为 `id` 的监听；它已经被新的监听换掉了就什么都不做（迟到的停止不会停掉新的）
 #[tauri::command]
-pub fn ptt_stop() {
-    GENERATION.fetch_add(1, Ordering::SeqCst);
+pub fn ptt_stop(id: Option<u64>) {
+    match id {
+        Some(id) => {
+            let _ = GENERATION.compare_exchange(id, id + 1, Ordering::SeqCst, Ordering::SeqCst);
+        }
+        None => {
+            GENERATION.fetch_add(1, Ordering::SeqCst);
+        }
+    }
 }

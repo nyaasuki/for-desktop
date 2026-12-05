@@ -67,6 +67,10 @@ export function muteUntil(kind: 'server' | 'channel', id: string) { return prefs
 export function serverLevel(id: string): Level { return prefs().server[id] ?? 'mention' }
 /** 这个频道自己设的级别（没设是 undefined，跟服务器） */
 export function channelOwnLevel(id: string): Level | undefined { return prefs().channel[id] }
+/** 频道或服务器明确设过的级别；都没设是 undefined（这时由设置里的总开关决定） */
+export function explicitLevel(ch: Channel): Level | undefined {
+  return prefs().channel[ch.id] ?? (ch.serverId ? prefs().server[ch.serverId] : undefined)
+}
 export function levelFor(ch: Channel): Level {
   const own = prefs().channel[ch.id]
   if (own) return own
@@ -148,7 +152,7 @@ function apply(remoteTs: number, json: string) {
 export function bindNotifyPrefs(c: Client) {
   client = c
   void (c.api.post('/sync/settings/fetch' as never, { keys: [KEY, KEY2] } as never) as Promise<Record<string, [number, string]>>)
-    .then((r) => { if (r?.[KEY]) apply(r[KEY][0], r[KEY][1]); if (r?.[KEY2]) apply2(r[KEY2][0], r[KEY2][1]) })
+    .then((r) => { if (client !== c) return; if (r?.[KEY]) apply(r[KEY][0], r[KEY][1]); if (r?.[KEY2]) apply2(r[KEY2][0], r[KEY2][1]) })
     .catch(() => {})
   const onUpdate = (_id: string, u: Record<string, [number, string]>) => { if (u[KEY]) apply(u[KEY][0], u[KEY][1]); if (u[KEY2]) apply2(u[KEY2][0], u[KEY2][1]) }
   c.on('userSettingsUpdate', onUpdate)
@@ -158,7 +162,7 @@ export function bindNotifyPrefs(c: Client) {
 
 /** 退出登录时清掉，免得下个账号看到 */
 export function resetNotifyPrefs() {
-  clearTimeout(saveTimer); clearTimeout(saveTimer2); dirty = false; dirty2 = false
+  clearTimeout(saveTimer); clearTimeout(saveTimer2); dirty = false; dirty2 = false; client = null
   setPrefs(empty()); ts = 0; setSuppressSig({}); ts2 = 0
 }
 

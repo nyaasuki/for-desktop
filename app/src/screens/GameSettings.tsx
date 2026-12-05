@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Gamepad2, Plus, X } from 'lucide-react'
 import { getSettings, setSettings, useSettings } from '../lib/settings'
 import { useGameDetect } from '../lib/games/detect'
-import { exeName } from '../lib/games'
+import { HIDE_EXE, exeName } from '../lib/games'
 import { isTauri } from '../lib/native'
 import { Block, Row, Seg, Switch, btn, field } from '../components/form'
 import { ACCENTS } from '../lib/settings'
@@ -87,7 +87,9 @@ export function GameSettings() {
           {game && (
             <div className="flex shrink-0 items-center gap-2">
               <span className="well flex h-9 items-center gap-1.5 rounded-[11px] px-3 text-[13px] font-semibold"><Gamepad2 size={15} className="text-rose" />{game.name}</span>
-              <button className={btn} onClick={() => game.custom ? setSettings({ customGames: getSettings().customGames.filter((g) => g.exe !== game.exe) }) : hide(game.name)}>不显示</button>
+              <button className={btn} onClick={() => game.custom
+                ? setSettings({ customGames: getSettings().customGames.filter((g) => g.exe !== game.exe), hiddenGames: [...new Set([...getSettings().hiddenGames, HIDE_EXE + game.exe])] })
+                : hide(game.name)}>不显示</button>
             </div>
           )}
         </Row>
@@ -117,7 +119,7 @@ export function GameSettings() {
       {s.hiddenGames.length > 0 && (
         <Block title="不显示的游戏">
           {s.hiddenGames.map((n) => (
-            <Row key={n} title={n}>
+            <Row key={n} title={n.startsWith(HIDE_EXE) ? `${n.slice(HIDE_EXE.length)}（这个程序）` : n}>
               <button className={btn} onClick={() => setSettings({ hiddenGames: getSettings().hiddenGames.filter((x) => x !== n) })}>恢复显示</button>
             </Row>
           ))}

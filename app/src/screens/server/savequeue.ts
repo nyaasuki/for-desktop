@@ -7,7 +7,8 @@ import { errorText } from '../../lib/client'
   - 停手 400 ms 后才提交，连点几下只发最后的结果；所有提交排成一队，一条发完再发下一条
   - 被限流（429）就按服务器给的时间等一下再发，最多重试 3 次
   - 失败了：这个身份组的开关弹回服务器上的值，显示原因
-  - 服务器推来的值和本地想要的一样、又没有在排队的，就不再用本地的值
+  - 服务器推来的值和本地想要的一样、又没有在排队的，就不再用本地的值。请求结束时也对一次：
+    网关可能比 HTTP 响应先到。结束时服务器的值还不一样，就等它下一次变：那时服务器说了算
   几个窗口改的是同一批值时（分类权限和频道权限），传同一个 createSaveStore() 进来：
   本地值和队列都共用，一个窗口改了，另一个窗口在它的基础上改，不会拿旧值整个盖掉。
 */
@@ -33,10 +34,17 @@ export type SaveStore<V> = {
   chain: Promise<unknown>
   send: (key: string, value: V) => Promise<unknown>
   subs: Set<() => void>
+  /** 最新的服务器值和比较方法（每次渲染更新），请求结束时对账用 */
+  server: Record<string, V | undefined>
+  same: (a: V, b: V) => boolean
+  /** 请求已经结束、但当时服务器的值还没跟上的项：记下那时服务器的值，服务器再变就丢掉本地的 */
+  settled: Map<string, V | undefined>
+  /** 等某一项结果的：和要发的值一起取走，发完告诉它们成没成 */
+  waiters: Map<string, ((ok: boolean) => void)[]>
 }
 
 export function createSaveStore<V>(): SaveStore<V> {
-  return { snap: { local: {}, err: '', saving: false }, wanted: new Map(), timers: new Map(), busy: new Set(), chain: Promise.resolve(), send: async () => {}, subs: new Set() }
+  return { snap: { local: {}, err: '', saving: false }, wanted: new Map(), timers: new Map(), busy: new Set(), chain: Promise.resolve(), send: async () => {}, subs: new Set(), server: {}, same: Object.is, settled: new Map(), waiters: new Map() }
 }
 
 function update<V>(st: SaveStore<V>, patch: Partial<Snap<V>> | ((s: Snap<V>) => Partial<Snap<V>>)) {
@@ -52,6 +60,9 @@ function flush<V>(st: SaveStore<V>, key: string) {
     if (!st.wanted.has(key)) return
     const value = st.wanted.get(key)!
     st.wanted.delete(key)
+    const waiters = st.waiters.get(key) ?? []
+    st.waiters.delete(key)
+    let ok = false
     st.busy.add(key)
     update(st, { saving: true })
     try {
@@ -62,6 +73,7 @@ function flush<V>(st: SaveStore<V>, key: string) {
           await sleep(wait + 100)
         }
       }
+      ok = true
     } catch (e) {
       // 后面没有新的改动在等：弹回服务器上的值
       update(st, (s) => {
@@ -72,7 +84,20 @@ function flush<V>(st: SaveStore<V>, key: string) {
       })
     } finally {
       st.busy.delete(key)
-      update(st, { saving: st.busy.size > 0 || st.wanted.size > 0 })
+      // 对账：没有新的改动在等时，服务器已经是这个值就不用本地的；还不是就等服务器下一次变
+      const local = st.snap.local
+      let next = local
+      if (!st.wanted.has(key) && key in local) {
+        const s = st.server[key]
+        if (s !== undefined && st.same(s, local[key])) {
+          next = { ...local }
+          delete next[key]
+        } else {
+          st.settled.set(key, s)
+        }
+      }
+      update(st, { saving: st.busy.size > 0 || st.wanted.size > 0, local: next })
+      for (const done of waiters) done(ok)
     }
   })
 }
@@ -82,6 +107,8 @@ export function useSaveQueue<V>(server: Record<string, V | undefined>, send: (ke
   if (!shared && !own.current) own.current = createSaveStore<V>()
   const st = shared ?? own.current!
   st.send = send
+  st.server = server
+  st.same = same
   const snap = useSyncExternalStore((f) => { st.subs.add(f); return () => { st.subs.delete(f) } }, () => st.snap)
 
   // 关掉窗口时还没到时间的改动马上发出去，不丢
@@ -93,17 +120,24 @@ export function useSaveQueue<V>(server: Record<string, V | undefined>, send: (ke
     let changed = false
     const next = { ...m }
     for (const [k, v] of Object.entries(m)) {
+      if (st.wanted.has(k) || st.busy.has(k)) continue
       const s = server[k]
-      if (s !== undefined && same(s, v) && !st.wanted.has(k) && !st.busy.has(k)) { delete next[k]; changed = true }
+      const was = st.settled.get(k)
+      const moved = st.settled.has(k) && (s === undefined || was === undefined ? s !== was : !same(s, was))
+      if ((s !== undefined && same(s, v)) || moved) { delete next[k]; st.settled.delete(k); changed = true }
     }
     if (changed) update(st, { local: next })
   }, [server, st]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const change = (key: string, value: V) => {
+  /** 改一项。返回的 Promise 在这个值（或者之后并进来的值）提交完时告诉成没成 */
+  const change = (key: string, value: V): Promise<boolean> => {
+    const result = new Promise<boolean>((done) => st.waiters.set(key, [...(st.waiters.get(key) ?? []), done]))
     st.wanted.set(key, value)
+    st.settled.delete(key)
     update(st, (s) => ({ err: '', saving: true, local: { ...s.local, [key]: value } }))
     clearTimeout(st.timers.get(key))
     st.timers.set(key, setTimeout(() => flush(st, key), DELAY))
+    return result
   }
   const setErr = (err: string) => update(st, { err })
 

@@ -167,10 +167,14 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
     // 后端建频道时不能带权限，只能建好马上改。私密的话第一件事就是写「@所有人 不能查看」，
     // 之后任何一步失败都把这个频道删掉，不留下一个大家都看得到、权限只改了一半的频道
     const want = canPerms ? withVisibility(base, priv, roles, s.orderedRoles.map((r) => r.id)) : {}
-    const ch = await s.createChannel({ type, name: name.trim() })
+    const order = Object.entries(want).filter(([, o]) => o.a || o.d).sort(([a], [b]) => (a === 'default' ? -1 : b === 'default' ? 1 : 0))
+    // 要设权限的频道先用一个不透露内容的临时名字建，权限都设好了再改成真名字：
+    // 建好到设上权限之间那一下，别人就算看见了也只是个「新频道」
+    const hide = order.length > 0
+    const ch = await s.createChannel({ type, name: hide ? '新频道' : name.trim() })
     try {
-      const order = Object.entries(want).filter(([, o]) => o.a || o.d).sort(([a], [b]) => (a === 'default' ? -1 : b === 'default' ? 1 : 0))
       for (const [r, o] of order) await ch.setPermissions(r, { allow: o.a, deny: o.d } as never)
+      if (hide) await ch.edit({ name: name.trim() })
       if (cat) {
         // 用服务器上原始的分类列表，看不到的频道也留在原处
         const raw = (s.categories ?? []).map((k) => ({ id: k.id, title: k.title, channels: [...k.channels] }))
@@ -183,8 +187,10 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
     if (canPerms && cat) setPendingCat(cat, null)
     nav.openChannel(serverId, ch.id, type === 'Voice' ? 'stage' : 'chat')
   }
+  // 分类有权限设置、自己又不能管理权限：建出来的频道带不上分类的权限（比如私密分类里建出一个公开频道），不让建
+  const blocked = useSnapshot(() => !canPerms && !!cat && Object.keys(catBase()).length > 0, [cat, canPerms, serverId])
   return (
-    <FormDialog open={open} setOpen={setOpen} title="创建频道" action="创建" disabled={!name.trim()} onSubmit={submit}>
+    <FormDialog open={open} setOpen={setOpen} title="创建频道" action="创建" disabled={!name.trim() || blocked} onSubmit={submit}>
       <div className="mb-3 grid grid-cols-2 gap-2">
         {([['Text', '文字频道', '发消息、图片、文件', Hash], ['Voice', '语音频道', '一起说话、共享屏幕', Volume2]] as const).map(([v, t, d, Icon]) => (
           <button key={v} type="button" onClick={() => setType(v)} aria-pressed={type === v}
@@ -204,6 +210,7 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
         </Field>
       )}
       {canPerms && <PrivateBox serverId={serverId} priv={priv} setPriv={setPriv} roles={roles} setRoles={setRoles} />}
+      {blocked && <div className="mb-1 text-[12.5px] leading-relaxed text-rose-deep">这个分类设了权限，你没有「管理权限」，建出来的频道带不上这些设置。换个分类，或者找管理员建。</div>}
     </FormDialog>
   )
 }

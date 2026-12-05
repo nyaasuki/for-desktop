@@ -3,7 +3,7 @@ import { getSettings } from './settings'
 import { play } from './sounds'
 import { isTauri } from './native'
 import { plain } from './markdown'
-import { levelFor } from './notifyPrefs'
+import { explicitLevel } from './notifyPrefs'
 import { openMessageLink, type MsgLink } from './invite'
 
 /*
@@ -81,10 +81,13 @@ export function bindNotifications(c: Client) {
     if (!ch || ch.muted) return
     if (document.hasFocus() && activeChannel === ch.id) return
     const dm = ch.type === 'DirectMessage' || ch.type === 'Group'
-    // 频道 / 服务器自己的通知级别（右键设置）优先；「全部消息」的总开关在设置里
-    const level = levelFor(ch)
+    // 频道 / 服务器明确设过的级别（右键设置）说了算；没设过才看设置里的总开关（私信、全部消息、被提及）
+    const level = explicitLevel(ch)
     if (level === 'none') return
-    const want = dm ? s.notifyDM : level === 'all' || s.notifyAll || (m.mentioned && s.notifyMention)
+    const want = level === 'all' ? true
+      : level === 'mention' ? !!m.mentioned
+      : dm ? s.notifyDM
+      : s.notifyAll || (m.mentioned && s.notifyMention)
     if (!want || m.isSuppressed) return
     const who = m.username ?? '有人'
     const title = ch.type === 'DirectMessage' ? who : ch.type === 'Group' ? `${who} · ${ch.name}` : `${who} · #${ch.name}（${ch.server?.name ?? ''}）`

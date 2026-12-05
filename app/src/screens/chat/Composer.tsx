@@ -25,7 +25,10 @@ import { enqueue, onRestore } from './outbox'
 */
 
 type Up = { key: string; file: File; preview?: string; pct: number; id?: string; err?: string; ctrl: AbortController }
-type Draft = { text: string; files: Up[]; replies: { id: string; mention: boolean }[]; tokens: Map<string, string> }
+/** 补全或表情面板插进去的一段：显示的是 display，发出去换成 token（`<@用户 id>`、`:表情 id:`）。按位置记，
+    编辑时跟着挪，改到它里面就作废；同名的两个人各是各的 */
+type Mark = { start: number; display: string; token: string }
+type Draft = { text: string; files: Up[]; replies: { id: string; mention: boolean }[]; marks: Mark[] }
 type Suggest = { key: string; label: string; sub?: string; icon: React.ReactNode; insert: string; token?: [string, string] }
 
 /** 没发出去的草稿：按频道存，重启后还在（存在本机，不同步） */
@@ -51,7 +54,10 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   const [sel, setSel] = useState(0)
   const [dismissed, setDismissed] = useState<string | null>(null)
   const [emojiData, setEmojiData] = useState<EmojiItem[] | null>(null)
-  const tokens = useRef(new Map<string, string>())
+  const marks = useRef<Mark[]>([])
+  // 下一次文字变化时要加上的（插入补全时，位置按插入以后的文字算）
+  const pendingMarks = useRef<Mark[]>([])
+  const prevText = useRef(text)
   const ref = useRef<HTMLTextAreaElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   // 老版本服务器的配置里没有 limits，读取会抛错，用默认值
@@ -66,6 +72,26 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   }, [serverId])
 
   useEffect(() => { if (text) drafts.set(channelId, text); else drafts.delete(channelId); saveDrafts() }, [channelId, text])
+  // 文字每变一次：找出改动的那一段，前面的标记不动，后面的挪位置，碰到的作废；再加上刚插入的
+  useLayoutEffect(() => {
+    const old = prevText.current
+    prevText.current = text
+    if (old !== text) {
+      let a = 0
+      while (a < old.length && a < text.length && old[a] === text[a]) a++
+      let b = 0
+      while (b < old.length - a && b < text.length - a && old[old.length - 1 - b] === text[text.length - 1 - b]) b++
+      const oldEnd = old.length - b, delta = text.length - old.length
+      marks.current = marks.current.flatMap((m) => {
+        const end = m.start + m.display.length
+        if (end <= a) return [m]
+        if (m.start >= oldEnd) return [{ ...m, start: m.start + delta }]
+        return []
+      })
+    }
+    for (const m of pendingMarks.current) if (text.slice(m.start, m.start + m.display.length) === m.display) marks.current.push(m)
+    pendingMarks.current = []
+  }, [text])
   useEffect(() => { chat.bindFocus(() => ref.current?.focus()) }, [chat])
   useEffect(() => { ref.current?.focus() }, [channelId])
   // 插入补全或表情后把光标放到插入内容后面（在同一次渲染里做，避免和继续打字的字抢位置）
@@ -87,12 +113,13 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   // 上传是副作用，不能放进 setFiles 的更新函数里（StrictMode 会把更新函数跑两遍，每个文件就传两次）
   const filesRef = useRef(files)
   filesRef.current = files
-  const addFiles = useCallback((list: File[]) => {
-    if (!canUpload || !list.length) return
+  /** 加附件，返回真的加上了几个 */
+  const addFiles = useCallback((list: File[]): number => {
+    if (!canUpload || !list.length) return 0
     const room = Math.max(0, maxFiles - filesRef.current.length)
     if (list.length > room) setErr(`一条消息最多 ${maxFiles} 个附件`)
     const add = list.slice(0, room).map((file): Up => ({ key: crypto.randomUUID(), file, pct: 0, ctrl: new AbortController(), preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined }))
-    if (!add.length) return
+    if (!add.length) return 0
     filesRef.current = [...filesRef.current, ...add]
     setFiles((cur) => [...cur, ...add])
     for (const u of add) {
@@ -101,10 +128,13 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
         .catch((e) => { if ((e as { type?: string })?.type !== 'Aborted') setFiles((fs) => fs.map((f) => (f.key === u.key ? { ...f, err: uploadError(e) } : f))) })
     }
     ref.current?.focus()
+    return add.length
   }, [c, canUpload, maxFiles])
-  useEffect(() => { chat.bindAddFiles(addFiles) }, [chat, addFiles])
+  // 拖文件进聊天区交给这里；输入框不在了（进入多选、换频道）就解开，不在看不见的地方上传
+  useEffect(() => { chat.bindAddFiles((f) => { addFiles(f) }); return () => chat.bindAddFiles(() => {}) }, [chat, addFiles])
   const removeFile = (key: string) => setFiles((fs) => fs.filter((f) => { if (f.key === key) { f.ctrl.abort(); if (f.preview) URL.revokeObjectURL(f.preview) } return f.key !== key }))
-  useEffect(() => () => files.forEach((f) => f.preview && URL.revokeObjectURL(f.preview)), []) // eslint-disable-line react-hooks/exhaustive-deps
+  // 卸载时：还归输入框管的附件（交给发件箱的已经不在这里了）停止上传、释放预览
+  useEffect(() => () => filesRef.current.forEach((f) => { if (!f.id) f.ctrl.abort(); if (f.preview) URL.revokeObjectURL(f.preview) }), [])
 
   /* ---------- 补全 ---------- */
   const trigger = useMemo(() => {
@@ -184,26 +214,27 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   }
   /** 太长发不出去：把文字变成 .txt 附件 */
   const asFile = () => {
-    addFiles([new File([text], '消息.txt', { type: 'text/plain' })])
-    setText('')
+    // 附件满了加不进去：文字留着
+    if (addFiles([new File([text], '消息.txt', { type: 'text/plain' })])) setText('')
   }
   const choose = (s: Suggest) => {
     if (!trigger) return
-    if (s.token) tokens.current.set(s.token[0], s.token[1])
+    if (s.token) pendingMarks.current.push({ start: trigger.start, display: s.token[0], token: s.token[1] })
     insertAt(trigger.start, caret, s.insert)
   }
   const onEmoji = (p: Picked, keepOpen: boolean) => {
     const el = ref.current
     const a = el?.selectionStart ?? text.length, b = el?.selectionEnd ?? text.length
     if (p.kind === 'unicode') insertAt(a, b, p.char)
-    else { tokens.current.set(`:${p.name}:`, `:${p.id}:`); insertAt(a, b, `:${p.name}:`) }
+    else { pendingMarks.current.push({ start: a, display: `:${p.name}:`, token: `:${p.id}:` }); insertAt(a, b, `:${p.name}:`) }
     if (!keepOpen) setEmojiOpen(false)
   }
 
   /* ---------- 发送 ---------- */
   const uploading = files.some((f) => !f.id && !f.err)
   const failed = files.some((f) => f.err)
-  const ready = (!!text.trim() || files.some((f) => f.id)) && !uploading && !failed && text.length <= maxLen
+  const tooMany = files.length > maxFiles
+  const ready = (!!text.trim() || files.some((f) => f.id)) && !uploading && !failed && !tooMany && text.length <= maxLen
 
   /** 手打完整的 :名字: 也换成自定义表情（补全和表情面板插入的已经换过了）。重名时先用这个服务器的；代码里的不动 */
   const customEmojiIds = (s: string) => {
@@ -221,15 +252,19 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   const send = () => {
     if (!ready) return
     if (!c.channels.get(channelId)) return
-    let content = text.trim()
-    for (const [k, v] of [...tokens.current].sort((a, b) => b[0].length - a[0].length)) content = content.split(k).join(v)
+    // 从后往前换，前面的位置不受影响；位置上已经不是那段字的不换
+    let raw = text
+    for (const m of [...marks.current].sort((x, y) => y.start - x.start)) {
+      if (raw.slice(m.start, m.start + m.display.length) === m.display) raw = raw.slice(0, m.start) + m.token + raw.slice(m.start + m.display.length)
+    }
+    let content = raw.trim()
     content = customEmojiIds(content)
     const attachments = files.map((f) => f.id!).filter(Boolean)
     const replies = chat.replies
-    const draft: Draft = { text, files, replies, tokens: new Map(tokens.current) }
+    const draft: Draft = { text, files, replies, marks: [...marks.current] }
     const sent = files
     setErr(null)
-    setText(''); setFiles([]); chat.setReplies(() => []); tokens.current.clear()
+    setText(''); setFiles([]); chat.setReplies(() => []); marks.current = []; pendingMarks.current = []
     c.channels.get(channelId)?.stopTyping()
     enqueue(c, {
       channelId, text: text.trim(), files: attachments.length, draft,
@@ -242,10 +277,13 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   // 发送失败的消息「放回输入框」：文字接在现在打的前面，附件、回复加回来
   useEffect(() => onRestore(channelId, (d) => {
     const x = d as Draft
+    // 放回来的文字在最前面，它的补全位置不用挪；现在输入框里的会跟着往后挪
+    pendingMarks.current.push(...x.marks)
     setText((cur) => (cur.trim() ? x.text + '\n' + cur : x.text))
-    setFiles((cur) => [...x.files, ...cur].slice(0, maxFiles))
+    // 加起来超过上限也都留着，发送前让用户删掉几个
+    setFiles((cur) => [...x.files, ...cur])
+    if (x.files.length + filesRef.current.length > maxFiles) setErr(`附件超过 ${maxFiles} 个了，删掉几个才能发送`)
     chat.setReplies((cur) => [...x.replies, ...cur.filter((r) => !x.replies.some((y) => y.id === r.id))])
-    x.tokens.forEach((v, k) => tokens.current.set(k, v))
     ref.current?.focus()
   }), [channelId, chat, maxFiles])
 
@@ -314,7 +352,8 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
               }}
               onKeyDown={(e) => {
                 if (e.nativeEvent.isComposing) return
-                if (suggestions.length) {
+                // 补全菜单只管不带修饰键的方向键：Alt+↑↓ 留给切换频道
+                if (suggestions.length && !e.altKey && !e.ctrlKey && !e.metaKey) {
                   if (e.key === 'ArrowDown') { e.preventDefault(); setSel((i) => (i + 1) % suggestions.length); return }
                   if (e.key === 'ArrowUp') { e.preventDefault(); setSel((i) => (i - 1 + suggestions.length) % suggestions.length); return }
                   if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); choose(suggestions[sel]); return }

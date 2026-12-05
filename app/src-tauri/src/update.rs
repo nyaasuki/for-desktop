@@ -29,6 +29,8 @@ use tokio::io::AsyncWriteExt;
 pub const DEFAULT_BASE: &str = "https://link.nyaasuki.com/cdn/stoat";
 /// 发布密钥的公钥（installer/scripts/release-key.mjs 生成），64 位十六进制；还没生成时是空的，那就不检查更新
 pub const RELEASE_KEY: &str = include_str!("../update-key.pub");
+/// 构建标记：发布脚本在安装包里的 Stoat.exe 中找这一串，核对它编译时的版本和公钥（installer/scripts/publish.mjs）
+pub static BUILD_STAMP: &str = concat!("STOAT-BUILD[", env!("CARGO_PKG_VERSION"), "|", include_str!("../update-key.pub"), "]");
 /// 运行中多久再看一次
 pub const CHECK_EVERY: Duration = Duration::from_secs(6 * 60 * 60);
 const MANIFEST_LIMIT: usize = 1 << 20;
@@ -214,7 +216,41 @@ pub fn join_url(base: &reqwest::Url, path: &str) -> reqwest::Url {
 
 /// 文件的 SHA-256，十六进制
 pub fn file_sha256(path: &Path) -> std::io::Result<String> {
-    let mut file = std::fs::File::open(path)?;
+    reader_sha256(&mut std::fs::File::open(path)?)
+}
+
+/// 打开要运行的安装程序：不是链接，别的进程在这个句柄关掉之前改不了、删不了、换不了它（Windows 上只允许别人读）
+pub fn open_locked(path: &Path) -> std::io::Result<std::fs::File> {
+    if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "安装程序是个链接"));
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_SHARE_READ：不给写和删除（改名也算删除）；FILE_FLAG_OPEN_REPARSE_POINT：不跟着重解析点走
+        options.share_mode(0x1).custom_flags(0x0020_0000);
+    }
+    let file = options.open(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "安装程序不是普通文件"));
+    }
+    Ok(file)
+}
+
+/// 读本机的清单，超过上限就不读
+fn read_limited(path: &Path) -> std::io::Result<Vec<u8>> {
+    let file = std::fs::File::open(path)?;
+    let mut bytes = Vec::new();
+    file.take(MANIFEST_LIMIT as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes.len() > MANIFEST_LIMIT {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "清单太大"));
+    }
+    Ok(bytes)
+}
+
+fn reader_sha256(file: &mut impl Read) -> std::io::Result<String> {
     let mut hash = Sha256::new();
     let mut buffer = vec![0u8; 1 << 20];
     loop {
@@ -456,7 +492,7 @@ impl Updater {
         let me = self.clone();
         let channels = self.channels();
         let found = tokio::task::spawn_blocking(move || -> Option<(Vec<u8>, Manifest)> {
-            let bytes = std::fs::read(me.dir().join("latest.json")).ok()?;
+            let bytes = read_limited(&me.dir().join("latest.json")).ok()?;
             let manifest = open_envelope(&bytes, &key, channels).ok()?;
             if compare_versions(&manifest.version, &me.config.current) != Ordering::Greater {
                 return None;
@@ -516,6 +552,25 @@ impl Updater {
                 return;
             }
             Ok(((bytes, manifest), note)) => {
+                // 已经拿到过（或者下好了）更新的版本：服务器或镜像这次给了旧的清单（可能是重放的），不拿它换掉新的
+                let known = self.inner.lock().unwrap().manifest.as_ref().map(|known| known.version.clone());
+                if known.is_some_and(|known| compare_versions(&known, &manifest.version) == Ordering::Greater) {
+                    self.change(|state| {
+                        state.checking = false;
+                        state.check_error = note;
+                        state.checked_at = Some(now_ms());
+                    });
+                    drop(work);
+                    let (auto, phase) = {
+                        let state = self.state();
+                        (state.auto, state.phase)
+                    };
+                    let rejected = self.inner.lock().unwrap().rejected.clone();
+                    if phase == Phase::Available && (auto || manual) && (rejected.is_none() || rejected != self.signature()) {
+                        self.download().await;
+                    }
+                    return;
+                }
                 if compare_versions(&manifest.version, &self.config.current) != Ordering::Greater {
                     self.clean(&[]);
                     {
@@ -593,15 +648,25 @@ impl Updater {
         if !response.status().is_success() {
             return Err(Unread { message: format!("更新服务器没有给出更新信息（HTTP {status}）"), missing: matches!(status, 403 | 404) });
         }
-        let bytes = tokio::time::timeout(Duration::from_secs(30), response.bytes())
-            .await
-            .map_err(|_| failed("读取更新信息超时".into()))?
-            .map_err(|_| failed("读取更新信息失败".into()))?;
-        if bytes.len() > MANIFEST_LIMIT {
-            return Err(failed("更新信息太大，已忽略".into()));
+        let too_big = || failed("更新信息太大，已忽略".into());
+        if response.content_length().is_some_and(|length| length > MANIFEST_LIMIT as u64) {
+            return Err(too_big());
         }
+        // 一块一块读，超过上限马上停，不先把整个响应放进内存
+        let mut response = response;
+        let mut bytes: Vec<u8> = Vec::new();
+        let read = async {
+            while let Some(chunk) = response.chunk().await.map_err(|_| failed("读取更新信息失败".into()))? {
+                if bytes.len() + chunk.len() > MANIFEST_LIMIT {
+                    return Err(too_big());
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            Ok(())
+        };
+        tokio::time::timeout(Duration::from_secs(30), read).await.map_err(|_| failed("读取更新信息超时".into()))??;
         let manifest = open_envelope(&bytes, key, &[channel]).map_err(failed)?;
-        Ok((bytes.to_vec(), manifest))
+        Ok((bytes, manifest))
     }
 
     /// 下载新版本的安装程序（接着已有的续传），再核对大小和 SHA-256。只留核对通过的，旁边放着它的信封
@@ -764,8 +829,9 @@ impl Updater {
         Ok(())
     }
 
-    /// 要启动的安装程序，启动前再核对一次信封和字节（它可能在文件夹里放了好几天）。`Err` 说明为什么不行
-    pub async fn ready_package(self: &Arc<Self>) -> Result<PathBuf, String> {
+    /// 要启动的安装程序，启动前再核对一次信封和字节（它可能在文件夹里放了好几天）。返回的句柄锁着这个文件，
+    /// 拿着它直到进程起来，核对过的字节就是运行的字节。`Err` 说明为什么不行；核对失败会回到「有新版本」，可以重新下
+    pub async fn ready_package(self: &Arc<Self>) -> Result<(PathBuf, std::fs::File), String> {
         if !self.config.can_apply {
             return Err("这个副本不是用安装程序装的，不能自动更新".into());
         }
@@ -773,22 +839,29 @@ impl Updater {
         let _work = self.work.lock().await;
         let me = self.clone();
         let channels = self.channels();
-        tokio::task::spawn_blocking(move || {
-            let bytes = std::fs::read(me.dir().join("latest.json")).map_err(|_| "找不到下载好的更新".to_string())?;
+        let checked = tokio::task::spawn_blocking(move || {
+            let bytes = read_limited(&me.dir().join("latest.json")).map_err(|_| "找不到下载好的更新".to_string())?;
             let manifest = open_envelope(&bytes, &key, channels)?;
             if compare_versions(&manifest.version, &me.config.current) != Ordering::Greater {
                 return Err("下载好的更新不比现在的版本新".to_string());
             }
             let package = me.dir().join(package_name(&manifest.version));
-            let hash = file_sha256(&package).map_err(|_| "找不到下载好的安装程序".to_string())?;
+            let mut file = open_locked(&package).map_err(|_| "找不到下载好的安装程序".to_string())?;
+            let hash = reader_sha256(&mut file).map_err(|_| "读不了下载好的安装程序".to_string())?;
             if hash != manifest.package.sha256.to_ascii_lowercase() {
+                drop(file);
                 let _ = std::fs::remove_file(&package);
                 return Err("安装程序校验不对，已删除；请重新检查更新".to_string());
             }
-            Ok(package)
+            Ok((package, file))
         })
         .await
-        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
+        .and_then(|result| result);
+        if let Err(message) = &checked {
+            self.failed_to_apply(message.clone());
+        }
+        checked
     }
 
     /// 安装程序用不了：界面上显示原因，并且可以重新下载
@@ -847,6 +920,8 @@ pub mod commands {
         let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
         let base = base_url(&std::env::var("STOAT_UPDATE_URL").unwrap_or_else(|_| DEFAULT_BASE.into()))?;
         let key = parse_key(RELEASE_KEY).ok();
+        // 让构建标记一定留在程序里
+        std::hint::black_box(super::BUILD_STAMP);
         let current = app.package_info().version.to_string();
         let emitter = app.clone();
         let updater = Updater::new(
@@ -911,8 +986,10 @@ pub mod commands {
     #[tauri::command]
     pub async fn update_apply(app: AppHandle, update: State<'_, Update>) -> Result<(), String> {
         let updater = update.0.clone();
-        let package = updater.ready_package().await?;
+        let (package, lock) = updater.ready_package().await?;
         let started = std::process::Command::new(&package).args(apply_args(std::process::id())).spawn();
+        // 进程起来了（或者没起来）才放开文件
+        drop(lock);
         match started {
             Ok(_) => {
                 app.state::<crate::desktop::Desktop>().quitting.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -1194,6 +1271,57 @@ mod tests {
         assert_eq!(up.set_channel(Channel::Stable), Ok(true));
         assert_eq!(up.state().phase, Phase::Idle);
         assert!(!data.join("updates/Stoat-Setup-0.2.1-rc.1.exe").exists());
+        std::fs::remove_dir_all(data).unwrap();
+    }
+    #[tokio::test]
+    async fn an_older_manifest_replayed_later_keeps_the_newer_download() {
+        let body = vec![7u8; 4000];
+        let (path, envelope) = package("0.2.2", &body, &key());
+        let base = serve(vec![("latest.json".into(), envelope), (path, body.clone())], false);
+        let data = scratch("replay");
+        let up = updater(&base, &data, "0.2.0");
+        up.check(false).await;
+        assert_eq!(up.state().phase, Phase::Ready);
+        // 镜像这次给了旧一点的清单（签名也对）：不换掉已经下好的 0.2.2
+        let (old_path, old) = package("0.2.1", &body, &key());
+        let replay = serve(vec![("latest.json".into(), old), (old_path, body.clone())], false);
+        let again = updater(&replay, &data, "0.2.0");
+        again.restore().await;
+        again.check(false).await;
+        let state = again.state();
+        assert_eq!(state.phase, Phase::Ready, "{state:?}");
+        assert_eq!(state.offer.unwrap().version, "0.2.2");
+        assert!(data.join("updates/Stoat-Setup-0.2.2.exe").exists());
+        // 装上 0.2.2 以后，同样旧的清单只说已经是最新
+        let installed = updater(&replay, &data, "0.2.2");
+        installed.restore().await;
+        installed.check(false).await;
+        assert_eq!(installed.state().phase, Phase::UpToDate);
+        std::fs::remove_dir_all(data).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_manifest_bigger_than_the_limit_is_refused() {
+        let base = serve(vec![("latest.json".into(), vec![b' '; MANIFEST_LIMIT + 10])], false);
+        let data = scratch("big");
+        let up = updater(&base, &data, "0.2.0");
+        up.check(true).await;
+        assert_eq!(up.state().check_error.as_deref(), Some("更新信息太大，已忽略"));
+        let _ = std::fs::remove_dir_all(data);
+    }
+
+    #[tokio::test]
+    async fn a_package_changed_after_download_is_not_started() {
+        let body = vec![3u8; 3000];
+        let (path, envelope) = package("0.2.1", &body, &key());
+        let base = serve(vec![("latest.json".into(), envelope), (path, body)], false);
+        let data = scratch("swap");
+        let up = updater(&base, &data, "0.2.0");
+        up.check(false).await;
+        assert_eq!(up.state().phase, Phase::Ready);
+        std::fs::write(data.join("updates/Stoat-Setup-0.2.1.exe"), vec![4u8; 3000]).unwrap();
+        assert!(up.ready_package().await.is_err());
+        assert_eq!(up.state().phase, Phase::Available, "核对失败以后可以重新下载");
         std::fs::remove_dir_all(data).unwrap();
     }
 }

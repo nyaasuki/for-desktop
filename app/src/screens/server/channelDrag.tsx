@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Hash, Volume2, Folder } from 'lucide-react'
 import type { Client } from '../../stoat'
 import { errorText } from '../../lib/client'
@@ -44,6 +44,9 @@ export function useChannelDrag(c: Client, serverId: string, enabled: boolean) {
   const [drag, setDrag] = useState<{ id: string; kind: Row['kind']; label: string; voice?: boolean; x: number; y: number } | null>(null)
   const [intent, setIntent] = useState<ChannelIntent | null>(null)
   const swallow = useRef(false)
+  /** 正在拖的那一次的收尾：取消、失焦、卸载都走它 */
+  const endDrag = useRef<((ok: boolean) => void) | null>(null)
+  useEffect(() => () => endDrag.current?.(false), [])
   // 存失败（比如操作太频繁）时在松手的地方提示一下，不然看起来就是拖了没反应
   const [fail, setFail] = useState<{ text: string; x: number; y: number } | null>(null)
   const failTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -101,6 +104,8 @@ export function useChannelDrag(c: Client, serverId: string, enabled: boolean) {
 
   const press = (id: string, kind: Row['kind'], label: string, voice?: boolean) => (e: React.PointerEvent) => {
     if (!enabled || e.button !== 0) return
+    endDrag.current?.(false)
+    const pid = e.pointerId
     const sx = e.clientX
     const sy = e.clientY
     let on = false
@@ -108,6 +113,7 @@ export function useChannelDrag(c: Client, serverId: string, enabled: boolean) {
     let px = sx
     let py = sy
     const moveFn = (ev: PointerEvent) => {
+      if (ev.pointerId !== pid) return
       if (!on && Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return
       on = true
       px = ev.clientX
@@ -117,8 +123,12 @@ export function useChannelDrag(c: Client, serverId: string, enabled: boolean) {
       setIntent(last)
     }
     const stop = (ok: boolean) => {
+      if (endDrag.current !== stop) return
+      endDrag.current = null
       window.removeEventListener('pointermove', moveFn)
       window.removeEventListener('pointerup', up)
+      window.removeEventListener('pointercancel', cancel)
+      window.removeEventListener('blur', cancel)
       window.removeEventListener('keydown', key, true)
       if (on) {
         swallow.current = true
@@ -128,10 +138,14 @@ export function useChannelDrag(c: Client, serverId: string, enabled: boolean) {
       setDrag(null)
       setIntent(null)
     }
-    const up = () => stop(true)
+    const up = (ev: PointerEvent) => { if (ev.pointerId === pid) stop(true) }
+    const cancel = () => stop(false)
     const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.stopPropagation(); stop(false) } }
+    endDrag.current = stop
     window.addEventListener('pointermove', moveFn)
     window.addEventListener('pointerup', up)
+    window.addEventListener('pointercancel', cancel)
+    window.addEventListener('blur', cancel)
     window.addEventListener('keydown', key, true)
   }
 

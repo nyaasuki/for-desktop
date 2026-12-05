@@ -4,16 +4,19 @@ import { isTauri } from './native'
 /*
   实例地址和登录会话的本地存储。
   - 实例地址不敏感，放 localStorage
-  - 登录会话（token）在桌面版里存系统钥匙串（Windows 凭据管理器）；
-    浏览器里调界面时，或者钥匙串出错时，退回 localStorage
+  - 登录会话（token）在桌面版里存系统钥匙串（Windows 凭据管理器）；钥匙串写不进去就只放在内存里（这次能用，下次要重新登录），
+    不往 localStorage 里写明文。浏览器里调界面时才用 localStorage。
+  - 会话记着是哪个服务器发的（instance），启动时连那个服务器，不会拿着 A 的 token 去连 B
+  - 退出登录时钥匙串删不掉：记下这个会话的 ID，下次启动不再用它
 */
 
 export const DEFAULT_INSTANCE = 'https://chat2.nyaasuki.com'
 
-export type StoredSession = { _id: string; token: string; user_id: string }
+export type StoredSession = { _id: string; token: string; user_id: string; instance?: string }
 
 const K_INSTANCE = 'stoat:instance'
 const K_SESSION = 'stoat:session'
+const K_DEAD = 'stoat:logged-out'
 
 /** 用户可能输入 chat2.nyaasuki.com、https://chat2.nyaasuki.com/ 之类，统一成 https://host */
 export function normalizeInstance(input: string): string {
@@ -45,31 +48,44 @@ function readLocal(): StoredSession | null {
   }
 }
 
+let memory: StoredSession | null = null
+const dead = (s: StoredSession | null) => !!s && localStorage.getItem(K_DEAD) === s._id ? null : s
+
 export async function getSession(): Promise<StoredSession | null> {
-  if (!isTauri) return readLocal()
+  if (!isTauri) return dead(readLocal())
+  if (memory) return memory
   try {
     const raw = await invoke<string | null>('secret_get', { account: K_ACCOUNT })
-    if (raw) return JSON.parse(raw)
+    if (raw) return dead(JSON.parse(raw))
     // 老版本存在 localStorage 里的会话：搬进钥匙串
     const legacy = readLocal()
     if (legacy) { await invoke('secret_set', { account: K_ACCOUNT, value: JSON.stringify(legacy) }); localStorage.removeItem(K_SESSION) }
-    return legacy
+    return dead(legacy)
   } catch (e) {
-    console.warn('钥匙串读取失败，改用本地存储', e)
-    return readLocal()
+    console.warn('钥匙串读取失败', e)
+    return null
   }
 }
 
 export async function setSession(s: StoredSession | null): Promise<void> {
+  const old = memory ?? (isTauri ? null : readLocal())
+  memory = null
+  if (s) localStorage.removeItem(K_DEAD)
   if (isTauri) {
+    localStorage.removeItem(K_SESSION)
     try {
       if (s) await invoke('secret_set', { account: K_ACCOUNT, value: JSON.stringify(s) })
       else await invoke('secret_delete', { account: K_ACCOUNT })
-      localStorage.removeItem(K_SESSION)
-      return
     } catch (e) {
-      console.warn('钥匙串写入失败，改用本地存储', e)
+      console.warn('钥匙串写入失败', e)
+      if (s) memory = s
+      else {
+        // 删不掉：记下来，下次启动不再用这个会话
+        const left = old ?? await invoke<string | null>('secret_get', { account: K_ACCOUNT }).then((r) => (r ? JSON.parse(r) as StoredSession : null)).catch(() => null)
+        if (left) localStorage.setItem(K_DEAD, left._id)
+      }
     }
+    return
   }
   if (s) localStorage.setItem(K_SESSION, JSON.stringify(s))
   else localStorage.removeItem(K_SESSION)

@@ -19,6 +19,7 @@
 
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { zstdDecompressSync } from 'node:zlib';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -139,4 +140,47 @@ export function setupIndex(path) {
   if (bytes.length < 16 || bytes.subarray(bytes.length - 8).toString('latin1') !== 'STOATSU\x01') throw new Error(`${path} 什么都没带`);
   const length = Number(bytes.readBigUInt64LE(bytes.length - 16));
   return JSON.parse(bytes.subarray(bytes.length - 16 - length, bytes.length - 16).toString('utf8'));
+}
+
+/** 安装程序里打包的一个文件的字节（src/payload.rs 的格式）。没有这个文件就是 null */
+export function bundledFile(setupPath, name) {
+  const bytes = readFileSync(setupPath);
+  const index = setupIndex(setupPath);
+  const section = index.sections.find((one) => one.name === 'app');
+  if (!section) throw new Error(`${setupPath} 里没有安装内容`);
+  const stream = zstdDecompressSync(bytes.subarray(section.offset, section.offset + section.length), { maxOutputLength: 2 ** 32 - 1 });
+  const files = new Map();
+  let at = 0;
+  const path = () => {
+    const length = stream.readUInt16LE(at);
+    const text = stream.subarray(at + 2, at + 2 + length).toString('utf8');
+    at += 2 + length;
+    return text;
+  };
+  for (;;) {
+    const kind = stream[at++];
+    if (kind === 0) break;
+    const file = path();
+    if (kind === 1) {
+      const size = Number(stream.readBigUInt64LE(at));
+      at += 8;
+      files.set(file, stream.subarray(at, at + size));
+      at += size;
+    } else if (kind === 2) {
+      files.set(file, files.get(path()));
+    } else {
+      throw new Error(`安装内容里有不认识的记录种类 ${kind}`);
+    }
+  }
+  return files.get(name) ?? null;
+}
+
+/** 客户端程序里的构建标记（src-tauri/src/update.rs BUILD_STAMP）：编译时的版本和发布公钥。没有就是 null */
+export function buildStamp(program) {
+  const text = program.toString('latin1');
+  const start = text.indexOf('STOAT-BUILD[');
+  if (start < 0) return null;
+  const end = text.indexOf(']', start);
+  const [version, key] = text.slice(start + 'STOAT-BUILD['.length, end).split('|');
+  return { version, key: (key ?? '').trim().toLowerCase() };
 }

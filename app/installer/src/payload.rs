@@ -36,6 +36,25 @@ pub fn long(path: &Path) -> PathBuf {
     }
 }
 
+/// 是不是重解析点（符号链接、目录联接）：跟着它走就出了该在的文件夹
+pub fn is_reparse(path: &Path) -> bool {
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+            return true;
+        }
+    }
+    meta.file_type().is_symlink()
+}
+
+/// 新建一个文件写，已经有同名的（包括链接）就失败，不会写到别处去
+fn create_new(path: &Path) -> io::Result<File> {
+    std::fs::OpenOptions::new().write(true).create_new(true).open(path)
+}
+
 /// `root` 下的每个文件，用 "/" 分隔的相对路径，先按扩展名再按路径排
 pub fn list(root: &Path) -> io::Result<Vec<String>> {
     fn walk(dir: &Path, prefix: &str, files: &mut Vec<String>) -> io::Result<()> {
@@ -176,6 +195,10 @@ fn read_path(input: &mut impl Read) -> io::Result<String> {
 /// * `progress` - 写了多少字节
 pub fn extract(input: impl Read, dest: &Path, mut progress: impl FnMut(u64)) -> io::Result<()> {
     let dest = long(dest);
+    std::fs::create_dir_all(&dest)?;
+    if is_reparse(&dest) {
+        return Err(invalid("解压的位置是个链接"));
+    }
     let at = |file: &str| dest.join(file.replace('/', std::path::MAIN_SEPARATOR_STR));
     let decoder = ruzstd::decoding::StreamingDecoder::new(input).map_err(|error| invalid(format!("安装内容坏了：{error}")))?;
     let mut input = BufReader::with_capacity(1 << 20, decoder);
@@ -191,13 +214,25 @@ pub fn extract(input: impl Read, dest: &Path, mut progress: impl FnMut(u64)) -> 
         let target = at(&path);
         if let Some(folder) = target.parent() {
             if folders.insert(folder.to_path_buf()) {
-                std::fs::create_dir_all(folder)?;
+                // 一级一级建，路上不能有链接（解到一半有人在里面放个目录联接，就写到别处去了）
+                let mut at = dest.clone();
+                for part in Path::new(&path.replace('/', std::path::MAIN_SEPARATOR_STR)).parent().into_iter().flat_map(Path::components) {
+                    at.push(part);
+                    match std::fs::create_dir(&at) {
+                        Ok(()) => {}
+                        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+                        Err(error) => return Err(error),
+                    }
+                    if is_reparse(&at) || !at.is_dir() {
+                        return Err(invalid(format!("解压的位置被换成了别的东西：{}", at.display())));
+                    }
+                }
             }
         }
         match kind {
             FILE => {
                 let size = u64::from_le_bytes(read_exact(&mut input)?);
-                let mut file = BufWriter::with_capacity(1 << 20, File::create(&target)?);
+                let mut file = BufWriter::with_capacity(1 << 20, create_new(&target)?);
                 let mut left = size;
                 while left > 0 {
                     let want = left.min(buffer.len() as u64) as usize;
@@ -211,7 +246,7 @@ pub fn extract(input: impl Read, dest: &Path, mut progress: impl FnMut(u64)) -> 
             }
             SAME => {
                 let earlier = read_path(&mut input)?;
-                written += std::fs::copy(at(&earlier), &target)?;
+                written += io::copy(&mut File::open(at(&earlier))?, &mut create_new(&target)?)?;
                 progress(written);
             }
             other => return Err(invalid(format!("不认识的记录种类：{other}"))),
@@ -291,6 +326,7 @@ mod tests {
         let mut packed = Vec::new();
         write(&source, &mut packed, 3, |_, _| {}).unwrap();
         let dest = scratch("damaged-dest");
+        let _ = std::fs::remove_dir_all(&dest);
         // 中间改一个字节（压缩数据或者校验和对不上）
         let middle = packed.len() / 2;
         packed[middle] ^= 0xff;
@@ -303,6 +339,9 @@ mod tests {
         packed[last] ^= 0xff;
         // 截短
         assert!(extract(&packed[..packed.len() - 20], &dest, |_| {}).is_err());
+        // 解到的文件夹每次都是新的（已经有的文件不覆盖）
+        assert!(extract(packed.as_slice(), &dest, |_| {}).is_err(), "不覆盖已有的文件");
+        std::fs::remove_dir_all(&dest).unwrap();
         assert!(extract(packed.as_slice(), &dest, |_| {}).is_ok());
         std::fs::remove_dir_all(source).unwrap();
         std::fs::remove_dir_all(dest).unwrap();

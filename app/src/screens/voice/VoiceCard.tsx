@@ -52,7 +52,7 @@ export function VoiceCard({ onOpen }: { onOpen: (channelId: string) => void }) {
                 {v.deafened ? <HeadphoneOff size={17} /> : <Headphones size={17} />}
               </Key>
               <CamKey size={36} icon={17} />
-              <Key label={v.sharing ? '停止共享' : '共享屏幕'} on={v.sharing} led={v.sharing} onClick={toggleShare} size={36}>
+              <Key label={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? '停止共享' : '共享屏幕'} on={v.sharing} led={v.sharing} onClick={toggleShare} size={36} disabled={!v.canVideo && !v.sharing} className="disabled:opacity-40">
                 {v.sharing ? <MonitorX size={17} /> : <MonitorUp size={17} />}
               </Key>
               <Key label="断开" tone="rose" onClick={leaveVoice} size={36}><PhoneOff size={17} /></Key>

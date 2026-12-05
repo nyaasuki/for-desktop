@@ -6,6 +6,7 @@ import { Menu } from '@base-ui/react/menu'
 import { ArrowDown, ArrowUp, Ban, Check, Copy, Image, MoreHorizontal, Plus, Search, Trash2, Upload, UserMinus, X } from 'lucide-react'
 import type { Server } from '../../stoat'
 import { errorText, useClient } from '../../lib/client'
+import { memberRoles, setMemberRole } from '../../lib/memberRoles'
 import { useSnapshot } from '../../lib/solid'
 import { uploadFile } from '../../lib/upload'
 import { Avatar, cx, spring } from '../../ui'
@@ -43,10 +44,12 @@ function Overview({ serverId }: { serverId: string }) {
   const dirty = name.trim() !== s.name || desc !== s.desc || sys !== (s.sys.user_joined ?? '')
   const server = () => c.servers.get(serverId)!
   const save = () => run(async () => {
-    const sysAll = sys ? { user_joined: sys, user_left: sys, user_kicked: sys, user_banned: sys } : undefined
+    // 系统消息频道只在这里改过才提交：服务器可能逐个事件配过（比如只配了封禁记录），改名不该把它们盖掉
+    const sysChanged = sys !== (s.sys.user_joined ?? '')
+    const sysAll = sysChanged && sys ? { user_joined: sys, user_left: sys, user_kicked: sys, user_banned: sys } : undefined
     await server().edit({
       name: name.trim(), ...(desc.trim() ? { description: desc } : {}), ...(sysAll ? { system_messages: sysAll } : {}),
-      remove: [...(desc.trim() ? [] : ['Description' as const]), ...(sysAll ? [] : ['SystemMessages' as const])],
+      remove: [...(desc.trim() ? [] : ['Description' as const]), ...(sysChanged && !sys ? ['SystemMessages' as const] : [])],
     })
     setSaved(true); setTimeout(() => setSaved(false), 1500)
   })
@@ -128,7 +131,7 @@ function Roles({ serverId }: { serverId: string }) {
     return server().setPermissions(id, id === 'default' ? next : { allow: next, deny: r ? Number(BigInt(r.d) & ~BigInt(next)) : 0 })
   }, (a, b) => a === b)
   const allow = perms.local[sel] ?? (role ? role.a : data.def)
-  const toggle = (k: PermKey) => perms.change(sel, withPerm(allow, k, !hasPerm(allow, k)))
+  const toggle = (k: PermKey) => { if (data.canPerm) perms.change(sel, withPerm(allow, k, !hasPerm(allow, k))) }
   const create = () => run(async () => {
     const r = await server().createRole('新身份组')
     setSel(r.id)
@@ -170,7 +173,7 @@ function Roles({ serverId }: { serverId: string }) {
               <Block key={g.title} title={g.title + '权限'}>
                 {g.perms.map((p) => (
                   <Row key={p.k} title={p.name} desc={p.desc}>
-                    <span className={cx(!data.canPerm && 'pointer-events-none opacity-50')}><Switch on={hasPerm(allow, p.k)} set={() => toggle(p.k)} label={p.name} /></span>
+                    <Switch on={hasPerm(allow, p.k)} set={() => toggle(p.k)} label={p.name} disabled={!data.canPerm} />
                   </Row>
                 ))}
               </Block>
@@ -249,7 +252,7 @@ function Members({ serverId }: { serverId: string }) {
       myRank: s.ownerId === c.user?.id ? -Infinity : myRank,
       list: c.serverMembers.filter((m) => m.id.server === serverId).map((m) => ({
         id: m.id.user, name: m.nickname ?? m.user?.displayName ?? '未知用户', username: m.user ? `${m.user.username}#${m.user.discriminator}` : '',
-        avatar: m.avatar ? m.avatarURL : m.user?.avatar ? m.user.avatarURL : undefined, roles: m.roles ?? [], joined: m.joinedAt, rank: m.ranking,
+        avatar: m.avatar ? m.avatarURL : m.user?.avatar ? m.user.avatarURL : undefined, roles: memberRoles(c, serverId, m.id.user), joined: m.joinedAt, rank: m.ranking,
       })).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
     }
   }, [serverId])
@@ -259,7 +262,7 @@ function Members({ serverId }: { serverId: string }) {
   const { err, run } = useAction()
   const me = c.user?.id
   const list = data.list.filter((m) => !q.trim() || (m.name + m.username).toLowerCase().includes(q.trim().toLowerCase()))
-  const setRoles = (id: string, roles: string[]) => run(() => c.serverMembers.getByKey({ server: serverId, user: id })!.edit(roles.length ? { roles } : { remove: ['Roles'] }))
+  const toggleRole = (id: string, role: string, on: boolean) => run(() => setMemberRole(c, serverId, id, role, on))
   const roleOf = (id: string) => data.roles.find((r) => r.id === id)
   return (
     <>
@@ -281,10 +284,10 @@ function Members({ serverId }: { serverId: string }) {
               {m.roles.map(roleOf).filter(Boolean).map((r) => (
                 <span key={r!.id} className="flex items-center gap-1 rounded-md bg-paper px-1.5 py-0.5 text-[11.5px] font-semibold text-sub ring-1 ring-edge">
                   <span className="size-1.5 rounded-full" style={{ background: r!.colour }} />{r!.name}
-                  {editable && (r!.rank ?? 0) > data.myRank && <button aria-label={`去掉 ${r!.name}`} onClick={() => setRoles(m.id, m.roles.filter((x) => x !== r!.id))} className="-mr-0.5 text-faint hover:text-rose-deep"><X size={11} /></button>}
+                  {editable && (r!.rank ?? 0) > data.myRank && <button aria-label={`去掉 ${r!.name}`} onClick={() => toggleRole(m.id, r!.id, false)} className="-mr-0.5 text-faint hover:text-rose-deep"><X size={11} /></button>}
                 </span>
               ))}
-              {editable && <RolePicker roles={data.roles.filter((r) => !m.roles.includes(r.id) && (r.rank ?? 0) > data.myRank)} onPick={(id) => setRoles(m.id, [...m.roles, id])} />}
+              {editable && <RolePicker roles={data.roles.filter((r) => !m.roles.includes(r.id) && (r.rank ?? 0) > data.myRank)} onPick={(id) => toggleRole(m.id, id, true)} />}
             </span>
             <span className="font-mono text-[11.5px] text-faint">{day(m.joined)}</span>
             {m.id !== me && !higher && (data.canKick || data.canBan) ? (

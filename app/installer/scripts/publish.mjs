@@ -7,7 +7,7 @@
  * 版本号决定渠道：正式版（0.2.0）写 latest.json，所有客户端都读；候选版（0.2.1-rc.1）写 latest-dev.json，
  * 只有设置里选了「测试版」的客户端读。一次只写自己渠道的那个文件，发候选版不会碰 latest.json。
  *
- *   1. 核对三处版本号、发布密钥、CHANGELOG.md 里这个版本的说明
+ *   1. 核对三处版本号、发布密钥、CHANGELOG.md 里这个版本的说明（构建完还核对包里的 Stoat.exe 自己带的版本和公钥）
  *   2. 构建安装程序（build.mjs，带上给的选项）；--skip-build 用 installer/build/ 里已有的
  *   3. 写清单，用发布密钥签名（release-key.mjs 生成的，%USERPROFILE%\.stoat-release）
  *   4. 摆好 installer/build/publish/：
@@ -20,7 +20,7 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { APP, changelogSection, channelOf, compiledPublicKey, envelope, fileSha256, keyFile, makeManifest, manifestFile, openEnvelope, publicHex, readKey, setupIndex } from './release-lib.mjs';
+import { APP, buildStamp, bundledFile, changelogSection, channelOf, compiledPublicKey, envelope, fileSha256, keyFile, makeManifest, manifestFile, openEnvelope, publicHex, readKey, setupIndex } from './release-lib.mjs';
 
 const INSTALLER = join(APP, 'installer');
 const BUILD = join(INSTALLER, 'build');
@@ -58,6 +58,13 @@ const setup = join(BUILD, `Stoat-Setup-${version}.exe`);
 if (!existsSync(setup)) fail(`没有 ${setup}：先构建（去掉 --skip-build）`);
 const carried = setupIndex(setup);
 if (carried.version !== version) fail(`安装程序是 ${carried.version}，不是 ${version}：重新构建`);
+// 包里真正的客户端：编译时的版本和公钥都要对（--skip-build / --skip-app 可能用了旧的程序，发出去就再也收不到更新）
+const client = bundledFile(setup, 'Stoat.exe');
+if (!client) fail('安装程序里没有 Stoat.exe');
+const stamp = buildStamp(client);
+if (!stamp) fail('包里的 Stoat.exe 没有构建标记（太旧的构建）：去掉 --skip-app / --skip-build 重新构建');
+if (stamp.version !== version) fail(`包里的 Stoat.exe 是 ${stamp.version} 编译的，不是 ${version}：重新构建客户端`);
+if (stamp.key !== compiledPublicKey()) fail('包里的 Stoat.exe 编译时用的发布公钥和现在的不一样：重新构建客户端');
 
 // 3. 清单
 const base = `releases/${version}`;
