@@ -62,7 +62,7 @@ function Overview({ serverId }: { serverId: string }) {
       <div className="mb-6 flex gap-5">
         <button onClick={() => iconRef.current?.click()} aria-label="更换图标" className="group relative grid size-[104px] shrink-0 place-items-center overflow-hidden rounded-[30px] bg-rose-soft text-[36px] font-bold text-rose-deep ring-1 ring-black/5">
           {s.icon ? <img src={s.icon} alt="" className="size-full object-cover" /> : [...s.name][0]}
-          <span className="absolute inset-0 grid place-items-center bg-black/35 text-white opacity-0 transition-opacity group-hover:opacity-100"><Image size={18} /></span>
+          <span className="absolute inset-0 grid place-items-center bg-shade/35 text-white opacity-0 transition-opacity group-hover:opacity-100"><Image size={18} /></span>
         </button>
         <input ref={iconRef} type="file" accept="image/*" hidden onChange={upload('icons')} />
         <div className="flex-1">

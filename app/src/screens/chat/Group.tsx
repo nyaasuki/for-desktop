@@ -115,7 +115,7 @@ export function GroupSettings({ channelId, open, setOpen }: { channelId: string;
         <button type="button" onClick={() => file.current?.click()} aria-label="换群图标" className="group relative size-16 shrink-0 overflow-hidden rounded-[20px]">
           {preview ?? g.icon ? <img src={preview ?? g.icon} alt="" className="size-full object-cover" />
             : <span className="grid size-full place-items-center bg-rose-soft text-[22px] font-bold text-rose-deep">{[...(name || g.name || '群')][0]}</span>}
-          <span className="absolute inset-0 grid place-items-center bg-black/35 text-white opacity-0 transition-opacity group-hover:opacity-100"><Camera size={18} /></span>
+          <span className="absolute inset-0 grid place-items-center bg-shade/35 text-white opacity-0 transition-opacity group-hover:opacity-100"><Camera size={18} /></span>
         </button>
         <div className="text-[12.5px] leading-relaxed text-faint">点图标换一张图片<br />PNG、JPG、GIF</div>
         <input ref={file} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setIcon(f); e.target.value = '' }} />
