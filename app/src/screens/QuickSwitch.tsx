@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
-import { CornerDownLeft, Hash, MessageCircle, Search, Server, User, Volume2 } from 'lucide-react'
+import { CornerDownLeft, Hash, MessageCircle, NotebookPen, Search, Server, User, Volume2 } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useNav } from '../lib/nav'
 import { useSnapshot } from '../lib/solid'
@@ -13,7 +13,7 @@ import { Avatar, cx } from '../ui'
 
 type Item = {
   key: string
-  kind: 'channel' | 'voice' | 'dm' | 'group' | 'server' | 'friend'
+  kind: 'channel' | 'voice' | 'dm' | 'group' | 'server' | 'friend' | 'notes'
   name: string
   sub?: string
   /** 头像 / 图标 */
@@ -26,8 +26,8 @@ type Item = {
   open: () => void | Promise<void>
 }
 
-const kindIcon = { channel: Hash, voice: Volume2, dm: User, group: MessageCircle, server: Server, friend: User }
-const kindLabel = { channel: '频道', voice: '语音', dm: '私信', group: '群聊', server: '服务器', friend: '好友' }
+const kindIcon = { channel: Hash, voice: Volume2, dm: User, group: MessageCircle, server: Server, friend: User, notes: NotebookPen }
+const kindLabel = { channel: '频道', voice: '语音', dm: '私信', group: '群聊', server: '服务器', friend: '好友', notes: '笔记' }
 
 /** 名字匹配打分：完全相同 > 开头相同 > 词开头 > 包含 > 按顺序包含所有字（模糊）；不匹配返回 -1 */
 export function score(name: string, q: string) {
@@ -61,6 +61,8 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
         dmUsers.add(u.id)
         out.push({ key: ch.id, kind: 'dm', name: u.displayName, sub: u.username !== u.displayName ? u.username : undefined, avatarId: u.id, avatar: u.avatar ? u.avatarURL : undefined,
           unread: ch.unread, weight: (ch.lastMessageId ? 2 : 0) + (ch.unread ? 3 : 0), open: () => nav.openDm(ch.id) })
+      } else if (ch.type === 'SavedMessages') {
+        out.push({ key: ch.id, kind: 'notes', name: '笔记', sub: '只有你自己看得到', weight: 1, open: () => nav.openDm(ch.id) })
       } else if (ch.type === 'Group') {
         out.push({ key: ch.id, kind: 'group', name: ch.name ?? '群聊', sub: `${ch.recipientIds.size} 人`, avatarId: ch.id, avatar: ch.iconURL,
           unread: ch.unread, weight: 2 + (ch.unread ? 3 : 0), open: () => nav.openDm(ch.id) })
