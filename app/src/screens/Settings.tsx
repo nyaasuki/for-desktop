@@ -349,8 +349,10 @@ function About() {
 
 /* ---------- 窗口 ---------- */
 
-export function SettingsDialog({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => void }) {
-  const [page, setPage] = useState('account')
+export function SettingsDialog({ open, setOpen, page: start }: { open: boolean; setOpen: (v: boolean) => void; page?: string }) {
+  const [page, setPage] = useState(start ?? 'account')
+  // 从别处点进来指定了页面（比如个人卡片的「编辑个人资料」）就跳过去
+  useEffect(() => { if (open && start) setPage(start) }, [open, start])
   const title = nav.flatMap((g) => g.items).find((i) => i.id === page)!.label
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>

@@ -1,7 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
-import { Popover } from '@base-ui/react/popover'
-import { BellOff, ChevronDown, ChevronLeft, ChevronRight, NotebookPen, Hash, LogOut, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
+import { BellOff, ChevronDown, ChevronLeft, ChevronRight, NotebookPen, Hash, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
@@ -9,7 +8,7 @@ import { Chat } from './chat/Chat'
 import { useOnce } from '../lib/lazy'
 import { bindNotifications, setActiveChannel } from '../lib/notify'
 import { apply as applySettings, bindZoomKeys, useSettings } from '../lib/settings'
-import { Avatar, Key, Label, Roll, Tip, cx, presenceText, soft, spring, type Presence } from '../ui'
+import { Avatar, Key, Label, Roll, Tip, cx, soft, spring, type Presence } from '../ui'
 import { VoiceChannel } from './voice/VoiceChannel'
 import { VoiceCard } from './voice/VoiceCard'
 import { VoiceStage } from './voice/VoiceStage'
@@ -21,9 +20,6 @@ import { bindPushToTalk } from '../lib/voice/ptt'
 import { resetVoice } from '../lib/voice/voice'
 import { clearActivity, startGameDetect } from '../lib/games/detect'
 import { onBeforeQuit, setBadge } from '../lib/desktop'
-import { activityOf } from '../lib/games'
-import { ActivityCard, ActivityLine } from '../lib/games/ui'
-import { UserBadges } from '../lib/badges'
 import { NavContext, type Nav } from '../lib/nav'
 import { FriendsPage, useIncomingCount } from './home/Friends'
 import { ActiveNow } from './home/ActiveNow'
@@ -35,6 +31,7 @@ import { InviteJoin } from './chat/InviteCard'
 import { ReportHost } from './Report'
 import { ForwardHost } from './chat/Forward'
 import { UpdateChip, UpdateHost } from './Update'
+import { MeCard } from './MeCard'
 import { bindShortcuts } from '../lib/shortcuts'
 import { useNavHistory } from '../lib/history'
 import { onMessageLink } from '../lib/invite'
@@ -80,6 +77,7 @@ export function Shell() {
   useEffect(() => bindNotifications(c), [c])
   useEffect(() => { applySettings(); return bindZoomKeys() }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsPage, setSettingsPage] = useState<string>()
   const settingsMounted = useOnce(settingsOpen)
   // 语音频道在主区域显示语音画面还是文字聊天
   const [voiceView, setVoiceView] = useState<Record<string, 'stage' | 'chat'>>({})
@@ -174,7 +172,7 @@ export function Shell() {
             {server === HOME ? <DmList active={channel[HOME]} setActive={(id) => setChannel((m) => ({ ...m, [HOME]: id }))} />
               : <ChannelList key={server} serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} />}
             <VoiceCard onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} />
-            <UserCard openSettings={() => setSettingsOpen(true)} />
+            <UserCard openSettings={(page) => { setSettingsPage(page); setSettingsOpen(true) }} />
           </aside>
           {server === HOME && (!current || current === FRIENDS || !currentExists) ? (
             <><FriendsPage /><ActiveNow /></>
@@ -185,7 +183,7 @@ export function Shell() {
           ) : <Placeholder instance={instance} />}
         </div>
       </div>
-      {settingsMounted && <Suspense fallback={null}><SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} /></Suspense>}
+      {settingsMounted && <Suspense fallback={null}><SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} page={settingsPage} /></Suspense>}
       <IncomingCall />
       <QuickSwitch open={switchOpen} setOpen={setSwitchOpen} openServer={setServer} />
       <InviteJoin />
@@ -374,45 +372,11 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
 
 /* ---------- 用户卡 ---------- */
 
-function UserCard({ openSettings }: { openSettings: () => void }) {
-  const { client, logout } = useClient()
-  const c = client!
-  const me = useSnapshot(() => {
-    const u = c.user
-    return u ? { id: u.id, name: u.displayName, username: u.username, disc: u.discriminator, avatar: u.avatar ? u.avatarURL : undefined, presence: u.presence as Presence, status: u.statusMessage(), activity: activityOf(u), badges: u.customBadges } : null
-  })
-  if (!me) return null
+function UserCard({ openSettings }: { openSettings: (page?: string) => void }) {
   return (
     <div className="flex shrink-0 items-center gap-1">
-    <Popover.Root>
-      <Popover.Trigger className="flex min-w-0 flex-1 items-center gap-2.5 rounded-[14px] px-1 py-1 text-left outline-none hover:bg-paper/45 data-[popup-open]:bg-paper/60">
-        <Avatar id={me.id} name={me.name} src={me.avatar} size={34} presence={me.presence} />
-        <div className="min-w-0 flex-1 leading-tight">
-          <div className="truncate text-[13.5px] font-semibold">{me.name}</div>
-          {me.activity ? <ActivityLine a={me.activity} className="font-mono text-[10.5px] text-sub" />
-            : <div className="truncate font-mono text-[10.5px] text-faint">{me.status ?? `#${me.disc} · ${presenceText[me.presence]}`}</div>}
-        </div>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Positioner side="top" align="start" sideOffset={8}>
-          <Popover.Popup className="raised w-[236px] origin-[var(--transform-origin)] rounded-[18px] p-1.5 outline-none transition-[scale,opacity] duration-200 ease-[cubic-bezier(.2,.9,.3,1.2)] data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
-            <div className="px-2.5 pt-2 pb-2.5">
-              <div className="flex items-center gap-1.5"><span className="min-w-0 truncate text-[14px] font-bold">{me.name}</span><UserBadges ids={me.badges} /></div>
-              <div className="font-mono text-[11px] text-faint">{me.username}#{me.disc}</div>
-              {me.activity && <div className="mt-2"><ActivityCard a={me.activity} /></div>}
-            </div>
-            <div className="my-1 h-px bg-line" />
-            <Popover.Close onClick={openSettings} className="flex h-9 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[13.5px] outline-none hover:bg-rose-soft hover:text-rose-deep">
-              <Gear size={16} />设置<span className="ml-auto font-mono text-[10.5px] text-faint">Ctrl ,</span>
-            </Popover.Close>
-            <Popover.Close onClick={() => logout()} className="flex h-9 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[13.5px] text-rose-deep outline-none hover:bg-rose-soft">
-              <LogOut size={16} />退出登录
-            </Popover.Close>
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
-    <Key label="设置" size={34} onClick={openSettings}><Gear size={17} /></Key>
+      <MeCard editProfile={() => openSettings('account')} />
+      <Key label="设置" size={34} onClick={() => openSettings()}><Gear size={17} /></Key>
     </div>
   )
 }
