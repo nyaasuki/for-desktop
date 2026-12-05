@@ -5,6 +5,7 @@ import { deviceName } from './native'
 import { channelMutedOnly, isMuted, mentionSuppressed, resetNotifyPrefs } from './notifyPrefs'
 import { resetMentionReasons } from './mentionCount'
 import { resetOrdering } from './ordering'
+import { resetMemberRoles } from './memberRoles'
 import { resetOutbox } from '../screens/chat/outbox'
 import { apiUrl, getInstance, getSession, setInstance, setSession, type StoredSession } from './session'
 
@@ -119,7 +120,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
 
   /** 退出登录、会话失效时清掉跟账号有关的本地状态 */
   const teardown = useCallback(() => {
-    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOutbox()
+    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOutbox(); resetMemberRoles()
     pending.current = null
   }, [])
 

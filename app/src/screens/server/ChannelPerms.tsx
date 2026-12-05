@@ -132,8 +132,18 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
       const s = { ...pending, [role]: next }
       setPending(s); setPendingCat(target.id, s); return
     }
-    for (const x of followers) q.change(`${x.id}|${role}`, next)
+    // 先认定新的一套，界面上这些频道才还算「已同步」；结果出来后：一个都没改成就退回原来那套，
+    // 部分没改成的那些会显示成「自定义」，提示一下，可以点「重新同步」再试
+    const before = catSet
+    const batch = followers.map((x) => q.change(`${x.id}|${role}`, next))
     rememberCat(target.id, { ...catSet, [role]: next })
+    void Promise.all(batch).then((oks) => {
+      const failed = oks.filter((ok) => !ok).length
+      if (!failed) return
+      // 退回以后让界面按原来那套重新算一遍（错误原因保留）
+      if (failed === oks.length) { if (before) rememberCat(target.id, before); q.setErr(store.snap.err) }
+      else q.setErr(`有 ${failed} 个频道没改成，它们现在算「自定义」，可以点「重新同步」再试`)
+    })
   }
   const resync = (xs: Chan[]) => {
     if (!catSet) return

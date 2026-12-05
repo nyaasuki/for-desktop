@@ -110,7 +110,13 @@ export type Detected = { name: string; exe: string; steam?: string; custom?: boo
 export const exeName = (path: string) => path.toLowerCase().replace(/\\/g, '/').split('/').pop() ?? ''
 
 /** 从正在运行的程序里找出第一个认识的游戏。自己加的游戏优先；hidden 里的跳过 */
+/** 「不显示」里按程序隐藏的一项：`exe:<程序名>`（别的项是游戏名） */
+export const HIDE_EXE = 'exe:'
+
 export async function matchGame(paths: string[], custom: { exe: string; name: string }[], hidden: string[]): Promise<Detected | undefined> {
+  // 按程序隐藏的，自己加的和内置的都不认
+  const hiddenExe = new Set(hidden.filter((h) => h.startsWith(HIDE_EXE)).map((h) => h.slice(HIDE_EXE.length)))
+  paths = paths.filter((p) => !hiddenExe.has(exeName(p)))
   for (const p of paths) {
     const exe = exeName(p)
     const c = custom.find((g) => g.exe === exe)

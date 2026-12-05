@@ -4,10 +4,10 @@ import { cx, spring } from '../ui'
 
 /* 设置页、服务器设置、频道权限共用的小控件：开关、分段选择、一行设置、一组设置、按钮和输入框样式 */
 
-export function Switch({ on, set, label }: { on: boolean; set: (v: boolean) => void; label: string }) {
+export function Switch({ on, set, label, disabled }: { on: boolean; set: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => set(!on)}
-      className={cx('relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-200', on ? 'bg-rose' : 'bg-dim')}>
+    <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => { if (!disabled) set(!on) }}
+      className={cx('relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50', on ? 'bg-rose' : 'bg-dim')}>
       <motion.span layout transition={spring} className="absolute top-[3px] size-5 rounded-full bg-white shadow-[0_1px_3px_rgb(60_50_40/.3)]" style={{ left: on ? 21 : 3 }} />
     </button>
   )
