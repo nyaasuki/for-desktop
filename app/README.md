@@ -20,6 +20,7 @@ Tauri 2 + React 写的原生界面客户端，用来替代「外壳加载网页�
 - 系统通知：私信、@ 我；正在看的频道和静音频道不弹；点通知跳到那条消息
 - 附件下载在客户端里完成：直接存进「下载」文件夹，有进度，下完可以打开或在文件夹中显示；图片点开是内置大图：滚轮缩放、双击放大、放大后拖动，← → 翻同一个频道的其他图片，可以复制图片
 - 从网页复制带代码块的内容，粘贴时自动保留成 ``` 代码块
+- 代码块按语言上色（```ts、```rust、```py、```json、```sql 等常见语言，自己写的轻量高亮，不加依赖）
 - 登录信息存在 Windows 凭据管理器（「Windows 凭据」里的 com.nyaasuki.stoat），不在 localStorage
 
 阶段 2 加上了语音：
@@ -154,6 +155,7 @@ app/
 │  │  ├─ markdown.tsx 消息渲染（不用 innerHTML）
 │  │  ├─ notify.ts    系统通知
 │  │  ├─ downloads.ts 附件下载（Rust 端下载，进度和状态）
+│  │  ├─ highlight.ts 代码块语法高亮
 │  │  ├─ paste.ts     粘贴时把网页里的代码块转回 Markdown
 │  │  ├─ games/       正在玩：游戏表（detectable.json）、匹配、上报（detect.ts）、显示组件
 │  │  ├─ badges.tsx   自定义徽章：像素图标和 /custom/badges

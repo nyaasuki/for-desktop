@@ -1,4 +1,4 @@
-import { Fragment, cloneElement, isValidElement, useContext, useState, type ReactNode } from 'react'
+import { Fragment, cloneElement, isValidElement, useContext, useMemo, useState, type ReactNode } from 'react'
 import type { Client } from '../stoat'
 import { ChatContext } from '../screens/chat/context'
 import { Check, Copy } from 'lucide-react'
@@ -7,6 +7,7 @@ import { useSnapshot } from './solid'
 import { openExternal } from './native'
 import { inviteCode, messageLink, openInvite, openMessageLink } from './invite'
 import { cx } from '../ui'
+import { TOK_CLASS, highlight } from './highlight'
 
 /*
   Stoat 消息的 Markdown 渲染。不用 innerHTML，全部生成 React 节点，所以消息内容不会注入脚本。
@@ -106,10 +107,11 @@ function blocks(text: string): ReactNode[] {
 
 function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, setCopied] = useState(false)
+  const toks = useMemo(() => (lang ? highlight(code, lang) : null), [lang, code])
   return (
     <div className="lcd group/code relative my-1.5 max-w-[720px] rounded-xl">
       {lang && <div className="px-3.5 pt-2 font-mono text-[10.5px] tracking-wider text-faint uppercase">{lang}</div>}
-      <pre className="overflow-x-auto px-3.5 py-2.5 font-mono text-[12.5px] leading-relaxed text-[#3a3633]"><code>{code}</code></pre>
+      <pre className="overflow-x-auto px-3.5 py-2.5 font-mono text-[12.5px] leading-relaxed text-[#3a3633]"><code>{toks ? toks.map((t, i) => (t.k ? <span key={i} className={TOK_CLASS[t.k]}>{t.v}</span> : t.v)) : code}</code></pre>
       <button aria-label="复制代码" onClick={() => { navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1200) }}
         className="absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-lg bg-white/80 text-faint opacity-0 transition-opacity group-hover/code:opacity-100 hover:text-ink">
         {copied ? <Check size={14} className="text-mint" /> : <Copy size={14} />}
