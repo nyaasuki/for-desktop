@@ -69,7 +69,9 @@ export function VoiceChannel({ id, name, serverId, active, onOpen }: { id: strin
     <div className={cx('relative mt-1', mine && 'pb-1.5')}>
       {mine && <motion.div layoutId="voice-card" transition={spring} className="raised absolute inset-0 rounded-[14px]" />}
       {!mine && active && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-x-0 top-0 h-9 rounded-xl" />}
-      <motion.button whileTap={{ scale: 0.98 }} onClick={mine ? () => onOpen('stage') : busy ? () => setOpen((o) => !o) : join}
+      {/* 单击只是看看（有人就展开名单，没人就打开语音页），双击、右键「加入语音」、卡片上的「加入」才进语音 */}
+      <motion.button whileTap={{ scale: 0.98 }} onClick={mine ? () => onOpen('stage') : busy ? () => setOpen((o) => !o) : () => onOpen('stage')}
+        onDoubleClick={mine ? undefined : join} title={mine ? undefined : '双击加入'}
         className={cx('relative flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
           mine ? 'font-semibold text-ink' : busy ? 'text-ink hover:bg-paper/50' : 'text-sub hover:text-ink')}>
         <span className={mine || active ? 'text-rose' : 'text-faint'}><Volume2 size={16} /></span>
