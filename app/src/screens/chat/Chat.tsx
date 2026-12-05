@@ -4,7 +4,7 @@ import { ProfilePopover } from '../Profile'
 import { activityOf } from '../../lib/games'
 import { ActivityLine } from '../../lib/games/ui'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDown, Hash, MessageCircle, NotebookPen, Paperclip, Phone, Pin, Search, Users, Volume2 } from 'lucide-react'
+import { ArrowDown, Hash, MessageCircle, NotebookPen, Paperclip, Phone, Pin, Search, Users, Volume2, ShieldAlert } from 'lucide-react'
 import { SearchPanel } from './SearchPanel'
 import { PinsPanel } from './PinsPanel'
 import { onMessageLink, takeJump } from '../../lib/invite'
@@ -41,8 +41,11 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
       uid: u?.id, avatar: u?.avatar ? u.avatarURL : undefined, activity: activityOf(u), badges: u?.customBadges ?? [], presence: u ? (u.online ? u.presence : 'Invisible') as Presence : undefined,
       canSend: x.havePermission('SendMessage'),
       canUpload: x.havePermission('UploadFiles'),
+      mature: !!x.mature || !!x.server?.mature,
     }
   }, [channelId])
+  // 成人内容频道：每个频道确认一次，记在本机
+  const [matureOk, setMatureOk] = useState(() => (JSON.parse(localStorage.getItem('stoat:mature-ok') ?? '[]') as string[]).includes(channelId))
   const [replies, setReplies] = useState<{ id: string; mention: boolean }[]>([])
   const [editing, setEditing] = useState<string | null>(null)
   const addRef = useRef<(f: File[]) => void>(() => {})
@@ -82,6 +85,26 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
   useEffect(() => { localStorage.setItem('stoat:members', showMembers ? '1' : '0') }, [showMembers])
 
   if (!head) return <main className="flex-1" />
+  if (head.mature && !matureOk) {
+    const ok = () => {
+      const list = JSON.parse(localStorage.getItem('stoat:mature-ok') ?? '[]') as string[]
+      localStorage.setItem('stoat:mature-ok', JSON.stringify([...list.filter((x) => x !== channelId), channelId].slice(-200)))
+      setMatureOk(true)
+    }
+    return (
+      <main className="flex min-w-0 flex-1 flex-col py-2">
+        <div className="raised relative grid flex-1 place-items-center overflow-hidden rounded-[26px]">
+          <div className="dots-rose absolute inset-0 opacity-20" />
+          <div className="relative flex max-w-[380px] flex-col items-center gap-3 px-6 text-center">
+            <span className="grid size-14 place-items-center rounded-[18px] bg-rose-soft text-rose"><ShieldAlert size={26} /></span>
+            <div className="text-[18px] font-bold">#{head.name} 是成人内容频道</div>
+            <div className="text-[13.5px] leading-relaxed text-sub">这里可能有不适合未成年人看的内容。确认你已满 18 岁并且愿意看，再进去。这台电脑只问一次。</div>
+            <button onClick={ok} className="mt-2 h-10 rounded-[12px] bg-rose px-5 text-[13.5px] font-bold text-white hover:brightness-105">我已满 18 岁，进去看</button>
+          </div>
+        </div>
+      </main>
+    )
+  }
   const membersAllowed = head.kind !== 'dm' && head.kind !== 'notes'
   const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes('Files')
   return (

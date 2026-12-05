@@ -6,6 +6,7 @@ import { useSnapshot } from '../../lib/solid'
 import { cx } from '../../ui'
 import { Confirm, CreateChannel, Field, FormDialog, copyText, input } from './dialogs'
 import { useOnce } from '../../lib/lazy'
+import { Switch } from '../../components/form'
 import { NotifyItems, menuItem as item, menuPopup as popup } from './NotifyMenu'
 
 const ChannelPerms = lazy(() => import('./ChannelPerms').then((m) => ({ default: m.ChannelPerms })))
@@ -19,14 +20,15 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
   const c = client!
   const ch = useSnapshot(() => {
     const x = c.channels.get(channelId)
-    return x ? { name: x.name ?? '', desc: x.description ?? '', manage: x.havePermission('ManageChannel'), perms: x.havePermission('ManagePermissions'), hooks: !x.isVoice && x.type === 'TextChannel' && x.havePermission('ManageWebhooks'), voice: x.isVoice, server: x.serverId } : null
+    return x ? { name: x.name ?? '', desc: x.description ?? '', mature: !!x.mature, manage: x.havePermission('ManageChannel'), perms: x.havePermission('ManagePermissions'), hooks: !x.isVoice && x.type === 'TextChannel' && x.havePermission('ManageWebhooks'), voice: x.isVoice, server: x.serverId } : null
   }, [channelId])
   const [dlg, setDlg] = useState<'' | 'edit' | 'perms' | 'hooks' | 'delete'>('')
   const permsMounted = useOnce(dlg === 'perms')
   const hooksMounted = useOnce(dlg === 'hooks')
   const [name, setName] = useState('')
   const [desc, setDesc] = useState('')
-  useEffect(() => { if (dlg === 'edit' && ch) { setName(ch.name); setDesc(ch.desc) } }, [dlg]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [mature, setMature] = useState(false)
+  useEffect(() => { if (dlg === 'edit' && ch) { setName(ch.name); setDesc(ch.desc); setMature(ch.mature) } }, [dlg]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!ch) return <>{children}</>
   const channel = () => c.channels.get(channelId)!
   return (
@@ -50,11 +52,17 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
         </ContextMenu.Portal>
       </ContextMenu.Root>
       <FormDialog open={dlg === 'edit'} setOpen={(v) => setDlg(v ? 'edit' : '')} title="编辑频道" action="保存" disabled={!name.trim()}
-        onSubmit={() => channel().edit({ name: name.trim(), ...(desc.trim() ? { description: desc } : { remove: ['Description'] }) })}>
+        onSubmit={() => channel().edit({ name: name.trim(), ...(desc.trim() ? { description: desc } : { remove: ['Description'] }), ...(mature !== ch.mature ? { nsfw: mature } : {}) })}>
         <Field label="频道名称"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} className={input} /></Field>
         <Field label="频道简介" hint="显示在频道标题下面，可以不填。">
           <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={3} maxLength={1024} className={cx(input, 'h-auto resize-none py-2 text-[13.5px] leading-relaxed')} />
         </Field>
+        {!ch.voice && (
+          <div className="mt-3 flex items-center gap-3 rounded-[12px] px-1">
+            <div className="min-w-0 flex-1"><div className="text-[13.5px] font-semibold">成人内容</div><div className="text-[12px] text-faint">别人第一次进这个频道前要先确认已满 18 岁</div></div>
+            <Switch label="成人内容" on={mature} set={setMature} />
+          </div>
+        )}
       </FormDialog>
       {ch.perms && permsMounted && <Suspense fallback={null}><ChannelPerms channelId={channelId} open={dlg === 'perms'} setOpen={(v) => setDlg(v ? 'perms' : '')} /></Suspense>}
       {ch.hooks && hooksMounted && <Suspense fallback={null}><Webhooks channelId={channelId} open={dlg === 'hooks'} setOpen={(v) => setDlg(v ? 'hooks' : '')} /></Suspense>}

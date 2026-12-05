@@ -17,7 +17,7 @@ import { useChat } from './context'
 
 /* 一条消息。所有显示用的字段都在 snapshot 里一次取出来，消息被编辑、加回应时自动刷新。 */
 
-type Att = { id: string; name: string; url: string; preview: string; kind: 'image' | 'video' | 'audio' | 'file'; w?: number; h?: number; size: string; spoiler: boolean }
+type Att = { id: string; name: string; url: string; preview: string; kind: 'image' | 'video' | 'audio' | 'text' | 'file'; w?: number; h?: number; size: string; bytes?: number; spoiler: boolean }
 type Embed =
   | { t: 'image'; url: string; w: number; h: number }
   | { t: 'video'; url: string; w: number; h: number }
@@ -50,8 +50,8 @@ function view(c: Client, m: SMessage) {
     pinned: m.pinned,
     attachments: (m.attachments ?? []).map((f): Att => {
       const md = f.metadata as { type: string; width?: number; height?: number }
-      const kind = md.type === 'Image' ? 'image' : md.type === 'Video' ? 'video' : md.type === 'Audio' ? 'audio' : 'file'
-      return { id: f.id, name: f.filename ?? '文件', url: f.originalUrl, preview: f.previewUrl, kind, w: md.width, h: md.height, size: f.humanReadableSize.replace('Unknown size', ''), spoiler: f.isSpoiler }
+      const kind = md.type === 'Image' ? 'image' : md.type === 'Video' ? 'video' : md.type === 'Audio' ? 'audio' : md.type === 'Text' ? 'text' : 'file'
+      return { id: f.id, name: f.filename ?? '文件', url: f.originalUrl, preview: f.previewUrl, kind, w: md.width, h: md.height, size: f.humanReadableSize.replace('Unknown size', ''), bytes: f.size, spoiler: f.isSpoiler }
     }),
     embeds: (m.embeds ?? []).flatMap((e): Embed[] => {
       const x = e as unknown as Record<string, unknown> & { type: string }
@@ -289,7 +289,44 @@ function Attachment({ a }: { a: Att }) {
       </div>
     )
   }
+  if (a.kind === 'text') return <TextAttachment a={a} />
   return <div className="raised w-[340px] rounded-[16px] p-3"><FileLine a={a} /></div>
+}
+
+/** 文本、代码文件：小于 256 KB 自动拉下来显示前面一段，太长可以展开；大文件点了才加载 */
+const TEXT_AUTO = 256 * 1024
+const TEXT_MAX = 64 * 1024
+function TextAttachment({ a }: { a: Att }) {
+  const [text, setText] = useState<string | null>(null)
+  const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle')
+  const [open, setOpen] = useState(false)
+  const load = () => {
+    setState('loading')
+    fetch(a.url).then((r) => (r.ok ? r.text() : Promise.reject(r.status)))
+      .then((t) => { setText(t.length > TEXT_MAX ? t.slice(0, TEXT_MAX) + '\n…' : t); setState('idle') })
+      .catch(() => setState('error'))
+  }
+  useEffect(() => { if (!a.bytes || a.bytes <= TEXT_AUTO) load() }, [a.url]) // eslint-disable-line react-hooks/exhaustive-deps
+  const long = text !== null && (text.split('\n').length > 12 || text.length > 1200)
+  return (
+    <div className="raised w-[min(560px,100%)] overflow-hidden rounded-[16px]">
+      <div className="p-3"><FileLine a={a} /></div>
+      {text !== null ? (
+        <div className="relative border-t border-[#ebe8e3]">
+          <pre aria-label={`${a.name} 的内容`} className={cx('lcd m-0 overflow-x-auto px-3.5 py-2.5 font-mono text-[12px] leading-[1.55] whitespace-pre text-ink', !open && long && 'max-h-[220px] overflow-y-hidden')}>{text || '（空文件）'}</pre>
+          {long && (
+            <button onClick={() => setOpen(!open)} className={cx('w-full py-1.5 text-[12px] font-semibold text-sub hover:text-ink', !open && 'absolute bottom-0 bg-gradient-to-t from-[#ebe9e5] via-[#ebe9e5]/90 to-transparent pt-6')}>
+              {open ? '收起' : '展开全部'}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="border-t border-[#ebe8e3] px-3.5 py-2 text-[12px] text-faint">
+          {state === 'loading' ? '加载中…' : state === 'error' ? <>预览加载失败，<button onClick={load} className="font-semibold text-sub underline">再试一次</button></> : <button onClick={load} className="font-semibold text-sub hover:text-ink">加载预览（{a.size}）</button>}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function FileLine({ a }: { a: Att }) {
