@@ -1,0 +1,413 @@
+import { useSyncExternalStore } from 'react'
+import {
+  DisconnectReason, Room, RoomEvent, ScreenSharePresets, Track,
+  type LocalTrackPublication, type RemoteAudioTrack, type RemoteParticipant, type RemoteTrackPublication, type ScreenShareCaptureOptions, type VideoEncoding,
+} from 'livekit-client'
+import type { Client } from '../../stoat'
+import { errorText } from '../client'
+import { getSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
+import { VoiceProcessor, type DfnState } from './processor'
+import { sounds } from './sounds'
+
+/*
+  语音通话。整个应用同时只在一个语音频道里，所以这里是模块级的单例，界面用 useVoice() 读快照。
+
+  - 进频道：挑延迟最低的 LiveKit 节点 → POST /channels/:id/join_call 拿 token → 连 LiveKit
+  - 麦克风：经过 VoiceProcessor（DeepFilterNet 降噪 + 输入音量）再发出去
+  - 别人的声音：只订阅音频；屏幕共享的画面在界面上要看时才订阅
+  - 麦克风开不开由「静音、关闭声音、按键说话」一起决定，见 micShouldBeOn()
+*/
+
+export type VoiceStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting'
+
+export type VoiceSnap = {
+  status: VoiceStatus
+  channelId?: string
+  /** 连上的时间，算通话时长 */
+  since?: number
+  /** 自己点了静音 */
+  muted: boolean
+  /** 自己点了关闭声音（听不到别人，麦克风也关） */
+  deafened: boolean
+  /** 按键说话：正按着 */
+  talking: boolean
+  /** 麦克风现在真的在发声音 */
+  micLive: boolean
+  sharing: boolean
+  dfn: DfnState
+  error?: string
+  /** 正在说话的人（用户 ID，包括自己） */
+  speaking: string[]
+  /** 在这个频道里麦克风关着的人 */
+  micOff: string[]
+  /** 在共享屏幕的人 */
+  streams: string[]
+  /** 这个频道里能不能说话（没有 Speak 权限就只能听） */
+  canSpeak: boolean
+}
+
+const IDLE: VoiceSnap = { status: 'idle', muted: false, deafened: false, talking: false, micLive: false, sharing: false, dfn: 'off', speaking: [], micOff: [], streams: [], canSpeak: true }
+
+let snap: VoiceSnap = IDLE
+const subs = new Set<() => void>()
+let room: Room | null = null
+let processor: VoiceProcessor | null = null
+let myId = ''
+/** 每次 join 加一，旧的 join 还在等网络时用来判断自己是不是过期了 */
+let attempt = 0
+const audioBox = typeof document !== 'undefined' ? Object.assign(document.createElement('div'), { hidden: true }) : null
+if (audioBox) document.body.appendChild(audioBox)
+
+function set(patch: Partial<VoiceSnap>) {
+  snap = { ...snap, ...patch }
+  subs.forEach((f) => f())
+}
+
+export function getVoice() { return snap }
+export function getRoom() { return room }
+
+export function useVoice(): VoiceSnap {
+  return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => snap)
+}
+
+/*
+  通话用的 AudioContext 自己建，固定 48 kHz。LiveKit 默认用系统默认采样率建，
+  很多 Windows 声卡默认是 44.1 kHz，DeepFilterNet 只能跑 48 kHz，降噪就会直接「失败」。
+  交给 LiveKit 的 context 它不会关，所以整个页面复用一个，退出通话时挂起。
+*/
+let callCtx: AudioContext | null = null
+function callAudioContext() {
+  if (!callCtx || callCtx.state === 'closed') callCtx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
+  return callCtx
+}
+
+/* ---------- 进出频道 ---------- */
+
+/** 挑一个能连上、最快回应的节点；都测不出来就用第一个 */
+async function pickNode(nodes: { name: string; public_url: string }[]) {
+  if (nodes.length <= 1) return nodes[0]?.name
+  try {
+    return await Promise.any(nodes.map((n) => fetch(n.public_url.replace(/^ws/, 'http'), { mode: 'no-cors', cache: 'no-store' }).then(() => n.name)))
+  } catch {
+    return nodes[0].name
+  }
+}
+
+export async function joinVoice(c: Client, channelId: string) {
+  if (snap.channelId === channelId && snap.status !== 'idle') return
+  const channel = c.channels.get(channelId)
+  if (!channel) return
+  disconnect(false)
+  const mine = ++attempt
+  myId = c.user?.id ?? ''
+  const canSpeak = channel.havePermission('Speak')
+  set({ ...IDLE, muted: snap.muted, deafened: snap.deafened, status: 'connecting', channelId, canSpeak })
+
+  try {
+    if (!channel.havePermission('Connect')) throw new Error('没有加入这个语音频道的权限')
+    const nodes = c.configuration?.features.livekit?.nodes ?? []
+    if (!c.configuration?.features.livekit?.enabled || !nodes.length) throw new Error('这个服务器没有开启语音')
+    const node = await pickNode(nodes)
+    if (mine !== attempt) return
+    const auth = await channel.joinCall(node)
+    if (mine !== attempt) return
+
+    const s = getSettings()
+    const r = new Room({
+      adaptiveStream: true,
+      dynacast: true,
+      // 每个人的音量走 WebAudio，才能调到 100% 以上；48 kHz 是为了 DeepFilterNet（见 callAudioContext）
+      webAudioMix: { audioContext: callAudioContext() },
+      audioCaptureDefaults: captureOptions(s),
+      audioOutput: s.speakerId ? { deviceId: s.speakerId } : undefined,
+      publishDefaults: { dtx: true, red: true, screenShareEncoding: ScreenSharePresets.h1080fps30.encoding },
+    })
+    room = r
+    bindRoom(r)
+    await r.connect(auth.url, auth.token, { autoSubscribe: false })
+    if (mine !== attempt || room !== r) { r.disconnect(); return }
+
+    set({ status: 'connected', since: Date.now() })
+    r.startAudio().catch(() => {})
+    for (const p of r.remoteParticipants.values()) subscribeAudio(p)
+    recompute()
+    sounds.join()
+    await syncMic()
+  } catch (e) {
+    if (mine !== attempt) return
+    console.error('[voice] 加入失败', e)
+    disconnect(false)
+    const msg = (e as Error)?.name === 'ConnectionError' ? '连不上语音服务器，稍后再试'
+      : e instanceof Error && !(e as { type?: string }).type ? e.message : errorText(e)
+    set({ ...IDLE, muted: snap.muted, deafened: snap.deafened, error: msg })
+  }
+}
+
+export function leaveVoice() {
+  if (snap.status === 'idle') { if (snap.error) set({ error: undefined }); return }
+  disconnect(true)
+}
+
+function disconnect(withSound: boolean) {
+  attempt++
+  const r = room
+  room = null
+  processor = null
+  if (r) {
+    r.removeAllListeners()
+    // 断开后挂起共用的 AudioContext（下次加入时 LiveKit 会自己 resume）
+    r.disconnect().catch(() => {}).finally(() => { if (!room && callCtx?.state === 'running') callCtx.suspend().catch(() => {}) })
+  }
+  if (audioBox) audioBox.replaceChildren()
+  if (snap.status !== 'idle') {
+    if (withSound) sounds.leave()
+    set({ ...IDLE, muted: snap.muted, deafened: snap.deafened })
+  }
+}
+
+/* ---------- 房间事件 ---------- */
+
+function bindRoom(r: Room) {
+  const live = () => room === r
+  r.on(RoomEvent.Reconnecting, () => live() && set({ status: 'reconnecting' }))
+  r.on(RoomEvent.Reconnected, () => { if (live()) { set({ status: 'connected' }); recompute() } })
+  r.on(RoomEvent.Disconnected, (reason) => {
+    // 连接过程中失败由 joinVoice 的 catch 报错
+    if (!live() || snap.status === 'connecting') return
+    const why = reason === DisconnectReason.DUPLICATE_IDENTITY ? '你在别的地方加入了语音，这边断开了'
+      : reason === DisconnectReason.PARTICIPANT_REMOVED ? '你被移出了语音频道'
+      : reason === DisconnectReason.ROOM_DELETED ? undefined
+      : reason === DisconnectReason.CLIENT_INITIATED ? undefined
+      : '语音连接断开了'
+    disconnect(true)
+    if (why) set({ error: why })
+  })
+  r.on(RoomEvent.ParticipantConnected, (p) => { if (!live()) return; subscribeAudio(p); recompute(); sounds.someoneJoined() })
+  r.on(RoomEvent.ParticipantDisconnected, () => { if (!live()) return; recompute(); sounds.someoneLeft() })
+  r.on(RoomEvent.TrackPublished, (pub, p) => {
+    if (!live()) return
+    if (pub.kind === Track.Kind.Audio) pub.setSubscribed(true)
+    if (pub.source === Track.Source.ScreenShare) sounds.streamStart()
+    recompute(); void p
+  })
+  r.on(RoomEvent.TrackUnpublished, (pub) => { if (!live()) return; if (pub.source === Track.Source.ScreenShare) sounds.streamEnd(); recompute() })
+  r.on(RoomEvent.TrackMuted, () => live() && recompute())
+  r.on(RoomEvent.TrackUnmuted, () => live() && recompute())
+  r.on(RoomEvent.TrackSubscribed, (track, _pub, p) => {
+    if (!live() || track.kind !== Track.Kind.Audio) return
+    const el = track.attach()
+    audioBox?.appendChild(el)
+    applyVolume(p)
+  })
+  r.on(RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach((el) => el.remove()) })
+  r.on(RoomEvent.ActiveSpeakersChanged, (speakers) => live() && set({ speaking: speakers.map((p) => p.identity) }))
+  r.on(RoomEvent.LocalTrackPublished, (pub: LocalTrackPublication) => {
+    if (!live()) return
+    if (pub.source === Track.Source.Microphone && pub.audioTrack && !pub.audioTrack.getProcessor()) {
+      processor = new VoiceProcessor((dfn) => live() && set({ dfn }))
+      pub.audioTrack.setProcessor(processor).catch((e) => console.error('[voice] 麦克风处理链失败', e))
+    }
+    recompute()
+  })
+  r.on(RoomEvent.LocalTrackUnpublished, (pub) => {
+    if (!live()) return
+    if (pub.source === Track.Source.ScreenShare) {
+      // 在系统的共享条上点了「停止共享」：把系统声音也一起停掉
+      const a = r.localParticipant.getTrackPublication(Track.Source.ScreenShareAudio)
+      if (a?.track) r.localParticipant.unpublishTrack(a.track).catch(() => {})
+      sounds.streamEnd()
+    }
+    recompute()
+  })
+  r.on(RoomEvent.MediaDevicesError, (e) => live() && set({ error: micError(e) }))
+}
+
+function micError(e: unknown) {
+  const name = (e as Error)?.name
+  if (name === 'NotAllowedError') return '没有麦克风权限：Windows 设置 → 隐私和安全性 → 麦克风'
+  if (name === 'NotFoundError') return '找不到麦克风'
+  if (name === 'NotReadableError') return '麦克风被别的程序占用了'
+  return '麦克风打不开'
+}
+
+function subscribeAudio(p: RemoteParticipant) {
+  p.trackPublications.forEach((pub) => { if (pub.kind === Track.Kind.Audio) (pub as RemoteTrackPublication).setSubscribed(true) })
+}
+
+function recompute() {
+  const r = room
+  if (!r) return
+  const remotes = [...r.remoteParticipants.values()]
+  const lp = r.localParticipant
+  set({
+    micOff: [...remotes.filter((p) => !p.isMicrophoneEnabled).map((p) => p.identity), ...(snap.micLive ? [] : [lp.identity || myId])],
+    streams: [...(lp.isScreenShareEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => p.getTrackPublication(Track.Source.ScreenShare)).map((p) => p.identity)],
+    sharing: lp.isScreenShareEnabled,
+  })
+}
+
+/* ---------- 音量、设备 ---------- */
+
+function volumeFor(id: string, s = getSettings()) {
+  if (snap.deafened || s.userMutes[id]) return 0
+  return s.outputVolume * (s.userVolumes[id] ?? 1)
+}
+
+function applyVolume(p: RemoteParticipant) {
+  const v = volumeFor(p.identity)
+  p.audioTrackPublications.forEach((pub) => (pub.track as RemoteAudioTrack | undefined)?.setVolume(v))
+}
+
+function applyVolumes() {
+  room?.remoteParticipants.forEach(applyVolume)
+}
+
+function captureOptions(s: Settings) {
+  return {
+    deviceId: s.micId || undefined,
+    echoCancellation: s.echoCancellation,
+    autoGainControl: s.autoGain,
+    noiseSuppression: s.noise === 'browser',
+    voiceIsolation: s.noise === 'browser',
+  }
+}
+
+let last = getSettings()
+subscribeSettings(() => {
+  const s = getSettings()
+  const prev = last
+  last = s
+  if (!room) return
+  if (s.outputVolume !== prev.outputVolume || s.userVolumes !== prev.userVolumes || s.userMutes !== prev.userMutes) applyVolumes()
+  if (s.inputVolume !== prev.inputVolume) processor?.setGain(s.inputVolume)
+  if (s.speakerId !== prev.speakerId) room.switchActiveDevice('audiooutput', s.speakerId || 'default').catch(() => {})
+  const mic = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.audioTrack
+  if (s.micId !== prev.micId) room.switchActiveDevice('audioinput', s.micId || 'default').catch(() => {})
+  if (mic && (s.noise !== prev.noise || s.echoCancellation !== prev.echoCancellation || s.autoGain !== prev.autoGain)) {
+    // 浏览器自带的降噪要重新打开麦克风才生效；DeepFilterNet 只要重接处理链
+    mic.restartTrack(captureOptions(s)).catch(() => {})
+    if (s.noise !== prev.noise) processor?.refresh()
+  }
+  if (s.ptt !== prev.ptt) { set({ talking: false }); void syncMic() }
+})
+
+/* ---------- 麦克风、关闭声音、按键说话 ---------- */
+
+function micShouldBeOn() {
+  const s = getSettings()
+  return snap.status === 'connected' && snap.canSpeak && !snap.muted && !snap.deafened && (!s.ptt || snap.talking)
+}
+
+let micBusy: Promise<void> = Promise.resolve()
+/** 麦克风开关串行执行，连点也不会乱 */
+function syncMic() {
+  micBusy = micBusy.then(async () => {
+    const r = room
+    if (!r || snap.status !== 'connected') return
+    const on = micShouldBeOn()
+    // 第一次要先发布轨道（开麦克风设备）；之后只是静音 / 取消静音，几乎没有延迟
+    if (on !== r.localParticipant.isMicrophoneEnabled) {
+      try {
+        await r.localParticipant.setMicrophoneEnabled(on)
+      } catch (e) {
+        set({ error: micError(e) })
+      }
+    }
+    if (room === r) { set({ micLive: r.localParticipant.isMicrophoneEnabled }); recompute() }
+  })
+  return micBusy
+}
+
+export function toggleMute() {
+  // 关闭声音时点麦克风：等于同时打开声音和麦克风
+  if (snap.deafened) { set({ deafened: false, muted: false }); applyVolumes(); sounds.unmute(); return syncMic() }
+  set({ muted: !snap.muted })
+  ;(snap.muted ? sounds.mute : sounds.unmute)()
+  return syncMic()
+}
+
+export function toggleDeafen() {
+  set({ deafened: !snap.deafened })
+  ;(snap.deafened ? sounds.mute : sounds.unmute)()
+  applyVolumes()
+  return syncMic()
+}
+
+let releaseTimer: ReturnType<typeof setTimeout> | undefined
+export function pushToTalk(down: boolean) {
+  if (!getSettings().ptt || snap.status !== 'connected') return
+  clearTimeout(releaseTimer)
+  if (down) {
+    if (!snap.talking) { set({ talking: true }); void syncMic() }
+  } else if (snap.talking) {
+    // 松开后稍等一下再关，最后一个字不会被吃掉
+    releaseTimer = setTimeout(() => { set({ talking: false }); void syncMic() }, getSettings().pttRelease)
+  }
+}
+
+/* ---------- 屏幕共享 ---------- */
+
+const QUALITY: Record<ShareQuality, { label: string; capture: ScreenShareCaptureOptions['resolution']; encoding: VideoEncoding; hint: 'motion' | 'detail' }> = {
+  low: { label: '720p · 30 帧', capture: ScreenSharePresets.h720fps30.resolution, encoding: ScreenSharePresets.h720fps30.encoding, hint: 'motion' },
+  high: { label: '1080p · 30 帧', capture: ScreenSharePresets.h1080fps30.resolution, encoding: ScreenSharePresets.h1080fps30.encoding, hint: 'motion' },
+  text: { label: '原画 · 5 帧（看文字）', capture: { width: 3840, height: 2160, frameRate: 5 }, encoding: ScreenSharePresets.original.encoding, hint: 'detail' },
+}
+export const shareQualities = Object.entries(QUALITY).map(([k, v]) => ({ id: k as ShareQuality, label: v.label }))
+
+export async function toggleShare() {
+  const r = room
+  if (!r || snap.status !== 'connected') return
+  if (r.localParticipant.isScreenShareEnabled) {
+    await r.localParticipant.setScreenShareEnabled(false).catch(() => {})
+    recompute()
+    return
+  }
+  const s = getSettings()
+  const q = QUALITY[s.shareQuality]
+  try {
+    await r.localParticipant.setScreenShareEnabled(true, {
+      audio: s.shareAudio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
+      resolution: q.capture,
+      contentHint: q.hint,
+      selfBrowserSurface: 'exclude',
+      systemAudio: s.shareAudio ? 'include' : 'exclude',
+    }, { screenShareEncoding: q.encoding })
+    sounds.streamStart()
+  } catch (e) {
+    // 在选择窗口里点了取消
+    if ((e as Error)?.name !== 'NotAllowedError' && (e as Error)?.name !== 'AbortError') set({ error: '共享屏幕失败：' + ((e as Error)?.message ?? '') })
+  }
+  recompute()
+}
+
+/** 拿到某人的屏幕共享轨道（看的时候才订阅，不看就退订，省流量） */
+export function watchStream(identity: string, el: HTMLVideoElement) {
+  const r = room
+  if (!r) return () => {}
+  if (identity === (r.localParticipant.identity || myId)) {
+    const t = r.localParticipant.getTrackPublication(Track.Source.ScreenShare)?.videoTrack
+    t?.attach(el)
+    return () => { t?.detach(el) }
+  }
+  const p = r.getParticipantByIdentity(identity) as RemoteParticipant | undefined
+  const pub = p?.getTrackPublication(Track.Source.ScreenShare) as RemoteTrackPublication | undefined
+  if (!p || !pub) return () => {}
+  pub.setSubscribed(true)
+  const attach = () => pub.videoTrack?.attach(el)
+  attach()
+  const onSub = (t: { kind: string }) => { if (t.kind === Track.Kind.Video) attach() }
+  pub.on('subscribed', onSub)
+  return () => {
+    pub.off('subscribed', onSub)
+    pub.videoTrack?.detach(el)
+    if (room === r) pub.setSubscribed(false)
+  }
+}
+
+export function clearVoiceError() { if (snap.error) set({ error: undefined }) }
+
+/** 退出登录、换账号时 */
+export function resetVoice() { disconnect(false); set(IDLE) }
+
+// 开发模式下给自动化测试用：不连 LiveKit 也能把界面切到「已连接」各种状态
+if (import.meta.env.DEV && typeof window !== 'undefined') (window as unknown as { __voice: unknown }).__voice = { set, get: () => snap }

@@ -1,20 +1,23 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { Bell, Camera, Info, Laptop, LogOut, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
+import { AppWindow, Bell, Camera, Gamepad2, Info, Laptop, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
+import { VoiceSettings } from './VoiceSettings'
+import { GameSettings } from './GameSettings'
 import type { Session } from '../stoat'
 import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { uploadFile } from '../lib/upload'
 import { isTauri, openExternal } from '../lib/native'
 import { SCALES, setSettings, useSettings } from '../lib/settings'
+import { autostart } from '../lib/desktop'
 import { ding, ensurePermission, show } from '../lib/notify'
 import { relative } from '../lib/markdown'
 import { Avatar, cx, presenceColor, presenceText, spring, type Presence } from '../ui'
 
 /*
   设置窗口：左边分组导航，右边内容（和原型同一个样子）。
-  阶段 1 做：我的账号、登录设备、通知、外观、关于。语音、隐私、快捷键等后面阶段补。
+  现在有：我的账号、登录设备、语音和视频、游戏、通知、窗口和启动、外观、关于。隐私、快捷键等后面阶段补。
 */
 
 const nav = [
@@ -23,7 +26,10 @@ const nav = [
     { id: 'sessions', label: '登录设备', icon: Laptop },
   ] },
   { group: '应用设置', items: [
+    { id: 'voice', label: '语音和视频', icon: Mic },
+    { id: 'games', label: '游戏', icon: Gamepad2 },
     { id: 'notify', label: '通知', icon: Bell },
+    { id: 'desktop', label: '窗口和启动', icon: AppWindow },
     { id: 'look', label: '外观', icon: Palette },
   ] },
   { group: '', items: [{ id: 'about', label: '关于', icon: Info }] },
@@ -40,7 +46,7 @@ export function Switch({ on, set, label }: { on: boolean; set: (v: boolean) => v
   )
 }
 
-function Seg<T extends string | number>({ value, set, options, id }: { value: T; set: (v: T) => void; options: { v: T; label: ReactNode }[]; id: string }) {
+export function Seg<T extends string | number>({ value, set, options, id }: { value: T; set: (v: T) => void; options: { v: T; label: ReactNode }[]; id: string }) {
   return (
     <LayoutGroup id={'seg-' + id}>
       <div className="well inline-flex flex-wrap gap-1 rounded-[13px] p-1">
@@ -56,7 +62,7 @@ function Seg<T extends string | number>({ value, set, options, id }: { value: T;
   )
 }
 
-function Row({ title, desc, children }: { title: string; desc?: ReactNode; children?: ReactNode }) {
+export function Row({ title, desc, children }: { title: string; desc?: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex items-center gap-6 py-3.5">
       <div className="min-w-0 flex-1">
@@ -68,7 +74,7 @@ function Row({ title, desc, children }: { title: string; desc?: ReactNode; child
   )
 }
 
-function Block({ title, children }: { title: string; children: ReactNode }) {
+export function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="mb-6">
       <div className="mb-1 font-mono text-[11px] font-semibold tracking-wider text-faint">{title}</div>
@@ -77,8 +83,8 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-const btn = 'well h-9 shrink-0 rounded-[11px] px-3.5 text-[13px] font-semibold text-sub hover:text-ink disabled:opacity-50'
-const field = 'well h-10 w-full rounded-[12px] px-3 text-[13.5px] outline-none focus:shadow-[0_0_0_1.5px_#e0567a,0_0_0_5px_rgb(224_86_122/.12)]'
+export const btn = 'well h-9 shrink-0 rounded-[11px] px-3.5 text-[13px] font-semibold text-sub hover:text-ink disabled:opacity-50'
+export const field = 'well h-10 w-full rounded-[12px] px-3 text-[13.5px] outline-none focus:shadow-[0_0_0_1.5px_#e0567a,0_0_0_5px_rgb(224_86_122/.12)]'
 
 /* ---------- 我的账号 ---------- */
 
@@ -284,6 +290,44 @@ function Notify() {
   )
 }
 
+/* ---------- 窗口和启动 ---------- */
+
+function DesktopSettings() {
+  const s = useSettings()
+  const [auto, setAuto] = useState<boolean | null>(null)
+  const [err, setErr] = useState('')
+  useEffect(() => { autostart.get().then(setAuto).catch((e) => setErr(String(e))) }, [])
+  const toggleAuto = async (on: boolean) => {
+    setErr(''); setAuto(on)
+    try { setAuto(await autostart.set(on)) } catch (e) { setErr(String(e)); autostart.get().then(setAuto).catch(() => {}) }
+  }
+  return (
+    <>
+      {!isTauri && <p className="mb-5 rounded-[12px] bg-rose-soft px-3.5 py-2.5 text-[12.5px] text-rose-deep">这一页只在桌面版里有用，浏览器里改了不生效。</p>}
+      <Block title="关闭窗口">
+        <Row title="关闭时缩到托盘" desc="点右上角的 × 不退出，Stoat 留在任务栏右下角的托盘里，消息和通知照收。要退出就在托盘图标上点右键 → 退出">
+          <Switch label="关闭时缩到托盘" on={s.closeToTray} set={(v) => setSettings({ closeToTray: v })} />
+        </Row>
+      </Block>
+      <Block title="开机启动">
+        <Row title="开机自动启动" desc="登录 Windows 后自动打开 Stoat">
+          <Switch label="开机自动启动" on={!!auto} set={toggleAuto} />
+        </Row>
+        <Row title="启动后只放在托盘里" desc="开机自启时不弹窗口，点托盘图标再打开。自己手动打开时不受影响">
+          <Switch label="启动后只放在托盘里" on={s.startHidden} set={(v) => setSettings({ startHidden: v })} />
+        </Row>
+        {err && <p className="py-2 text-[12.5px] text-rose-deep">没改成：{err}</p>}
+      </Block>
+      <Block title="任务栏">
+        <Row title="显示未读数" desc="任务栏图标右下角显示有几条 @ 我的消息和未读私信">
+          <Switch label="任务栏未读数" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} />
+        </Row>
+      </Block>
+      <p className="mt-2 text-[12.5px] leading-relaxed text-faint">窗口的位置、大小和是否最大化会自动记住，下次打开还在原来的地方。</p>
+    </>
+  )
+}
+
 /* ---------- 外观 ---------- */
 
 function Look() {
@@ -377,7 +421,7 @@ export function SettingsDialog({ open, setOpen }: { open: boolean; setOpen: (v: 
             <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
               <AnimatePresence mode="wait">
                 <motion.div key={page} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
-                  {page === 'account' ? <Account /> : page === 'sessions' ? <Sessions /> : page === 'notify' ? <Notify /> : page === 'look' ? <Look /> : <About />}
+                  {page === 'account' ? <Account /> : page === 'sessions' ? <Sessions /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : <About />}
                 </motion.div>
               </AnimatePresence>
             </div>

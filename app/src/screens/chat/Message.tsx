@@ -1,4 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { UserBadges } from '../../lib/badges'
+import { ProfilePopover } from '../Profile'
 import { motion, useReducedMotion } from 'motion/react'
 import { FileText, Reply } from 'lucide-react'
 import { ImageViewer, useDownloadUi } from './Download'
@@ -33,6 +35,8 @@ function view(c: Client, m: SMessage) {
     colour: m.roleColour ?? undefined,
     avatar: hasAvatar ? m.avatarURL : undefined,
     bot: !!u?.bot || !!m.webhook,
+    badges: m.webhook ? [] : (u?.customBadges ?? []),
+    userId: m.webhook || !m.authorId ? undefined : m.authorId,
     content: m.content,
     edited: m.editedAt,
     at: m.createdAt,
@@ -152,13 +156,18 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
           {grouped ? (
             <span title={fullTime(v.at)} className="msg-gutter w-[38px] shrink-0 pt-[5px] text-center font-mono text-[10px] text-faint opacity-0 group-hover:opacity-100">{clock(v.at)}</span>
           ) : (
-            <div className="msg-avatar pt-0.5"><Avatar id={v.authorId} name={v.name} src={v.avatar} size={38} /></div>
+            <div className="msg-avatar pt-0.5">{v.userId
+              ? <ProfilePopover userId={v.userId} serverId={chat.serverId}><Avatar id={v.authorId} name={v.name} src={v.avatar} size={38} /></ProfilePopover>
+              : <Avatar id={v.authorId} name={v.name} src={v.avatar} size={38} />}</div>
           )}
           <div className="min-w-0 flex-1">
             {!grouped && v.replyIds.length > 0 && v.replyIds.map((r) => <ReplyLine key={r} id={r} channelId={v.channelId} />)}
             {!grouped && (
               <div className="flex h-5 items-center gap-2">
-                <span className="truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: '#2f2c2a' }}>{v.name}</span>
+                {v.userId
+                  ? <ProfilePopover userId={v.userId} serverId={chat.serverId} className="min-w-0 rounded-md text-left hover:underline"><span className="block truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: '#2f2c2a' }}>{v.name}</span></ProfilePopover>
+                  : <span className="truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: '#2f2c2a' }}>{v.name}</span>}
+                <UserBadges ids={v.badges} size={15} />
                 {v.bot && <span className="rounded-md bg-[#dfe8f7] px-1.5 font-mono text-[10px] font-bold text-[#3a64a8]">BOT</span>}
                 <span title={fullTime(v.at)} className="font-mono text-[10.5px] leading-none text-faint">{dayLabel(v.at, true)}{clock(v.at)}</span>
               </div>

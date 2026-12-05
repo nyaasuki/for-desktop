@@ -1,15 +1,31 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
-import { ChevronDown, Hash, LogOut, MessageCircle, Search, Settings as Gear, Volume2, WifiOff } from 'lucide-react'
+import { ChevronDown, Hash, LogOut, MessageCircle, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
 import { Chat } from './chat/Chat'
 import { SettingsDialog } from './Settings'
 import { bindNotifications, setActiveChannel } from '../lib/notify'
-import { apply as applySettings, bindZoomKeys } from '../lib/settings'
+import { apply as applySettings, bindZoomKeys, useSettings } from '../lib/settings'
 import { Avatar, Key, Label, Roll, Tip, cx, presenceText, soft, spring, type Presence } from '../ui'
+import { VoiceChannel } from './voice/VoiceChannel'
+import { VoiceCard } from './voice/VoiceCard'
+import { VoiceStage } from './voice/VoiceStage'
+import { bindPushToTalk } from '../lib/voice/ptt'
+import { resetVoice } from '../lib/voice/voice'
+import { clearActivity, startGameDetect } from '../lib/games/detect'
+import { onBeforeQuit, setBadge } from '../lib/desktop'
+import { activityOf } from '../lib/games'
+import { ActivityCard, ActivityLine } from '../lib/games/ui'
+import { UserBadges } from '../lib/badges'
+import { NavContext, type Nav } from '../lib/nav'
+import { FriendsPage, useIncomingCount } from './home/Friends'
+import { ActiveNow } from './home/ActiveNow'
+import { ServerMenu } from './server/ServerMenu'
+import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
+import { AddServer } from './server/dialogs'
 
 /*
   阶段 0 的主界面：服务器栏、频道列表、用户卡都读真实数据（stoat.js 实时同步）。
@@ -17,6 +33,8 @@ import { Avatar, Key, Label, Roll, Tip, cx, presenceText, soft, spring, type Pre
 */
 
 const HOME = '@home'
+/** 私信主页里「好友」这一页（不是频道 id） */
+const FRIENDS = 'friends'
 
 export function Shell() {
   const { client, reconnecting, instance } = useClient()
@@ -35,6 +53,32 @@ export function Shell() {
   useEffect(() => bindNotifications(c), [c])
   useEffect(() => { applySettings(); return bindZoomKeys() }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // 语音频道在主区域显示语音画面还是文字聊天
+  const [voiceView, setVoiceView] = useState<Record<string, 'stage' | 'chat'>>({})
+  useEffect(() => bindPushToTalk(), [])
+  // 退出登录（Shell 卸载）时离开语音
+  useEffect(() => () => resetVoice(), [])
+  useEffect(() => startGameDetect(c), [c])
+  // 退出前清掉「正在玩」（服务器也会在断线时清，这里让别人马上看到）
+  useEffect(() => onBeforeQuit(clearActivity), [])
+  // 任务栏角标：服务器里 @ 我的数量 + 有未读的私信
+  const { taskbarBadge } = useSettings()
+  const badge = servers.reduce((n, s) => n + s.mentions, 0) + dmMentions
+  useEffect(() => { setBadge(taskbarBadge ? badge : 0, badge ? `Stoat · ${badge} 条新消息` : 'Stoat') }, [badge, taskbarBadge])
+  useEffect(() => () => setBadge(0, 'Stoat'), [])
+  const open = (sid: string, id: string, view?: 'stage' | 'chat') => {
+    setServer(sid)
+    setChannel((m) => ({ ...m, [sid]: id }))
+    if (view) setVoiceView((m) => ({ ...m, [id]: view }))
+  }
+  const current = channel[server]
+  const nav = useMemo<Nav>(() => ({
+    openDm: (id) => { setServer(HOME); setChannel((m) => ({ ...m, [HOME]: id })) },
+    openChannel: (sid, id, view) => open(sid, id, view),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [])
+  // 私信、群聊在 SDK 里也算 isVoice（可以发起通话），但默认打开文字聊天；这里只认服务器里的语音频道
+  const currentVoice = useSnapshot(() => { const x = current ? c.channels.get(current) : undefined; return !!x?.isVoice && x.type !== 'DirectMessage' && x.type !== 'Group' }, [current])
   // Ctrl + , 打开设置
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); setSettingsOpen(true) } }
@@ -43,6 +87,7 @@ export function Shell() {
   }, [])
 
   return (
+    <NavContext.Provider value={nav}>
     <div className="flex h-full flex-col bg-body" onContextMenu={(e) => {
       // 不弹浏览器自带的右键菜单；输入框和选中的文字保留系统菜单，方便复制粘贴
       const t = e.target as HTMLElement
@@ -69,15 +114,22 @@ export function Shell() {
         <div className="flex min-w-0 flex-1 rounded-tl-[26px] bg-shell pr-3">
           <aside className="flex w-[252px] shrink-0 flex-col gap-3 px-3 pt-2 pb-3">
             {server === HOME ? <DmList active={channel[HOME]} setActive={(id) => setChannel((m) => ({ ...m, [HOME]: id }))} />
-              : <ChannelList serverId={server} active={channel[server]} setActive={(id) => setChannel((m) => ({ ...m, [server]: id }))} />}
+              : <ChannelList serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} />}
+            <VoiceCard onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} />
             <UserCard openSettings={() => setSettingsOpen(true)} />
           </aside>
-          {channel[server] && c.channels.get(channel[server]) ? <Chat key={channel[server]} channelId={channel[server]} serverId={server === HOME ? undefined : server} />
-            : <Placeholder instance={instance} />}
+          {server === HOME && (!current || current === FRIENDS || !c.channels.get(current)) ? (
+            <><FriendsPage /><ActiveNow /></>
+          ) : current && c.channels.get(current) ? (
+            currentVoice && voiceView[current] !== 'chat'
+              ? <VoiceStage key={current} channelId={current} serverId={server === HOME ? undefined : server} onChat={() => setVoiceView((m) => ({ ...m, [current]: 'chat' }))} />
+              : <Chat key={current} channelId={current} serverId={server === HOME ? undefined : server} onVoice={currentVoice ? () => setVoiceView((m) => ({ ...m, [current]: 'stage' })) : undefined} />
+          ) : <Placeholder instance={instance} />}
         </div>
       </div>
       <SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} />
     </div>
+    </NavContext.Provider>
   )
 }
 
@@ -87,6 +139,7 @@ function ServerRail({ servers, active, setActive, homeBadge }: {
   servers: { id: string; name: string; icon?: string; unread: boolean; mentions: number }[]; active: string; setActive: (id: string) => void; homeBadge: number
 }) {
   const list = [{ id: HOME, name: '私信', icon: undefined, unread: false, mentions: homeBadge }, ...servers]
+  const [add, setAdd] = useState(false)
   return (
     <nav aria-label="服务器" className="flex w-[76px] shrink-0 flex-col items-center gap-2 overflow-y-auto pt-2 pb-3">
       <LayoutGroup id="rail">
@@ -116,13 +169,20 @@ function ServerRail({ servers, active, setActive, homeBadge }: {
           )
         })}
       </LayoutGroup>
+      <Tip label="创建或加入服务器" side="right">
+        <motion.button whileHover={{ scale: 1.06 }} transition={spring} onClick={() => setAdd(true)} aria-label="创建或加入服务器"
+          className="grid size-11 place-items-center rounded-[15px] border border-dashed border-[#cfcac4] text-faint transition-colors hover:border-rose hover:text-rose">
+          <Plus size={20} />
+        </motion.button>
+      </Tip>
+      <AddServer open={add} setOpen={setAdd} />
     </nav>
   )
 }
 
 /* ---------- 频道列表 ---------- */
 
-function ChannelList({ serverId, active, setActive }: { serverId: string; active?: string; setActive: (id: string) => void }) {
+function ChannelList({ serverId, active, setActive }: { serverId: string; active?: string; setActive: (id: string, view?: 'stage' | 'chat') => void }) {
   const { client } = useClient()
   const c = client!
   const data = useSnapshot(() => {
@@ -152,29 +212,33 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
   if (!data) return <div className="flex-1" />
   return (
     <>
-      <div className="raised relative h-[76px] w-full shrink-0 overflow-hidden rounded-[20px] px-4">
+      <ServerMenu serverId={serverId}>
         {data.banner ? <img src={data.banner} alt="" className="absolute inset-0 size-full object-cover opacity-30" /> : <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[60%] opacity-70" />}
-        <div className="relative flex h-full flex-col justify-center">
-          <div className="flex items-center gap-1 truncate text-[16px] font-bold">{data.name}<ChevronDown size={15} className="text-faint" /></div>
-          <div className="mt-1 font-mono text-[11px] text-faint">{data.channels} 个频道</div>
-        </div>
-      </div>
+        <span className="relative flex h-full flex-col justify-center">
+          <span className="flex min-w-0 items-center gap-1 text-[16px] font-bold"><span className="truncate">{data.name}</span><ChevronDown size={15} className="chev shrink-0 text-faint transition-transform duration-200" /></span>
+          <span className="mt-1 font-mono text-[11px] text-faint">{data.channels} 个频道</span>
+        </span>
+      </ServerMenu>
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
         <LayoutGroup id={'ch-' + serverId}>
           {data.cats.map((cat) => (
             <div key={cat.id} className="mb-2">
               {cat.id !== 'default' && (
-                <button onClick={() => setClosed((m) => ({ ...m, [cat.id]: !m[cat.id] }))} className="w-full">
-                  <Label right={<motion.span animate={{ rotate: closed[cat.id] ? -90 : 0 }} transition={spring} className="text-faint"><ChevronDown size={13} /></motion.span>}>{cat.title}</Label>
-                </button>
+                <CategoryMenu serverId={serverId} categoryId={cat.id} title={cat.title}>
+                  <button onClick={() => setClosed((m) => ({ ...m, [cat.id]: !m[cat.id] }))} className="w-full">
+                    <Label right={<motion.span animate={{ rotate: closed[cat.id] ? -90 : 0 }} transition={spring} className="text-faint"><ChevronDown size={13} /></motion.span>}>{cat.title}</Label>
+                  </button>
+                </CategoryMenu>
               )}
               <AnimatePresence initial={false}>
                 {!closed[cat.id] && (
                   <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden px-0.5 pb-1">
                     {cat.channels.map((ch) => {
                       const on = active === ch.id
+                      if (ch.voice) return <ChannelMenu key={ch.id} channelId={ch.id}><VoiceChannel id={ch.id} name={ch.name} serverId={serverId} active={on} onOpen={(view) => setActive(ch.id, view)} /></ChannelMenu>
                       return (
-                        <motion.button key={ch.id} whileTap={{ scale: 0.98 }} onClick={() => setActive(ch.id)}
+                        <ChannelMenu key={ch.id} channelId={ch.id}>
+                        <motion.button whileTap={{ scale: 0.98 }} onClick={() => setActive(ch.id)}
                           className={cx('relative mt-1 flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
                             on || ch.unread ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
                           {on && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
@@ -183,6 +247,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
                           {ch.inVoice > 0 && <span className="relative font-mono text-[11px] text-mint">{ch.inVoice} 人</span>}
                           {ch.mentions > 0 && <span className="relative rounded-md bg-rose-soft px-1.5 font-mono text-[11px] font-bold text-rose-deep"><Roll value={ch.mentions} /></span>}
                         </motion.button>
+                        </ChannelMenu>
                       )
                     })}
                   </motion.div>
@@ -211,16 +276,29 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
       }
     })
     .sort((a, b) => (a.last < b.last ? 1 : -1)))
+  const incoming = useIncomingCount()
+  const [q, setQ] = useState('')
+  const shown = q.trim() ? dms.filter((d) => d.name.toLowerCase().includes(q.trim().toLowerCase())) : dms
+  const friendsOn = !active || active === FRIENDS || !dms.some((d) => d.id === active)
   return (
     <>
       <div className="raised flex h-[76px] shrink-0 items-center rounded-[20px] px-3">
-        <div className="well flex h-11 w-full items-center gap-2 rounded-[14px] px-3 text-[13px] text-faint"><Search size={15} />找人或开始对话</div>
+        <label className="well flex h-11 w-full items-center gap-2 rounded-[14px] px-3 text-[13px] text-faint focus-within:shadow-[0_0_0_2px_#f0b7c6]">
+          <Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="找人或开始对话" aria-label="搜索私信" className="h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint" />
+        </label>
       </div>
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-        <Label>私信</Label>
-        {dms.length === 0 && <div className="px-2 py-6 text-center text-[12.5px] text-faint">还没有私信</div>}
         <LayoutGroup id="dms">
-          {dms.map((d) => {
+        <button onClick={() => setActive(FRIENDS)}
+          className={cx('relative mt-1 flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors', friendsOn ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+          {friendsOn && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+          <Users size={17} className={cx('relative', friendsOn ? 'text-rose' : 'text-faint')} />
+          <span className="relative flex-1 text-left">好友</span>
+          {incoming > 0 && <span className="relative rounded-md bg-rose px-1.5 font-mono text-[11px] font-bold text-white">{incoming}</span>}
+        </button>
+        <div className="mt-3"><Label>私信</Label></div>
+        {shown.length === 0 && <div className="px-2 py-6 text-center text-[12.5px] text-faint">{q.trim() ? '没有找到，去「好友」里找找' : '还没有私信'}</div>}
+          {shown.map((d) => {
             const on = active === d.id
             return (
               <button key={d.id} onClick={() => setActive(d.id)} className={cx('relative mt-1 flex h-[48px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left transition-colors', !on && 'hover:bg-white/45')}>
@@ -244,7 +322,7 @@ function UserCard({ openSettings }: { openSettings: () => void }) {
   const c = client!
   const me = useSnapshot(() => {
     const u = c.user
-    return u ? { id: u.id, name: u.displayName, username: u.username, disc: u.discriminator, avatar: u.avatar ? u.avatarURL : undefined, presence: u.presence as Presence, status: u.statusMessage() } : null
+    return u ? { id: u.id, name: u.displayName, username: u.username, disc: u.discriminator, avatar: u.avatar ? u.avatarURL : undefined, presence: u.presence as Presence, status: u.statusMessage(), activity: activityOf(u), badges: u.customBadges } : null
   })
   if (!me) return null
   return (
@@ -254,15 +332,17 @@ function UserCard({ openSettings }: { openSettings: () => void }) {
         <Avatar id={me.id} name={me.name} src={me.avatar} size={34} presence={me.presence} />
         <div className="min-w-0 flex-1 leading-tight">
           <div className="truncate text-[13.5px] font-semibold">{me.name}</div>
-          <div className="truncate font-mono text-[10.5px] text-faint">{me.status ?? `#${me.disc} · ${presenceText[me.presence]}`}</div>
+          {me.activity ? <ActivityLine a={me.activity} className="font-mono text-[10.5px] text-sub" />
+            : <div className="truncate font-mono text-[10.5px] text-faint">{me.status ?? `#${me.disc} · ${presenceText[me.presence]}`}</div>}
         </div>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="top" align="start" sideOffset={8}>
           <Popover.Popup className="raised w-[236px] origin-[var(--transform-origin)] rounded-[18px] p-1.5 outline-none transition-[scale,opacity] duration-200 ease-[cubic-bezier(.2,.9,.3,1.2)] data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
             <div className="px-2.5 pt-2 pb-2.5">
-              <div className="text-[14px] font-bold">{me.name}</div>
+              <div className="flex items-center gap-1.5"><span className="min-w-0 truncate text-[14px] font-bold">{me.name}</span><UserBadges ids={me.badges} /></div>
               <div className="font-mono text-[11px] text-faint">{me.username}#{me.disc}</div>
+              {me.activity && <div className="mt-2"><ActivityCard a={me.activity} /></div>}
             </div>
             <div className="my-1 h-px bg-[#ebe8e3]" />
             <Popover.Close onClick={openSettings} className="flex h-9 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[13.5px] outline-none hover:bg-rose-soft hover:text-rose-deep">

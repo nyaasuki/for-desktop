@@ -1,0 +1,277 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { Dialog } from '@base-ui/react/dialog'
+import { AlertDialog } from '@base-ui/react/alert-dialog'
+import { Check, Copy, Hash, Link2, Volume2 } from 'lucide-react'
+import { errorText, useClient } from '../../lib/client'
+import { useSnapshot } from '../../lib/solid'
+import { useNav } from '../../lib/nav'
+import { getInstance } from '../../lib/session'
+import { cx } from '../../ui'
+
+/* 服务器管理用到的小弹窗：确认、表单、建频道、建分类、邀请、创建或加入服务器 */
+
+const popup = 'raised fixed top-1/2 left-1/2 z-[60] -translate-x-1/2 -translate-y-1/2 rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
+const backdrop = 'fixed inset-0 z-[60] bg-[#2f2c2a]/20 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0'
+export const input = 'well h-10 w-full rounded-[12px] px-3 text-[14px] outline-none focus:shadow-[0_0_0_2px_#f0b7c6]'
+const cancel = 'h-9 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05]'
+const primary = 'h-9 rounded-[11px] bg-rose px-4 text-[13.5px] font-bold text-white hover:brightness-105 disabled:opacity-50'
+
+/** 跑一个异步操作，带忙碌状态和中文错误 */
+export function useAction() {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const run = async (f: () => Promise<unknown>) => {
+    setBusy(true); setErr('')
+    try { await f(); return true } catch (e) { setErr(errorText(e)); return false } finally { setBusy(false) }
+  }
+  return { busy, err, setErr, run }
+}
+
+/** 确认危险操作（删除、离开、踢出、封禁） */
+export function Confirm({ open, setOpen, title, desc, action, danger = true, onConfirm, children }: {
+  open: boolean; setOpen: (v: boolean) => void; title: string; desc?: ReactNode; action: string; danger?: boolean
+  onConfirm: () => Promise<unknown>; children?: ReactNode
+}) {
+  const { busy, err, setErr, run } = useAction()
+  useEffect(() => { if (open) setErr('') }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <AlertDialog.Root open={open} onOpenChange={setOpen}>
+      <AlertDialog.Portal>
+        <AlertDialog.Backdrop className={backdrop} />
+        <AlertDialog.Popup className={cx(popup, 'w-[440px]')}>
+          <AlertDialog.Title className="text-[17px] font-bold">{title}</AlertDialog.Title>
+          {desc && <AlertDialog.Description className="mt-1 text-[13px] leading-relaxed text-sub">{desc}</AlertDialog.Description>}
+          {children}
+          {err && <div className="mt-3 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
+          <div className="mt-4 flex justify-end gap-2">
+            <AlertDialog.Close className={cancel}>取消</AlertDialog.Close>
+            <button autoFocus disabled={busy} onClick={async () => { if (await run(onConfirm)) setOpen(false) }}
+              className={danger ? primary : primary.replace('bg-rose', 'bg-ink')}>{busy ? '请稍等…' : action}</button>
+          </div>
+        </AlertDialog.Popup>
+      </AlertDialog.Portal>
+    </AlertDialog.Root>
+  )
+}
+
+/** 一个标题 + 表单 + 取消/确定 的弹窗 */
+export function FormDialog({ open, setOpen, title, desc, action, disabled, onSubmit, children, width = 440 }: {
+  open: boolean; setOpen: (v: boolean) => void; title: string; desc?: ReactNode; action: string; disabled?: boolean
+  onSubmit: () => Promise<unknown>; children: ReactNode; width?: number
+}) {
+  const { busy, err, setErr, run } = useAction()
+  useEffect(() => { if (open) setErr('') }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className={backdrop} />
+        <Dialog.Popup className={popup} style={{ width }}>
+          <Dialog.Title className="text-[17px] font-bold">{title}</Dialog.Title>
+          {desc && <Dialog.Description className="mt-1 text-[13px] leading-relaxed text-sub">{desc}</Dialog.Description>}
+          <form className="mt-4" onSubmit={async (e) => { e.preventDefault(); if (!disabled && !busy && await run(onSubmit)) setOpen(false) }}>
+            {children}
+            {err && <div className="mt-3 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
+            <div className="mt-5 flex justify-end gap-2">
+              <Dialog.Close type="button" className={cancel}>取消</Dialog.Close>
+              <button type="submit" disabled={disabled || busy} className={primary}>{busy ? '请稍等…' : action}</button>
+            </div>
+          </form>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: ReactNode }) {
+  return (
+    <label className="mb-3 block">
+      <span className="mb-1.5 block text-[13px] font-semibold text-sub">{label}</span>
+      {children}
+      {hint && <span className="mt-1 block text-[12px] text-faint">{hint}</span>}
+    </label>
+  )
+}
+
+/* ---------- 建频道 / 建分类 ---------- */
+
+export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverId: string; categoryId?: string; open: boolean; setOpen: (v: boolean) => void }) {
+  const { client } = useClient()
+  const c = client!
+  const nav = useNav()
+  const cats = useSnapshot(() => c.servers.get(serverId)?.orderedChannels.filter((k) => k.id !== 'default')
+    .map((k) => ({ id: k.id, title: k.title, voice: k.channels.filter((x) => x?.isVoice).length, text: k.channels.filter((x) => x && !x.isVoice).length })) ?? [], [serverId])
+  // 没指定分类时，放进同类频道最多的那个分类
+  const guess = (t: 'Text' | 'Voice') => [...cats].sort((a, b) => (t === 'Voice' ? b.voice - a.voice : b.text - a.text))[0]?.id ?? ''
+  const [picked, setPicked] = useState(false)
+  const [name, setName] = useState('')
+  const [type, setType] = useState<'Text' | 'Voice'>('Text')
+  const [cat, setCat] = useState(categoryId ?? '')
+  useEffect(() => { if (open) { setName(''); setType('Text'); setPicked(!!categoryId); setCat(categoryId ?? guess('Text')) } }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!picked) setCat(guess(type)) }, [type]) // eslint-disable-line react-hooks/exhaustive-deps
+  const submit = async () => {
+    const s = c.servers.get(serverId)!
+    const ch = await s.createChannel({ type, name: name.trim() })
+    if (cat) {
+      await s.edit({
+        categories: s.orderedChannels.filter((k) => k.id !== 'default').map((k) => ({
+          id: k.id, title: k.title,
+          channels: [...k.channels.map((x) => x.id).filter((id) => id !== ch.id), ...(k.id === cat ? [ch.id] : [])],
+        })),
+      })
+    }
+    nav.openChannel(serverId, ch.id, type === 'Voice' ? 'stage' : 'chat')
+  }
+  return (
+    <FormDialog open={open} setOpen={setOpen} title="创建频道" action="创建" disabled={!name.trim()} onSubmit={submit}>
+      <div className="mb-3 grid grid-cols-2 gap-2">
+        {([['Text', '文字频道', '发消息、图片、文件', Hash], ['Voice', '语音频道', '一起说话、共享屏幕', Volume2]] as const).map(([v, t, d, Icon]) => (
+          <button key={v} type="button" onClick={() => setType(v)} aria-pressed={type === v}
+            className={cx('flex items-center gap-2.5 rounded-[14px] p-3 text-left ring-1 transition-colors', type === v ? 'bg-rose-soft ring-[#f0b7c6]' : 'ring-[#e3e0db] hover:bg-black/[0.03]')}>
+            <Icon size={18} className={type === v ? 'text-rose' : 'text-faint'} />
+            <span className="leading-tight"><span className="block text-[13.5px] font-semibold">{t}</span><span className="text-[11.5px] text-faint">{d}</span></span>
+          </button>
+        ))}
+      </div>
+      <Field label="频道名称"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} placeholder={type === 'Text' ? '闲聊' : '开黑语音'} className={input} /></Field>
+      {cats.length > 0 && (
+        <Field label="放在哪个分类">
+          <select value={cat} onChange={(e) => { setCat(e.target.value); setPicked(true) }} className={input}>
+            <option value="">不放进分类</option>
+            {cats.map((k) => <option key={k.id} value={k.id}>{k.title}</option>)}
+          </select>
+        </Field>
+      )}
+    </FormDialog>
+  )
+}
+
+const newId = () => Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 8).toUpperCase()
+
+export function CreateCategory({ serverId, open, setOpen }: { serverId: string; open: boolean; setOpen: (v: boolean) => void }) {
+  const { client } = useClient()
+  const c = client!
+  const [name, setName] = useState('')
+  useEffect(() => { if (open) setName('') }, [open])
+  const submit = async () => {
+    const s = c.servers.get(serverId)!
+    await s.edit({ categories: [...(s.categories ?? []), { id: newId(), title: name.trim(), channels: [] }] })
+  }
+  return (
+    <FormDialog open={open} setOpen={setOpen} title="创建分类" desc="分类用来把频道分组，可以折叠。" action="创建" disabled={!name.trim()} onSubmit={submit}>
+      <Field label="分类名称"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} placeholder="聊天" className={input} /></Field>
+    </FormDialog>
+  )
+}
+
+/* ---------- 邀请 ---------- */
+
+export const inviteLink = (code: string) => `${getInstance()}/invite/${code}`
+
+export function copyText(t: string) {
+  return navigator.clipboard?.writeText(t).catch(() => {})
+}
+
+export function InviteDialog({ serverId, open, setOpen }: { serverId: string; open: boolean; setOpen: (v: boolean) => void }) {
+  const { client } = useClient()
+  const c = client!
+  const [code, setCode] = useState('')
+  const [err, setErr] = useState('')
+  const [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    setCode(''); setErr(''); setCopied(false)
+    const s = c.servers.get(serverId)
+    // 邀请挂在一个能邀请的文字频道上（优先系统消息频道之外的第一个）
+    const ch = s?.channels.find((x) => !x.isVoice && x.havePermission('InviteOthers')) ?? s?.channels.find((x) => x.havePermission('InviteOthers'))
+    if (!ch) { setErr('你没有邀请别人的权限'); return }
+    ch.createInvite().then((i) => setCode(i._id)).catch((e) => setErr(errorText(e)))
+  }, [open, c, serverId])
+  const link = code ? inviteLink(code) : ''
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className={backdrop} />
+        <Dialog.Popup className={cx(popup, 'w-[460px]')}>
+          <Dialog.Title className="text-[17px] font-bold">邀请好友</Dialog.Title>
+          <Dialog.Description className="mt-1 text-[13px] text-sub">把链接或邀请码发给对方。新邀请永不过期、不限次数，可以在 服务器设置 → 邀请码 里删掉。</Dialog.Description>
+          <div className="lcd mt-4 flex items-center gap-3 rounded-[16px] p-3">
+            <Link2 size={17} className="shrink-0 text-faint" />
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="truncate font-mono text-[13px] text-sub">{err || link || '正在生成…'}</div>
+              {code && <div className="mt-0.5 font-mono text-[15px] font-bold tracking-[0.15em] text-rose-deep">{code}</div>}
+            </div>
+            <button disabled={!code} onClick={() => { void copyText(link); setCopied(true); setTimeout(() => setCopied(false), 1400) }}
+              className="flex h-9 shrink-0 items-center gap-1.5 rounded-[11px] bg-rose px-3.5 text-[13px] font-semibold text-white disabled:opacity-50">
+              {copied ? <><Check size={15} />已复制</> : <><Copy size={15} />复制链接</>}
+            </button>
+          </div>
+          <div className="mt-4 flex justify-end"><Dialog.Close className={cancel}>完成</Dialog.Close></div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+/* ---------- 创建或加入服务器 ---------- */
+
+/** 从「https://xxx/invite/CODE」或直接的邀请码里取出邀请码 */
+export const parseInvite = (v: string) => v.trim().replace(/\/+$/, '').split('/').pop() ?? ''
+
+export function AddServer({ open, setOpen }: { open: boolean; setOpen: (v: boolean) => void }) {
+  const { client } = useClient()
+  const c = client!
+  const nav = useNav()
+  const [mode, setMode] = useState<'join' | 'create'>('join')
+  const [v, setV] = useState('')
+  const [preview, setPreview] = useState<{ name: string; members: number; channel: string } | null>(null)
+  useEffect(() => { if (open) { setV(''); setPreview(null); setMode('join') } }, [open])
+  // 输入邀请码后先看看是哪个服务器
+  useEffect(() => {
+    setPreview(null)
+    const code = parseInvite(v)
+    if (mode !== 'join' || code.length < 4) return
+    const t = setTimeout(() => {
+      c.api.get(`/invites/${code as ''}`).then((i) => {
+        if (i.type === 'Server') setPreview({ name: i.server_name, members: i.member_count, channel: i.channel_name })
+      }).catch(() => {})
+    }, 400)
+    return () => clearTimeout(t)
+  }, [v, mode, c])
+  const submit = async () => {
+    if (mode === 'create') {
+      const r = await c.api.post('/servers/create', { name: v.trim() })
+      const s = c.servers.getOrCreate(r.server._id, r.server, true)
+      for (const ch of r.channels) c.channels.getOrCreate(ch._id, ch)
+      const first = r.channels[0]?._id
+      if (first) nav.openChannel(s.id, first, 'chat')
+      return
+    }
+    const r = await c.api.post(`/invites/${parseInvite(v) as ''}`)
+    if (r.type !== 'Server') return
+    for (const ch of r.channels) c.channels.getOrCreate(ch._id, ch)
+    const s = c.servers.getOrCreate(r.server._id, r.server, true)
+    const first = r.channels.find((x) => x.channel_type === 'TextChannel')?._id ?? r.channels[0]?._id
+    if (first) nav.openChannel(s.id, first, 'chat')
+  }
+  return (
+    <FormDialog open={open} setOpen={setOpen} title={mode === 'join' ? '加入服务器' : '创建服务器'} action={mode === 'join' ? '加入' : '创建'}
+      desc={mode === 'join' ? '输入别人给你的邀请链接或邀请码。' : '起个名字，之后可以在服务器设置里改图标和简介。'}
+      disabled={mode === 'join' ? parseInvite(v).length < 4 : !v.trim()} onSubmit={submit}>
+      <div className="well mb-3 inline-flex gap-1 rounded-[13px] p-1">
+        {(['join', 'create'] as const).map((m) => (
+          <button key={m} type="button" onClick={() => { setMode(m); setV('') }} aria-pressed={mode === m}
+            className={cx('h-8 rounded-[10px] px-3 text-[13px] font-semibold', mode === m ? 'raised text-rose-deep' : 'text-sub hover:text-ink')}>
+            {m === 'join' ? '用邀请码加入' : '自己创建'}
+          </button>
+        ))}
+      </div>
+      {mode === 'join' ? (
+        <Field label="邀请链接或邀请码" hint={preview ? <span className="font-semibold text-mint">{preview.name} · {preview.members} 位成员 · 进入 #{preview.channel}</span> : undefined}>
+          <input autoFocus value={v} onChange={(e) => setV(e.target.value)} placeholder={inviteLink('K7Q2WN8D')} className={cx(input, 'font-mono')} />
+        </Field>
+      ) : (
+        <Field label="服务器名称"><input autoFocus value={v} onChange={(e) => setV(e.target.value)} maxLength={32} placeholder="岛风的小窝" className={input} /></Field>
+      )}
+    </FormDialog>
+  )
+}

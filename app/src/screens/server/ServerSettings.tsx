@@ -1,0 +1,549 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
+import { Dialog } from '@base-ui/react/dialog'
+import { Popover } from '@base-ui/react/popover'
+import { Menu } from '@base-ui/react/menu'
+import { ArrowDown, ArrowUp, Ban, Check, Copy, Gavel, Image, Link2, MoreHorizontal, Plus, Search, Settings2, Shield, Trash2, UserMinus, Users, X } from 'lucide-react'
+import type { Server } from '../../stoat'
+import { Permission } from '../../stoat/permissions/definitions'
+import { errorText, useClient } from '../../lib/client'
+import { useSnapshot } from '../../lib/solid'
+import { uploadFile } from '../../lib/upload'
+import { Avatar, cx, spring } from '../../ui'
+import { Block, Row, Switch } from '../Settings'
+import { Confirm, Field, copyText, input, inviteLink, useAction } from './dialogs'
+
+/*
+  服务器设置窗口（照原型）：概览、身份组与权限、成员、封禁、邀请码，左下角删除服务器（只有所有者）。
+  每一页按自己的权限显示，没权限的页不出现。
+*/
+
+export type ServerPage = 'overview' | 'roles' | 'members' | 'bans' | 'invites'
+
+const pages: { id: ServerPage; label: string; icon: typeof Users; need: (keyof typeof Permission)[] }[] = [
+  { id: 'overview', label: '概览', icon: Settings2, need: ['ManageServer'] },
+  { id: 'roles', label: '身份组与权限', icon: Shield, need: ['ManageRole', 'ManagePermissions'] },
+  { id: 'members', label: '成员', icon: Users, need: ['KickMembers', 'BanMembers', 'AssignRoles'] },
+  { id: 'bans', label: '封禁', icon: Gavel, need: ['BanMembers'] },
+  { id: 'invites', label: '邀请码', icon: Link2, need: ['ManageServer'] },
+]
+
+const allowed = (s: Server, need: (keyof typeof Permission)[]) => (!!s.member && s.ownerId === s.member.id.user) || need.some((k) => s.havePermission(k))
+export const canOpenSettings = (s: Server) => pages.some((p) => allowed(s, p.need))
+
+const day = (d?: Date) => (d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }).replace(/\//g, '-') : '')
+
+/* ---------- 概览 ---------- */
+
+function Overview({ serverId }: { serverId: string }) {
+  const { client } = useClient()
+  const c = client!
+  const s = useSnapshot(() => {
+    const x = c.servers.get(serverId)!
+    return {
+      name: x.name, desc: x.description ?? '', icon: x.iconURL, banner: x.bannerURL,
+      sys: x.systemMessages ?? {},
+      texts: x.channels.filter((ch) => !ch.isVoice).map((ch) => ({ id: ch.id, name: ch.name })),
+    }
+  }, [serverId])
+  const [name, setName] = useState(s.name)
+  const [desc, setDesc] = useState(s.desc)
+  const [sys, setSys] = useState(s.sys.user_joined ?? '')
+  const { busy, err, run } = useAction()
+  const [saved, setSaved] = useState(false)
+  const dirty = name.trim() !== s.name || desc !== s.desc || sys !== (s.sys.user_joined ?? '')
+  const server = () => c.servers.get(serverId)!
+  const save = () => run(async () => {
+    const sysAll = sys ? { user_joined: sys, user_left: sys, user_kicked: sys, user_banned: sys } : undefined
+    await server().edit({
+      name: name.trim(), ...(desc.trim() ? { description: desc } : {}), ...(sysAll ? { system_messages: sysAll } : {}),
+      remove: [...(desc.trim() ? [] : ['Description' as const]), ...(sysAll ? [] : ['SystemMessages' as const])],
+    })
+    setSaved(true); setTimeout(() => setSaved(false), 1500)
+  })
+  const iconRef = useRef<HTMLInputElement>(null)
+  const bannerRef = useRef<HTMLInputElement>(null)
+  const upload = (tag: 'icons' | 'banners') => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0]
+    e.target.value = ''
+    if (f) void run(async () => { const id = await uploadFile(c, f, { tag }); await server().edit(tag === 'icons' ? { icon: id } : { banner: id }) })
+  }
+  return (
+    <>
+      <div className="mb-6 flex gap-5">
+        <button onClick={() => iconRef.current?.click()} aria-label="更换图标" className="group relative grid size-[104px] shrink-0 place-items-center overflow-hidden rounded-[30px] bg-rose-soft text-[36px] font-bold text-rose-deep ring-1 ring-black/5">
+          {s.icon ? <img src={s.icon} alt="" className="size-full object-cover" /> : [...s.name][0]}
+          <span className="absolute inset-0 grid place-items-center bg-black/35 text-white opacity-0 transition-opacity group-hover:opacity-100"><Image size={18} /></span>
+        </button>
+        <input ref={iconRef} type="file" accept="image/*" hidden onChange={upload('icons')} />
+        <div className="flex-1">
+          <Field label="服务器名称"><input value={name} onChange={(e) => setName(e.target.value)} maxLength={32} className={input} /></Field>
+          <Field label="简介"><textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={2} maxLength={1024} className={cx(input, 'h-auto resize-none py-2 text-[13.5px] leading-relaxed')} /></Field>
+          {s.icon && <button onClick={() => run(() => server().edit({ remove: ['Icon'] }))} className="text-[12.5px] font-semibold text-faint hover:text-rose-deep">移除图标</button>}
+        </div>
+      </div>
+      <div className="raised relative mb-6 h-[120px] overflow-hidden rounded-[20px]">
+        {s.banner ? <img src={s.banner} alt="" className="absolute inset-0 size-full object-cover" />
+          : <><div className="absolute inset-0 bg-gradient-to-r from-[#fbe4ea] to-[#f4b3c3]" /><div className="dots-rose fade-l absolute inset-0 opacity-60" /></>}
+        <div className="relative flex h-full items-end justify-between p-4">
+          <span className="rounded-md bg-white/70 px-1.5 font-mono text-[11px] tracking-wider text-rose-deep">服务器横幅 · 960×240</span>
+          <span className="flex gap-2">
+            {s.banner && <button onClick={() => run(() => server().edit({ remove: ['Banner'] }))} className="rounded-[10px] bg-white/85 px-3 py-1.5 text-[12.5px] font-semibold text-sub">移除</button>}
+            <button onClick={() => bannerRef.current?.click()} className="rounded-[10px] bg-white/85 px-3 py-1.5 text-[12.5px] font-semibold text-sub">更换</button>
+          </span>
+        </div>
+        <input ref={bannerRef} type="file" accept="image/*" hidden onChange={upload('banners')} />
+      </div>
+      <Block title="系统消息">
+        <Row title="有人加入、离开、被踢出或封禁时发消息到" desc="选「不发送」就不提示。">
+          <select value={sys} onChange={(e) => setSys(e.target.value)} className="well h-10 w-[220px] shrink-0 rounded-[12px] px-3 text-[13.5px] outline-none">
+            <option value="">不发送</option>
+            {s.texts.map((ch) => <option key={ch.id} value={ch.id}># {ch.name}</option>)}
+          </select>
+        </Row>
+      </Block>
+      <div className="flex items-center justify-end gap-3">
+        {err && <span className="text-[12.5px] font-semibold text-rose-deep">{err}</span>}
+        {saved && <span className="flex items-center gap-1 text-[12.5px] font-semibold text-mint"><Check size={14} />已保存</span>}
+        <button disabled={!dirty || busy || !name.trim()} onClick={save} className="h-9 rounded-[11px] bg-rose px-4 text-[13.5px] font-bold text-white disabled:opacity-40">{busy ? '保存中…' : '保存'}</button>
+      </div>
+    </>
+  )
+}
+
+/* ---------- 身份组与权限 ---------- */
+
+type PermKey = keyof typeof Permission
+const permGroups: { title: string; perms: { k: PermKey; name: string; desc?: string }[] }[] = [
+  { title: '服务器', perms: [
+    { k: 'ManageServer', name: '管理服务器', desc: '改名字、简介、图标、横幅，管理邀请码' },
+    { k: 'ManageChannel', name: '管理频道', desc: '创建、编辑、删除频道和分类' },
+    { k: 'ManageRole', name: '管理身份组', desc: '只能管理比自己低的身份组' },
+    { k: 'ManagePermissions', name: '管理权限', desc: '改身份组和频道的权限' },
+    { k: 'ManageCustomisation', name: '管理表情' },
+    { k: 'ViewAuditLogs', name: '查看审计日志' },
+  ] },
+  { title: '成员', perms: [
+    { k: 'InviteOthers', name: '创建邀请' },
+    { k: 'KickMembers', name: '踢出成员' },
+    { k: 'BanMembers', name: '封禁成员' },
+    { k: 'TimeoutMembers', name: '禁言成员' },
+    { k: 'AssignRoles', name: '分配身份组' },
+    { k: 'ChangeNickname', name: '改自己的昵称' },
+    { k: 'ManageNicknames', name: '改别人的昵称' },
+    { k: 'ChangeAvatar', name: '改自己在服务器里的头像' },
+    { k: 'RemoveAvatars', name: '移除别人的头像' },
+  ] },
+  { title: '文字', perms: [
+    { k: 'ViewChannel', name: '查看频道' },
+    { k: 'ReadMessageHistory', name: '查看历史消息' },
+    { k: 'SendMessage', name: '发送消息' },
+    { k: 'ManageMessages', name: '管理消息', desc: '删除别人的消息、置顶' },
+    { k: 'SendEmbeds', name: '发送链接预览' },
+    { k: 'UploadFiles', name: '上传文件' },
+    { k: 'React', name: '添加回应' },
+    { k: 'MentionEveryone', name: '@所有人 和 @在线' },
+    { k: 'MentionRoles', name: '@身份组' },
+    { k: 'UseExternalEmojis', name: '使用其他服务器的表情' },
+    { k: 'Masquerade', name: '伪装', desc: '用别的名字和头像发消息（给机器人用）' },
+    { k: 'ManageWebhooks', name: '管理 Webhook' },
+  ] },
+  { title: '语音', perms: [
+    { k: 'Connect', name: '连接' },
+    { k: 'Speak', name: '说话' },
+    { k: 'Listen', name: '收听' },
+    { k: 'Video', name: '摄像头和屏幕共享' },
+    { k: 'MuteMembers', name: '让别人静音' },
+    { k: 'DeafenMembers', name: '让别人听不到' },
+    { k: 'MoveMembers', name: '移动成员', desc: '把人移到别的语音频道' },
+  ] },
+]
+const COLOURS = ['#e0567a', '#d99a2b', '#3aa57a', '#4f8ac9', '#8b6fd6', '#c2410c', '#8a847e']
+
+function Roles({ serverId }: { serverId: string }) {
+  const { client } = useClient()
+  const c = client!
+  const data = useSnapshot(() => {
+    const s = c.servers.get(serverId)!
+    return {
+      roles: s.orderedRoles.map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined, hoist: r.hoist, a: Number(r.permissions.a), d: Number(r.permissions.d), rank: r.rank })),
+      def: Number(s.defaultPermissions),
+      canRole: allowed(s, ['ManageRole']), canPerm: allowed(s, ['ManagePermissions']),
+      counts: Object.fromEntries(s.orderedRoles.map((r) => [r.id, c.serverMembers.filter((m) => m.id.server === serverId && m.roles?.includes(r.id)).length])),
+    }
+  }, [serverId])
+  const [sel, setSel] = useState<string>('default')
+  const { err, setErr, run } = useAction()
+  const role = data.roles.find((r) => r.id === sel)
+  useEffect(() => { if (sel !== 'default' && !role) setSel('default') }, [sel, role])
+  const server = () => c.servers.get(serverId)!
+
+  // 权限开关：先在本地改，避免等服务器事件时开关跳回去
+  const [local, setLocal] = useState<Record<string, number>>({})
+  const allow = local[sel] ?? (role ? role.a : data.def)
+  useEffect(() => setLocal({}), [data])
+  const toggle = (k: PermKey) => {
+    const bit = Number(Permission[k])
+    const next = allow & bit ? allow - bit : allow + bit
+    setLocal((m) => ({ ...m, [sel]: next }))
+    void run(() => server().setPermissions(sel, sel === 'default' ? next : { allow: next, deny: role!.d & ~next }))
+  }
+  const create = () => run(async () => {
+    const r = await server().createRole('新身份组')
+    setSel(r.id)
+  })
+  const move = (dir: -1 | 1) => {
+    const ids = data.roles.map((r) => r.id)
+    const i = ids.indexOf(sel)
+    const j = i + dir
+    if (i < 0 || j < 0 || j >= ids.length) return
+    ;[ids[i], ids[j]] = [ids[j], ids[i]]
+    void run(() => server().setRoleOrdering(ids))
+  }
+  const [del, setDel] = useState(false)
+
+  return (
+    <div className="flex gap-5">
+      <div className="w-[200px] shrink-0">
+        {data.canRole && <button onClick={create} className="mb-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-[11px] bg-rose text-[13px] font-semibold text-white"><Plus size={15} />新建身份组</button>}
+        <LayoutGroup id="roles">
+          {[...data.roles, { id: 'default', name: '@所有人', colour: '#8a847e' }].map((r) => (
+            <button key={r.id} onClick={() => { setSel(r.id); setErr('') }} className={cx('relative flex h-10 w-full items-center gap-2.5 rounded-[12px] px-3 text-[13.5px]', sel === r.id ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+              {sel === r.id && <motion.span layoutId="role-pill" transition={spring} className="raised absolute inset-0 rounded-[12px]" />}
+              <span className="relative size-2.5 shrink-0 rounded-full" style={{ background: r.colour ?? '#b5b0aa' }} />
+              <span className="relative min-w-0 flex-1 truncate text-left">{r.name}</span>
+              {r.id !== 'default' && <span className="relative font-mono text-[11px] text-faint">{data.counts[r.id] ?? 0}</span>}
+            </button>
+          ))}
+        </LayoutGroup>
+        <div className="mt-3 px-1 text-[11.5px] leading-relaxed text-faint">上面的身份组优先级更高。「@所有人」是每个成员都有的基础权限。</div>
+      </div>
+      <div className="min-w-0 flex-1">
+        <AnimatePresence mode="wait">
+          <motion.div key={sel} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.15 }}>
+            {role && <RoleHead key={role.id} serverId={serverId} role={role} canEdit={data.canRole} onDelete={() => setDel(true)}
+              onMove={move} first={data.roles[0]?.id === role.id} last={data.roles.at(-1)?.id === role.id} />}
+            {sel === 'default' && <div className="lcd mb-5 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">这里的权限每个成员都有。给某些人更多权限，就新建一个身份组再分给他们。</div>}
+            {err && <div className="mb-3 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
+            {permGroups.map((g) => (
+              <Block key={g.title} title={g.title + '权限'}>
+                {g.perms.map((p) => (
+                  <Row key={p.k} title={p.name} desc={p.desc}>
+                    <span className={cx(!data.canPerm && 'pointer-events-none opacity-50')}><Switch on={!!(allow & Number(Permission[p.k]))} set={() => toggle(p.k)} label={p.name} /></span>
+                  </Row>
+                ))}
+              </Block>
+            ))}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+      {role && <Confirm open={del} setOpen={setDel} title={`删除身份组「${role.name}」？`} desc="有这个身份组的成员会失去它带来的权限。" action="删除" onConfirm={async () => { await server().deleteRole(role.id); setSel('default') }} />}
+    </div>
+  )
+}
+
+function RoleHead({ serverId, role, canEdit, onDelete, onMove, first, last }: {
+  serverId: string; role: { id: string; name: string; colour?: string; hoist: boolean }; canEdit: boolean
+  onDelete: () => void; onMove: (d: -1 | 1) => void; first: boolean; last: boolean
+}) {
+  const { client } = useClient()
+  const c = client!
+  const [name, setName] = useState(role.name)
+  const { err, run } = useAction()
+  const edit = (data: Parameters<Server['editRole']>[1]) => run(() => c.servers.get(serverId)!.editRole(role.id, data))
+  const solid = role.colour && /^#[0-9a-f]{6}$/i.test(role.colour) ? role.colour : '#8a847e'
+  return (
+    <div className="mb-5">
+      <div className="flex items-end gap-4">
+        <Field label="名称">
+          <input value={name} disabled={!canEdit} onChange={(e) => setName(e.target.value)} maxLength={32}
+            onBlur={() => { if (name.trim() && name !== role.name) void edit({ name: name.trim() }) }} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+            className={cx(input, 'w-[220px] font-semibold disabled:opacity-60')} style={{ color: role.colour?.includes('gradient') ? undefined : role.colour }} />
+        </Field>
+        <div className="mb-3">
+          <span className="mb-1.5 block text-[13px] font-semibold text-sub">颜色</span>
+          <div className="flex h-10 items-center gap-1.5">
+            {COLOURS.map((col) => (
+              <button key={col} disabled={!canEdit} aria-label={col} onClick={() => edit({ colour: col })} className="grid size-7 place-items-center rounded-full disabled:opacity-60" style={{ background: col }}>
+                {role.colour === col && <Check size={14} className="text-white" strokeWidth={3} />}
+              </button>
+            ))}
+            <label className="relative grid size-7 cursor-pointer place-items-center rounded-full ring-1 ring-[#e3e0db]" title="自定义颜色" style={{ background: role.colour && !COLOURS.includes(role.colour) ? solid : undefined }}>
+              {!COLOURS.includes(role.colour ?? '') && role.colour ? <Check size={14} className="text-white" strokeWidth={3} /> : <Plus size={13} className="text-faint" />}
+              <input type="color" disabled={!canEdit} value={solid} onChange={(e) => edit({ colour: e.target.value })} className="absolute inset-0 cursor-pointer opacity-0" />
+            </label>
+            {role.colour && <button disabled={!canEdit} onClick={() => edit({ remove: ['Colour'] })} className="ml-1 text-[12px] font-semibold text-faint hover:text-ink">去掉颜色</button>}
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center gap-2">
+        <span className="flex items-center gap-2 text-[13px] text-sub"><Switch on={role.hoist} set={(v) => { if (canEdit) void edit({ hoist: v }) }} label="在成员栏单独显示" />在成员栏单独显示</span>
+        <span className="flex-1" />
+        {canEdit && <>
+          <button disabled={first} onClick={() => onMove(-1)} aria-label="上移" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] disabled:opacity-30"><ArrowUp size={15} /></button>
+          <button disabled={last} onClick={() => onMove(1)} aria-label="下移" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] disabled:opacity-30"><ArrowDown size={15} /></button>
+          <button onClick={onDelete} className="flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-[12.5px] font-semibold text-rose-deep hover:bg-rose-soft"><Trash2 size={14} />删除</button>
+        </>}
+      </div>
+      {err && <div className="mt-2 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
+    </div>
+  )
+}
+
+/* ---------- 成员 ---------- */
+
+const menuItem = 'flex h-9 cursor-default items-center gap-2.5 rounded-xl px-2.5 text-[13.5px] outline-none select-none data-highlighted:bg-rose-soft data-highlighted:text-rose-deep'
+
+function Members({ serverId }: { serverId: string }) {
+  const { client } = useClient()
+  const c = client!
+  useEffect(() => { c.servers.get(serverId)?.syncMembers().catch(() => {}) }, [c, serverId])
+  const data = useSnapshot(() => {
+    const s = c.servers.get(serverId)!
+    const roles = s.orderedRoles.map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? '#8a847e', rank: r.rank }))
+    const myRank = s.member?.ranking ?? Infinity
+    return {
+      roles, owner: s.ownerId,
+      canAssign: allowed(s, ['AssignRoles']), canKick: allowed(s, ['KickMembers']), canBan: allowed(s, ['BanMembers']),
+      myRank: s.ownerId === c.user?.id ? -Infinity : myRank,
+      list: c.serverMembers.filter((m) => m.id.server === serverId).map((m) => ({
+        id: m.id.user, name: m.nickname ?? m.user?.displayName ?? '未知用户', username: m.user ? `${m.user.username}#${m.user.discriminator}` : '',
+        avatar: m.avatar ? m.avatarURL : m.user?.avatar ? m.user.avatarURL : undefined, roles: m.roles ?? [], joined: m.joinedAt, rank: m.ranking,
+      })).sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')),
+    }
+  }, [serverId])
+  const [q, setQ] = useState('')
+  const [act, setAct] = useState<{ kind: 'kick' | 'ban'; id: string; name: string } | null>(null)
+  const [reason, setReason] = useState('')
+  const { err, run } = useAction()
+  const me = c.user?.id
+  const list = data.list.filter((m) => !q.trim() || (m.name + m.username).toLowerCase().includes(q.trim().toLowerCase()))
+  const setRoles = (id: string, roles: string[]) => run(() => c.serverMembers.getByKey({ server: serverId, user: id })!.edit(roles.length ? { roles } : { remove: ['Roles'] }))
+  const roleOf = (id: string) => data.roles.find((r) => r.id === id)
+  return (
+    <>
+      <label className="well mb-4 flex h-10 items-center gap-2 rounded-[12px] px-3 text-[13px] text-faint focus-within:shadow-[0_0_0_2px_#f0b7c6]">
+        <Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`搜索 ${data.list.length} 位成员`} className="h-full flex-1 bg-transparent text-ink outline-none placeholder:text-faint" />
+      </label>
+      {err && <div className="mb-2 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_96px_40px] gap-2 px-3 pb-2 font-mono text-[10.5px] tracking-wider text-faint"><span>成员</span><span>身份组</span><span>加入时间</span><span /></div>
+      {list.slice(0, 500).map((m) => {
+        const higher = m.id === data.owner || (m.rank ?? Infinity) <= data.myRank
+        const editable = data.canAssign && m.id !== data.owner
+        return (
+          <div key={m.id} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_96px_40px] items-center gap-2 rounded-[14px] px-3 py-2 hover:bg-white/70">
+            <span className="flex min-w-0 items-center gap-2.5">
+              <Avatar id={m.id} name={m.name} src={m.avatar} size={30} />
+              <span className="min-w-0 leading-tight"><span className="block truncate text-[13.5px] font-semibold">{m.name}{m.id === data.owner && <span className="ml-1.5 font-mono text-[10px] text-amber">所有者</span>}</span><span className="block truncate font-mono text-[10.5px] text-faint">{m.username}</span></span>
+            </span>
+            <span className="flex flex-wrap items-center gap-1">
+              {m.roles.map(roleOf).filter(Boolean).map((r) => (
+                <span key={r!.id} className="flex items-center gap-1 rounded-md bg-white px-1.5 py-0.5 text-[11.5px] font-semibold text-sub ring-1 ring-[#e6e3de]">
+                  <span className="size-1.5 rounded-full" style={{ background: r!.colour }} />{r!.name}
+                  {editable && (r!.rank ?? 0) > data.myRank && <button aria-label={`去掉 ${r!.name}`} onClick={() => setRoles(m.id, m.roles.filter((x) => x !== r!.id))} className="-mr-0.5 text-faint hover:text-rose-deep"><X size={11} /></button>}
+                </span>
+              ))}
+              {editable && <RolePicker roles={data.roles.filter((r) => !m.roles.includes(r.id) && (r.rank ?? 0) > data.myRank)} onPick={(id) => setRoles(m.id, [...m.roles, id])} />}
+            </span>
+            <span className="font-mono text-[11.5px] text-faint">{day(m.joined)}</span>
+            {m.id !== me && !higher && (data.canKick || data.canBan) ? (
+              <Menu.Root>
+                <Menu.Trigger aria-label="更多" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]"><MoreHorizontal size={16} /></Menu.Trigger>
+                <Menu.Portal>
+                  <Menu.Positioner className="z-[70] outline-none" align="end" sideOffset={4}>
+                    <Menu.Popup className="raised w-44 rounded-[14px] p-1.5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+                      {data.canKick && <Menu.Item onClick={() => setAct({ kind: 'kick', id: m.id, name: m.name })} className={cx(menuItem, 'text-rose-deep')}><UserMinus size={15} />踢出</Menu.Item>}
+                      {data.canBan && <Menu.Item onClick={() => { setReason(''); setAct({ kind: 'ban', id: m.id, name: m.name }) }} className={cx(menuItem, 'text-rose-deep')}><Ban size={15} />封禁</Menu.Item>}
+                    </Menu.Popup>
+                  </Menu.Positioner>
+                </Menu.Portal>
+              </Menu.Root>
+            ) : <span />}
+          </div>
+        )
+      })}
+      <Confirm open={!!act} setOpen={(v) => { if (!v) setAct(null) }} title={act?.kind === 'ban' ? `封禁 ${act?.name}？` : `踢出 ${act?.name}？`}
+        desc={act?.kind === 'ban' ? '封禁后对方会被移出服务器，也不能再用邀请码加入，直到你解除封禁。' : '对方会被移出服务器，之后还能用邀请码重新加入。'}
+        action={act?.kind === 'ban' ? '封禁' : '踢出'}
+        onConfirm={() => act!.kind === 'ban' ? c.servers.get(serverId)!.banUser(act!.id, reason.trim() ? { reason: reason.trim() } : {}) : c.servers.get(serverId)!.kickUser(act!.id)}>
+        {act?.kind === 'ban' && <div className="mt-3"><input value={reason} onChange={(e) => setReason(e.target.value)} placeholder="原因（可以不填）" maxLength={1024} className={input} /></div>}
+      </Confirm>
+    </>
+  )
+}
+
+function RolePicker({ roles, onPick }: { roles: { id: string; name: string; colour: string }[]; onPick: (id: string) => void }) {
+  if (!roles.length) return null
+  return (
+    <Popover.Root>
+      <Popover.Trigger aria-label="添加身份组" className="grid size-[22px] place-items-center rounded-md text-faint ring-1 ring-[#e6e3de] hover:text-rose"><Plus size={12} /></Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner side="bottom" align="start" sideOffset={6} className="z-[70]">
+          <Popover.Popup className="raised max-h-64 w-48 overflow-y-auto rounded-[14px] p-1.5 outline-none">
+            {roles.map((r) => (
+              <Popover.Close key={r.id} onClick={() => onPick(r.id)} className="flex h-8 w-full items-center gap-2 rounded-[10px] px-2.5 text-left text-[13px] hover:bg-rose-soft">
+                <span className="size-2 shrink-0 rounded-full" style={{ background: r.colour }} /><span className="truncate">{r.name}</span>
+              </Popover.Close>
+            ))}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+/* ---------- 封禁 ---------- */
+
+function Bans({ serverId }: { serverId: string }) {
+  const { client } = useClient()
+  const c = client!
+  const [list, setList] = useState<{ id: string; name: string; avatar?: string; reason?: string }[] | null>(null)
+  const { err, setErr, run } = useAction()
+  useEffect(() => {
+    c.servers.get(serverId)!.fetchBans()
+      .then((b) => setList(b.map((x) => ({ id: x.id.user, name: x.user?.username ?? x.id.user, reason: x.reason }))))
+      .catch((e) => { setErr(errorText(e)); setList([]) })
+  }, [c, serverId, setErr])
+  if (!list) return <div className="lcd grid h-40 place-items-center rounded-[20px] font-mono text-[12px] text-faint">读取中…</div>
+  return (
+    <>
+      {err && <div className="mb-2 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
+      <AnimatePresence initial={false}>
+        {list.map((b) => (
+          <motion.div key={b.id} layout exit={{ opacity: 0, x: -16 }} className="flex items-center gap-3 rounded-[16px] px-3 py-3 hover:bg-white/70">
+            <span className="grid size-9 place-items-center rounded-full bg-[#e6e3de] text-faint"><Ban size={16} /></span>
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="truncate font-mono text-[13.5px] font-semibold">{b.name}</div>
+              <div className="mt-0.5 truncate text-[12px] text-faint">{b.reason ? `原因：${b.reason}` : '没有写原因'}</div>
+            </div>
+            <button onClick={() => run(async () => { await c.servers.get(serverId)!.unbanUser(b.id); setList((l) => l!.filter((x) => x.id !== b.id)) })}
+              className="h-9 rounded-[11px] px-3.5 text-[13px] font-semibold text-rose-deep ring-1 ring-[#f0b7c6] hover:bg-rose-soft">解除封禁</button>
+          </motion.div>
+        ))}
+      </AnimatePresence>
+      {list.length === 0 && <div className="lcd grid h-40 place-items-center rounded-[20px] font-mono text-[12px] text-faint">没有被封禁的人</div>}
+    </>
+  )
+}
+
+/* ---------- 邀请码 ---------- */
+
+function Invites({ serverId }: { serverId: string }) {
+  const { client } = useClient()
+  const c = client!
+  type Inv = { code: string; by: string; byName: string; byAvatar?: string; channel: string; uses?: number }
+  const [list, setList] = useState<Inv[] | null>(null)
+  const [copied, setCopied] = useState('')
+  const { err, setErr, run } = useAction()
+  const load = useMemo(() => () => c.servers.get(serverId)!.fetchInvites()
+    .then((l) => setList(l.map((i) => {
+      const x = i as unknown as { id: string; creatorId: string; channelId: string; uses?: number }
+      const u = c.users.get(x.creatorId)
+      return { code: x.id, by: x.creatorId, byName: u?.displayName ?? '未知用户', byAvatar: u?.avatar ? u.avatarURL : undefined, channel: c.channels.get(x.channelId)?.name ?? '', uses: x.uses }
+    })))
+    .catch((e) => { setErr(errorText(e)); setList([]) }), [c, serverId, setErr])
+  useEffect(() => { void load() }, [load])
+  const create = () => run(async () => {
+    const s = c.servers.get(serverId)!
+    const ch = s.channels.find((x) => !x.isVoice && x.havePermission('InviteOthers')) ?? s.channels[0]
+    await ch.createInvite()
+    await load()
+  })
+  return (
+    <>
+      <div className="lcd mb-6 flex items-center gap-4 rounded-[20px] p-4">
+        <div className="min-w-0 flex-1">
+          <div className="font-mono text-[10.5px] tracking-wider text-faint">邀请链接：{inviteLink('邀请码')}</div>
+          <div className="mt-1 text-[14px] font-semibold">新邀请码永不过期、不限次数</div>
+        </div>
+        <motion.button whileTap={{ scale: 0.96 }} onClick={create} className="flex h-10 items-center gap-1.5 rounded-[12px] bg-rose px-4 text-[13px] font-semibold text-white"><Plus size={15} />创建邀请</motion.button>
+      </div>
+      {err && <div className="mb-2 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
+      <div className="grid grid-cols-[1fr_130px_110px_80px] items-center gap-2 px-3 pb-2 font-mono text-[10.5px] tracking-wider text-faint"><span>邀请码</span><span>创建人</span><span>频道</span><span /></div>
+      <AnimatePresence initial={false}>
+        {(list ?? []).map((i) => (
+          <motion.div key={i.code} layout initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -16 }} transition={spring}
+            className="grid grid-cols-[1fr_130px_110px_80px] items-center gap-2 rounded-[14px] px-3 py-2.5 hover:bg-white/70">
+            <span className="font-mono text-[14px] font-bold tracking-[0.15em] text-rose-deep">{i.code}{i.uses !== undefined && <span className="ml-2 text-[11px] font-normal tracking-normal text-faint">用了 {i.uses} 次</span>}</span>
+            <span className="flex min-w-0 items-center gap-2 text-[13px]"><Avatar id={i.by} name={i.byName} src={i.byAvatar} size={22} /><span className="truncate">{i.byName}</span></span>
+            <span className="truncate text-[12.5px] text-sub"># {i.channel}</span>
+            <span className="flex justify-end gap-1">
+              <button aria-label="复制链接" onClick={() => { void copyText(inviteLink(i.code)); setCopied(i.code); setTimeout(() => setCopied(''), 1400) }} className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]">
+                {copied === i.code ? <Check size={15} className="text-mint" /> : <Copy size={15} />}
+              </button>
+              <button aria-label="删除" onClick={() => run(async () => { await c.api.delete(`/invites/${i.code as ''}`); setList((l) => l!.filter((x) => x.code !== i.code)) })} className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-rose-soft hover:text-rose-deep"><Trash2 size={15} /></button>
+            </span>
+          </motion.div>
+        ))}
+      </AnimatePresence>
+      {list && list.length === 0 && <div className="lcd grid h-32 place-items-center rounded-[20px] font-mono text-[12px] text-faint">还没有邀请码</div>}
+    </>
+  )
+}
+
+/* ---------- 窗口 ---------- */
+
+export function ServerSettings({ serverId, open, setOpen, page, setPage }: { serverId: string; open: boolean; setOpen: (v: boolean) => void; page: ServerPage; setPage: (p: ServerPage) => void }) {
+  const { client } = useClient()
+  const c = client!
+  const s = useSnapshot(() => {
+    const x = c.servers.get(serverId)
+    return x ? { name: x.name, icon: x.iconURL, owner: x.ownerId === c.user?.id, pages: pages.filter((p) => allowed(x, p.need)).map((p) => p.id) } : null
+  }, [serverId])
+  const [del, setDel] = useState(false)
+  const shown = pages.filter((p) => s?.pages.includes(p.id))
+  const cur = shown.find((p) => p.id === page) ?? shown[0]
+  // 服务器没了（被删、被踢）就关掉
+  useEffect(() => { if (open && !s) setOpen(false) }, [open, s, setOpen])
+  if (!s || !cur) return null
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="fixed inset-0 z-40 bg-[#d9d6d1]/55 backdrop-blur-[6px] transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
+        <Dialog.Popup className="fixed top-1/2 left-1/2 z-40 flex h-[min(700px,90vh)] w-[min(1000px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[30px] bg-shell shadow-[0_30px_80px_-24px_rgb(60_50_40/.5)] ring-1 ring-black/5 outline-none transition-[scale,opacity] duration-250 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+          <Dialog.Title className="sr-only">服务器设置</Dialog.Title>
+          <nav className="flex w-[232px] shrink-0 flex-col gap-1 overflow-y-auto p-4">
+            <div className="mb-3 flex items-center gap-2.5 px-2 pt-1">
+              <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-[12px] bg-rose-soft font-bold text-rose-deep">{s.icon ? <img src={s.icon} alt="" className="size-full object-cover" /> : [...s.name][0]}</span>
+              <div className="min-w-0 leading-tight"><div className="truncate text-[14px] font-bold">{s.name}</div><div className="font-mono text-[10.5px] text-faint">服务器设置</div></div>
+            </div>
+            <LayoutGroup id="srv-nav">
+              {shown.map((it) => (
+                <button key={it.id} onClick={() => setPage(it.id)} aria-current={cur.id === it.id}
+                  className={cx('relative flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[13.5px] transition-colors', cur.id === it.id ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+                  {cur.id === it.id && <motion.span layoutId="srv-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+                  <it.icon size={16} className={cx('relative', cur.id === it.id ? 'text-rose' : 'text-faint')} />
+                  <span className="relative">{it.label}</span>
+                </button>
+              ))}
+            </LayoutGroup>
+            <div className="flex-1" />
+            {s.owner && <button onClick={() => setDel(true)} className="flex h-9 items-center gap-2.5 rounded-xl px-3 text-[13.5px] font-semibold text-rose-deep hover:bg-rose-soft"><Trash2 size={16} />删除服务器</button>}
+          </nav>
+          <div className="raised m-2 ml-0 flex min-w-0 flex-1 flex-col rounded-[24px]">
+            <header className="flex h-16 shrink-0 items-center px-7">
+              <AnimatePresence mode="wait">
+                <motion.h2 key={cur.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.15 }} className="text-[18px] font-bold">{cur.label}</motion.h2>
+              </AnimatePresence>
+              <div className="flex-1" />
+              <Dialog.Close aria-label="关闭服务器设置" className="flex items-center gap-2 rounded-[11px] px-2.5 py-1.5 text-sub hover:bg-black/[0.05] hover:text-ink">
+                <span className="font-mono text-[11px] text-faint">ESC</span><X size={17} />
+              </Dialog.Close>
+            </header>
+            <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
+              <AnimatePresence mode="wait">
+                <motion.div key={cur.id} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
+                  {cur.id === 'overview' ? <Overview serverId={serverId} /> : cur.id === 'roles' ? <Roles serverId={serverId} /> : cur.id === 'members' ? <Members serverId={serverId} />
+                    : cur.id === 'bans' ? <Bans serverId={serverId} /> : <Invites serverId={serverId} />}
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </div>
+          <Confirm open={del} setOpen={setDel} title={`删除「${s.name}」？`} desc="所有频道和消息都会被删除，找不回来。" action="永久删除"
+            onConfirm={async () => { await c.servers.get(serverId)!.delete(); setOpen(false) }} />
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+

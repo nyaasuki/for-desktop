@@ -1,4 +1,8 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { UserBadges } from '../../lib/badges'
+import { ProfilePopover } from '../Profile'
+import { activityOf } from '../../lib/games'
+import { ActivityLine } from '../../lib/games/ui'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDown, Hash, MessageCircle, Paperclip, Users, Volume2 } from 'lucide-react'
 import { useClient } from '../../lib/client'
@@ -17,7 +21,7 @@ import { ChatContext, type ChatCtx } from './context'
 
 const GROUP_GAP = 7 * 60 * 1000
 
-export function Chat({ channelId, serverId }: { channelId: string; serverId?: string }) {
+export function Chat({ channelId, serverId, onVoice }: { channelId: string; serverId?: string; onVoice?: () => void }) {
   const { client } = useClient()
   const c = client!
   const head = useSnapshot(() => {
@@ -27,7 +31,7 @@ export function Chat({ channelId, serverId }: { channelId: string; serverId?: st
     return {
       name: u ? u.displayName : (x.name ?? ''), topic: u ? u.statusMessage() : x.description,
       kind: u ? ('dm' as const) : x.type === 'Group' ? ('group' as const) : x.isVoice ? ('voice' as const) : ('text' as const),
-      uid: u?.id, avatar: u?.avatar ? u.avatarURL : undefined, presence: u ? (u.online ? u.presence : 'Invisible') as Presence : undefined,
+      uid: u?.id, avatar: u?.avatar ? u.avatarURL : undefined, activity: activityOf(u), badges: u?.customBadges ?? [], presence: u ? (u.online ? u.presence : 'Invisible') as Presence : undefined,
       canSend: x.havePermission('SendMessage'),
       canUpload: x.havePermission('UploadFiles'),
     }
@@ -84,13 +88,15 @@ export function Chat({ channelId, serverId }: { channelId: string; serverId?: st
             )}
           </AnimatePresence>
           <header className="flex h-16 shrink-0 items-center gap-3 px-6">
-            {head.kind === 'dm' ? <Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} />
+            {head.kind === 'dm' ? <ProfilePopover userId={head.uid!} side="bottom"><Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} /></ProfilePopover>
               : <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : <Hash size={18} />}</div>}
             <div className="min-w-0 leading-tight">
-              <div className="truncate text-[16px] font-bold">{head.name}</div>
-              {head.topic && <div className="truncate text-[12px] text-faint">{head.topic}</div>}
+              <div className="flex items-center gap-1.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.name}</span><UserBadges ids={head.badges} /></div>
+              {head.activity ? <ActivityLine a={head.activity} className="text-[12px] text-sub" />
+                : head.topic && <div className="truncate text-[12px] text-faint">{head.topic}</div>}
             </div>
             <div className="flex-1" />
+            {onVoice && <Key label="回到语音画面" side="bottom" onClick={onVoice}><Volume2 size={16} /></Key>}
             {membersAllowed && (
               <Key label={showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={showMembers} onClick={() => setShowMembers(!showMembers)}><Users size={16} /></Key>
             )}

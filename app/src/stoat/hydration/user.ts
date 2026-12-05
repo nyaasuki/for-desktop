@@ -28,12 +28,16 @@ export type HydratedUser = {
   pronouns?: string;
   status?: UserStatus;
   bot?: BotInformation;
+  /** nyaasuki/stoatchat fork：实例自定义徽章 ID 列表 */
+  customBadges?: string[];
 };
 
 export const userHydration: Hydrate<APIUser, HydratedUser> = {
   keyMapping: {
     _id: "id",
     display_name: "displayName",
+    // fork 后端多出来的字段（stoat-api 类型里没有）
+    ...({ custom_badges: "customBadges" } as object),
   },
   functions: {
     id: (user) => user._id,
@@ -53,6 +57,7 @@ export const userHydration: Hydrate<APIUser, HydratedUser> = {
     pronouns: (user) => user.pronouns,
     status: (user) => user.status!,
     bot: (user) => user.bot!,
+    customBadges: (user) => (user as { custom_badges?: string[] }).custom_badges ?? [],
   },
   initialHydration: () => ({
     relationship: "None",

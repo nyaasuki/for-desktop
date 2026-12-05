@@ -4,13 +4,17 @@ import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { Avatar, Label, cx, soft, type Presence } from '../../ui'
 import { nameStyle } from './Message'
+import { UserBadges } from '../../lib/badges'
+import { ProfilePopover } from '../Profile'
+import { activityOf, type Activity } from '../../lib/games'
+import { ActivityLine } from '../../lib/games/ui'
 
 /*
   右侧成员列表。服务器：先按「单独显示」的身份组分组，其余在线的放「在线」，离线的放最后。
   群聊：列出群成员。私信不显示这一栏。
 */
 
-type Row = { id: string; name: string; avatar?: string; presence: Presence; colour?: string; status?: string; bot: boolean }
+type Row = { id: string; name: string; avatar?: string; presence: Presence; colour?: string; status?: string; bot: boolean; activity?: Activity; badges: string[] }
 type Group = { key: string; title: string; rows: Row[] }
 
 export function Members({ serverId, channelId }: { serverId?: string; channelId: string }) {
@@ -24,6 +28,7 @@ export function Members({ serverId, channelId }: { serverId?: string; channelId:
     const toRow = (u: NonNullable<ReturnType<typeof c.users.get>>, nick?: string, avatar?: string, colour?: string | null): Row => ({
       id: u.id, name: nick ?? u.displayName, avatar: avatar ?? (u.avatar ? u.avatarURL : undefined),
       presence: (u.online ? u.presence : 'Invisible') as Presence, colour: colour ?? undefined, status: u.statusMessage() ?? undefined, bot: !!u.bot,
+      activity: activityOf(u), badges: u.customBadges,
     })
     const byName = (a: Row, b: Row) => a.name.localeCompare(b.name, 'zh-CN')
 
@@ -63,16 +68,18 @@ export function Members({ serverId, channelId }: { serverId?: string; channelId:
           <div key={g.key} className="mb-2">
             <Label right={<span className="font-mono text-[11px] text-faint">{String(g.rows.length).padStart(2, '0')}</span>}>{g.title}</Label>
             {g.rows.slice(0, 300).map((r) => (
-              <div key={r.id} className={cx('flex h-12 w-full items-center gap-3 rounded-2xl px-2 transition-colors hover:bg-black/[0.04]', r.presence === 'Invisible' && 'opacity-55')}>
+              <ProfilePopover key={r.id} userId={r.id} serverId={serverId} side="left" className={cx('flex h-12 w-full items-center gap-3 rounded-2xl px-2 text-left transition-colors hover:bg-black/[0.04] data-[popup-open]:bg-black/[0.05]', r.presence === 'Invisible' && 'opacity-55')}>
                 <Avatar id={r.id} name={r.name} src={r.avatar} size={32} presence={r.presence} />
                 <div className="min-w-0 leading-tight">
                   <div className="flex items-center gap-1.5">
-                    <span className="truncate text-[13.5px] font-semibold" style={nameStyle(r.colour)}>{r.name}</span>
+                    <span className="min-w-0 truncate text-[13.5px] font-semibold" style={nameStyle(r.colour)}>{r.name}</span>
+                    <UserBadges ids={r.badges} size={14} />
                     {r.bot && <span className="rounded-md bg-[#dfe8f7] px-1 font-mono text-[9.5px] font-bold text-[#3a64a8]">BOT</span>}
                   </div>
-                  {r.status && <div className="truncate text-[11.5px] text-faint">{r.status}</div>}
+                  {r.activity ? <ActivityLine a={r.activity} className="text-[11.5px] text-sub" />
+                    : r.status && <div className="truncate text-[11.5px] text-faint">{r.status}</div>}
                 </div>
-              </div>
+              </ProfilePopover>
             ))}
           </div>
         ))}
