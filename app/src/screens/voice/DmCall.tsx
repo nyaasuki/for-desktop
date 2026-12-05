@@ -6,6 +6,8 @@ import { useSnapshot } from '../../lib/solid'
 import { joinVoice, leaveVoice, toggleDeafen, toggleMute, toggleShare, useVoice } from '../../lib/voice/voice'
 import { Avatar, Key, Live, clock, cx, soft, spring, useNow } from '../../ui'
 import { useVoicePeople, type VoicePerson } from './people'
+import { loop } from '../../lib/sounds'
+import { getSettings } from '../../lib/settings'
 import { PersonMenu } from './PersonMenu'
 import { CamKey, Tile } from './VoiceStage'
 
@@ -38,6 +40,12 @@ export function DmCall({ channelId }: { channelId: string }) {
     ? [...remote, { ...info.me, micOff: false, deaf: false, live: false, joinedAt: v.since ?? Date.now() }] : remote
   const ppl = joined ? base.map((p) => p.id === meId ? { ...p, micOff: !v.micLive, deaf: v.deafened, live: v.sharing, cam: v.camera } : { ...p, micOff: v.micOff.includes(p.id) || p.micOff, live: v.streams.includes(p.id), cam: v.cams.includes(p.id) }) : base
   const waiting = joined && ppl.length <= 1
+  // 打出去、对方还没进来：放去电铃声（最多 30 秒，有人进来或挂断就停）
+  const dialing = waiting && v.status === 'connected'
+  useEffect(() => {
+    if (!dialing || !getSettings().voiceSounds) return
+    return loop('ringtone_outgoing', 900, 30_000)
+  }, [dialing])
   const start = ppl.length ? Math.min(...ppl.map((p) => p.joinedAt)) : now
   const streamers = joined ? ppl.filter((p) => v.streams.includes(p.id)).map((p) => p.id) : []
   const cams = joined ? ppl.filter((p) => p.cam) : []

@@ -1,5 +1,6 @@
 import type { Client, Message } from '../stoat'
 import { getSettings } from './settings'
+import { play } from './sounds'
 import { isTauri } from './native'
 import { plain } from './markdown'
 import { levelFor } from './notifyPrefs'
@@ -63,22 +64,9 @@ export async function show(title: string, body: string, to?: MsgLink) {
   if (getSettings().notifySound) ding()
 }
 
-/** 小提示音：两声短促的正弦波，不用音频文件 */
+/** 消息提示音（马林巴，见 lib/sounds.ts） */
 export function ding() {
-  try {
-    const ctx = new AudioContext()
-    const t = ctx.currentTime
-    ;[880, 1320].forEach((f, i) => {
-      const o = ctx.createOscillator(), g = ctx.createGain()
-      o.type = 'sine'; o.frequency.value = f
-      g.gain.setValueAtTime(0, t + i * 0.09)
-      g.gain.linearRampToValueAtTime(0.12, t + i * 0.09 + 0.01)
-      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.09 + 0.18)
-      o.connect(g).connect(ctx.destination)
-      o.start(t + i * 0.09); o.stop(t + i * 0.09 + 0.2)
-    })
-    setTimeout(() => ctx.close(), 600)
-  } catch { /* 没有声卡就算了 */ }
+  play('message_sound')
 }
 
 export function bindNotifications(c: Client) {

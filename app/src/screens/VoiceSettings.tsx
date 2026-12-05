@@ -249,7 +249,7 @@ export function VoiceSettings() {
       </Block>
 
       <Block title="提示音">
-        <Row title="语音提示音" desc="自己或别人进出频道、静音、开始共享时响一下"><Switch label="语音提示音" on={s.voiceSounds} set={(x) => setSettings({ voiceSounds: x })} /></Row>
+        <Row title="语音提示音" desc="自己或别人进出频道、静音、关闭声音、开始共享、打电话等对方接时响"><Switch label="语音提示音" on={s.voiceSounds} set={(x) => setSettings({ voiceSounds: x })} /></Row>
       </Block>
     </>
   )
