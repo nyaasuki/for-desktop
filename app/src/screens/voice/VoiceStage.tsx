@@ -5,6 +5,7 @@ import { useClient } from '../../lib/client'
 import { setSettings, useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
 import { joinVoice, leaveVoice, micAnalyser, toggleDeafen, toggleCamera, toggleMute, toggleShare, useVoice, watchVideo, type VideoKind } from '../../lib/voice/voice'
+import { useWatchRequest } from '../../lib/voice/watch'
 import { DotTwinkle } from '../../components/DotTwinkle'
 import { Avatar, DotWave, Key, Live, Roll, clock, cx, soft, spring, useNow } from '../../ui'
 import { useVoicePeople, type VoicePerson } from './people'
@@ -108,6 +109,8 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
   // 有人开始共享时自动放大；正在看的人停了（也没开摄像头）就换下一个
   useEffect(() => { if (focus && !visual.includes(focus)) setFocus(streamers[0] ?? null) }, [visual.join(), focus])
   useEffect(() => { if (!focus && streamers.length) setFocus(streamers.find((id) => id !== meId) ?? streamers[0]) }, [streamers.join()])
+  // 资料卡上点了「观看直播」：那个人出现了就放大他
+  useWatchRequest(visual, setFocus)
   const others = ppl.filter((p) => p.id !== focus)
   const fp = ppl.find((p) => p.id === focus)
   const cols = ppl.length <= 1 ? 1 : ppl.length <= 4 ? 2 : ppl.length <= 9 ? 3 : 4
