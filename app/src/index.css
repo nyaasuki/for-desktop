@@ -32,6 +32,9 @@ html, body, #root { height: 100%; }
    放在 base 层，带 outline-none 的输入框照样用自己的样式 */
 @layer base {
   :focus-visible { outline: 2px solid rgb(224 86 122 / 0.45); outline-offset: 1px; }
+  /* 服务器栏的按钮占满整栏宽度，圈会被栏边裁成两条横线；改成圈住里面的图标 */
+  nav[aria-label="服务器"] button:focus-visible { outline: none; }
+  nav[aria-label="服务器"] button:focus-visible > div { outline: 2px solid rgb(224 86 122 / 0.45); outline-offset: 2px; }
 }
 body { margin: 0; background: var(--color-body); color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
 * { scrollbar-width: thin; scrollbar-color: #cfccc7 transparent; }

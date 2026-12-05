@@ -75,6 +75,8 @@ export function errorText(e: unknown): string {
     BotIsPrivate: '这个机器人是私有的，只有主人能加',
   }
   if (map[type]) return map[type]
+  // 限流时服务器返回的是 { retry_after: 毫秒 }，没有 type
+  if (typeof e === 'object' && e && 'retry_after' in e) return map.RateLimited
   if (e instanceof TypeError) return '连不上服务器，检查一下网络或服务器地址'
   if (type) return `出错了：${type}`
   return '出错了，请再试一次'
