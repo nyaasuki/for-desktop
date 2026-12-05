@@ -1,0 +1,62 @@
+[package]
+name = "stoat-setup"
+version = "0.1.0"
+description = "Stoat 安装程序：一个程序带着客户端，自己画窗口，负责安装、更新和卸载"
+edition = "2021"
+publish = false
+
+[lib]
+name = "stoat_setup"
+path = "src/lib.rs"
+
+# 安装程序（带 --uninstall 启动时是卸载程序）
+[[bin]]
+name = "stoat-setup"
+path = "src/main.rs"
+
+# 打包工具：把客户端压缩后接在安装程序后面（scripts/build.mjs 调用）
+[[bin]]
+name = "stoat-pack"
+path = "src/bin/pack.rs"
+required-features = ["pack"]
+
+[features]
+# 只有打包工具要压缩，用 zstd 的 C 库；安装程序只解压，用纯 Rust 的 ruzstd，这样在别的系统上也能检查 Windows 版能不能编译
+pack = ["dep:zstd", "dep:sha2"]
+
+[build-dependencies]
+winresource = "0.1"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ruzstd = "0.8"
+zstd = { version = "0.13", optional = true, features = ["zstdmt"] }
+sha2 = { version = "0.11", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+# 窗口：系统自带的 WebView2，套在一个普通窗口里，和 Tauri 底下一样
+wry = { version = "0.58", default-features = false, features = ["os-webview"] }
+tao = { version = "0.38", default-features = false, features = ["rwh_06"] }
+rfd = { version = "0.17", default-features = false }
+winreg = "0.56"
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Dwm",
+  "Win32_Security",
+  "Win32_Security_Credentials",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Com",
+  "Win32_System_Registry",
+  "Win32_System_SystemInformation",
+  "Win32_System_Threading",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
