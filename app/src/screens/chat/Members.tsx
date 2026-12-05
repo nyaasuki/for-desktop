@@ -5,6 +5,7 @@ import { useSnapshot } from '../../lib/solid'
 import { Avatar, Label, cx, soft, type Presence } from '../../ui'
 import { nameStyle } from './Message'
 import { UserBadges } from '../../lib/badges'
+import { ProfilePopover } from '../Profile'
 import { activityOf, type Activity } from '../../lib/games'
 import { ActivityLine } from '../../lib/games/ui'
 
@@ -67,7 +68,7 @@ export function Members({ serverId, channelId }: { serverId?: string; channelId:
           <div key={g.key} className="mb-2">
             <Label right={<span className="font-mono text-[11px] text-faint">{String(g.rows.length).padStart(2, '0')}</span>}>{g.title}</Label>
             {g.rows.slice(0, 300).map((r) => (
-              <div key={r.id} className={cx('flex h-12 w-full items-center gap-3 rounded-2xl px-2 transition-colors hover:bg-black/[0.04]', r.presence === 'Invisible' && 'opacity-55')}>
+              <ProfilePopover key={r.id} userId={r.id} serverId={serverId} side="left" className={cx('flex h-12 w-full items-center gap-3 rounded-2xl px-2 text-left transition-colors hover:bg-black/[0.04] data-[popup-open]:bg-black/[0.05]', r.presence === 'Invisible' && 'opacity-55')}>
                 <Avatar id={r.id} name={r.name} src={r.avatar} size={32} presence={r.presence} />
                 <div className="min-w-0 leading-tight">
                   <div className="flex items-center gap-1.5">
@@ -78,7 +79,7 @@ export function Members({ serverId, channelId }: { serverId?: string; channelId:
                   {r.activity ? <ActivityLine a={r.activity} className="text-[11.5px] text-sub" />
                     : r.status && <div className="truncate text-[11.5px] text-faint">{r.status}</div>}
                 </div>
-              </div>
+              </ProfilePopover>
             ))}
           </div>
         ))}

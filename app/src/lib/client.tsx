@@ -58,6 +58,14 @@ export function errorText(e: unknown): string {
     UsernameTaken: '这个用户名已经有人用了',
     InvalidUsername: '用户名只能用字母、数字、下划线、点和横线',
     MissingHeaders: '服务器拒绝了请求（缺少认证）',
+    NotFound: '找不到，检查一下用户名和编号',
+    AlreadyFriends: '你们已经是好友了',
+    AlreadySentRequest: '已经发过请求了，等对方接受',
+    Blocked: '你屏蔽了对方，先解除屏蔽',
+    BlockedByOther: '对方不接受你的请求',
+    TooManyPendingFriendRequests: '待处理的好友请求太多了',
+    NoEffect: '没有变化',
+    InvalidOperation: '不能这样做',
   }
   if (map[type]) return map[type]
   if (e instanceof TypeError) return '连不上服务器，检查一下网络或服务器地址'

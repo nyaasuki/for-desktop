@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { UserBadges } from '../../lib/badges'
+import { ProfilePopover } from '../Profile'
 import { activityOf } from '../../lib/games'
 import { ActivityLine } from '../../lib/games/ui'
 import { AnimatePresence, motion } from 'motion/react'
@@ -87,7 +88,7 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
             )}
           </AnimatePresence>
           <header className="flex h-16 shrink-0 items-center gap-3 px-6">
-            {head.kind === 'dm' ? <Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} />
+            {head.kind === 'dm' ? <ProfilePopover userId={head.uid!} side="bottom"><Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} /></ProfilePopover>
               : <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : <Hash size={18} />}</div>}
             <div className="min-w-0 leading-tight">
               <div className="flex items-center gap-1.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.name}</span><UserBadges ids={head.badges} /></div>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
-import { ChevronDown, Hash, LogOut, MessageCircle, Search, Settings as Gear, Volume2, WifiOff } from 'lucide-react'
+import { ChevronDown, Hash, LogOut, MessageCircle, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
@@ -19,6 +19,9 @@ import { bindCloseClear, startGameDetect } from '../lib/games/detect'
 import { activityOf } from '../lib/games'
 import { ActivityCard, ActivityLine } from '../lib/games/ui'
 import { UserBadges } from '../lib/badges'
+import { NavContext, type Nav } from '../lib/nav'
+import { FriendsPage, useIncomingCount } from './home/Friends'
+import { ActiveNow } from './home/ActiveNow'
 
 /*
   阶段 0 的主界面：服务器栏、频道列表、用户卡都读真实数据（stoat.js 实时同步）。
@@ -26,6 +29,8 @@ import { UserBadges } from '../lib/badges'
 */
 
 const HOME = '@home'
+/** 私信主页里「好友」这一页（不是频道 id） */
+const FRIENDS = 'friends'
 
 export function Shell() {
   const { client, reconnecting, instance } = useClient()
@@ -57,6 +62,11 @@ export function Shell() {
     if (view) setVoiceView((m) => ({ ...m, [id]: view }))
   }
   const current = channel[server]
+  const nav = useMemo<Nav>(() => ({
+    openDm: (id) => { setServer(HOME); setChannel((m) => ({ ...m, [HOME]: id })) },
+    openChannel: (sid, id, view) => open(sid, id, view),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [])
   // 私信、群聊在 SDK 里也算 isVoice（可以发起通话），但默认打开文字聊天；这里只认服务器里的语音频道
   const currentVoice = useSnapshot(() => { const x = current ? c.channels.get(current) : undefined; return !!x?.isVoice && x.type !== 'DirectMessage' && x.type !== 'Group' }, [current])
   // Ctrl + , 打开设置
@@ -67,6 +77,7 @@ export function Shell() {
   }, [])
 
   return (
+    <NavContext.Provider value={nav}>
     <div className="flex h-full flex-col bg-body" onContextMenu={(e) => {
       // 不弹浏览器自带的右键菜单；输入框和选中的文字保留系统菜单，方便复制粘贴
       const t = e.target as HTMLElement
@@ -97,7 +108,9 @@ export function Shell() {
             <VoiceCard onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} />
             <UserCard openSettings={() => setSettingsOpen(true)} />
           </aside>
-          {current && c.channels.get(current) ? (
+          {server === HOME && (!current || current === FRIENDS || !c.channels.get(current)) ? (
+            <><FriendsPage /><ActiveNow /></>
+          ) : current && c.channels.get(current) ? (
             currentVoice && voiceView[current] !== 'chat'
               ? <VoiceStage key={current} channelId={current} serverId={server === HOME ? undefined : server} onChat={() => setVoiceView((m) => ({ ...m, [current]: 'chat' }))} />
               : <Chat key={current} channelId={current} serverId={server === HOME ? undefined : server} onVoice={currentVoice ? () => setVoiceView((m) => ({ ...m, [current]: 'stage' })) : undefined} />
@@ -106,6 +119,7 @@ export function Shell() {
       </div>
       <SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} />
     </div>
+    </NavContext.Provider>
   )
 }
 
@@ -240,16 +254,29 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
       }
     })
     .sort((a, b) => (a.last < b.last ? 1 : -1)))
+  const incoming = useIncomingCount()
+  const [q, setQ] = useState('')
+  const shown = q.trim() ? dms.filter((d) => d.name.toLowerCase().includes(q.trim().toLowerCase())) : dms
+  const friendsOn = !active || active === FRIENDS || !dms.some((d) => d.id === active)
   return (
     <>
       <div className="raised flex h-[76px] shrink-0 items-center rounded-[20px] px-3">
-        <div className="well flex h-11 w-full items-center gap-2 rounded-[14px] px-3 text-[13px] text-faint"><Search size={15} />找人或开始对话</div>
+        <label className="well flex h-11 w-full items-center gap-2 rounded-[14px] px-3 text-[13px] text-faint focus-within:shadow-[0_0_0_2px_#f0b7c6]">
+          <Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="找人或开始对话" aria-label="搜索私信" className="h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint" />
+        </label>
       </div>
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
-        <Label>私信</Label>
-        {dms.length === 0 && <div className="px-2 py-6 text-center text-[12.5px] text-faint">还没有私信</div>}
         <LayoutGroup id="dms">
-          {dms.map((d) => {
+        <button onClick={() => setActive(FRIENDS)}
+          className={cx('relative mt-1 flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors', friendsOn ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+          {friendsOn && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+          <Users size={17} className={cx('relative', friendsOn ? 'text-rose' : 'text-faint')} />
+          <span className="relative flex-1 text-left">好友</span>
+          {incoming > 0 && <span className="relative rounded-md bg-rose px-1.5 font-mono text-[11px] font-bold text-white">{incoming}</span>}
+        </button>
+        <div className="mt-3"><Label>私信</Label></div>
+        {shown.length === 0 && <div className="px-2 py-6 text-center text-[12.5px] text-faint">{q.trim() ? '没有找到，去「好友」里找找' : '还没有私信'}</div>}
+          {shown.map((d) => {
             const on = active === d.id
             return (
               <button key={d.id} onClick={() => setActive(d.id)} className={cx('relative mt-1 flex h-[48px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left transition-colors', !on && 'hover:bg-white/45')}>
