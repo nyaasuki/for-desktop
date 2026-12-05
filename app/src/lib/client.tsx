@@ -68,6 +68,11 @@ export function errorText(e: unknown): string {
     TooManyPendingFriendRequests: '待处理的好友请求太多了',
     NoEffect: '没有变化',
     InvalidOperation: '不能这样做',
+    FailedValidation: '格式不对，检查一下填的内容',
+    ReachedMaximumBots: '机器人数量到上限了',
+    MissingPermission: '你没有这个权限',
+    AlreadyInServer: '已经在这个服务器里了',
+    BotIsPrivate: '这个机器人是私有的，只有主人能加',
   }
   if (map[type]) return map[type]
   if (e instanceof TypeError) return '连不上服务器，检查一下网络或服务器地址'

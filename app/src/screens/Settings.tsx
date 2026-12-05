@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { AppWindow, Bell, Camera, Gamepad2, ImagePlus, Info, Keyboard, Laptop, ShieldCheck, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
+import { AppWindow, Bell, Bot as BotIcon, Camera, Gamepad2, ImagePlus, Info, Keyboard, Laptop, ShieldCheck, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
 import { Block, Row, Seg, Switch, btn, field } from '../components/form'
 import { VoiceSettings } from './VoiceSettings'
 import { GameSettings } from './GameSettings'
@@ -16,11 +16,12 @@ import { ding, ensurePermission, show } from '../lib/notify'
 import { relative } from '../lib/markdown'
 import { SHORTCUTS } from '../lib/shortcuts'
 import { ConfirmIdentity, Security } from './Security'
+import { Bots } from './Bots'
 import { Avatar, cx, presenceColor, presenceText, spring, type Presence } from '../ui'
 
 /*
   设置窗口：左边分组导航，右边内容（和原型同一个样子）。
-  现在有：我的账号、账号安全、登录设备、语音和视频、游戏、通知、窗口和启动、外观、快捷键、关于。隐私、快捷键等后面阶段补。
+  现在有：我的账号、账号安全、登录设备、我的机器人、语音和视频、游戏、通知、窗口和启动、外观、快捷键、关于。隐私、快捷键等后面阶段补。
 */
 
 const nav = [
@@ -28,6 +29,7 @@ const nav = [
     { id: 'account', label: '我的账号', icon: User },
     { id: 'security', label: '账号安全', icon: ShieldCheck },
     { id: 'sessions', label: '登录设备', icon: Laptop },
+    { id: 'bots', label: '我的机器人', icon: BotIcon },
   ] },
   { group: '应用设置', items: [
     { id: 'voice', label: '语音和视频', icon: Mic },
@@ -376,7 +378,7 @@ export function SettingsDialog({ open, setOpen }: { open: boolean; setOpen: (v: 
             <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
               <AnimatePresence mode="wait">
                 <motion.div key={page} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
-                  {page === 'account' ? <Account /> : page === 'security' ? <Security /> : page === 'sessions' ? <Sessions /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : page === 'keys' ? <Keys /> : <About />}
+                  {page === 'account' ? <Account /> : page === 'security' ? <Security /> : page === 'sessions' ? <Sessions /> : page === 'bots' ? <Bots /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : page === 'keys' ? <Keys /> : <About />}
                 </motion.div>
               </AnimatePresence>
             </div>

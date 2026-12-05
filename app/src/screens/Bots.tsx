@@ -1,0 +1,164 @@
+import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion } from 'motion/react'
+import { Bot as BotIcon, Camera, ChevronDown, Copy, Eye, EyeOff, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { Block, Row, Switch, btn, field } from '../components/form'
+import { errorText, useClient } from '../lib/client'
+import { useSnapshot } from '../lib/solid'
+import { uploadFile } from '../lib/upload'
+import { Avatar, cx, soft } from '../ui'
+import { Confirm, Field, FormDialog, copyText, input } from './server/dialogs'
+
+/*
+  设置 → 我的机器人：建机器人、拿令牌、改名字 / 头像 / 公开、加到服务器、删除。
+  令牌就是机器人的密码，默认遮住，点了才显示。
+*/
+
+export function Bots() {
+  const { client } = useClient()
+  const c = client!
+  const [ids, setIds] = useState<string[] | null>(null)
+  const [err, setErr] = useState('')
+  const [open, setOpen] = useState<string | null>(null)
+  const [creating, setCreating] = useState(false)
+  const [name, setName] = useState('')
+  useEffect(() => {
+    c.bots.fetchOwned().then((b) => setIds(b.map((x) => x.id))).catch((e) => { setIds([]); setErr(errorText(e)) })
+  }, [c])
+  useEffect(() => { if (creating) setName('') }, [creating])
+  const bots = useSnapshot(() => (ids ?? []).map((id) => c.bots.get(id)).filter((b) => !!b).map((b) => {
+    const u = c.users.get(b.id)
+    return { id: b.id, name: u?.username ?? '机器人', disc: u?.discriminator ?? '', avatar: u?.avatar ? u.avatarURL : undefined, public: b.public }
+  }), [ids])
+
+  return (
+    <>
+      <p className="mb-5 text-[13px] leading-relaxed text-sub">
+        机器人可以用 API 收发消息、管理服务器，跟网页端的「我的机器人」是同一个东西。每个机器人有一个令牌，相当于它的密码，别发给别人。
+      </p>
+      <div className="mb-5 flex items-center gap-3">
+        <button onClick={() => setCreating(true)} className="flex h-10 items-center gap-2 rounded-[12px] bg-rose px-4 text-[13.5px] font-bold text-white hover:brightness-105"><Plus size={16} />创建机器人</button>
+        {err && <span className="text-[13px] font-semibold text-rose-deep">{err}</span>}
+      </div>
+      {ids === null ? <div className="text-[13px] text-faint">加载中…</div>
+        : bots.length === 0 ? <div className="lcd rounded-[16px] px-4 py-6 text-center text-[13px] text-faint">还没有机器人</div>
+        : (
+          <div className="flex flex-col gap-3">
+            {bots.map((b) => (
+              <div key={b.id} className="raised overflow-hidden rounded-[18px]">
+                <button onClick={() => setOpen(open === b.id ? null : b.id)} aria-expanded={open === b.id} className="flex w-full items-center gap-3 px-4 py-3 text-left">
+                  <Avatar id={b.id} name={b.name} src={b.avatar} size={40} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2"><span className="truncate text-[14.5px] font-bold">{b.name}</span>
+                      <span className="rounded-md bg-well px-1.5 font-mono text-[10.5px] font-bold text-sub">{b.public ? '公开' : '私有'}</span></div>
+                    <div className="truncate font-mono text-[11.5px] text-faint">{b.id}</div>
+                  </div>
+                  <ChevronDown size={16} className={cx('text-faint transition-transform', open === b.id && 'rotate-180')} />
+                </button>
+                <AnimatePresence initial={false}>
+                  {open === b.id && (
+                    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden">
+                      <BotDetail id={b.id} onDeleted={() => setIds((l) => (l ?? []).filter((x) => x !== b.id))} />
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            ))}
+          </div>
+        )}
+      <FormDialog open={creating} setOpen={setCreating} title="创建机器人" action="创建" disabled={!name.trim()}
+        desc="名字就是机器人的用户名，2 到 32 个字，只能用字母、数字、下划线、点和短横线。"
+        onSubmit={async () => { const b = await c.bots.createBot(name.trim()); setIds((l) => [b.id, ...(l ?? [])]); setOpen(b.id) }}>
+        <Field label="名字"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} placeholder="比如 daofeng_bot" className={input} /></Field>
+      </FormDialog>
+    </>
+  )
+}
+
+function BotDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
+  const { client } = useClient()
+  const c = client!
+  const b = useSnapshot(() => {
+    const x = c.bots.get(id)
+    const u = c.users.get(id)
+    return x ? { token: x.token, public: x.public, url: x.interactionsUrl ?? '', name: u?.username ?? '' } : null
+  }, [id])
+  const servers = useSnapshot(() => c.servers.toList().filter((s) => s.havePermission('ManageServer')).map((s) => ({ id: s.id, name: s.name })))
+  const [show, setShow] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [name, setName] = useState(b?.name ?? '')
+  const [url, setUrl] = useState(b?.url ?? '')
+  const [target, setTarget] = useState('')
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [dlg, setDlg] = useState<'' | 'reset' | 'delete'>('')
+  const [pct, setPct] = useState<number | null>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (!target && servers[0]) setTarget(servers[0].id) }, [servers, target])
+  if (!b) return null
+  const bot = () => c.bots.get(id)!
+
+  const run = async (fn: () => Promise<unknown>, ok = '已保存') => {
+    setBusy(true); setMsg(null)
+    try { await fn(); setMsg({ ok: true, text: ok }) } catch (e) { setMsg({ ok: false, text: errorText(e) }) } finally { setBusy(false) }
+  }
+  const pickAvatar = async (f?: File) => {
+    if (!f) return
+    setPct(0)
+    await run(async () => {
+      const file = await uploadFile(c, f, { tag: 'avatars', onProgress: setPct })
+      await c.api.patch(`/users/${id as ''}` as never, { avatar: file } as never)
+    }, '头像已更新')
+    setPct(null)
+  }
+  const copy = () => { copyText(b.token); setCopied(true); setTimeout(() => setCopied(false), 1500) }
+
+  return (
+    <div className="border-t border-[#ebe8e3] px-4 pb-4">
+      <Block title="令牌">
+        <div className="flex items-center gap-2 py-3">
+          <code aria-label="令牌" className="well min-w-0 flex-1 truncate rounded-[11px] px-3 py-2 font-mono text-[12.5px]">{show ? b.token : '•'.repeat(32)}</code>
+          <button onClick={() => setShow(!show)} aria-label={show ? '遮住令牌' : '显示令牌'} className={cx(btn, 'flex items-center gap-1.5')}>{show ? <EyeOff size={14} /> : <Eye size={14} />}{show ? '遮住' : '显示'}</button>
+          <button onClick={copy} className={cx(btn, 'flex items-center gap-1.5')}><Copy size={14} />{copied ? '已复制' : '复制'}</button>
+          <button onClick={() => setDlg('reset')} className={cx(btn, 'flex items-center gap-1.5')}><RotateCcw size={14} />重置</button>
+        </div>
+      </Block>
+      <Block title="资料">
+        <Row title="头像" desc="机器人的头像，别人在消息里看到的就是它。">
+          <button disabled={busy} onClick={() => fileRef.current?.click()} className={cx(btn, 'flex items-center gap-1.5')}><Camera size={14} />{pct !== null ? `${pct}%` : '换头像'}</button>
+          <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { pickAvatar(e.target.files?.[0]); e.target.value = '' }} />
+        </Row>
+        <div className="flex items-end gap-2 py-3">
+          <label className="block flex-1"><div className="mb-1.5 text-[13px] font-semibold text-sub">名字</div>
+            <input className={field} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} /></label>
+          <button disabled={busy || !name.trim() || name.trim() === b.name} onClick={() => run(() => bot().edit({ name: name.trim() }))} className={btn}>保存名字</button>
+        </div>
+        <Row title="公开" desc="打开后别人知道 ID 也能把它加到自己的服务器；关着只有你能加。">
+          <Switch label="公开" on={b.public} set={(v) => run(() => bot().edit({ public: v }), v ? '已公开' : '已设为私有')} />
+        </Row>
+        <div className="flex items-end gap-2 py-3">
+          <label className="block flex-1"><div className="mb-1.5 text-[13px] font-semibold text-sub">交互地址（可以不填）</div>
+            <input className={field} value={url} placeholder="https://…" onChange={(e) => setUrl(e.target.value)} /></label>
+          <button disabled={busy || url.trim() === b.url} onClick={() => run(() => bot().edit(url.trim() ? { interactions_url: url.trim() } : { remove: ['InteractionsURL'] }))} className={btn}>保存地址</button>
+        </div>
+      </Block>
+      <Block title="加到服务器">
+        {servers.length === 0 ? <div className="py-3 text-[13px] text-faint">你还没有能管理的服务器（要有「管理服务器」权限）。</div> : (
+          <div className="flex items-center gap-2 py-3">
+            <select aria-label="选择服务器" value={target} onChange={(e) => setTarget(e.target.value)} className={cx(field, 'flex-1')}>
+              {servers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            <button disabled={busy || !target} onClick={() => run(() => c.api.post(`/bots/${id as ''}/invite` as never, { server: target } as never), '已加到服务器')} className={cx(btn, 'flex items-center gap-1.5')}><BotIcon size={14} />加进去</button>
+          </div>
+        )}
+      </Block>
+      <div className="mt-4 flex items-center gap-3">
+        <button onClick={() => setDlg('delete')} className="flex h-9 items-center gap-2 rounded-[11px] px-3.5 text-[13px] font-semibold text-rose-deep ring-1 ring-[#f0b7c6] hover:bg-rose-soft"><Trash2 size={14} />删除机器人</button>
+        <AnimatePresence>{msg && <motion.span initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} className={cx('text-[13px] font-semibold', msg.ok ? 'text-mint' : 'text-rose-deep')}>{msg.text}</motion.span>}</AnimatePresence>
+      </div>
+      <Confirm open={dlg === 'reset'} setOpen={(v) => setDlg(v ? 'reset' : '')} title="重置令牌？" desc="旧令牌马上失效，用旧令牌登录的机器人会掉线，要换成新令牌。" action="重置"
+        onConfirm={async () => { await bot().edit({ remove: ['Token'] }); setShow(true); setMsg({ ok: true, text: '令牌已重置' }) }} />
+      <Confirm open={dlg === 'delete'} setOpen={(v) => setDlg(v ? 'delete' : '')} title={`删除 ${b.name}？`} desc="机器人会退出所有服务器，令牌失效，删了不能恢复。" action="删除"
+        onConfirm={async () => { await bot().delete(); onDeleted() }} />
+    </div>
+  )
+}
