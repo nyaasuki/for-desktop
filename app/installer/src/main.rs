@@ -193,10 +193,13 @@ fn main() {
                         std::process::exit(2);
                     }
                     // 静默卸载（「已安装的应用」或者脚本调的）：等那份卸完，把它的退出码交回去；
-                    // 这份卸载程序删不了自己，退出后自己删（文件夹空了也一起删）
+                    // 卸成功了这份卸载程序退出后自己删（文件夹空了也一起删）。没卸成（Stoat 还开着、
+                    // 找不到清单……）就留着它，不然「已安装的应用」里的记录就没法再卸了
                     Ok(mut child) if flag("--silent") => {
                         let code = child.wait().ok().and_then(|status| status.code()).unwrap_or(1);
-                        remove_self_later();
+                        if code == 0 {
+                            remove_self_later();
+                        }
                         std::process::exit(code);
                     }
                     Ok(_) => return,
