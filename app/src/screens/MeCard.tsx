@@ -20,9 +20,9 @@ const myPresence = (p: Presence) => (p === 'Invisible' ? '隐身' : presenceText
 const PRESENCES: { p: Presence; desc?: string }[] = [
   { p: 'Online' },
   { p: 'Idle', desc: '看起来不在电脑前' },
-  { p: 'Focus', desc: '在忙，但消息照常收' },
-  { p: 'Busy', desc: '不弹桌面通知' },
-  { p: 'Invisible', desc: '别人看到你离线，你照常用' },
+  { p: 'Focus', desc: '忙到没时间陪兄弟' },
+  { p: 'Busy', desc: '消失の他' },
+  { p: 'Invisible', desc: '你看不到我' },
 ]
 
 export function MeCard({ editProfile }: { editProfile: () => void }) {
