@@ -165,12 +165,25 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   const failed = files.some((f) => f.err)
   const ready = (!!text.trim() || files.some((f) => f.id)) && !uploading && !failed && text.length <= maxLen
 
+  /** 手打完整的 :名字: 也换成自定义表情（补全和表情面板插入的已经换过了）。重名时先用这个服务器的；代码里的不动 */
+  const customEmojiIds = (s: string) => {
+    const byName = new Map<string, string>()
+    for (const e of c.emojis.toList()) {
+      const here = !!serverId && e.parent.type === 'Server' && (e.parent as { id: string }).id === serverId
+      if (here || !byName.has(e.name)) byName.set(e.name, e.id)
+    }
+    if (!byName.size) return s
+    return s.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, i) => i % 2 ? part
+      : part.replace(/:([a-z0-9_]{1,32}):/g, (m, n: string) => byName.has(n) ? `:${byName.get(n)}:` : m)).join('')
+  }
+
   const send = async () => {
     if (!ready || busy) return
     const ch = c.channels.get(channelId)
     if (!ch) return
     let content = text.trim()
     for (const [k, v] of [...tokens.current].sort((a, b) => b[0].length - a[0].length)) content = content.split(k).join(v)
+    content = customEmojiIds(content)
     const attachments = files.map((f) => f.id!).filter(Boolean)
     const replies = chat.replies
     const snapshot = { text, files }

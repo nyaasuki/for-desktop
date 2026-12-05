@@ -520,7 +520,7 @@ function Emojis({ serverId }: { serverId: string }) {
         </AnimatePresence>
       </div>
       {list.length === 0 && <div className="lcd grid h-32 place-items-center rounded-[20px] font-mono text-[12px] text-faint">还没有表情，传一个吧</div>}
-      <Confirm open={!!del} setOpen={(v) => { if (!v) setDel(null) }} title={`删除表情 :${del?.name}:？`} desc="已经发出去的消息里会显示成文字。" action="删除"
+      <Confirm open={!!del} setOpen={(v) => { if (!v) setDel(null) }} title={`删除表情 :${del?.name}:？`} desc="删除后就不能再用了。已经发出去的消息里还会照常显示。" action="删除"
         onConfirm={async () => { await c.emojis.get(del!.id)?.delete() }} />
     </>
   )
