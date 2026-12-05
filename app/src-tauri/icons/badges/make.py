@@ -62,7 +62,7 @@ def tray(dot=None, light=False) -> Image.Image:
         glyph = Image.new('RGBA', (N, N), (30, 31, 34, 255))
         glyph.putalpha(cat.getchannel('A'))
     r = N * 0.17  # 点的半径
-    cx = cy = N - r - N * 0.02
+    cx, cy = N - r - N * 0.02, r + N * 0.02  # 右上角，和 Discord 一样
     if dot:
         gap = N * 0.06
         hole = Image.new('L', (N, N), 255)
