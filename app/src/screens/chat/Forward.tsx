@@ -93,6 +93,7 @@ export function ForwardHost() {
     if (!m) throw new Error('原消息找不到了')
     const files = m.attachments ?? []
     const failed: string[] = []
+    const failedIds: string[] = []
     let n = 0
     for (const sid of picked) {
       const ch = sid === NOTES ? c.channels.find((x) => x.type === 'SavedMessages') ?? await c.user!.openDM() : c.channels.get(sid)
@@ -108,10 +109,11 @@ export function ForwardHost() {
         catch { links.push(f.originalUrl) }
       }
       try { await ch.sendMessage({ content: forwardText(m, note, links), ...(ids.length ? { attachments: ids } : {}) }) }
-      catch (e) { failed.push(`${spot.name}（${errorText(e)}）`) }
+      catch (e) { failed.push(`${spot.name}（${errorText(e)}）`); failedIds.push(sid) }
     }
     setProgress('')
-    if (failed.length) throw new Error('这些没发出去：' + failed.join('、'))
+    // 只留下没发出去的，再点一次只重发这些，不会给已经发到的地方再发一遍
+    if (failed.length) { setPicked(failedIds); throw new Error('这些没发出去：' + failed.join('、')) }
   }
 
   const Icon = { dm: MessageCircle, group: Users, notes: NotebookPen, channel: Hash }
@@ -122,7 +124,10 @@ export function ForwardHost() {
       onSubmit={send}>
       <label className="well flex h-10 items-center gap-2 rounded-[12px] px-3 text-[13px] text-faint focus-within:shadow-[0_0_0_2px_var(--color-rose-line)]">
         <Search size={15} className="shrink-0" />
-        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="找私信、群聊、频道" aria-label="找转发到哪里"
+        <input autoFocus value={q} onChange={(e) => setQ(e.target.value)}
+          // 搜索框里按回车是选中第一个结果，不是直接转发
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) { e.preventDefault(); const s = shown.find((x) => !picked.includes(x.id)); if (q.trim() && s) { toggle(s.id); setQ('') } } }}
+          placeholder="找私信、群聊、频道" aria-label="找转发到哪里"
           className="min-w-0 flex-1 bg-transparent text-[14px] text-ink outline-none placeholder:text-faint" />
       </label>
       <div role="listbox" aria-label="转发到" aria-multiselectable className="mt-2 h-[260px] overflow-y-auto">
