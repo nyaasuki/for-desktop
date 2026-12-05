@@ -2,6 +2,8 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { UserBadges } from '../../lib/badges'
 import { ProfilePopover } from '../Profile'
 import { motion, useReducedMotion } from 'motion/react'
+import { inviteCode, inviteCodes } from '../../lib/invite'
+import { InviteCard } from './InviteCard'
 import { FileText, Pin, Reply } from 'lucide-react'
 import { ImageViewer, useDownloadUi } from './Download'
 import type { Client, Message as SMessage } from '../../stoat'
@@ -55,6 +57,8 @@ function view(c: Client, m: SMessage) {
       const x = e as unknown as Record<string, unknown> & { type: string }
       if (x.type === 'Image') return [{ t: 'image', url: (x.proxiedURL as string) ?? (x.url as string), w: x.width as number, h: x.height as number }]
       if (x.type === 'Video') return [{ t: 'video', url: (x.proxiedURL as string) ?? (x.url as string), w: x.width as number, h: x.height as number }]
+      // 邀请链接用下面的邀请卡，不显示网站预览
+      if (x.type === 'Website' && typeof x.url === 'string' && inviteCode(x.url)) return []
       if (x.type === 'Website' || x.type === 'Text') {
         const img = x.image as { proxiedURL?: string; url: string; width: number; height: number; size: string } | undefined
         const media = x.media as { previewUrl: string; metadata: { width?: number; height?: number } } | undefined
@@ -67,6 +71,7 @@ function view(c: Client, m: SMessage) {
       }
       return []
     }),
+    invites: inviteCodes(m.content),
     reactions: [...m.reactions.entries()].map(([emoji, users]) => ({ emoji, count: users.size, mine: !!me && users.has(me) })).filter((r) => r.count > 0),
   }
 }
@@ -142,6 +147,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
       )}
       {v.attachments.length > 0 && <div className="mt-1.5 flex flex-wrap gap-2">{v.attachments.map((a) => <Attachment key={a.id} a={a} />)}</div>}
       {v.embeds.map((e, i) => <EmbedView key={i} e={e} />)}
+      {v.invites.map((code) => <InviteCard key={code} code={code} />)}
       {v.reactions.length > 0 && (
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {v.reactions.map((r) => <Reaction key={r.emoji} r={r} onToggle={() => { const m = c.messages.get(id); if (m) (r.mine ? m.unreact(r.emoji) : m.react(r.emoji)).catch(() => {}) }} />)}

@@ -27,7 +27,9 @@ import { NavContext, type Nav } from '../lib/nav'
 import { FriendsPage, useIncomingCount } from './home/Friends'
 import { ActiveNow } from './home/ActiveNow'
 import { ServerMenu } from './server/ServerMenu'
-import { DmMenu, ServerRailMenu } from './server/NotifyMenu'
+import { ServerRailMenu } from './server/NotifyMenu'
+import { CreateGroup, DmMenu } from './chat/Group'
+import { InviteJoin } from './chat/InviteCard'
 import { bindNotifyPrefs, channelMutedOnly, levelFor, serverMuted } from '../lib/notifyPrefs'
 import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
 import { AddServer } from './server/dialogs'
@@ -155,6 +157,7 @@ export function Shell() {
       {settingsMounted && <Suspense fallback={null}><SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} /></Suspense>}
       <IncomingCall />
       <QuickSwitch open={switchOpen} setOpen={setSwitchOpen} openServer={setServer} />
+      <InviteJoin />
     </div>
     </NavContext.Provider>
   )
@@ -313,6 +316,7 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
   const [q, setQ] = useState('')
   const shown = q.trim() ? dms.filter((d) => d.name.toLowerCase().includes(q.trim().toLowerCase())) : dms
   const friendsOn = !active || active === FRIENDS || !dms.some((d) => d.id === active)
+  const [newGroup, setNewGroup] = useState(false)
   return (
     <>
       <div className="raised flex h-[76px] shrink-0 items-center rounded-[20px] px-3">
@@ -329,7 +333,7 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
           <span className="relative flex-1 text-left">好友</span>
           {incoming > 0 && <span className="relative rounded-md bg-rose px-1.5 font-mono text-[11px] font-bold text-white">{incoming}</span>}
         </button>
-        <div className="mt-3"><Label>私信</Label></div>
+        <div className="mt-3"><Label right={<Tip label="创建群聊"><button onClick={() => setNewGroup(true)} aria-label="创建群聊" className="grid size-6 place-items-center rounded-[8px] text-faint hover:bg-black/[0.05] hover:text-ink"><Plus size={14} /></button></Tip>}>私信</Label></div>
         {shown.length === 0 && <div className="px-2 py-6 text-center text-[12.5px] text-faint">{q.trim() ? '没有找到，去「好友」里找找' : '还没有私信'}</div>}
           {shown.map((d) => {
             const on = active === d.id
@@ -348,6 +352,7 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
           })}
         </LayoutGroup>
       </div>
+      <CreateGroup open={newGroup} setOpen={setNewGroup} />
     </>
   )
 }

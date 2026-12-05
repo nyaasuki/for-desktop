@@ -1,4 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { ContextMenu } from '@base-ui/react/context-menu'
+import { Crown, Settings2, UserMinus, UserPlus } from 'lucide-react'
+import { AddMembers, GroupSettings } from './Group'
+import { Confirm } from '../server/dialogs'
+import { menuItem, menuPopup } from '../server/NotifyMenu'
 import { motion } from 'motion/react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
@@ -11,7 +16,7 @@ import { ActivityLine } from '../../lib/games/ui'
 
 /*
   右侧成员列表。服务器：先按「单独显示」的身份组分组，其余在线的放「在线」，离线的放最后。
-  群聊：列出群成员。私信不显示这一栏。
+  群聊：上面是添加成员、群设置，列出群成员（群主有皇冠），群主可以右键把人移出群。私信不显示这一栏。
 */
 
 type Row = { id: string; name: string; avatar?: string; presence: Presence; colour?: string; status?: string; bot: boolean; activity?: Activity; badges: string[] }
@@ -61,29 +66,63 @@ export function Members({ serverId, channelId }: { serverId?: string; channelId:
       .filter((g) => g.rows.length)
   }, [serverId, channelId])
 
+  const group = useSnapshot(() => {
+    const ch = serverId ? undefined : c.channels.get(channelId)
+    return ch?.type === 'Group' ? { owner: ch.ownerId, me: c.user?.id, invite: ch.havePermission('InviteOthers'), manage: ch.havePermission('ManageChannel') } : null
+  }, [serverId, channelId])
+  const [dlg, setDlg] = useState<'' | 'add' | 'settings'>('')
+  const [kick, setKick] = useState<{ id: string; name: string } | null>(null)
+  const kickable = (id: string) => !!group && group.owner === group.me && id !== group.me
+  const row = (id: string, name: string, el: ReactNode) => !kickable(id) ? el : (
+    <ContextMenu.Root key={id}>
+      <ContextMenu.Trigger render={<div />}>{el}</ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Positioner className="z-50 outline-none">
+          <ContextMenu.Popup className={menuPopup}>
+            <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{name}</div>
+            <ContextMenu.Item onClick={() => setKick({ id, name })} className={cx(menuItem, 'text-rose-deep')}><UserMinus size={15} />移出群聊</ContextMenu.Item>
+          </ContextMenu.Popup>
+        </ContextMenu.Positioner>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
+  )
+
   return (
     <motion.aside aria-label="成员" initial={{ width: 0, opacity: 0 }} animate={{ width: 236, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={soft} className="shrink-0 overflow-hidden">
       <div className="h-full w-[236px] overflow-y-auto px-3 pt-3 pb-4">
+        {group && (group.invite || group.manage) && (
+          <div className="mb-3 flex gap-1.5">
+            {group.invite && <button onClick={() => setDlg('add')} className="raised flex h-9 flex-1 items-center justify-center gap-1.5 rounded-[12px] text-[12.5px] font-semibold text-rose-deep"><UserPlus size={15} />添加成员</button>}
+            {group.manage && <button onClick={() => setDlg('settings')} aria-label="群设置" title="群设置" className="raised grid size-9 shrink-0 place-items-center rounded-[12px] text-sub hover:text-ink"><Settings2 size={15} /></button>}
+          </div>
+        )}
         {groups.map((g) => (
           <div key={g.key} className="mb-2">
             <Label right={<span className="font-mono text-[11px] text-faint">{String(g.rows.length).padStart(2, '0')}</span>}>{g.title}</Label>
-            {g.rows.slice(0, 300).map((r) => (
+            {g.rows.slice(0, 300).map((r) => row(r.id, r.name,
               <ProfilePopover key={r.id} userId={r.id} serverId={serverId} side="left" className={cx('flex h-12 w-full items-center gap-3 rounded-2xl px-2 text-left transition-colors hover:bg-black/[0.04] data-[popup-open]:bg-black/[0.05]', r.presence === 'Invisible' && 'opacity-55')}>
                 <Avatar id={r.id} name={r.name} src={r.avatar} size={32} presence={r.presence} />
                 <div className="min-w-0 leading-tight">
                   <div className="flex items-center gap-1.5">
                     <span className="min-w-0 truncate text-[13.5px] font-semibold" style={nameStyle(r.colour)}>{r.name}</span>
                     <UserBadges ids={r.badges} size={14} />
+                    {group?.owner === r.id && <span title="群主" className="shrink-0 text-[#d4a017]"><Crown size={13} /></span>}
                     {r.bot && <span className="rounded-md bg-[#dfe8f7] px-1 font-mono text-[9.5px] font-bold text-[#3a64a8]">BOT</span>}
                   </div>
                   {r.activity ? <ActivityLine a={r.activity} className="text-[11.5px] text-sub" />
                     : r.status && <div className="truncate text-[11.5px] text-faint">{r.status}</div>}
                 </div>
-              </ProfilePopover>
+              </ProfilePopover>,
             ))}
           </div>
         ))}
       </div>
+      {group && <>
+        <AddMembers channelId={channelId} open={dlg === 'add'} setOpen={(v) => setDlg(v ? 'add' : '')} />
+        <GroupSettings channelId={channelId} open={dlg === 'settings'} setOpen={(v) => setDlg(v ? 'settings' : '')} />
+        <Confirm open={!!kick} setOpen={(v) => { if (!v) setKick(null) }} title={`把 ${kick?.name ?? ''} 移出群聊？`} desc="对方要被重新拉进来才能回来。" action="移出"
+          onConfirm={() => c.channels.get(channelId)!.removeMember(kick!.id)} />
+      </>}
     </motion.aside>
   )
 }

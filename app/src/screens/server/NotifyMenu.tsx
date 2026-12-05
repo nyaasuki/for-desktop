@@ -94,24 +94,3 @@ export function ServerRailMenu({ serverId, children }: { serverId: string; child
     </ContextMenu.Root>
   )
 }
-
-/** 私信、群聊的右键菜单 */
-export function DmMenu({ channelId, name, children }: { channelId: string; name: string; children: ReactNode }) {
-  const { client } = useClient()
-  const c = client!
-  return (
-    <ContextMenu.Root>
-      <ContextMenu.Trigger render={<div />}>{children}</ContextMenu.Trigger>
-      <ContextMenu.Portal>
-        <ContextMenu.Positioner className="z-50 outline-none">
-          <ContextMenu.Popup className={menuPopup}>
-            <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{name}</div>
-            <ContextMenu.Item onClick={() => c.channels.get(channelId)?.ack()} className={menuItem}><CheckCheck size={15} />标为已读</ContextMenu.Item>
-            <div className="my-1 h-px bg-[#ebe8e3]" />
-            <NotifyItems kind="channel" id={channelId} what="对话" />
-          </ContextMenu.Popup>
-        </ContextMenu.Positioner>
-      </ContextMenu.Portal>
-    </ContextMenu.Root>
-  )
-}
