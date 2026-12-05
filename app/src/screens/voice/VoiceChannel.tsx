@@ -10,8 +10,9 @@ import { PersonMenu } from './PersonMenu'
 /*
   频道列表里的语音频道（原型 B′）：
   - 自己在的频道是一张浮起的卡片，列出所有人，说话的人头像有玫红光环
-  - 别人的频道收成一行 + 头像叠排；点开是平的浅框，最多列 5 人，可以加入；不显示说话特效
-  - 没人的频道是普通一行，点一下直接加入
+  - 别人的频道收成一行 + 头像叠排；单击展开平的浅框，最多列 5 人，可以加入；不显示说话特效
+  - 没人的频道是普通一行
+  单击、双击、「加入」都不离开当前的文字频道；只有右键「查看频道」才打开语音页
 */
 
 function Row({ p, speaking, me }: { p: VoicePerson; speaking: boolean; me?: boolean }) {
@@ -45,7 +46,7 @@ function AvatarStack({ ppl }: { ppl: VoicePerson[] }) {
   )
 }
 
-export function VoiceChannel({ id, name, serverId, active, onOpen }: { id: string; name: string; serverId: string; active: boolean; onOpen: (view: 'stage' | 'chat') => void }) {
+export function VoiceChannel({ id, name, serverId, active }: { id: string; name: string; serverId: string; active: boolean; }) {
   const { client } = useClient()
   const c = client!
   const v = useVoice()
@@ -62,16 +63,16 @@ export function VoiceChannel({ id, name, serverId, active, onOpen }: { id: strin
   const now = useNow()
   const start = ppl.length ? Math.min(...ppl.map((p) => p.joinedAt)) : now
   const meta = <span className="font-mono text-[11px] text-faint tabular-nums">{ppl.length} 人 · {clock(now - start)}</span>
-  const join = () => { joinVoice(c, id); onOpen('stage') }
+  const join = () => { void joinVoice(c, id) }
   const shown = all ? ppl : ppl.slice(0, 5)
 
   return (
     <div className={cx('relative mt-1', mine && 'pb-1.5')}>
       {mine && <motion.div layoutId="voice-card" transition={spring} className="raised absolute inset-0 rounded-[14px]" />}
       {!mine && active && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-x-0 top-0 h-9 rounded-xl" />}
-      {/* 单击只是看看（有人就展开名单，没人就打开语音页），双击、右键「加入语音」、卡片上的「加入」才进语音 */}
-      <motion.button whileTap={{ scale: 0.98 }} onClick={mine ? () => onOpen('stage') : busy ? () => setOpen((o) => !o) : () => onOpen('stage')}
-        onDoubleClick={mine ? undefined : join} title={mine ? undefined : '双击加入'}
+      {/* 单击只展开/收起名单；双击、右键「加入语音」、浅框里的「加入」才进语音，都留在原来的页面 */}
+      <motion.button whileTap={{ scale: 0.98 }} onClick={!mine && busy ? () => setOpen((o) => !o) : undefined}
+        onDoubleClick={mine ? undefined : join} title={mine ? '右键「查看频道」打开语音页' : '双击加入'}
         className={cx('relative flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
           mine ? 'font-semibold text-ink' : busy ? 'text-ink hover:bg-paper/50' : 'text-sub hover:text-ink')}>
         <span className={mine || active ? 'text-rose' : 'text-faint'}><Volume2 size={16} /></span>
@@ -104,11 +105,9 @@ export function VoiceChannel({ id, name, serverId, active, onOpen }: { id: strin
               {!all && ppl.length > 5 && (
                 <button onClick={() => setAll(true)} className="flex h-7 w-full items-center rounded-lg px-2.5 font-mono text-[11.5px] text-rose-deep hover:bg-rose/[0.08]">+ 还有 {ppl.length - 5} 人</button>
               )}
-              <div className="mt-1 flex gap-1">
-                <motion.button whileTap={{ scale: 0.97 }} onClick={() => onOpen('chat')}
-                  className="flex h-7 flex-1 items-center justify-center rounded-[9px] text-[12px] font-semibold text-sub hover:bg-black/[0.05]">文字聊天</motion.button>
+              <div className="mt-1 flex">
                 <motion.button whileTap={{ scale: 0.97 }} onClick={join}
-                  className="flex h-7 flex-[2] items-center justify-center rounded-[9px] bg-rose-soft text-[12px] font-semibold text-rose-deep hover:bg-rose-hover">加入</motion.button>
+                  className="flex h-7 flex-1 items-center justify-center rounded-[9px] bg-rose-soft text-[12px] font-semibold text-rose-deep hover:bg-rose-hover">加入</motion.button>
               </div>
             </div>
           </motion.div>

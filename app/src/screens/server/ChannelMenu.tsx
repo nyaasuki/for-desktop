@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { Camera, CheckCheck, Copy, Hash, LogIn, Pencil, PhoneOff, Plus, Shield, Trash2, Volume2, Webhook } from 'lucide-react'
+import { Camera, CheckCheck, Copy, Eye, Hash, LogIn, Pencil, PhoneOff, Plus, Shield, Trash2, Volume2, Webhook } from 'lucide-react'
 import { joinVoice, leaveVoice, useVoice } from '../../lib/voice/voice'
 import { useNav } from '../../lib/nav'
 import { errorText, useClient } from '../../lib/client'
@@ -53,7 +53,8 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
               <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{ch.voice ? '🔊' : '#'} {ch.name}</div>
               {ch.voice && (inThis
                 ? <ContextMenu.Item onClick={() => leaveVoice()} className={cx(item, 'text-rose-deep')}><PhoneOff size={15} />断开语音</ContextMenu.Item>
-                : <ContextMenu.Item onClick={() => { void joinVoice(c, channelId); if (ch.server) nav.openChannel(ch.server, channelId, 'stage') }} className={cx(item, 'font-semibold text-rose-deep')}><LogIn size={15} />加入语音</ContextMenu.Item>)}
+                : <ContextMenu.Item onClick={() => { void joinVoice(c, channelId) }} className={cx(item, 'font-semibold text-rose-deep')}><LogIn size={15} />加入语音</ContextMenu.Item>)}
+              {ch.voice && ch.server && <ContextMenu.Item onClick={() => nav.openChannel(ch.server!, channelId, 'stage')} className={item}><Eye size={15} />查看频道</ContextMenu.Item>}
               <ContextMenu.Item onClick={() => channel().ack()} className={item}><CheckCheck size={15} />标为已读</ContextMenu.Item>
               <NotifyItems kind="channel" id={channelId} serverId={ch.server} what="频道" />
               <ContextMenu.Item onClick={() => copyText(channelId)} className={item}><Copy size={15} />复制频道 ID</ContextMenu.Item>

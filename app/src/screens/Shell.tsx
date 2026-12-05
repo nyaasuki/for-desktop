@@ -274,7 +274,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
                           {node}
                         </div>
                       )
-                      if (ch.voice) return wrap(<ChannelMenu channelId={ch.id}><VoiceChannel id={ch.id} name={ch.name} serverId={serverId} active={on} onOpen={(view) => setActive(ch.id, view)} /></ChannelMenu>)
+                      if (ch.voice) return wrap(<ChannelMenu channelId={ch.id}><VoiceChannel id={ch.id} name={ch.name} serverId={serverId} active={on} /></ChannelMenu>)
                       return wrap(
                         <ChannelMenu channelId={ch.id}>
                         <motion.button whileTap={{ scale: 0.98 }} onClick={() => setActive(ch.id)}
