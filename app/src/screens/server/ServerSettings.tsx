@@ -423,7 +423,7 @@ function Emojis({ serverId }: { serverId: string }) {
               <div className="flex items-center gap-1 font-mono text-[14px]">
                 <span className="text-faint">:</span>
                 <input autoFocus value={name} onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 32))} maxLength={32} aria-label="表情名字"
-                  className="well h-9 min-w-0 flex-1 rounded-[10px] px-2.5 outline-none focus:shadow-[0_0_0_1.5px_#e0567a]" />
+                  className="well h-9 min-w-0 flex-1 rounded-[10px] px-2.5 outline-none focus:shadow-[0_0_0_1.5px_var(--color-rose)]" />
                 <span className="text-faint">:</span>
               </div>
               <div className={cx('mt-1 text-[12px]', taken ? 'text-rose-deep' : 'text-faint')}>{taken ? '这个名字已经有了' : '只能用小写字母、数字和下划线'}</div>
@@ -451,7 +451,7 @@ function Emojis({ serverId }: { serverId: string }) {
               <div className="min-w-0 flex-1 leading-tight">
                 <input defaultValue={e.name} key={e.name} aria-label={`表情 ${e.name} 的名字`} maxLength={32}
                   onBlur={(ev) => rename(e.id, ev.target.value)} onKeyDown={(ev) => { if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur() }}
-                  className="w-full rounded-md bg-transparent px-1 font-mono text-[13px] font-semibold outline-none focus:bg-paper focus:shadow-[0_0_0_1.5px_#e0567a]" />
+                  className="w-full rounded-md bg-transparent px-1 font-mono text-[13px] font-semibold outline-none focus:bg-paper focus:shadow-[0_0_0_1.5px_var(--color-rose)]" />
                 <div className="truncate px-1 text-[11px] text-faint">{e.by ? `${e.by} 上传` : ''}{e.animated ? ' · 动图' : ''}</div>
               </div>
               <button aria-label={`删除 ${e.name}`} onClick={() => setDel({ id: e.id, name: e.name })} className="grid size-8 shrink-0 place-items-center rounded-[10px] text-faint opacity-0 group-hover:opacity-100 hover:bg-rose-soft hover:text-rose-deep focus:opacity-100"><Trash2 size={15} /></button>

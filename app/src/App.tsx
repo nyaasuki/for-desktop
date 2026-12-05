@@ -1,9 +1,10 @@
-import { AnimatePresence, motion } from 'motion/react'
+import { AnimatePresence, MotionConfig, motion } from 'motion/react'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { ClientProvider, useClient } from './lib/client'
 import { Login, DotLogo } from './screens/Login'
 import { Shell } from './screens/Shell'
 import { TitleBar } from './components/TitleBar'
+import { useSettings } from './lib/settings'
 
 function Connecting() {
   const { instance, error } = useClient()
@@ -35,11 +36,15 @@ function Screens() {
 }
 
 export function App() {
+  // 「关掉动效」时 motion 的位移、缩放动画也不放（透明度还会渐变一下）
+  const { reduceMotion } = useSettings()
   return (
-    <Tooltip.Provider delay={300}>
-      <ClientProvider>
-        <Screens />
-      </ClientProvider>
-    </Tooltip.Provider>
+    <MotionConfig reducedMotion={reduceMotion ? 'always' : 'user'}>
+      <Tooltip.Provider delay={300}>
+        <ClientProvider>
+          <Screens />
+        </ClientProvider>
+      </Tooltip.Provider>
+    </MotionConfig>
   )
 }

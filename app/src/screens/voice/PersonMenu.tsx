@@ -22,7 +22,7 @@ export function PersonMenu({ id, name, disabled, children, className }: { id: st
             <div className="well rounded-[13px] px-3 py-2.5">
               <div className="mb-1.5 flex items-center justify-between font-mono text-[11px] text-faint"><span>音量</span><span className="tabular-nums">{Math.round(vol * 100)}%</span></div>
               <input type="range" aria-label={`${name} 的音量`} min={0} max={2} step={0.01} value={vol} disabled={muted}
-                onChange={(e) => setVol(+e.target.value)} onDoubleClick={() => setVol(1)} className="h-1.5 w-full cursor-pointer accent-[#e0567a] disabled:opacity-40" />
+                onChange={(e) => setVol(+e.target.value)} onDoubleClick={() => setVol(1)} className="h-1.5 w-full cursor-pointer accent-[var(--color-rose)] disabled:opacity-40" />
             </div>
             <ContextMenu.Item closeOnClick={false} onClick={() => setSettings({ userMutes: { ...getSettings().userMutes, [id]: !muted } })}
               className={cx('mt-1.5 flex h-9 cursor-default items-center gap-2.5 rounded-xl px-2.5 text-[13.5px] outline-none select-none data-highlighted:bg-rose-soft data-highlighted:text-rose-deep', muted ? 'text-rose-deep' : 'text-ink')}>

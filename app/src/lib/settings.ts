@@ -11,8 +11,26 @@ export type ShareQuality = 'low' | 'high' | 'text'
 /** 外观：浅色 / 深色 / 跟随系统 */
 export type Theme = 'light' | 'dark' | 'system'
 
+/** 强调色：按钮、未读、说话波纹的颜色。rose 是默认的樱粉 */
+export const ACCENTS = [
+  { id: 'rose', name: '樱粉', hex: '#e0567a' },
+  { id: 'coral', name: '珊瑚', hex: '#e2684a' },
+  { id: 'amber', name: '琥珀', hex: '#c98a1c' },
+  { id: 'mint', name: '薄荷', hex: '#2f9e74' },
+  { id: 'sky', name: '天蓝', hex: '#3a86c8' },
+  { id: 'violet', name: '紫藤', hex: '#8a6ad4' },
+] as const
+export type Accent = (typeof ACCENTS)[number]['id']
+/** 消息文字大小（px） */
+export const FONT_SIZES = [13, 14.5, 16, 18]
+
 export type Settings = {
   theme: Theme
+  accent: Accent
+  /** 聊天消息的文字大小 */
+  fontSize: number
+  /** 关掉切换、弹出的动画 */
+  reduceMotion: boolean
   scale: number
   compact: boolean
   notifyDM: boolean
@@ -59,7 +77,7 @@ export type Settings = {
 }
 
 const DEFAULTS: Settings = {
-  theme: 'light', scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true,
+  theme: 'light', accent: 'rose', fontSize: 14.5, reduceMotion: false, scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true,
   micId: '', speakerId: '', camId: '', inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
   ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, userVolumes: {}, userMutes: {},
   gameDetect: true, customGames: [], hiddenGames: [],
@@ -95,12 +113,24 @@ const darkQuery = typeof matchMedia !== 'undefined' ? matchMedia('(prefers-color
 darkQuery?.addEventListener('change', () => { if (state.theme === 'system') apply() })
 /** 现在实际是不是深色 */
 export const isDark = () => state.theme === 'dark' || (state.theme === 'system' && !!darkQuery?.matches)
-// 一加载就套上主题，登录页也是深色
-if (typeof document !== 'undefined') document.documentElement.classList.toggle('dark', isDark())
+// 一加载就套上主题、强调色，登录页也跟着变（缩放等界面出来再套）
+if (typeof document !== 'undefined') {
+  document.documentElement.classList.toggle('dark', isDark())
+  const a = ACCENTS.find((x) => x.id === state.accent)
+  if (a && a.id !== 'rose') { document.documentElement.dataset.accent = a.id; document.documentElement.style.setProperty('--accent', a.hex) }
+  document.documentElement.toggleAttribute('data-reduce-motion', state.reduceMotion)
+}
 
 export function apply() {
-  document.documentElement.toggleAttribute('data-compact', state.compact)
-  document.documentElement.classList.toggle('dark', isDark())
+  const root = document.documentElement
+  root.toggleAttribute('data-compact', state.compact)
+  root.classList.toggle('dark', isDark())
+  // 强调色：不是默认的樱粉就把 --accent 设上，其余几档颜色在 index.css 里从它算出来
+  const accent = ACCENTS.find((a) => a.id === state.accent)
+  if (accent && accent.id !== 'rose') { root.dataset.accent = accent.id; root.style.setProperty('--accent', accent.hex) }
+  else { delete root.dataset.accent; root.style.removeProperty('--accent') }
+  root.style.setProperty('--msg-size', `${state.fontSize}px`)
+  root.toggleAttribute('data-reduce-motion', state.reduceMotion)
   const f = state.scale / 100
   if (isTauri) {
     import('@tauri-apps/api/webview').then(({ getCurrentWebview }) => getCurrentWebview().setZoom(f)).catch(() => { document.documentElement.style.zoom = String(f) })

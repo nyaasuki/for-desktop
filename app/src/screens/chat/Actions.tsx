@@ -149,7 +149,7 @@ export function EditBox({ id, initial, onDeleteAsk }: { id: string; initial: str
   }
   return (
     <div className="mt-1">
-      <div className="well rounded-[14px] px-3 py-2 focus-within:shadow-[0_0_0_1.5px_#e0567a,0_0_0_5px_rgb(224_86_122/.12)]">
+      <div className="well rounded-[14px] px-3 py-2 focus-within:shadow-[0_0_0_1.5px_var(--color-rose),0_0_0_5px_color-mix(in_srgb,var(--color-rose)_12%,transparent)]">
         <textarea ref={ref} aria-label="编辑消息" value={text} onChange={(e) => setText(e.target.value)} rows={1}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return

@@ -279,7 +279,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
         )}
       </AnimatePresence>
 
-      <motion.div layout transition={soft} className="well overflow-hidden rounded-[18px] transition-shadow focus-within:shadow-[0_0_0_1.5px_#e0567a,0_0_0_5px_rgb(224_86_122/.12)]">
+      <motion.div layout transition={soft} className="well overflow-hidden rounded-[18px] transition-shadow focus-within:shadow-[0_0_0_1.5px_var(--color-rose),0_0_0_5px_color-mix(in_srgb,var(--color-rose)_12%,transparent)]">
         <AnimatePresence initial={false}>
           {chat.replies.map((r) => <ReplyBar key={r.id} id={r.id} mention={r.mention}
             onToggle={() => chat.setReplies((rs) => rs.map((x) => (x.id === r.id ? { ...x, mention: !x.mention } : x)))}
