@@ -49,10 +49,11 @@ function Account() {
   const c = client!
   const me = useSnapshot(() => {
     const u = c.user
-    return u ? { id: u.id, name: u.displayName, display: u.displayName === u.username ? '' : u.displayName, username: u.username, disc: u.discriminator, avatar: u.avatar ? u.avatarURL : undefined, presence: (u.presence ?? 'Online') as Presence, status: u.status?.text ?? '' } : null
+    return u ? { id: u.id, name: u.displayName, display: u.displayName === u.username ? '' : u.displayName, username: u.username, disc: u.discriminator, avatar: u.avatar ? u.avatarURL : undefined, presence: (u.presence ?? 'Online') as Presence, status: u.status?.text ?? '', pronouns: u.pronouns ?? '' } : null
   })
   const [display, setDisplay] = useState(me?.display ?? '')
   const [status, setStatus] = useState(me?.status ?? '')
+  const [pronouns, setPronouns] = useState(me?.pronouns ?? '')
   const [bio, setBio] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
@@ -68,12 +69,13 @@ function Account() {
     setSaving(true); setMsg(null)
     try { await fn(); setMsg({ ok: true, text: ok }) } catch (e) { setMsg({ ok: false, text: errorText(e) }) } finally { setSaving(false) }
   }
-  const dirty = display !== me.display || status !== me.status
+  const dirty = display !== me.display || status !== me.status || pronouns !== me.pronouns
   const save = () => run(async () => {
     const data: Record<string, unknown> = {}
     const remove: string[] = []
     if (display !== me.display) { if (display.trim()) data.display_name = display.trim(); else remove.push('DisplayName') }
     if (status !== me.status) { if (status.trim()) data.status = { text: status.trim(), presence: me.presence }; else remove.push('StatusText') }
+    if (pronouns !== me.pronouns) { if (pronouns.trim()) data.pronouns = pronouns.trim(); else remove.push('Pronouns') }
     if (bio !== null) data.profile = { content: bio }
     if (remove.length) data.remove = remove
     await c.user!.edit(data as never)
@@ -142,6 +144,8 @@ function Account() {
             <input className={field} value={display} maxLength={32} placeholder={me.username} onChange={(e) => setDisplay(e.target.value)} /></label>
           <label className="block"><div className="mb-1.5 text-[13px] font-semibold text-sub">状态文字</div>
             <input className={field} value={status} maxLength={128} placeholder="比如：今晚八点开黑" onChange={(e) => setStatus(e.target.value)} /></label>
+          <label className="block"><div className="mb-1.5 text-[13px] font-semibold text-sub">代词（可以不填）</div>
+            <input className={field} value={pronouns} maxLength={32} placeholder="比如：她 / 他 / TA" onChange={(e) => setPronouns(e.target.value)} /></label>
         </div>
         <label className="block py-3.5"><div className="mb-1.5 text-[13px] font-semibold text-sub">个人简介</div>
           <textarea className={cx(field, 'h-24 resize-none py-2.5 leading-relaxed')} value={bio ?? ''} disabled={bio === null} maxLength={2000} placeholder={bio === null ? '加载中…' : '介绍一下自己，支持 Markdown'} onChange={(e) => setBio(e.target.value)} />

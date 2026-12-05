@@ -29,7 +29,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
     if (!u) return null
     const m = serverId ? c.serverMembers.getByKey({ server: serverId, user: userId }) : undefined
     return {
-      id: u.id, name: m?.nickname ?? u.displayName, username: u.username, disc: u.discriminator,
+      id: u.id, name: m?.nickname ?? u.displayName, username: u.username, disc: u.discriminator, pronouns: m?.pronouns || u.pronouns || '',
       avatar: m?.avatar ? m.avatarURL : u.avatar ? u.avatarURL : undefined,
       presence: (u.online ? u.presence : 'Invisible') as Presence, status: u.statusMessage() ?? undefined,
       activity: activityOf(u), badges: u.customBadges, rel: u.relationship, bot: !!u.bot, me: u.id === c.user?.id,
@@ -46,6 +46,25 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
     c.users.get(userId)?.fetchProfile().then((p) => { if (!dead) setProfile({ content: p.content, banner: p.bannerURL }) }).catch(() => { if (!dead) setProfile({}) })
     return () => { dead = true }
   }, [c, userId])
+
+  // 共同好友、共同服务器（自己和机器人不拉）
+  const [mutual, setMutual] = useState<{ users: string[]; servers: string[] } | null>(null)
+  useEffect(() => {
+    let dead = false
+    const u = c.users.get(userId)
+    if (!u || u.id === c.user?.id || u.bot) return
+    u.fetchMutual().then((r) => { if (!dead) setMutual({ users: r.users ?? [], servers: r.servers ?? [] }) }).catch(() => {})
+    return () => { dead = true }
+  }, [c, userId])
+  const mutuals = useSnapshot(() => ({
+    users: (mutual?.users ?? []).map((id) => c.users.get(id)).filter((x) => !!x).map((x) => ({ id: x.id, name: x.displayName, avatar: x.avatar ? x.avatarURL : undefined })),
+    servers: (mutual?.servers ?? []).map((id) => c.servers.get(id)).filter((x) => !!x).map((x) => ({ id: x.id, name: x.name, icon: x.iconURL })),
+  }), [mutual])
+  const openServer = (sid: string) => {
+    const s = c.servers.get(sid)
+    const first = s?.orderedChannels.flatMap((k) => k.channels).find((ch) => ch && !ch.isVoice && ch.havePermission('ViewChannel'))
+    if (first) { close?.(); nav.openChannel(sid, first.id) }
+  }
 
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -76,7 +95,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
           <UserBadges ids={d.badges} size={18} />
           {d.bot && <span className="rounded-md bg-[#dfe8f7] px-1.5 font-mono text-[10px] font-bold text-[#3a64a8]">BOT</span>}
         </div>
-        <div className="font-mono text-[11.5px] text-faint">{d.username}#{d.disc}{d.rel === 'Friend' && ' · 好友'}</div>
+        <div className="font-mono text-[11.5px] text-faint">{d.username}#{d.disc}{d.pronouns && <span className="font-sans"> · {d.pronouns}</span>}{d.rel === 'Friend' && ' · 好友'}</div>
         <div className="mt-1 flex items-center gap-1.5 text-[12.5px] text-sub">
           <span className="size-2 shrink-0 rounded-full" style={{ background: presenceColor[d.presence] }} />{presenceText[d.presence]}
           {d.status && <span className="truncate text-faint">· {d.status}</span>}
@@ -97,6 +116,26 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
                   <span className="size-2 rounded-full" style={{ background: r.colour ?? '#8a847e' }} />{r.name}
                 </span>
               ))}
+            </div>
+          </Section>
+        )}
+        {mutuals.servers.length > 0 && (
+          <Section title={`共同服务器 · ${mutuals.servers.length}`}>
+            <div className="flex flex-wrap gap-1.5">
+              {mutuals.servers.slice(0, 10).map((s) => (
+                <button key={s.id} onClick={() => openServer(s.id)} title={s.name} aria-label={`去 ${s.name}`}
+                  className="grid size-8 place-items-center overflow-hidden rounded-[10px] bg-card text-[12px] font-bold text-sub ring-1 ring-black/[0.06] hover:ring-rose">
+                  {s.icon ? <img src={s.icon} alt="" className="size-full object-cover" /> : [...s.name][0]}
+                </button>
+              ))}
+            </div>
+          </Section>
+        )}
+        {mutuals.users.length > 0 && (
+          <Section title={`共同好友 · ${mutuals.users.length}`}>
+            <div className="flex flex-wrap items-center gap-1">
+              {mutuals.users.slice(0, 10).map((u) => <span key={u.id} title={u.name}><Avatar id={u.id} name={u.name} src={u.avatar} size={26} /></span>)}
+              {mutuals.users.length > 10 && <span className="ml-1 font-mono text-[11px] text-faint">+{mutuals.users.length - 10}</span>}
             </div>
           </Section>
         )}
