@@ -43,7 +43,7 @@ function push(ss: Session, g: Detected | undefined, since: number | undefined): 
     if (!me) return
     // 隐身的时候服务器不存 activity（也会清掉），不用发；回到在线后下一轮会重新发
     if (me.presence === 'Invisible') { ss.sent = undefined; return }
-    const key = g ? g.name + '|' + g.exe : undefined
+    const key = g ? `${g.name}|${g.exe}|${since ?? ''}` : undefined
     if (key === ss.sent) return
     try {
       if (g) await me.edit({ status: { activity: toActivity(g, new Date(since ?? Date.now())) } } as never)
@@ -55,13 +55,12 @@ function push(ss: Session, g: Detected | undefined, since: number | undefined): 
   return run
 }
 
-/** 游戏是什么时候开的：问系统这个程序的进程什么时候启动；问不到（浏览器里、权限不够）就算现在 */
-async function startedAt(g: Detected): Promise<number> {
-  const now = Date.now()
-  if (!isTauri) return now
+/** 游戏是什么时候开的：问系统这个进程什么时候启动；问不到（浏览器里、权限不够）给 undefined */
+async function startedAt(g: Detected): Promise<number | undefined> {
+  if (!isTauri) return undefined
   const { invoke } = await import('@tauri-apps/api/core')
-  const t = await invoke<number | null>('process_started', { exe: g.exe }).catch(() => null)
-  return typeof t === 'number' && Number.isFinite(t) && t > 0 && t <= now ? t : now
+  const t = await invoke<number | null>('process_started', { exe: g.exe, path: g.path ?? null }).catch(() => null)
+  return typeof t === 'number' && Number.isFinite(t) && t > 0 && t <= Date.now() ? t : undefined
 }
 
 async function tick(ss: Session) {
@@ -71,7 +70,12 @@ async function tick(ss: Session) {
   // 扫描的时候已经退出或者换号了：结果不要了
   if (ss.stopped || session !== ss) return
   const same = g?.name === state.game?.name && g?.exe === state.game?.exe
-  const since = same ? state.since : g ? await startedAt(g) : undefined
+  // 同一个游戏也每轮问一次开始时间：两次扫描之间关掉又重开了，开始时间会变，计时重新算。
+  // 问不到时：同一个游戏接着用原来的，新游戏从现在算
+  const asked = g ? await startedAt(g) : undefined
+  const since = !g ? undefined
+    : same && state.since !== undefined && (asked === undefined || Math.abs(asked - state.since) < 2000) ? state.since
+    : asked ?? Date.now()
   if (ss.stopped || session !== ss) return
   set({ procs, game: g, since })
   await push(ss, g, since)

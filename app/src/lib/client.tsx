@@ -5,9 +5,10 @@ import { deviceName } from './native'
 import { channelMutedOnly, isMuted, mentionSuppressed, resetNotifyPrefs } from './notifyPrefs'
 import { resetMentionReasons } from './mentionCount'
 import { resetOrdering } from './ordering'
+import { resetOnboarded } from './onboarded'
 import { resetMemberRoles } from './memberRoles'
 import { resetOutbox } from '../screens/chat/outbox'
-import { apiUrl, getInstance, getSession, setInstance, setSession, storedInstance, type StoredSession } from './session'
+import { apiUrl, DEFAULT_INSTANCE, getInstance, getSession, setInstance, setSession, storedInstance, type StoredSession } from './session'
 
 /*
   登录状态机：
@@ -82,6 +83,10 @@ export function errorText(e: unknown): string {
     TooManyPendingFriendRequests: '待处理的好友请求太多了',
     NoEffect: '没有变化',
     InvalidOperation: '不能这样做',
+    RoleNotSelfAssignable: '这个身份组不能自己领取',
+    SelfRolesUnsupported: '服务器版本太旧，不支持新成员引导和自领身份组',
+    SelfAssignableRoleTooPowerful: '可自领的身份组只能开基础权限，先关掉管理类的权限',
+    InvalidRole: '身份组不存在，可能刚被删掉了',
     FailedValidation: '格式不对，检查一下填的内容',
     ReachedMaximumBots: '机器人数量到上限了',
     MissingPermission: '你没有这个权限',
@@ -122,7 +127,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
 
   /** 退出登录、会话失效时清掉跟账号有关的本地状态 */
   const teardown = useCallback(() => {
-    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOutbox(); resetMemberRoles()
+    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOnboarded(); resetOutbox(); resetMemberRoles()
     pending.current = null
     // 还在等的启动检查、登录结果都作废
     gen.current++
@@ -170,9 +175,12 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       starting = true
       try {
         await c.initConfig()
+        // 等配置的时候回了登录页、退出了或换了账号（这个客户端已经被丢掉）：不要再连
+        if (!c.options.autoReconnect) return
         setError(null)
         c.connect()
       } catch (e) {
+        if (!c.options.autoReconnect) return
         // 服务器暂时连不上：保留会话，界面上显示重连
         setError(errorText(e))
         setReconnecting(true)
@@ -251,10 +259,12 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     getSession().then((s) => {
       if (gone) return
       if (!s) { setPhase('login'); return }
-      // 以前的版本存的会话没记服务器：只认本机记着的那个服务器（当时连的就是它），用它补上。
-      // 本机也没记（一直用的构建自带默认地址）就不知道令牌是哪个服务器发的，不拿去试，重新登录
-      const inst = s.instance ?? storedInstance()
-      if (!inst) { setPhase('login'); return }
+      // 以前的版本存的会话没记服务器。本机记着的地址在登录页可以随手改（选了别的服务器、没登录就退出），
+      // 不能拿它当会话的来源。只有它和构建自带的默认服务器一致（或者没记过）时，才认定会话是默认服务器发的；
+      // 否则不知道令牌来自哪里，直接删掉、重新登录，不拿去任何服务器试
+      const stored = storedInstance()
+      const inst = s.instance ?? (DEFAULT_INSTANCE && (stored === null || stored === DEFAULT_INSTANCE) ? DEFAULT_INSTANCE : null)
+      if (!inst) { void setSession(null).finally(() => setPhase('login')); return }
       if (!s.instance) void setSession({ ...s, instance: inst })
       if (inst !== getInstance()) { setInstance(inst); setInst(inst) }
       void resume(s, inst)

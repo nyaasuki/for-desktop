@@ -7,10 +7,11 @@ pub async fn list_processes() -> Vec<String> {
 }
 
 /// 程序名（比如 `game.exe`，不分大小写）对应的进程里最早的那个是什么时候启动的，1970 年以来的毫秒。
+/// 给了 `path`（识别游戏时匹配到的完整路径）就只看这个路径的进程，别处同名的程序不算。
 /// 「正在玩」的开始时间用它：客户端中途重开、晚开都不会把时间算成刚刚
 #[tauri::command]
-pub async fn process_started(exe: String) -> Option<u64> {
-    tauri::async_runtime::spawn_blocking(move || imp::started(&exe)).await.ok().flatten()
+pub async fn process_started(exe: String, path: Option<String>) -> Option<u64> {
+    tauri::async_runtime::spawn_blocking(move || imp::started(&exe, path.as_deref())).await.ok().flatten()
 }
 
 /// 一个进程的可执行文件完整路径（覆盖层看前台程序用）
@@ -79,8 +80,9 @@ mod imp {
         }
     }
 
-    pub fn started(exe: &str) -> Option<u64> {
+    pub fn started(exe: &str, path: Option<&str>) -> Option<u64> {
         let exe = exe.to_lowercase();
+        let path = path.map(str::to_lowercase);
         let mut first: Option<u64> = None;
         unsafe {
             let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -91,7 +93,8 @@ mod imp {
             e.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
             let mut more = Process32FirstW(snap, &mut e) != 0;
             while more {
-                if wide(&e.szExeFile).to_lowercase() == exe {
+                let same_path = || path.as_ref().is_none_or(|want| full_path(e.th32ProcessID).is_some_and(|p| p.to_lowercase() == *want));
+                if wide(&e.szExeFile).to_lowercase() == exe && same_path() {
                     if let Some(t) = created_at(e.th32ProcessID) {
                         first = Some(first.map_or(t, |f| f.min(t)));
                     }
@@ -146,7 +149,7 @@ mod imp {
 #[cfg(not(windows))]
 mod imp {
     /// 开发用：Linux 上不查，按发现的时间算
-    pub fn started(_exe: &str) -> Option<u64> {
+    pub fn started(_exe: &str, _path: Option<&str>) -> Option<u64> {
         None
     }
 

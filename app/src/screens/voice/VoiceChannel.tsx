@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { HeadphoneOff, MicOff, Video, Volume2 } from 'lucide-react'
 import { useClient } from '../../lib/client'
+import { useNav } from '../../lib/nav'
 import { useSnapshot } from '../../lib/solid'
 import { joinVoice, useVoice } from '../../lib/voice/voice'
 import { Avatar, Live, clock, cx, soft, spring, useNow } from '../../ui'
@@ -13,7 +14,7 @@ import { PersonMenu } from './PersonMenu'
   - 自己在的频道是一张浮起的卡片，列出所有人，说话的人头像有玫红光环
   - 别人的频道收成一行 + 头像叠排；单击展开平的浅框，最多列 5 人，可以加入；不显示说话特效
   - 没人的频道是普通一行
-  单击、双击、「加入」都不离开当前的文字频道；只有右键「查看频道」才打开语音页
+  单击只展开/收起名单；双击加入并打开语音页（已经在里面就只打开）；右键「加入语音」和浅框里的「加入」不离开当前的文字频道
 */
 
 function Row({ p, speaking, me }: { p: VoicePerson; speaking: boolean; me?: boolean }) {
@@ -67,15 +68,17 @@ export function VoiceChannel({ id, name, serverId, active }: { id: string; name:
   const start = ppl.length ? Math.min(...ppl.map((p) => p.joinedAt)) : now
   const meta = <span className="font-mono text-[11px] text-faint tabular-nums">{ppl.length} 人 · {clock(now - start)}</span>
   const join = () => { void joinVoice(c, id) }
+  const nav = useNav()
+  const enter = () => { if (!mine) join(); nav.openChannel(serverId, id, 'stage') }
   const shown = all ? ppl : ppl.slice(0, 5)
 
   return (
     <div className={cx('relative mt-1', mine && 'pb-1.5')}>
       {mine && <motion.div layoutId="voice-card" transition={spring} className="raised absolute inset-0 rounded-[14px]" />}
       {!mine && active && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-x-0 top-0 h-9 rounded-xl" />}
-      {/* 单击只展开/收起名单；双击、右键「加入语音」、浅框里的「加入」才进语音，都留在原来的页面 */}
+      {/* 单击只展开/收起名单；双击加入并打开语音页；右键「加入语音」、浅框里的「加入」只进语音，留在原来的页面 */}
       <motion.button whileTap={{ scale: 0.98 }} onClick={!mine && busy ? () => setOpen((o) => !o) : undefined}
-        onDoubleClick={mine ? undefined : join} title={mine ? '右键「查看频道」打开语音页' : '双击加入'}
+        onDoubleClick={enter} title={mine ? '双击打开语音页' : '双击加入并打开语音页'}
         className={cx('relative flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
           mine || unread ? 'font-semibold text-ink' : busy ? 'text-ink hover:bg-paper/50' : 'text-sub hover:text-ink')}>
         <span className={mine || active ? 'text-rose' : 'text-faint'}><Volume2 size={16} /></span>

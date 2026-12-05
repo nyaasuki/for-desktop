@@ -12,6 +12,7 @@ import { apply as applySettings, bindZoomKeys, useSettings } from '../lib/settin
 import { Avatar, Key, Label, Roll, Tip, cx, soft, spring, type Presence } from '../ui'
 import { VoiceChannel } from './voice/VoiceChannel'
 import { VoiceCard } from './voice/VoiceCard'
+import { VoicePeek } from './voice/VoicePeek'
 import { OverlayFeed } from './overlay/OverlayFeed'
 import { VoiceStage } from './voice/VoiceStage'
 import { IncomingCall } from './voice/IncomingCall'
@@ -28,9 +29,12 @@ import { ActiveNow } from './home/ActiveNow'
 import { ServerMenu } from './server/ServerMenu'
 import { ServerRail } from './ServerRail'
 import { bindOrdering } from '../lib/ordering'
+import { bindOnboarded } from '../lib/onboarded'
+import { OnboardingHost } from './server/Onboarding'
 import { CreateGroup, DmMenu } from './chat/Group'
 import { InviteJoin } from './chat/InviteCard'
 import { ReportHost } from './Report'
+import { CropHost } from '../components/Crop'
 import { ForwardHost } from './chat/Forward'
 import { UpdateChip, UpdateHost } from './Update'
 import { MeCard } from './MeCard'
@@ -88,6 +92,7 @@ export function Shell() {
     return () => { c.off('ready', run) }
   }, [c, flagKey])
   useEffect(() => bindOrdering(c), [c])
+  useEffect(() => bindOnboarded(c), [c])
   useEffect(() => bindNotifications(c), [c])
   useEffect(() => { applySettings(); return bindZoomKeys() }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -108,7 +113,7 @@ export function Shell() {
   // 没有未读、人在语音里显示小绿点。托盘图标跟着变：有未读红点，只在语音里绿点
   const { taskbarBadge } = useSettings()
   const badge = servers.reduce((n, s) => n + s.badge, 0) + dmMentions
-  // 连上了才算在语音里，还在连接（可能失败）时不亮绿点
+  // 真连上了才算在语音里（还在拿凭据、建立连接时不亮）；已经连上后掉线重连，绿点保留
   const vs = useVoice().status
   const inVoice = vs === 'connected' || vs === 'reconnecting'
   useEffect(() => {
@@ -210,6 +215,8 @@ export function Shell() {
       <QuickSwitch open={switchOpen} setOpen={setSwitchOpen} openServer={setServer} />
       <InviteJoin />
       <ReportHost />
+      <CropHost />
+      <OnboardingHost serverId={server === HOME ? null : server} />
       <ForwardHost />
       <UpdateHost />
     </div>
@@ -232,7 +239,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
       cats: s.orderedChannels.map((cat) => ({
         id: cat.id, title: cat.title,
         channels: cat.channels.filter(Boolean).map((ch) => ({
-          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: mentionCount(c, ch), inVoice: ch.voiceParticipants.size,
+          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: mentionCount(c, ch), inVoice: ch.voiceParticipants.size, voiceUsers: ch.isVoice ? [...ch.voiceParticipants.keys()] : [],
         })),
       })),
     }
@@ -261,16 +268,25 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
     if (first) setActive(first.id)
   }, [data, active, setActive])
 
+  // 有人的语音频道（按列表顺序），给「N 人在语音中」小胶囊用
+  const voiceRooms = useMemo(() => (data?.cats ?? []).flatMap((k) => k.channels.filter((ch) => ch.voice && ch.voiceUsers.length && !hidden(ch)).map((ch) => ({ id: ch.id, cat: k.id, users: ch.voiceUsers }))),
+    [data, hideMuted, active]) // eslint-disable-line react-hooks/exhaustive-deps
+
   if (!data) return <div className="flex-1" />
   return (
     <>
-      <ServerMenu serverId={serverId}>
-        {data.banner ? <img src={data.banner} alt="" className="absolute inset-0 size-full object-cover opacity-30" /> : <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[60%] opacity-70" />}
-        <span className="relative flex h-full flex-col justify-center">
-          <span className="flex min-w-0 items-center gap-1 text-[16px] font-bold"><span className="truncate">{data.name}</span><ChevronDown size={15} className="chev shrink-0 text-faint transition-transform duration-200" /></span>
-          <span className="mt-1 font-mono text-[11px] text-faint">{data.channels} 个频道</span>
+      {/* 有横幅：卡片拉高，图片不再淡化，底下一层渐暗托住白字；GIF 横幅服务器直接给原图，会动 */}
+      <ServerMenu serverId={serverId} tall={!!data.banner}>
+        {data.banner
+          ? <><img src={data.banner} alt="" className="absolute inset-0 size-full object-cover" /><span className="absolute inset-0 bg-gradient-to-t from-shade/70 via-shade/15 to-transparent" /></>
+          : <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[60%] opacity-70" />}
+        <span className={cx('relative flex h-full flex-col', data.banner ? 'justify-end pb-3 text-white [text-shadow:0_1px_3px_rgb(0_0_0/.45)]' : 'justify-center')}>
+          <span className="flex min-w-0 items-center gap-1 text-[16px] font-bold"><span className="truncate">{data.name}</span><ChevronDown size={15} className={cx('chev shrink-0 transition-transform duration-200', data.banner ? 'text-white/80' : 'text-faint')} /></span>
+          <span className={cx('mt-1 font-mono text-[11px]', data.banner ? 'text-white/80' : 'text-faint')}>{data.channels} 个频道</span>
         </span>
       </ServerMenu>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+      <VoicePeek c={c} box={dnd.box} rooms={voiceRooms} closed={closed} open={(cat) => setClosed((m) => ({ ...m, [cat]: false }))} />
       <div ref={(el) => { dnd.box.current = el }} onClickCapture={dnd.onClickCapture} className="relative -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
         <LayoutGroup id={'ch-' + serverId}>
           {data.cats.map((cat) => (
@@ -279,7 +295,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
               {it?.kind === 'channel' && it.cat === cat.id && !it.before && <DropLine className="-bottom-[3px]" />}
               {cat.id !== 'default' && (
                 <CategoryMenu serverId={serverId} categoryId={cat.id} title={cat.title}>
-                  <button ref={dnd.reg(cat.id, 'cat', cat.id)} onPointerDown={dnd.press(cat.id, 'cat', cat.title)} onClick={() => setClosed((m) => ({ ...m, [cat.id]: !m[cat.id] }))} className="w-full touch-none">
+                  <button data-cat={cat.id} ref={dnd.reg(cat.id, 'cat', cat.id)} onPointerDown={dnd.press(cat.id, 'cat', cat.title)} onClick={() => setClosed((m) => ({ ...m, [cat.id]: !m[cat.id] }))} className="w-full touch-none">
                     <Label right={<motion.span animate={{ rotate: closed[cat.id] ? -90 : 0 }} transition={spring} className="text-faint"><ChevronDown size={13} /></motion.span>}>{cat.title}</Label>
                   </button>
                 </CategoryMenu>
@@ -290,7 +306,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
                     {cat.channels.filter((ch) => !hidden(ch)).map((ch) => {
                       const on = active === ch.id
                       const wrap = (node: React.ReactNode) => (
-                        <div key={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
+                        <div key={ch.id} data-ch={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
                           {it?.kind === 'channel' && it.before === ch.id && <DropLine className="top-[1px]" />}
                           {node}
                         </div>
@@ -325,6 +341,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
           </button>
         )}
         {dnd.ghost}
+      </div>
       </div>
     </>
   )

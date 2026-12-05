@@ -8,6 +8,7 @@ import { uploadFile } from '../../lib/upload'
 import { Avatar, cx } from '../../ui'
 import { btn } from '../../components/form'
 import { Confirm, backdrop, copyText, input, popup } from './dialogs'
+import { cropImage } from '../../components/Crop'
 
 /*
   频道的 Webhook：别的程序往这个地址 POST 就能在频道里发消息（GitHub、监控报警之类）。
@@ -44,8 +45,9 @@ export function Webhooks({ channelId, open, setOpen }: { channelId: string; open
     setIds((l) => [...(l ?? []), w.id]); setName('')
   })
   const rename = (id: string, v: string) => { const t = v.trim(); const w = c.channelWebhooks.get(id); if (w && t && t !== w.name) void run(() => w.edit({ name: t })) }
-  const pickAvatar = async (f?: File) => {
+  const pickAvatar = async (pick?: File) => {
     const id = picking.current
+    const f = pick && id && await cropImage(pick, 'avatar')
     if (!f || !id) return
     setPct((m) => ({ ...m, [id]: 0 }))
     await run(async () => {

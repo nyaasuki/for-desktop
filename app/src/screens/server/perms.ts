@@ -1,13 +1,14 @@
-import { Gavel, Link2, Settings2, Shield, Smile, Users } from 'lucide-react'
+import { Gavel, Link2, Settings2, Shield, Smile, Sparkles, Users } from 'lucide-react'
 import type { Server } from '../../stoat'
 import { Permission } from '../../stoat/permissions/definitions'
 
 /* 服务器设置的页面列表（每页要什么权限）和权限开关的分组。单独放一个文件，菜单判断能不能打开设置时不用加载整个设置窗口 */
 
-export type ServerPage = 'overview' | 'roles' | 'emojis' | 'members' | 'bans' | 'invites'
+export type ServerPage = 'overview' | 'onboarding' | 'roles' | 'emojis' | 'members' | 'bans' | 'invites'
 
 export const pages: { id: ServerPage; label: string; icon: typeof Users; need: (keyof typeof Permission)[] }[] = [
   { id: 'overview', label: '概览', icon: Settings2, need: ['ManageServer'] },
+  { id: 'onboarding', label: '新成员引导', icon: Sparkles, need: ['ManageServer'] },
   { id: 'roles', label: '身份组与权限', icon: Shield, need: ['ManageRole', 'ManagePermissions'] },
   { id: 'emojis', label: '表情', icon: Smile, need: ['ManageCustomisation'] },
   { id: 'members', label: '成员', icon: Users, need: ['KickMembers', 'BanMembers', 'AssignRoles'] },
@@ -65,7 +66,11 @@ export const permGroups: { title: string; perms: { k: PermKey; name: string; des
   ] },
 ]
 /** 身份组颜色的预设 */
-export const COLOURS = ['#e0567a', '#d99a2b', '#3aa57a', '#4f8ac9', '#8b6fd6', '#c2410c', '#8a847e']
+/** 「常用权限」：一键全部拒绝 / 允许用（做隐藏频道、只读频道）。看、读、发、回应、传文件、链接预览、进语音说话听 */
+export const COMMON_PERMS: PermKey[] = ['ViewChannel', 'ReadMessageHistory', 'SendMessage', 'React', 'UploadFiles', 'SendEmbeds', 'Connect', 'Speak', 'Listen', 'Video']
+
+/** 身份组常用色：和 Discord 那套差不多的鲜亮色（大家认得、在深浅色背景上都看得清），加上我们自己的粉色 */
+export const COLOURS = ['#e0567a', '#e74c3c', '#e67e22', '#f1c40f', '#2ecc71', '#1abc9c', '#3498db', '#5865f2', '#9b59b6', '#95a5a6']
 
 /*
   权限是 64 位的位图，JS 的 & | ~ 只算低 32 位：Video（2^32）以上的权限（语音管理、@所有人、查看审计日志、外部表情…）
@@ -73,3 +78,9 @@ export const COLOURS = ['#e0567a', '#d99a2b', '#3aa57a', '#4f8ac9', '#8b6fd6', '
 */
 export const hasPerm = (v: number, k: PermKey) => (BigInt(v) & Permission[k]) !== 0n
 export const withPerm = (v: number, k: PermKey, on: boolean) => Number(on ? BigInt(v) | Permission[k] : BigInt(v) & ~Permission[k])
+
+/** 可自领的身份组只能开这些权限（和后端 SELF_ASSIGNABLE_PERMISSIONS 一致），别的开关在它身上是锁着的 */
+export const SELF_SAFE: PermKey[] = ['ViewChannel', 'ReadMessageHistory', 'SendMessage', 'InviteOthers', 'SendEmbeds', 'UploadFiles', 'React',
+  'Connect', 'Speak', 'Video', 'Listen', 'ChangeNickname', 'ChangeAvatar', 'UseExternalEmojis']
+/** 这个「允许」位图在可自领的身份组上能不能用 */
+export const selfSafe = (a: number) => (BigInt(a) & ~SELF_SAFE.reduce((m, k) => m | Permission[k], 0n)) === 0n

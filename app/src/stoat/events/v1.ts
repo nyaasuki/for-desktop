@@ -775,6 +775,10 @@ export async function handleEvent(
               case "Icon":
                 changes["icon"] = undefined;
                 break;
+              // fork 后端：清除新成员引导
+              case "Onboarding" as never:
+                changes["onboarding"] = undefined;
+                break;
             }
           }
         }

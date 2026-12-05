@@ -26,8 +26,9 @@ function defaultServer(): string {
   // 只写主机名就当 HTTPS。桌面端只能连 HTTPS（内容安全策略），本机测试可以用 HTTP
   let u: URL
   try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : 'https://' + raw) } catch { throw new Error(`默认服务器 ${raw} 不是合法的地址`) }
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname)
-  if (!(u.protocol === 'https:' || (u.protocol === 'http:' && local))) throw new Error(`默认服务器 ${raw} 要是 HTTPS（只有本机测试可以用 HTTP）`)
+  // 桌面端的内容安全策略（tauri.conf.json connect-src）只放行 http://localhost 和 ws://localhost，127.0.0.1、[::1] 会被拦
+  const local = u.hostname === 'localhost'
+  if (!(u.protocol === 'https:' || (u.protocol === 'http:' && local))) throw new Error(`默认服务器 ${raw} 要是 HTTPS（只有本机测试可以用 http://localhost）`)
   if (u.username || u.password || u.search || u.hash || (u.pathname !== '/' && u.pathname !== '')) throw new Error(`默认服务器 ${raw} 只写地址就行，不要带路径、查询参数或者用户名`)
   return u.origin
 }

@@ -7,6 +7,7 @@ export { ConnectionState, EventClient } from "./events/EventClient.js";
 export type { ProtocolV1 } from "./events/v1.js";
 export { BotFlags } from "./hydration/bot.js";
 export { ServerFlags } from "./hydration/server.js";
+export type { Onboarding, OnboardingQuestion, OnboardingOption } from "./hydration/server.js";
 export { UserBadges, UserFlags } from "./hydration/user.js";
 export * from "./lib/regex.js";
 export * from "./permissions/definitions.js";

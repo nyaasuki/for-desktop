@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Tooltip } from '@base-ui/react/tooltip'
 
@@ -196,4 +196,33 @@ export function useNow(ms = 1000) {
   const [t, setT] = useState(Date.now())
   useEffect(() => { const i = setInterval(() => setT(Date.now()), ms); return () => clearInterval(i) }, [ms])
   return t
+}
+
+/**
+  放不下的一行字来回慢慢滚（两头各停一下，鼠标放上去暂停）；放得下就是普通文字。
+  关掉动效时照常显示省略号。
+*/
+export function Marquee({ children, className }: { children: ReactNode; className?: string }) {
+  const box = useRef<HTMLSpanElement>(null)
+  const [over, setOver] = useState(0)
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    const measure = () => setOver(Math.max(0, el.scrollWidth - el.clientWidth))
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    if (el.firstElementChild) ro.observe(el.firstElementChild)
+    return () => ro.disconnect()
+  }, [])
+  const reduce = typeof matchMedia !== 'undefined' && (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.hasAttribute('data-reduce-motion'))
+  const roll = over > 2 && !reduce
+  return (
+    <span ref={box} className={cx('block min-w-0 overflow-hidden whitespace-nowrap', roll ? 'marquee-mask' : 'text-ellipsis', className)}>
+      <span className={cx(roll ? 'marquee inline-block pr-1' : 'inline')}
+        style={roll ? { ['--mq' as string]: `-${over + 4}px`, animationDuration: `${Math.max(6, (over + 4) / 18 + 4)}s` } : undefined}>
+        {children}
+      </span>
+    </span>
+  )
 }

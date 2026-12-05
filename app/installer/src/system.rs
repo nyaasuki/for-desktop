@@ -339,17 +339,26 @@ mod imp {
         }
     }
 
-    /// 过一会儿删掉一个文件（正在运行的程序删不了自己，等它退出），再试着删掉 `folder`（空了才删得掉）
-    pub fn delete_later(file: &Path, folder: Option<&Path>) {
+    /// 过一会儿删掉一个文件（正在运行的程序删不了自己，等它退出），再试着删掉 `folder`（空了才删得掉）。
+    /// 路径不拼进命令行：放在环境变量里，用 cmd 的延迟展开（`!变量!`）取，展开结果不会再被当成命令解析，
+    /// 路径里有 `&`、`%`、`^` 之类也只是文件名。返回能不能启动
+    pub fn delete_later(file: &Path, folder: Option<&Path>) -> bool {
         use std::os::windows::process::CommandExt;
-        let mut command = std::process::Command::new("cmd");
-        command.args(["/c", "ping", "-n", "3", "127.0.0.1", ">nul", "&", "del", "/f", "/q"]).arg(file);
-        if let Some(folder) = folder {
-            command.args(["&", "rmdir", "/q"]).arg(folder);
+        // 每秒试删一次，删掉了就不再等（剩下的轮次只是一次 if exist），最多等 3 分钟：
+        // 卸载前的恢复可能要动几千个文件，卸载程序要过好一会儿才退出。整个循环加括号，后面接的 rmdir 只跑一次
+        let mut line = String::from("/d /v:on /c (for /l %i in (1,1,180) do if exist \"!STOAT_DEL_FILE!\" (ping -n 2 127.0.0.1 >nul & del /f /q \"!STOAT_DEL_FILE!\" 2>nul))");
+        if folder.is_some() {
+            line.push_str(" & rmdir /q \"!STOAT_DEL_DIR!\"");
         }
-        let _ = command
+        let mut command = std::process::Command::new("cmd");
+        command.raw_arg(line).env("STOAT_DEL_FILE", file);
+        if let Some(folder) = folder {
+            command.env("STOAT_DEL_DIR", folder);
+        }
+        command
             .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-            .spawn();
+            .spawn()
+            .is_ok()
     }
 
     /// 用浏览器打开一个地址
@@ -529,11 +538,12 @@ mod imp {
     }
 
     /// 测试用：Linux 上正在运行的程序也删得掉，直接删
-    pub fn delete_later(file: &Path, folder: Option<&Path>) {
+    pub fn delete_later(file: &Path, folder: Option<&Path>) -> bool {
         let _ = std::fs::remove_file(file);
         if let Some(folder) = folder {
             let _ = std::fs::remove_dir(folder);
         }
+        true
     }
 
     pub fn timestamp() -> String {

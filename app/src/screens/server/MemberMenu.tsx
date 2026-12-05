@@ -13,6 +13,7 @@ import { errorText } from '../../lib/client'
 import { memberRoles, setMemberRole } from '../../lib/memberRoles'
 import { Avatar } from '../../ui'
 import { openReport } from '../Report'
+import { cropImage } from '../../components/Crop'
 
 /*
   服务器成员的右键菜单（右边成员栏）：发私信、复制 ID、改昵称、身份组、禁言、踢出、封禁。
@@ -145,7 +146,8 @@ export function MemberMenu({ serverId, userId, children }: { serverId: string; u
               {avatarErr && <div className="font-semibold text-rose-deep">{avatarErr}</div>}
             </div>
             <input ref={fileRef} type="file" accept="image/*" hidden onChange={async (e) => {
-              const f = e.target.files?.[0]; e.target.value = ''
+              const pick = e.target.files?.[0]; e.target.value = ''
+              const f = pick && await cropImage(pick, 'avatar')
               if (!f) return
               setPct(0); setAvatarErr('')
               try { const id = await uploadFile(c, f, { tag: 'avatars', onProgress: setPct }); await member().edit({ avatar: id }) } catch (er) { setAvatarErr(errorText(er)) } finally { setPct(null) }

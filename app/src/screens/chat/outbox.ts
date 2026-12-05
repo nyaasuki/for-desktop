@@ -44,6 +44,13 @@ const sub = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
 const running = new WeakMap<Client, Set<string>>()
 const restorers = new Map<string, (draft: unknown) => void>()
 const watching = new WeakSet<Client>()
+/** 确实发出去了的（不是被删掉的）：按 key 记最近一些，打招呼按钮用来判断成没成 */
+const sent = new Set<string>()
+function markSent(key: string) {
+  sent.add(key)
+  if (sent.size > 200) sent.delete(sent.values().next().value!)
+}
+export const wasSent = (key: string) => sent.has(key)
 
 function set(key: string, patch: Partial<Outgoing>) {
   items = items.map((x) => (x.key === key ? { ...x, ...patch } : x))
@@ -64,7 +71,7 @@ function watch(c: Client) {
   c.on('messageCreate', (m) => {
     const n = m.nonce
     const x = n ? items.find((i) => i.owner === c && i.nonce === n) : undefined
-    if (x) drop(x.key)
+    if (x) { markSent(x.key); drop(x.key) }
   })
 }
 
@@ -101,11 +108,12 @@ async function pump(c: Client, channelId: string) {
       try {
         if (!ch) throw new Error('频道不见了')
         await ch.sendMessage(next.payload as never, next.nonce)
+        markSent(next.key)
         drop(next.key)
       } catch (e) {
         if (!items.some((i) => i.key === next.key)) continue
         // 回复丢了、或者上次其实发成了这次撞了 409：消息已经在频道里，就当发成了
-        if (ch && await landed(c, channelId, next.nonce)) { drop(next.key); continue }
+        if (ch && await landed(c, channelId, next.nonce)) { markSent(next.key); drop(next.key); continue }
         set(next.key, { status: 'failed', error: errorText(e), ...(rejected(e) ? { nonce: ulid() } : {}) })
       }
     }
@@ -120,6 +128,7 @@ export function enqueue(c: Client, x: Omit<Outgoing, 'key' | 'status' | 'nonce' 
   items = [...items, { ...x, owner: c, key, nonce: key, status: 'sending' }]
   emit()
   void pump(c, x.channelId)
+  return key
 }
 export function retry(c: Client, key: string) {
   const x = items.find((i) => i.key === key)
@@ -136,6 +145,7 @@ export function resetOutbox() {
   items = []
   for (const x of old) x.done?.()
   cache.clear()
+  sent.clear()
   emit()
 }
 

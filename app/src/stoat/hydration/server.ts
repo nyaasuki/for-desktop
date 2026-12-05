@@ -34,6 +34,32 @@ export type HydratedServer = {
   discoverable: boolean;
   nsfw: boolean;
   approximateMemberCount: number;
+  /** nyaasuki/stoatchat fork：新成员引导 */
+  onboarding?: Onboarding;
+};
+
+/** nyaasuki/stoatchat fork：新成员引导设置 */
+export type Onboarding = {
+  enabled?: boolean;
+  welcome?: string;
+  rules_channel?: string;
+  questions?: OnboardingQuestion[];
+};
+
+export type OnboardingQuestion = {
+  id: string;
+  title: string;
+  multiple?: boolean;
+  required?: boolean;
+  options: OnboardingOption[];
+};
+
+export type OnboardingOption = {
+  id: string;
+  label: string;
+  emoji?: string;
+  description?: string;
+  roles?: string[];
 };
 
 export const serverHydration: Hydrate<APIServer, HydratedServer> = {
@@ -68,6 +94,7 @@ export const serverHydration: Hydrate<APIServer, HydratedServer> = {
     discoverable: (server) => server.discoverable || false,
     nsfw: (server) => server.nsfw || false,
     approximateMemberCount: (server) => server.approximate_member_count ?? 0,
+    onboarding: (server) => (server as { onboarding?: Onboarding }).onboarding,
   },
   initialHydration: () => ({
     channelIds: new ReactiveSet(),

@@ -3,7 +3,7 @@ import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
 import { Popover } from '@base-ui/react/popover'
 import { Menu } from '@base-ui/react/menu'
-import { ArrowDown, ArrowUp, Ban, Check, Copy, Image, MoreHorizontal, Plus, Search, Trash2, Upload, UserMinus, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Ban, Check, Copy, Image, MoreHorizontal, Plus, Search, Sparkles, Trash2, Upload, UserMinus, X } from 'lucide-react'
 import type { Server } from '../../stoat'
 import { errorText, useClient } from '../../lib/client'
 import { memberRoles, setMemberRole } from '../../lib/memberRoles'
@@ -13,7 +13,11 @@ import { Avatar, cx, spring } from '../../ui'
 import { Block, Row, Switch } from '../../components/form'
 import { Confirm, Field, copyText, input, inviteLink, useAction } from './dialogs'
 import { useSaveQueue } from './savequeue'
-import { COLOURS, allowed, hasPerm, pages, permGroups, withPerm, type PermKey, type ServerPage } from './perms'
+import { TriSwitch, type Tri } from './TriSwitch'
+import { ColourPicker } from './ColourPicker'
+import { SELF_SAFE, allowed, hasPerm, pages, permGroups, withPerm, type PermKey, type ServerPage } from './perms'
+import { OnboardingSettings } from './OnboardingSettings'
+import { cropImage } from '../../components/Crop'
 export type { ServerPage } from './perms'
 
 /*
@@ -47,21 +51,31 @@ function Overview({ serverId }: { serverId: string }) {
   }, [serverId])
   const [name, setName] = useState(s.name)
   const [desc, setDesc] = useState(s.desc)
-  const sysOf = (x: Partial<Record<SysKey, string | null>>) => Object.fromEntries(SYS_EVENTS.map(([k]) => [k, x[k] ?? ''])) as Record<SysKey, string>
-  const [sys, setSys] = useState(() => sysOf(s.sys))
-  const sysChanged = SYS_EVENTS.some(([k]) => sys[k] !== (s.sys[k] ?? ''))
+  // 系统消息频道：只记这里动过的事件，没动的照服务器现在的值显示和提交（别的管理员刚改的不会被这里的旧值盖掉）
+  const [sysEdit, setSysEdit] = useState<Partial<Record<SysKey, string>>>({})
+  const sysNow = (k: SysKey) => s.sys[k] ?? ''
+  const sys = Object.fromEntries(SYS_EVENTS.map(([k]) => [k, sysEdit[k] ?? sysNow(k)])) as Record<SysKey, string>
+  const setSys = (f: (cur: Record<SysKey, string>) => Record<SysKey, string>) => {
+    const next = f(sys)
+    setSysEdit((e) => ({ ...e, ...Object.fromEntries(SYS_EVENTS.filter(([k]) => next[k] !== sys[k]).map(([k]) => [k, next[k]])) }))
+  }
+  const sysChanged = SYS_EVENTS.some(([k]) => sysEdit[k] !== undefined && sysEdit[k] !== sysNow(k))
   const { busy, err, run } = useAction()
   const [saved, setSaved] = useState(false)
   const dirty = name.trim() !== s.name || desc !== s.desc || sysChanged
   const server = () => c.servers.get(serverId)!
   const save = () => run(async () => {
-    // 系统消息频道只在这里改过才提交，改名不会动它们。四种事件分开设；全都「不发送」就整个去掉
-    const set = Object.fromEntries(SYS_EVENTS.filter(([k]) => sys[k]).map(([k]) => [k, sys[k]]))
+    // 系统消息频道只在这里改过才提交，改名不会动它们。四种事件分开设；全都「不发送」就整个去掉。
+    // 以服务器上最新的值为底，只换这里动过的
+    const latest = server().systemMessages ?? {}
+    const merged = Object.fromEntries(SYS_EVENTS.map(([k]) => [k, sysEdit[k] ?? latest[k] ?? '']))
+    const set = Object.fromEntries(SYS_EVENTS.filter(([k]) => merged[k]).map(([k]) => [k, merged[k]]))
     const any = Object.keys(set).length > 0
     await server().edit({
       name: name.trim(), ...(desc.trim() ? { description: desc } : {}), ...(sysChanged && any ? { system_messages: set } : {}),
       remove: [...(desc.trim() ? [] : ['Description' as const]), ...(sysChanged && !any ? ['SystemMessages' as const] : [])],
     } as never)
+    setSysEdit({})
     setSaved(true); setTimeout(() => setSaved(false), 1500)
   })
   const iconRef = useRef<HTMLInputElement>(null)
@@ -69,7 +83,12 @@ function Overview({ serverId }: { serverId: string }) {
   const upload = (tag: 'icons' | 'banners') => (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]
     e.target.value = ''
-    if (f) void run(async () => { const id = await uploadFile(c, f, { tag }); await server().edit(tag === 'icons' ? { icon: id } : { banner: id }) })
+    if (f) void run(async () => {
+      const cut = await cropImage(f, tag === 'icons' ? 'icon' : 'banner')
+      if (!cut) return
+      const id = await uploadFile(c, cut, { tag })
+      await server().edit(tag === 'icons' ? { icon: id } : { banner: id })
+    })
   }
   return (
     <>
@@ -89,7 +108,7 @@ function Overview({ serverId }: { serverId: string }) {
         {s.banner ? <img src={s.banner} alt="" className="absolute inset-0 size-full object-cover" />
           : <><div className="absolute inset-0 bg-gradient-to-r from-rose-soft to-rose-pale" /><div className="dots-rose fade-l absolute inset-0 opacity-60" /></>}
         <div className="relative flex h-full items-end justify-between p-4">
-          <span className="rounded-md bg-paper/70 px-1.5 font-mono text-[11px] tracking-wider text-rose-deep">服务器横幅 · 960×240</span>
+          <span className="rounded-md bg-paper/70 px-1.5 font-mono text-[11px] tracking-wider text-rose-deep">服务器横幅 · 可以用 GIF · 6 MB 以内</span>
           <span className="flex gap-2">
             {s.banner && <button onClick={() => run(() => server().edit({ remove: ['Banner'] }))} className="rounded-[10px] bg-paper/85 px-3 py-1.5 text-[12.5px] font-semibold text-sub">移除</button>}
             <button onClick={() => bannerRef.current?.click()} className="rounded-[10px] bg-paper/85 px-3 py-1.5 text-[12.5px] font-semibold text-sub">更换</button>
@@ -128,7 +147,7 @@ function Roles({ serverId }: { serverId: string }) {
   const data = useSnapshot(() => {
     const s = c.servers.get(serverId)!
     return {
-      roles: s.orderedRoles.map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined, hoist: r.hoist, a: Number(r.permissions.a), d: Number(r.permissions.d), rank: r.rank })),
+      roles: s.orderedRoles.map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined, hoist: r.hoist, a: Number(r.permissions.a), d: Number(r.permissions.d), rank: r.rank, self: r.selfAssignable, managed: !!r.owner })),
       def: Number(s.defaultPermissions),
       canRole: allowed(s, ['ManageRole']), canPerm: allowed(s, ['ManagePermissions']),
       counts: Object.fromEntries(s.orderedRoles.map((r) => [r.id, c.serverMembers.filter((m) => m.id.server === serverId && m.roles?.includes(r.id)).length])),
@@ -140,15 +159,16 @@ function Roles({ serverId }: { serverId: string }) {
   useEffect(() => { if (sel !== 'default' && !role) setSel('default') }, [sel, role])
   const server = () => c.servers.get(serverId)!
 
-  // 权限开关：界面马上变，后台排队提交（见 savequeue.ts），失败了弹回去
-  const serverAllow = useMemo(() => ({ default: data.def, ...Object.fromEntries(data.roles.map((r) => [r.id, r.a])) }) as Record<string, number>, [data])
-  const perms = useSaveQueue<number>(serverAllow, (id, next) => {
-    // 允许了的权限不能同时在拒绝里
-    const r = data.roles.find((x) => x.id === id)
-    return server().setPermissions(id, id === 'default' ? next : { allow: next, deny: r ? Number(BigInt(r.d) & ~BigInt(next)) : 0 })
-  }, (a, b) => a === b)
-  const allow = perms.local[sel] ?? (role ? role.a : data.def)
-  const toggle = (k: PermKey) => { if (data.canPerm) perms.change(sel, withPerm(allow, k, !hasPerm(allow, k))) }
+  // 权限：界面马上变，后台排队提交（见 savequeue.ts），失败了弹回去。
+  // 身份组每项三种状态（允许 / 继承 / 拒绝），@所有人 是最底下一层，没有可继承的，只有开关
+  type AD = { a: number; d: number }
+  const serverAD = useMemo(() => ({ default: { a: data.def, d: 0 }, ...Object.fromEntries(data.roles.map((r) => [r.id, { a: r.a, d: r.d }])) }) as Record<string, AD>, [data])
+  const perms = useSaveQueue<AD>(serverAD, (id, next) => server().setPermissions(id, id === 'default' ? next.a : { allow: next.a, deny: next.d }),
+    (x, y) => x.a === y.a && x.d === y.d)
+  const cur = perms.local[sel] ?? (role ? { a: role.a, d: role.d } : { a: data.def, d: 0 })
+  const toggle = (k: PermKey) => { if (data.canPerm) perms.change(sel, { a: withPerm(cur.a, k, !hasPerm(cur.a, k)), d: 0 }) }
+  const tri = (k: PermKey): Tri => (hasPerm(cur.d, k) ? 'deny' : hasPerm(cur.a, k) ? 'allow' : 'inherit') // 两位都开时服务器按拒绝算（先允许、后拒绝）
+  const setTri = (k: PermKey, v: Tri) => { if (data.canPerm) perms.change(sel, { a: withPerm(cur.a, k, v === 'allow'), d: withPerm(cur.d, k, v === 'deny') }) }
   const create = () => run(async () => {
     const r = await server().createRole('新身份组')
     setSel(r.id)
@@ -185,12 +205,27 @@ function Roles({ serverId }: { serverId: string }) {
             {role && <RoleHead key={role.id} serverId={serverId} role={role} canEdit={data.canRole} onDelete={() => setDel(true)}
               onMove={move} first={data.roles[0]?.id === role.id} last={data.roles.at(-1)?.id === role.id} />}
             {sel === 'default' && <div className="lcd mb-5 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">这里的权限每个成员都有。给某些人更多权限，就新建一个身份组再分给他们。</div>}
+            {role && (
+              <div className="lcd mb-5 flex items-center gap-3 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">
+                <span className="flex shrink-0 gap-2 font-mono text-[11px]"><span className="text-rose-deep">✕ 拒绝</span><span>／ 继承</span><span className="text-mint">✓ 允许</span></span>
+                <span className="flex-1">「继承」就是这个身份组不管这项，照比它低的身份组和「@所有人」来。拒绝会把低一层给的收回。</span>
+                {(cur.a !== 0 || cur.d !== 0) && data.canPerm && <button onClick={() => perms.change(sel, { a: 0, d: 0 })} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">全部改回继承</button>}
+              </div>
+            )}
+            {role?.self && (
+              <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-mint-soft px-4 py-3 text-[12.5px] leading-relaxed text-mint">
+                <Sparkles size={16} className="shrink-0" />
+                <span className="flex-1">成员可以自己领取这个身份组，所以它只能开基础权限（看频道、发消息、语音这些）。管理类的开关锁住了，要开先在上面关掉「成员可以自己领取」。</span>
+              </div>
+            )}
             {(err || perms.err) && <div className="mb-3 text-[12.5px] font-semibold text-rose-deep">{err || `没保存上，开关已经弹回去了：${perms.err}`}</div>}
             {permGroups.map((g) => (
               <Block key={g.title} title={g.title + '权限'}>
                 {g.perms.map((p) => (
                   <Row key={p.k} title={p.name} desc={p.desc}>
-                    <Switch on={hasPerm(allow, p.k)} set={() => toggle(p.k)} label={p.name} disabled={!data.canPerm} />
+                    {sel === 'default'
+                      ? <Switch on={hasPerm(cur.a, p.k)} set={() => toggle(p.k)} label={p.name} disabled={!data.canPerm} />
+                      : <TriSwitch value={tri(p.k)} set={(v) => setTri(p.k, v)} label={p.name} disabled={!data.canPerm || (!!role?.self && !SELF_SAFE.includes(p.k))} />}
                   </Row>
                 ))}
               </Block>
@@ -204,7 +239,7 @@ function Roles({ serverId }: { serverId: string }) {
 }
 
 function RoleHead({ serverId, role, canEdit, onDelete, onMove, first, last }: {
-  serverId: string; role: { id: string; name: string; colour?: string; hoist: boolean }; canEdit: boolean
+  serverId: string; role: { id: string; name: string; colour?: string; hoist: boolean; self: boolean; managed: boolean }; canEdit: boolean
   onDelete: () => void; onMove: (d: -1 | 1) => void; first: boolean; last: boolean
 }) {
   const { client } = useClient()
@@ -212,41 +247,45 @@ function RoleHead({ serverId, role, canEdit, onDelete, onMove, first, last }: {
   const [name, setName] = useState(role.name)
   const { err, run } = useAction()
   const edit = (data: Parameters<Server['editRole']>[1]) => run(() => c.servers.get(serverId)!.editRole(role.id, data))
-  const solid = role.colour && /^#[0-9a-f]{6}$/i.test(role.colour) ? role.colour : '#8a847e'
+  // 颜色：拖动取色时界面马上变，停手 400 ms 才提交一次（savequeue），不会被限流；没存上就弹回去
+  const colourQ = useSaveQueue<string>(useMemo(() => ({ c: role.colour ?? '' }), [role.colour]),
+    (_, v) => c.servers.get(serverId)!.editRole(role.id, v ? { colour: v } : { remove: ['Colour'] }), (x, y) => x === y)
+  const colour = colourQ.local.c ?? role.colour ?? ''
   return (
     <div className="mb-5">
-      <div className="flex items-end gap-4">
+      <div className="flex flex-wrap items-end gap-x-5 gap-y-1">
         <Field label="名称">
           <input value={name} disabled={!canEdit} onChange={(e) => setName(e.target.value)} maxLength={32}
             onBlur={() => { if (name.trim() && name !== role.name) void edit({ name: name.trim() }) }} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
-            className={cx(input, 'w-[220px] font-semibold disabled:opacity-60')} style={{ color: role.colour?.includes('gradient') ? undefined : role.colour }} />
+            className={cx(input, 'w-[220px] font-semibold disabled:opacity-60')} style={{ color: colour.includes('gradient') ? undefined : colour || undefined }} />
         </Field>
         <div className="mb-3">
           <span className="mb-1.5 block text-[13px] font-semibold text-sub">颜色</span>
-          <div className="flex h-10 items-center gap-1.5">
-            {COLOURS.map((col) => (
-              <button key={col} disabled={!canEdit} aria-label={col} onClick={() => edit({ colour: col })} className="grid size-7 place-items-center rounded-full disabled:opacity-60" style={{ background: col }}>
-                {role.colour === col && <Check size={14} className="text-white" strokeWidth={3} />}
-              </button>
-            ))}
-            <label className="relative grid size-7 cursor-pointer place-items-center rounded-full ring-1 ring-edge" title="自定义颜色" style={{ background: role.colour && !COLOURS.includes(role.colour) ? solid : undefined }}>
-              {!COLOURS.includes(role.colour ?? '') && role.colour ? <Check size={14} className="text-white" strokeWidth={3} /> : <Plus size={13} className="text-faint" />}
-              <input type="color" disabled={!canEdit} value={solid} onChange={(e) => edit({ colour: e.target.value })} className="absolute inset-0 cursor-pointer opacity-0" />
-            </label>
-            {role.colour && <button disabled={!canEdit} onClick={() => edit({ remove: ['Colour'] })} className="ml-1 text-[12px] font-semibold text-faint hover:text-ink">去掉颜色</button>}
-          </div>
+          <ColourPicker value={colour || undefined} disabled={!canEdit} name={name} onChange={(v) => { if (canEdit) void colourQ.change('c', v ?? '') }} />
         </div>
       </div>
-      <div className="flex items-center gap-2">
-        <span className="flex items-center gap-2 text-[13px] text-sub"><Switch on={role.hoist} set={(v) => { if (canEdit) void edit({ hoist: v }) }} label="在成员栏单独显示" />在成员栏单独显示</span>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+        <span className="flex items-center gap-2 text-[13px] whitespace-nowrap text-sub"><Switch on={role.hoist} set={(v) => { if (canEdit) void edit({ hoist: v }) }} label="在成员栏单独显示" />在成员栏单独显示</span>
+        {!role.managed && (
+          <span className="ml-3 flex items-center gap-2 text-[13px] whitespace-nowrap text-sub" title="成员可以在「频道和身份组」里自己拿或放下，新成员引导里也能选。只能开基础权限。关掉时，已经领了的成员会失去这个身份组。">
+            <Switch on={role.self} set={(v) => {
+              if (!canEdit) return
+              void run(async () => {
+                const r = await c.servers.get(serverId)!.editRole(role.id, { self_assignable: v } as never)
+                // 服务器没有这个功能时会忽略这个字段、照样返回成功
+                if (r.selfAssignable !== v) throw { type: 'SelfRolesUnsupported' }
+              })
+            }} label="成员可以自己领取" disabled={!canEdit} />成员可以自己领取
+          </span>
+        )}
         <span className="flex-1" />
         {canEdit && <>
           <button disabled={first} onClick={() => onMove(-1)} aria-label="上移" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] disabled:opacity-30"><ArrowUp size={15} /></button>
           <button disabled={last} onClick={() => onMove(1)} aria-label="下移" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] disabled:opacity-30"><ArrowDown size={15} /></button>
-          <button onClick={onDelete} className="flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-[12.5px] font-semibold text-rose-deep hover:bg-rose-soft"><Trash2 size={14} />删除</button>
+          <button onClick={onDelete} className="flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 whitespace-nowrap text-[12.5px] font-semibold text-rose-deep hover:bg-rose-soft"><Trash2 size={14} />删除</button>
         </>}
       </div>
-      {err && <div className="mt-2 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
+      {(err || colourQ.err) && <div className="mt-2 text-[12.5px] font-semibold text-rose-deep">{err || `颜色没保存上，已经改回去了：${colourQ.err}`}</div>}
     </div>
   )
 }
@@ -593,7 +632,7 @@ export function ServerSettings({ serverId, open, setOpen, page, setPage }: { ser
             <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
               <AnimatePresence mode="wait">
                 <motion.div key={cur.id} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
-                  {cur.id === 'overview' ? <Overview serverId={serverId} /> : cur.id === 'roles' ? <Roles serverId={serverId} /> : cur.id === 'members' ? <Members serverId={serverId} /> : cur.id === 'emojis' ? <Emojis serverId={serverId} />
+                  {cur.id === 'overview' ? <Overview serverId={serverId} /> : cur.id === 'onboarding' ? <OnboardingSettings serverId={serverId} goRoles={() => setPage('roles')} /> : cur.id === 'roles' ? <Roles serverId={serverId} /> : cur.id === 'members' ? <Members serverId={serverId} /> : cur.id === 'emojis' ? <Emojis serverId={serverId} />
                     : cur.id === 'bans' ? <Bans serverId={serverId} /> : <Invites serverId={serverId} />}
                 </motion.div>
               </AnimatePresence>
