@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { HeadphoneOff, MicOff, Video, Volume2 } from 'lucide-react'
 import { useClient } from '../../lib/client'
+import { useSnapshot } from '../../lib/solid'
 import { joinVoice, useVoice } from '../../lib/voice/voice'
 import { Avatar, Live, clock, cx, soft, spring, useNow } from '../../ui'
 import { useVoicePeople, type VoicePerson } from './people'
@@ -56,6 +57,8 @@ export function VoiceChannel({ id, name, serverId, active }: { id: string; name:
   // 自己在的频道：自己的麦克风、关闭声音按本机状态显示，比服务器推送快
   const ppl = mine ? server.map((p) => p.id === meId ? { ...p, micOff: !v.micLive, deaf: v.deafened, live: v.sharing, cam: v.camera } : { ...p, micOff: v.micOff.includes(p.id) || p.micOff, live: v.streams.includes(p.id), cam: v.cams.includes(p.id) }) : server
   const busy = ppl.length > 0
+  // 语音频道里也能发文字：有没看过的消息时名字加粗，和文字频道一样（任务栏未读数也算它）；自己在里面时另加小点
+  const unread = useSnapshot(() => { const ch = c.channels.get(id); return !!ch && ch.unread && !ch.muted }, [id])
   const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)
   useEffect(() => { if (!open) setAll(false) }, [open])
@@ -74,9 +77,11 @@ export function VoiceChannel({ id, name, serverId, active }: { id: string; name:
       <motion.button whileTap={{ scale: 0.98 }} onClick={!mine && busy ? () => setOpen((o) => !o) : undefined}
         onDoubleClick={mine ? undefined : join} title={mine ? '右键「查看频道」打开语音页' : '双击加入'}
         className={cx('relative flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
-          mine ? 'font-semibold text-ink' : busy ? 'text-ink hover:bg-paper/50' : 'text-sub hover:text-ink')}>
+          mine || unread ? 'font-semibold text-ink' : busy ? 'text-ink hover:bg-paper/50' : 'text-sub hover:text-ink')}>
         <span className={mine || active ? 'text-rose' : 'text-faint'}><Volume2 size={16} /></span>
         <span className="min-w-0 flex-1 truncate text-left">{name}</span>
+        {/* 自己在这个频道里时名字本来就加粗，有没看过的文字消息另加一个小点 */}
+        {mine && unread && <span title="有未读消息" className="size-2 shrink-0 rounded-full bg-rose" />}
         {mine && <span className={cx('font-mono text-[10.5px] transition-colors', active ? 'text-rose-deep' : 'text-faint')}>{v.status === 'connecting' ? '连接中' : v.status === 'reconnecting' ? '重连中' : active ? '通话中' : '打开'}</span>}
         <AnimatePresence initial={false}>
           {!mine && busy && !open && (
