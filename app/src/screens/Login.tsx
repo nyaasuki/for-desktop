@@ -239,7 +239,7 @@ function RegisterStep({ go, email, setEmail, done }: { go: (s: Step) => void; em
   const captcha = !!f?.captcha?.enabled
   const bad = pw && pw.length < 8 ? '密码至少 8 位' : pw2 && pw !== pw2 ? '两次输入的密码不一样' : null
   const submit = async () => {
-    if (busy || !email || !pw || bad || pw !== pw2 || (needInvite && !invite.trim())) return
+    if (busy || !instance || !email || !pw || bad || pw !== pw2 || (needInvite && !invite.trim())) return
     setBusy(true); setErr(null)
     try {
       await api(instance).post('/auth/account/create', { email: email.trim(), password: pw, ...(invite.trim() ? { invite: invite.trim() } : {}) })

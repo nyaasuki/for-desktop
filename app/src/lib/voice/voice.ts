@@ -401,17 +401,21 @@ function syncMic() {
   const next = micBusy.then(async () => {
     if (!r || room !== r || snap.status !== 'connected') return
     const on = micShouldBeOn()
+    let failed = false
     // 第一次要先发布轨道（开麦克风设备）；之后只是静音 / 取消静音，几乎没有延迟
     if (on !== r.localParticipant.isMicrophoneEnabled) {
       try {
         await r.localParticipant.setMicrophoneEnabled(on)
       } catch (e) {
+        failed = true
         if (room === r) set({ error: micError(e) })
       }
     }
     if (room === r) {
-      // 等设备的时候状态又变了（比如松开了按键），再对一次
-      if (micShouldBeOn() !== r.localParticipant.isMicrophoneEnabled) void syncMic()
+      // 等设备的时候想要的状态又变了（比如松开了按键），再对一次。
+      // 设备打不开（没插、被占用、没权限）时不自己重试，等用户再点或者换设备，免得一直刷
+      const want = micShouldBeOn()
+      if (want !== r.localParticipant.isMicrophoneEnabled && !(failed && want === on)) void syncMic()
       set({ micLive: r.localParticipant.isMicrophoneEnabled }); recompute()
     }
   })

@@ -108,7 +108,7 @@ export function UpdateBlock() {
     try { await f() } catch (e) { setErr(errorText(e)) } finally { setBusy(false) }
   }
   if (!u) {
-    return <Block title="更新"><Row title="自动更新" desc={off ? '这个版本没有内置更新地址，不会自动更新。' : '只在桌面版里有；浏览器里不检查更新。'} /></Block>
+    return <Block title="更新"><Row title="自动更新" desc={off ?? '只在桌面版里有；浏览器里不检查更新。'} /></Block>
   }
   const o = u.offer
   const pct = u.total ? Math.min(100, (u.received / u.total) * 100) : 0

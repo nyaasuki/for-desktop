@@ -3,15 +3,27 @@ import { Gamepad2 } from 'lucide-react'
 import { cx, useNow } from '../../ui'
 import { activityText, activityVerb, type Activity } from './index'
 
-/** 玩了多久：「3 分钟」「1 小时 5 分」 */
+/** 玩了多久，像 Discord 那样带秒：「0:42」「52:17」「1:02:03」。时间不对（在未来、格式坏了）就是空的 */
 export function playedFor(startedAt: string | undefined, now: number) {
   const t = startedAt ? Date.parse(startedAt) : NaN
   if (!Number.isFinite(t)) return ''
-  const m = Math.max(0, Math.floor((now - t) / 60000))
-  if (m < 1) return '刚刚开始'
-  if (m < 60) return `${m} 分钟`
-  const h = Math.floor(m / 60)
-  return m % 60 ? `${h} 小时 ${m % 60} 分` : `${h} 小时`
+  const total = Math.max(0, Math.floor((now - t) / 1000))
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const sec = String(total % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+}
+
+/** 每秒走的计时（单独一个组件，只有它每秒重画） */
+function PlayedClock({ startedAt }: { startedAt: string }) {
+  const now = useNow(1000)
+  const text = playedFor(startedAt, now)
+  if (!text) return null
+  return (
+    <div className="mt-0.5 flex items-center gap-1 font-mono text-[10.5px] text-mint tabular-nums" title={`从 ${new Date(startedAt).toLocaleString()} 开始`}>
+      <Gamepad2 size={11} className="shrink-0" />{text}
+    </div>
+  )
 }
 
 /** 一行的「🎮 正在玩 XXX」，成员栏、用户卡、私信标题用 */
@@ -26,7 +38,6 @@ export function ActivityLine({ a, className }: { a: Activity; className?: string
 
 /** 资料弹窗里的大一点的卡片：商店小图 + 名字 + 玩了多久 */
 export function ActivityCard({ a }: { a: Activity }) {
-  const now = useNow(30_000)
   const [broken, setBroken] = useState(false)
   const img = a.icon_url && !broken
   return (
@@ -37,7 +48,7 @@ export function ActivityCard({ a }: { a: Activity }) {
       <div className="min-w-0 leading-tight">
         <div className="font-mono text-[10.5px] text-faint">{activityVerb[a.type ?? 'Playing'] ?? '正在玩'}</div>
         <div className="truncate text-[13px] font-semibold">{a.name}</div>
-        {a.started_at && <div className="font-mono text-[10.5px] text-faint tabular-nums">{playedFor(a.started_at, now)}</div>}
+        {a.started_at && <PlayedClock startedAt={a.started_at} />}
       </div>
     </div>
   )

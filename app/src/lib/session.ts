@@ -41,6 +41,10 @@ export const apiUrl = (instance: string) => instance + '/api'
 export function getInstance(): string {
   return localStorage.getItem(K_INSTANCE) ?? DEFAULT_INSTANCE
 }
+/** 本机记着的服务器（用户选过、或者连过的），不算构建自带的默认地址 */
+export function storedInstance(): string | null {
+  return localStorage.getItem(K_INSTANCE)
+}
 export function setInstance(v: string) {
   localStorage.setItem(K_INSTANCE, v)
 }
@@ -78,11 +82,11 @@ export async function getSession(): Promise<StoredSession | null> {
 export async function setSession(s: StoredSession | null): Promise<void> {
   const old = memory ?? (isTauri ? null : readLocal())
   memory = null
-  if (s) localStorage.removeItem(K_DEAD)
   if (isTauri) {
     localStorage.removeItem(K_SESSION)
     try {
-      if (s) await invoke('secret_set', { account: K_ACCOUNT, value: JSON.stringify(s) })
+      // 新会话写进去（替换掉旧的）以后才撤掉「这个旧会话不要再用」的标记；写失败时旧的还在钥匙串里，标记要留着
+      if (s) { await invoke('secret_set', { account: K_ACCOUNT, value: JSON.stringify(s) }); localStorage.removeItem(K_DEAD) }
       else await invoke('secret_delete', { account: K_ACCOUNT })
     } catch (e) {
       console.warn('钥匙串写入失败', e)
@@ -95,6 +99,6 @@ export async function setSession(s: StoredSession | null): Promise<void> {
     }
     return
   }
-  if (s) localStorage.setItem(K_SESSION, JSON.stringify(s))
+  if (s) { localStorage.setItem(K_SESSION, JSON.stringify(s)); localStorage.removeItem(K_DEAD) }
   else localStorage.removeItem(K_SESSION)
 }

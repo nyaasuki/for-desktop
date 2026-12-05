@@ -53,6 +53,7 @@
     "allow-update-download",
     "allow-update-set-auto",
     "allow-update-set-channel",
-    "allow-update-apply"
+    "allow-update-apply",
+    "allow-update-unavailable"
   ]
 }
