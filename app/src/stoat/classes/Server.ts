@@ -714,10 +714,25 @@ export class Server {
   }
 
   #synced: undefined | "partial" | "full";
+  #syncing: Promise<void> | undefined;
 
   async syncMembers(excludeOffline?: boolean): Promise<void> {
     if (this.#synced && (this.#synced === "full" || excludeOffline)) return;
+    // 同一时间只拉一次（切频道时成员栏和输入框会同时要）；拉完记下来，重连时 resetSyncStatus 清掉
+    if (this.#syncing) {
+      await this.#syncing.catch(() => {});
+      return this.syncMembers(excludeOffline);
+    }
+    this.#syncing = this.#fetchMembers(excludeOffline);
+    try {
+      await this.#syncing;
+      this.#synced = excludeOffline ? "partial" : "full";
+    } finally {
+      this.#syncing = undefined;
+    }
+  }
 
+  async #fetchMembers(excludeOffline?: boolean): Promise<void> {
     const data = await this.#collection.client.api.get(
       `/servers/${this.id as ""}/members`,
       { exclude_offline: excludeOffline },

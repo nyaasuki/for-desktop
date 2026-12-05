@@ -87,9 +87,10 @@ function systemText(m: SMessage): string {
     case 'user_left': return `${who('user')} 离开了`
     case 'user_kicked': return `${who('user')} 被踢出了服务器`
     case 'user_banned': return `${who('user')} 被封禁了`
-    case 'channel_renamed': return `${who('by')} 把频道改名为「${String(s.name)}」`
-    case 'channel_description_changed': return `${who('by')} 修改了频道说明`
-    case 'channel_icon_changed': return `${who('by')} 修改了频道图标`
+    // 这三种只有群聊会发（服务器频道改名不发系统消息）
+    case 'channel_renamed': return `${who('by')} 把群名改成了「${String(s.name)}」`
+    case 'channel_description_changed': return `${who('by')} 修改了群简介`
+    case 'channel_icon_changed': return `${who('by')} 换了群图标`
     case 'channel_ownership_changed': return `${who('from')} 把群主转给了 ${who('to')}`
     case 'message_pinned': return `${who('by')} 置顶了一条消息`
     case 'message_unpinned': return `${who('by')} 取消置顶了一条消息`
