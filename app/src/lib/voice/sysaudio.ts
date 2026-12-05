@@ -6,6 +6,7 @@ import workletUrl from './pcmWorklet.ts?worker&url'
   也包含通话里别人的声音，别人会听到自己的回声。
   所以桌面版在 Windows 10 20348 / Windows 11 上改用 Rust 的 WASAPI 进程回环：
   抓电脑上所有声音，但排除 Stoat 自己。从旧的网页外壳搬过来（shim.js）。
+  抓的是整台电脑的声音，所以只在共享整个屏幕时用；只共享一个窗口时不加，免得把别的程序的声音也发出去。
 */
 
 let supported: Promise<boolean> | undefined
@@ -22,23 +23,35 @@ export function nativeSystemAudioSupported() {
 
 async function nativeTrack(): Promise<MediaStreamTrack> {
   const ctx = new AudioContext({ sampleRate: 48000 })
-  await ctx.audioWorklet.addModule(workletUrl)
-  const node = new AudioWorkletNode(ctx, 'stoat-pcm-player', { numberOfInputs: 0, outputChannelCount: [2] })
-  const dest = ctx.createMediaStreamDestination()
-  node.connect(dest)
-  const { Channel } = await import('@tauri-apps/api/core')
-  const ch = new Channel<ArrayBuffer | number[]>()
-  ch.onmessage = (data) => {
-    const f = data instanceof ArrayBuffer ? new Float32Array(data) : new Float32Array(new Uint8Array(data).buffer)
-    node.port.postMessage(f, [f.buffer])
+  let id: number | undefined
+  try {
+    await ctx.audioWorklet.addModule(workletUrl)
+    const node = new AudioWorkletNode(ctx, 'stoat-pcm-player', { numberOfInputs: 0, outputChannelCount: [2] })
+    const dest = ctx.createMediaStreamDestination()
+    node.connect(dest)
+    const { Channel } = await import('@tauri-apps/api/core')
+    const ch = new Channel<ArrayBuffer | number[]>()
+    ch.onmessage = (data) => {
+      const f = data instanceof ArrayBuffer ? new Float32Array(data) : new Float32Array(new Uint8Array(data).buffer)
+      node.port.postMessage(f, [f.buffer])
+    }
+    // 每次抓取有自己的编号，停的时候只停自己这一次
+    id = await invoke<number>('sysaudio_start', { onChunk: ch })
+    return wrap(dest.stream.getAudioTracks()[0], ctx, id)
+  } catch (e) {
+    // 半路失败：音频图和原生抓取都收掉
+    if (id !== undefined) invoke('sysaudio_stop', { id }).catch(() => {})
+    ctx.close().catch(() => {})
+    throw e
   }
-  await invoke('sysaudio_start', { onChunk: ch })
-  const [track] = dest.stream.getAudioTracks()
+}
+
+function wrap(track: MediaStreamTrack, ctx: AudioContext, id: number) {
   let stopped = false
   const stop = () => {
     if (stopped) return
     stopped = true
-    invoke('sysaudio_stop').catch(() => {})
+    invoke('sysaudio_stop', { id }).catch(() => {})
     ctx.close().catch(() => {})
   }
   const original = track.stop.bind(track)
@@ -55,6 +68,9 @@ export function installSystemAudio() {
   md.getDisplayMedia = async (options?: DisplayMediaStreamOptions) => {
     const stream = await original(options)
     if (!options?.audio || !(await nativeSystemAudioSupported())) return stream
+    // 只共享一个窗口：不加整机声音（WebView2 给了这个窗口的声音就用它的）
+    const surface = (stream.getVideoTracks()[0]?.getSettings() as { displaySurface?: string } | undefined)?.displaySurface
+    if (surface !== 'monitor') return stream
     try {
       const track = await nativeTrack()
       for (const t of stream.getAudioTracks()) { t.stop(); stream.removeTrack(t) }

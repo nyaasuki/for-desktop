@@ -13,21 +13,27 @@
 //! Ported from the old web-shell branch (claude/project-thread-wxyoq8).
 
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex,
 };
 
 use tauri::ipc::{Channel, InvokeResponseBody};
 
+/// 每次开始抓声音都有一个编号；停止时带上编号，旧的共享迟到的「停止」不会把新的停掉
 #[derive(Default)]
 pub struct SysAudio {
-    running: Mutex<Option<Arc<AtomicBool>>>,
+    running: Mutex<Option<(u64, Arc<AtomicBool>)>>,
+    next: AtomicU64,
 }
 
 impl SysAudio {
-    pub fn stop(&self) {
-        if let Some(flag) = self.running.lock().unwrap().take() {
-            flag.store(false, Ordering::SeqCst);
+    /// id 是 None 就停掉现在的；否则只在现在的正好是它时才停
+    pub fn stop(&self, id: Option<u64>) {
+        let mut cur = self.running.lock().unwrap();
+        if cur.as_ref().is_some_and(|(cid, _)| id.is_none_or(|i| i == *cid)) {
+            if let Some((_, flag)) = cur.take() {
+                flag.store(false, Ordering::SeqCst);
+            }
         }
     }
 }
@@ -174,21 +180,28 @@ pub fn sysaudio_supported() -> bool {
 }
 
 #[tauri::command]
-pub async fn sysaudio_start(state: tauri::State<'_, SysAudio>, on_chunk: Channel<InvokeResponseBody>) -> Result<(), String> {
+pub async fn sysaudio_start(state: tauri::State<'_, SysAudio>, on_chunk: Channel<InvokeResponseBody>) -> Result<u64, String> {
     // 启动要等声卡回应，放到阻塞线程里
     let state: &SysAudio = &state;
+    let id = state.next.fetch_add(1, Ordering::SeqCst) + 1;
     let running = {
-        state.stop();
+        state.stop(None);
         let flag = Arc::new(AtomicBool::new(true));
-        *state.running.lock().unwrap() = Some(flag.clone());
+        *state.running.lock().unwrap() = Some((id, flag.clone()));
         flag
     };
-    tauri::async_runtime::spawn_blocking(move || imp::spawn(on_chunk, running))
-        .await
-        .map_err(|e| e.to_string())?
+    let flag = running.clone();
+    let r = tauri::async_runtime::spawn_blocking(move || imp::spawn(on_chunk, running)).await.map_err(|e| e.to_string()).and_then(|r| r);
+    if let Err(e) = r {
+        // 没启动成功（包括 5 秒超时）：让可能还在慢慢启动的抓取线程一起退出
+        flag.store(false, Ordering::SeqCst);
+        state.stop(Some(id));
+        return Err(e);
+    }
+    Ok(id)
 }
 
 #[tauri::command]
-pub fn sysaudio_stop(state: tauri::State<'_, SysAudio>) {
-    state.stop();
+pub fn sysaudio_stop(state: tauri::State<'_, SysAudio>, id: Option<u64>) {
+    state.stop(id);
 }

@@ -117,10 +117,10 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     setPhase('connecting')
     setError(null)
     // 重连间隔：SDK 默认是 2^n - 1 秒一直翻倍（断网十次以后要等十几分钟），这里封顶 15 秒
-    const c = new Client({ baseURL: apiUrl(inst), autoReconnect: true, syncUnreads: true, heartbeatInterval: 5, channelIsMuted: isMuted, channelExclusiveMuted: (ch) => channelMutedOnly(ch.id), mentionSuppressed,
+    const c = new Client({ baseURL: apiUrl(inst), autoReconnect: true, syncUnreads: true, heartbeatInterval: 15, channelIsMuted: isMuted, channelExclusiveMuted: (ch) => channelMutedOnly(ch.id), mentionSuppressed,
       retryDelayFunction: (n) => Math.min(15, 2 ** n - 1) * (0.8 + Math.random() * 0.4) })
     c.useExistingSession(session)
-    // 心跳 5 秒一次，顺便给右上角的延迟用；连上就先测一次，不用等 5 秒
+    // 心跳 15 秒一次，顺便给右上角的延迟用；连上就先测一次，不用等 15 秒
     c.on('ready', () => { setReconnecting(false); setPhase('ready'); try { c.events.send({ type: 'Ping', data: Date.now() }) } catch { /* 刚好断了 */ } })
     c.on('connected', () => setReconnecting(false))
     c.on('disconnected', () => setReconnecting(true))

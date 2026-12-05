@@ -51,7 +51,8 @@ export type VoiceSnap = {
   canVideo: boolean
 }
 
-const IDLE: VoiceSnap = { status: 'idle', muted: false, deafened: false, talking: false, micLive: false, sharing: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], cams: [], canSpeak: true, canVideo: true }
+// channelId、since、error 也要写出来：set() 是合并，不写的话挂断后还留着上一次的
+const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], cams: [], canSpeak: true, canVideo: true }
 
 /*
   LiveKit 的库很大（占了主包一半），只在第一次进语音时才加载，启动更快。
@@ -175,6 +176,9 @@ export function leaveVoice() {
 
 function disconnect(withSound: boolean) {
   attempt++
+  clearTimeout(releaseTimer)
+  // 麦克风队列跟着房间走：旧房间还卡在等设备的操作不会挡住新房间
+  micBusy = Promise.resolve()
   const r = room
   room = null
   processor = null
@@ -197,7 +201,8 @@ function disconnect(withSound: boolean) {
 function bindRoom(r: Room) {
   const live = () => room === r
   r.on(LK.RoomEvent.Reconnecting, () => live() && set({ status: 'reconnecting' }))
-  r.on(LK.RoomEvent.Reconnected, () => { if (live()) { set({ status: 'connected' }); recompute() } })
+  // 重连好了按现在的状态重新对一次麦克风（重连期间松开了按键说话、点了静音，都在这里补上）
+  r.on(LK.RoomEvent.Reconnected, () => { if (live()) { set({ status: 'connected' }); recompute(); void syncMic() } })
   r.on(LK.RoomEvent.Disconnected, (reason) => {
     // 连接过程中失败由 joinVoice 的 catch 报错
     if (!live() || snap.status === 'connecting') return
@@ -340,21 +345,26 @@ function micShouldBeOn() {
 let micBusy: Promise<void> = Promise.resolve()
 /** 麦克风开关串行执行，连点也不会乱 */
 function syncMic() {
-  micBusy = micBusy.then(async () => {
-    const r = room
-    if (!r || snap.status !== 'connected') return
+  const r = room
+  const next = micBusy.then(async () => {
+    if (!r || room !== r || snap.status !== 'connected') return
     const on = micShouldBeOn()
     // 第一次要先发布轨道（开麦克风设备）；之后只是静音 / 取消静音，几乎没有延迟
     if (on !== r.localParticipant.isMicrophoneEnabled) {
       try {
         await r.localParticipant.setMicrophoneEnabled(on)
       } catch (e) {
-        set({ error: micError(e) })
+        if (room === r) set({ error: micError(e) })
       }
     }
-    if (room === r) { set({ micLive: r.localParticipant.isMicrophoneEnabled }); recompute() }
+    if (room === r) {
+      // 等设备的时候状态又变了（比如松开了按键），再对一次
+      if (micShouldBeOn() !== r.localParticipant.isMicrophoneEnabled) void syncMic()
+      set({ micLive: r.localParticipant.isMicrophoneEnabled }); recompute()
+    }
   })
-  return micBusy
+  micBusy = next
+  return next
 }
 
 export function toggleMute() {
@@ -374,7 +384,8 @@ export function toggleDeafen() {
 
 let releaseTimer: ReturnType<typeof setTimeout> | undefined
 export function pushToTalk(down: boolean) {
-  if (!getSettings().ptt || snap.status !== 'connected') return
+  // 重连中也要记下按键状态（不然重连时松开的那一下丢了，连好后麦克风一直开着）；真正开关麦克风等连上再做
+  if (!getSettings().ptt || snap.status === 'idle') return
   clearTimeout(releaseTimer)
   if (down) {
     if (!snap.talking) { set({ talking: true }); void syncMic() }
