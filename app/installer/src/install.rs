@@ -479,6 +479,19 @@ fn files_in(root: &Path, rel: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// 删掉安装文件夹里的一个文件。删不掉的是卸载程序（就是正在运行的这个：从「已安装的应用」里卸载时）：
+/// 改个随机的名字挪开，等它退出后再删，原来的名字空出来给要放回去的那份
+fn remove_or_set_aside(dir: &Path, rel: &Path) {
+    let path = long(dir).join(rel);
+    if !path.is_file() || is_reparse(&path) || std::fs::remove_file(&path).is_ok() || rel != Path::new(UNINSTALLER) {
+        return;
+    }
+    let name = format!(".stoat-uninstall-{:016x}.exe", random_seed());
+    if std::fs::rename(&path, long(dir).join(&name)).is_ok() {
+        system::delete_later(&dir.join(&name), Some(dir));
+    }
+}
+
 /// 上一次换文件换到一半就断了（断电、被结束）：照换文件记录收拾。
 /// * 记录里有 `done`：新版本已经放好，备份没用了，删掉
 /// * 没有：删掉记着的新文件，把备份里的旧文件全部挪回去（目标上已经有的只可能是新放的，先删），旧版本又能用了
@@ -502,11 +515,8 @@ fn recover(dir: &Path) -> Result<(), Stop> {
     unplace(&long(dir), &placed);
     let mut old = Vec::new();
     files_in(&backup, Path::new(""), &mut old);
-    for rel in &old {
-        let target = long(dir).join(rel);
-        if target.is_file() && !is_reparse(&target) {
-            let _ = std::fs::remove_file(&target);
-        }
+    for rel in placed.iter().chain(&old) {
+        remove_or_set_aside(dir, rel);
     }
     restore(&long(dir), &backup, &old).map_err(|left| Stop::Failed(format!("上次更新没做完，旧版本没能完全恢复：{left}")))
 }
@@ -580,6 +590,10 @@ fn new_incoming(dir: &Path) -> Result<PathBuf, Stop> {
 pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &Path, only_newer: bool, report: &mut dyn FnMut(&str, f64)) -> Result<Done, Stop> {
     report("check", 0.0);
     let _lock = lock()?;
+    // 上次换文件断在半路：先收拾好。断在写完以后（记录里有 done），新版本其实已经装好，下面按它判断要不要更新
+    if dir.is_dir() && !is_reparse(dir) {
+        recover(dir)?;
+    }
     if only_newer {
         // 按文件夹里的清单和记录里的版本，取大的那个
         let actual = [installed_version(dir), system::read_record(&places.key).filter(ours).map(|record| record.version)]
@@ -662,7 +676,8 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
     let mut placed: Vec<PathBuf> = Vec::new();
     let put = (|| -> Result<(), Stop> {
         let mut log = |rel: &Path| { let _ = writeln!(journal, "+ {}", rel.display()); };
-        place(&unpacked, &long(dir), Path::new(""), &mut placed, &mut log).map_err(|error| failed("写不进安装文件夹", error))?;
+        // 卸载程序最先放：旧的已经挪进备份了，放文件途中被结束时「已安装的应用」里的卸载命令也还能用
+        // （它卸载前会先照换文件记录把旧版本恢复好）
         // 卸载程序就是这个程序去掉安装内容
         let mut stub = vec![0u8; index.stub as usize];
         let mut own = exe.try_clone().map_err(|error| failed("安装失败", error))?;
@@ -674,6 +689,7 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
         placed.push(UNINSTALLER.into());
         std::io::Write::write_all(&mut &created, &stub).map_err(|error| failed("写不了卸载程序", error))?;
         drop(created);
+        place(&unpacked, &long(dir), Path::new(""), &mut placed, &mut log).map_err(|error| failed("写不进安装文件夹", error))?;
         let mut files = index.files.clone();
         files.push(UNINSTALLER.into());
         let manifest = Manifest { version: index.version.clone(), files };
@@ -962,6 +978,24 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("res/a.dat")).unwrap(), "old a");
         assert!(dir.join(MANIFEST).is_file() && !dir.join("new.dll").exists() && !dir.join(PREVIOUS).exists());
         assert_eq!(std::fs::read_to_string(dir.join("mine.txt")).unwrap(), "mine");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_new_uninstaller_goes_in_first_and_a_rollback_swaps_it_back() {
+        let dir = std::env::temp_dir().join(format!("stoat-setup-txn-unin-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // 断在放文件途中：新卸载程序已经放好（「已安装的应用」里还能卸），大文件放了一半
+        std::fs::create_dir_all(dir.join(PREVIOUS)).unwrap();
+        std::fs::write(dir.join(PREVIOUS).join(UNINSTALLER), "old uninstaller").unwrap();
+        std::fs::write(dir.join(PREVIOUS).join("Stoat.exe"), "old").unwrap();
+        std::fs::write(dir.join(PREVIOUS).join(MANIFEST), "{}").unwrap();
+        std::fs::write(dir.join(PREVIOUS).join(JOURNAL), "v 9.9.9\n+ uninstall.exe\n").unwrap();
+        std::fs::write(dir.join(UNINSTALLER), "new uninstaller").unwrap();
+        recover(&dir).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join(UNINSTALLER)).unwrap(), "old uninstaller");
+        assert_eq!(std::fs::read_to_string(dir.join("Stoat.exe")).unwrap(), "old");
+        assert!(dir.join(MANIFEST).is_file() && !dir.join(PREVIOUS).exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
