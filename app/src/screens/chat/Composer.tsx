@@ -26,7 +26,14 @@ import { nameStyle } from './Message'
 type Up = { key: string; file: File; preview?: string; pct: number; id?: string; err?: string; ctrl: AbortController }
 type Suggest = { key: string; label: string; sub?: string; icon: React.ReactNode; insert: string; token?: [string, string] }
 
-const drafts = new Map<string, string>()
+/** 没发出去的草稿：按频道存，重启后还在（存在本机，不同步） */
+const K_DRAFTS = 'stoat:drafts'
+const drafts = new Map<string, string>((() => { try { return Object.entries(JSON.parse(localStorage.getItem(K_DRAFTS) ?? '{}')) as [string, string][] } catch { return [] } })())
+let draftTimer: ReturnType<typeof setTimeout> | undefined
+const saveDrafts = () => {
+  clearTimeout(draftTimer)
+  draftTimer = setTimeout(() => localStorage.setItem(K_DRAFTS, JSON.stringify(Object.fromEntries([...drafts].filter(([, v]) => v.trim()).slice(-100)))), 500)
+}
 const K_MAX = 5
 
 export function Composer({ title, canSend, canUpload }: { title: string; canSend: boolean; canUpload: boolean }) {
@@ -50,8 +57,14 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   const limits = (() => { try { return c.limits } catch { return undefined } })()
   const maxLen = limits?.message_length ?? 2000
   const maxFiles = limits?.message_attachments ?? K_MAX
+  // 被禁言时输入框显示到几点（禁言期间权限计算里没有发言权限）
+  const mutedUntil = useSnapshot(() => {
+    const t = serverId && c.user ? c.serverMembers.getByKey({ server: serverId, user: c.user.id })?.timeout : undefined
+    if (!t || t <= new Date()) return ''
+    return (new Date().toDateString() === t.toDateString() ? '' : `${t.getMonth() + 1}月${t.getDate()}日 `) + t.toTimeString().slice(0, 5)
+  }, [serverId])
 
-  useEffect(() => { drafts.set(channelId, text) }, [channelId, text])
+  useEffect(() => { if (text) drafts.set(channelId, text); else drafts.delete(channelId); saveDrafts() }, [channelId, text])
   useEffect(() => { chat.bindFocus(() => ref.current?.focus()) }, [chat])
   useEffect(() => { ref.current?.focus() }, [channelId])
   // 插入补全或表情后把光标放到插入内容后面（在同一次渲染里做，避免和继续打字的字抢位置）
@@ -210,7 +223,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   }
 
   if (!canSend) {
-    return <div className="mx-4 mb-4 grid h-[52px] place-items-center rounded-[18px] bg-black/[0.035] text-[13px] text-faint">你没有在这个频道发言的权限</div>
+    return <div className="mx-4 mb-4 grid h-[52px] place-items-center rounded-[18px] bg-black/[0.035] text-[13px] text-faint">{mutedUntil ? `你被禁言了，${mutedUntil} 后才能发言` : '你没有在这个频道发言的权限'}</div>
   }
   return (
     <div className="relative px-4 pt-1 pb-4">

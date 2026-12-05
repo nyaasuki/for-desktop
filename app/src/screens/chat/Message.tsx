@@ -11,7 +11,7 @@ import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { Markdown, plain } from '../../lib/markdown'
 import { openExternal } from '../../lib/native'
-import { Avatar, cx, spring } from '../../ui'
+import { Avatar, Tip, cx, spring } from '../../ui'
 import { DeleteDialog, EditBox, HoverBar, MessageMenu, type Perms } from './Actions'
 import { useChat } from './context'
 
@@ -72,7 +72,7 @@ function view(c: Client, m: SMessage) {
       return []
     }),
     invites: inviteCodes(m.content),
-    reactions: [...m.reactions.entries()].map(([emoji, users]) => ({ emoji, count: users.size, mine: !!me && users.has(me) })).filter((r) => r.count > 0),
+    reactions: [...m.reactions.entries()].map(([emoji, users]) => ({ emoji, count: users.size, mine: !!me && users.has(me), who: [...users].slice(0, 12).map((id) => (id === me ? '你' : c.users.get(id)?.displayName ?? '有人')) })).filter((r) => r.count > 0),
   }
 }
 
@@ -227,16 +227,20 @@ function ReplyLine({ id, channelId }: { id: string; channelId: string }) {
   )
 }
 
-function Reaction({ r, onToggle }: { r: { emoji: string; count: number; mine: boolean }; onToggle: () => void }) {
+function Reaction({ r, onToggle }: { r: { emoji: string; count: number; mine: boolean; who: string[] }; onToggle: () => void }) {
   const { client } = useClient()
   const custom = /^[0-9A-Z]{26}$/.test(r.emoji)
+  // 鼠标停上去看是谁点的（最多列 12 个）
+  const who = r.who.join('、') + (r.count > r.who.length ? ` 等 ${r.count} 人` : '')
   return (
-    <motion.button layout onClick={onToggle} whileTap={{ scale: 0.9 }} transition={spring}
+    <Tip label={who}>
+    <motion.button layout onClick={onToggle} aria-label={`${who} 回应了 ${custom ? '表情' : r.emoji}`} whileTap={{ scale: 0.9 }} transition={spring}
       className={cx('flex h-7 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] transition-[background,box-shadow]',
         r.mine ? 'pressed text-rose-deep ring-1 ring-rose/40' : 'bg-card text-sub ring-1 ring-black/[0.06] hover:ring-black/15')}>
       {custom ? <img src={`${client?.configuration?.features.autumn.url}/emojis/${r.emoji}`} alt="" className="size-[18px] object-contain" /> : <span>{r.emoji}</span>}
       <span className="font-mono text-[11.5px] font-bold tabular-nums">{r.count}</span>
     </motion.button>
+    </Tip>
   )
 }
 
