@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="187 188 650 650">
+  <!-- 白色猫头，透明底，眼睛镂空。托盘图标的原图。改完用 npx tauri icon 把它渲染成 256px 存成 tray/source.png，再跑 badges/make.py -->
+  <defs>
+    <mask id="eyes" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <ellipse cx="404" cy="590" rx="44" ry="62" fill="#000"/>
+      <ellipse cx="620" cy="590" rx="44" ry="62" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#eyes)" fill="#fff">
+    <path d="M268 498 L292 242 L470 392 Z" stroke="#fff" stroke-width="64" stroke-linejoin="round"/>
+    <path d="M756 498 L732 242 L554 392 Z" stroke="#fff" stroke-width="64" stroke-linejoin="round"/>
+    <ellipse cx="512" cy="590" rx="300" ry="226"/>
+  </g>
+</svg>

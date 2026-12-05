@@ -1,9 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <defs><mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
-  <path d="M268 498 L292 242 L470 392 Z" fill="#fff" stroke="#fff" stroke-width="64" stroke-linejoin="round"/>
-  <path d="M756 498 L732 242 L554 392 Z" fill="#fff" stroke="#fff" stroke-width="64" stroke-linejoin="round"/><ellipse cx="512" cy="590" rx="300" ry="226" fill="#fff"/>
-  <ellipse cx="404" cy="590" rx="44" ry="62" fill="#000"/>
-  <ellipse cx="620" cy="590" rx="44" ry="62" fill="#000"/></mask></defs>
-  <rect width="1024" height="1024" rx="236" fill="#FF5C9D"/>
-  <g mask="url(#m)" fill="#fff"><rect width="1024" height="1024"/></g>
+  <!-- 应用图标：深灰圆形底 + 白猫。改完用 npx tauri icon src-tauri/icons/icon.svg 重新生成，只留 tauri.conf.json 用到的几个 -->
+  <circle cx="512" cy="512" r="500" fill="#2B2D31"/>
+  <g transform="translate(512 528) scale(0.7) translate(-512 -528)">
+    <path d="M268 498 L292 242 L470 392 Z" fill="#fff" stroke="#fff" stroke-width="64" stroke-linejoin="round"/>
+    <path d="M756 498 L732 242 L554 392 Z" fill="#fff" stroke="#fff" stroke-width="64" stroke-linejoin="round"/>
+    <ellipse cx="512" cy="590" rx="300" ry="226" fill="#fff"/>
+    <ellipse cx="404" cy="590" rx="44" ry="62" fill="#2B2D31"/>
+    <ellipse cx="620" cy="590" rx="44" ry="62" fill="#2B2D31"/>
+  </g>
 </svg>
