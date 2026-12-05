@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { CheckCheck, Copy, Pencil, Plus, Shield, Trash2 } from 'lucide-react'
+import { CheckCheck, Copy, Pencil, Plus, Shield, Trash2, Webhook } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { cx } from '../../ui'
@@ -9,6 +9,7 @@ import { useOnce } from '../../lib/lazy'
 import { NotifyItems, menuItem as item, menuPopup as popup } from './NotifyMenu'
 
 const ChannelPerms = lazy(() => import('./ChannelPerms').then((m) => ({ default: m.ChannelPerms })))
+const Webhooks = lazy(() => import('./Webhooks').then((m) => ({ default: m.Webhooks })))
 
 /* 频道和分类的右键菜单：标为已读、静音、通知设置、编辑、频道权限、删除；分类里可以直接建频道 */
 
@@ -18,10 +19,11 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
   const c = client!
   const ch = useSnapshot(() => {
     const x = c.channels.get(channelId)
-    return x ? { name: x.name ?? '', desc: x.description ?? '', manage: x.havePermission('ManageChannel'), perms: x.havePermission('ManagePermissions'), voice: x.isVoice, server: x.serverId } : null
+    return x ? { name: x.name ?? '', desc: x.description ?? '', manage: x.havePermission('ManageChannel'), perms: x.havePermission('ManagePermissions'), hooks: !x.isVoice && x.type === 'TextChannel' && x.havePermission('ManageWebhooks'), voice: x.isVoice, server: x.serverId } : null
   }, [channelId])
-  const [dlg, setDlg] = useState<'' | 'edit' | 'perms' | 'delete'>('')
+  const [dlg, setDlg] = useState<'' | 'edit' | 'perms' | 'hooks' | 'delete'>('')
   const permsMounted = useOnce(dlg === 'perms')
+  const hooksMounted = useOnce(dlg === 'hooks')
   const [name, setName] = useState('')
   const [desc, setDesc] = useState('')
   useEffect(() => { if (dlg === 'edit' && ch) { setName(ch.name); setDesc(ch.desc) } }, [dlg]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -38,9 +40,10 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
               <ContextMenu.Item onClick={() => channel().ack()} className={item}><CheckCheck size={15} />标为已读</ContextMenu.Item>
               <NotifyItems kind="channel" id={channelId} serverId={ch.server} what="频道" />
               <ContextMenu.Item onClick={() => copyText(channelId)} className={item}><Copy size={15} />复制频道 ID</ContextMenu.Item>
-              {(ch.manage || ch.perms) && <div className="my-1 h-px bg-[#ebe8e3]" />}
+              {(ch.manage || ch.perms || ch.hooks) && <div className="my-1 h-px bg-[#ebe8e3]" />}
               {ch.manage && <ContextMenu.Item onClick={() => setDlg('edit')} className={item}><Pencil size={15} />编辑频道</ContextMenu.Item>}
               {ch.perms && <ContextMenu.Item onClick={() => setDlg('perms')} className={item}><Shield size={15} />频道权限</ContextMenu.Item>}
+              {ch.hooks && <ContextMenu.Item onClick={() => setDlg('hooks')} className={item}><Webhook size={15} />Webhook</ContextMenu.Item>}
               {ch.manage && <ContextMenu.Item onClick={() => setDlg('delete')} className={cx(item, 'text-rose-deep')}><Trash2 size={15} />删除频道</ContextMenu.Item>}
             </ContextMenu.Popup>
           </ContextMenu.Positioner>
@@ -54,6 +57,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
         </Field>
       </FormDialog>
       {ch.perms && permsMounted && <Suspense fallback={null}><ChannelPerms channelId={channelId} open={dlg === 'perms'} setOpen={(v) => setDlg(v ? 'perms' : '')} /></Suspense>}
+      {ch.hooks && hooksMounted && <Suspense fallback={null}><Webhooks channelId={channelId} open={dlg === 'hooks'} setOpen={(v) => setDlg(v ? 'hooks' : '')} /></Suspense>}
       <Confirm open={dlg === 'delete'} setOpen={(v) => setDlg(v ? 'delete' : '')} title={`删除「${ch.name}」？`} desc="频道里的消息都会被删除，找不回来。" action="删除"
         onConfirm={() => channel().delete()} />
     </>

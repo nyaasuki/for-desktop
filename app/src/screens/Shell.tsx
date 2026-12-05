@@ -31,6 +31,7 @@ import { ServerRail } from './ServerRail'
 import { bindOrdering } from '../lib/ordering'
 import { CreateGroup, DmMenu } from './chat/Group'
 import { InviteJoin } from './chat/InviteCard'
+import { ReportHost } from './Report'
 import { bindShortcuts } from '../lib/shortcuts'
 import { onMessageLink } from '../lib/invite'
 import { bindNotifyPrefs, channelMutedOnly, levelFor, serverMuted } from '../lib/notifyPrefs'
@@ -174,6 +175,7 @@ export function Shell() {
       <IncomingCall />
       <QuickSwitch open={switchOpen} setOpen={setSwitchOpen} openServer={setServer} />
       <InviteJoin />
+      <ReportHost />
     </div>
     </NavContext.Provider>
   )
