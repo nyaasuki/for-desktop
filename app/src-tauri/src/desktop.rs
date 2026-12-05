@@ -48,6 +48,8 @@ pub fn restore(app: &AppHandle, window: &WebviewWindow, autostarted: bool) {
         let _ = window.show();
         let _ = window.set_focus();
     }
+    #[cfg(windows)]
+    taskbar_hook::install(app, window);
 }
 
 pub fn show_main(app: &AppHandle) {
@@ -120,7 +122,8 @@ mod tray_theme {
     use std::sync::atomic::Ordering;
 
     use tauri::{AppHandle, Manager};
-    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject, INFINITE};
     use windows_sys::Win32::System::Registry::{
         RegCloseKey, RegGetValueW, RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_NOTIFY,
         KEY_QUERY_VALUE, REG_NOTIFY_CHANGE_LAST_SET, RRF_RT_REG_DWORD,
@@ -152,9 +155,14 @@ mod tray_theme {
             if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, key.as_ptr(), 0, KEY_NOTIFY | KEY_QUERY_VALUE, &mut hkey) } != ERROR_SUCCESS {
                 return;
             }
+            let event = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+            if event.is_null() {
+                unsafe { RegCloseKey(hkey) };
+                return;
+            }
             loop {
-                // 同步等待：这个键下的值被改了才返回
-                if unsafe { RegNotifyChangeKeyValue(hkey, 0, REG_NOTIFY_CHANGE_LAST_SET, std::ptr::null_mut(), 0) } != ERROR_SUCCESS {
+                // 先登记通知再读当前值：启动时读过以后、或者读完到下一次登记之间改了主题，都不会漏
+                if unsafe { RegNotifyChangeKeyValue(hkey, 0, REG_NOTIFY_CHANGE_LAST_SET, event, 1) } != ERROR_SUCCESS {
                     break;
                 }
                 let light = light().unwrap_or(false);
@@ -163,9 +171,56 @@ mod tray_theme {
                     let app2 = app.clone();
                     let _ = app.run_on_main_thread(move || super::refresh_tray(&app2));
                 }
+                // 这个键下的值被改了才返回
+                if unsafe { WaitForSingleObject(event, INFINITE) } != WAIT_OBJECT_0 {
+                    break;
+                }
             }
-            unsafe { RegCloseKey(hkey) };
+            unsafe {
+                CloseHandle(event);
+                RegCloseKey(hkey);
+            }
         });
+    }
+}
+
+/// 任务栏按钮新建时（窗口从托盘拿出来、Explorer 重启以后）Windows 会发 TaskbarButtonCreated，
+/// 之前贴的角标跟着旧按钮没了。接住这个消息，用记下的 badge 重贴一次
+#[cfg(windows)]
+mod taskbar_hook {
+    use std::sync::atomic::Ordering;
+    use std::sync::OnceLock;
+
+    use tauri::{AppHandle, Manager, WebviewWindow};
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+    use windows_sys::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW;
+
+    use super::Desktop;
+
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+    static MSG: OnceLock<u32> = OnceLock::new();
+
+    pub fn install(app: &AppHandle, window: &WebviewWindow) {
+        let Ok(hwnd) = window.hwnd() else { return };
+        let name: Vec<u16> = "TaskbarButtonCreated".encode_utf16().chain(Some(0)).collect();
+        let msg = unsafe { RegisterWindowMessageW(name.as_ptr()) };
+        if msg == 0 || MSG.set(msg).is_err() {
+            return;
+        }
+        let _ = APP.set(app.clone());
+        unsafe { SetWindowSubclass(hwnd.0 as HWND, Some(on_message), 0x5354_4f41, 0) };
+    }
+
+    unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM, _id: usize, _data: usize) -> LRESULT {
+        if MSG.get() == Some(&msg) {
+            if let Some(app) = APP.get() {
+                // 在窗口过程里不直接动窗口，排到主线程的下一轮
+                let app2 = app.clone();
+                let _ = app.run_on_main_thread(move || super::apply_overlay(&app2, app2.state::<Desktop>().badge.load(Ordering::SeqCst)));
+            }
+        }
+        unsafe { DefSubclassProc(hwnd, msg, wp, lp) }
     }
 }
 
