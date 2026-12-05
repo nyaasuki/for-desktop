@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
-import { ChevronDown, Hash, LogOut, MessageCircle, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
+import { ChevronDown, Hash, LogOut, MessageCircle, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
@@ -22,6 +22,9 @@ import { UserBadges } from '../lib/badges'
 import { NavContext, type Nav } from '../lib/nav'
 import { FriendsPage, useIncomingCount } from './home/Friends'
 import { ActiveNow } from './home/ActiveNow'
+import { ServerMenu } from './server/ServerMenu'
+import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
+import { AddServer } from './server/dialogs'
 
 /*
   阶段 0 的主界面：服务器栏、频道列表、用户卡都读真实数据（stoat.js 实时同步）。
@@ -129,6 +132,7 @@ function ServerRail({ servers, active, setActive, homeBadge }: {
   servers: { id: string; name: string; icon?: string; unread: boolean; mentions: number }[]; active: string; setActive: (id: string) => void; homeBadge: number
 }) {
   const list = [{ id: HOME, name: '私信', icon: undefined, unread: false, mentions: homeBadge }, ...servers]
+  const [add, setAdd] = useState(false)
   return (
     <nav aria-label="服务器" className="flex w-[76px] shrink-0 flex-col items-center gap-2 overflow-y-auto pt-2 pb-3">
       <LayoutGroup id="rail">
@@ -158,6 +162,13 @@ function ServerRail({ servers, active, setActive, homeBadge }: {
           )
         })}
       </LayoutGroup>
+      <Tip label="创建或加入服务器" side="right">
+        <motion.button whileHover={{ scale: 1.06 }} transition={spring} onClick={() => setAdd(true)} aria-label="创建或加入服务器"
+          className="grid size-11 place-items-center rounded-[15px] border border-dashed border-[#cfcac4] text-faint transition-colors hover:border-rose hover:text-rose">
+          <Plus size={20} />
+        </motion.button>
+      </Tip>
+      <AddServer open={add} setOpen={setAdd} />
     </nav>
   )
 }
@@ -194,30 +205,33 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
   if (!data) return <div className="flex-1" />
   return (
     <>
-      <div className="raised relative h-[76px] w-full shrink-0 overflow-hidden rounded-[20px] px-4">
+      <ServerMenu serverId={serverId}>
         {data.banner ? <img src={data.banner} alt="" className="absolute inset-0 size-full object-cover opacity-30" /> : <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[60%] opacity-70" />}
-        <div className="relative flex h-full flex-col justify-center">
-          <div className="flex items-center gap-1 truncate text-[16px] font-bold">{data.name}<ChevronDown size={15} className="text-faint" /></div>
-          <div className="mt-1 font-mono text-[11px] text-faint">{data.channels} 个频道</div>
-        </div>
-      </div>
+        <span className="relative flex h-full flex-col justify-center">
+          <span className="flex min-w-0 items-center gap-1 text-[16px] font-bold"><span className="truncate">{data.name}</span><ChevronDown size={15} className="chev shrink-0 text-faint transition-transform duration-200" /></span>
+          <span className="mt-1 font-mono text-[11px] text-faint">{data.channels} 个频道</span>
+        </span>
+      </ServerMenu>
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
         <LayoutGroup id={'ch-' + serverId}>
           {data.cats.map((cat) => (
             <div key={cat.id} className="mb-2">
               {cat.id !== 'default' && (
-                <button onClick={() => setClosed((m) => ({ ...m, [cat.id]: !m[cat.id] }))} className="w-full">
-                  <Label right={<motion.span animate={{ rotate: closed[cat.id] ? -90 : 0 }} transition={spring} className="text-faint"><ChevronDown size={13} /></motion.span>}>{cat.title}</Label>
-                </button>
+                <CategoryMenu serverId={serverId} categoryId={cat.id} title={cat.title}>
+                  <button onClick={() => setClosed((m) => ({ ...m, [cat.id]: !m[cat.id] }))} className="w-full">
+                    <Label right={<motion.span animate={{ rotate: closed[cat.id] ? -90 : 0 }} transition={spring} className="text-faint"><ChevronDown size={13} /></motion.span>}>{cat.title}</Label>
+                  </button>
+                </CategoryMenu>
               )}
               <AnimatePresence initial={false}>
                 {!closed[cat.id] && (
                   <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden px-0.5 pb-1">
                     {cat.channels.map((ch) => {
                       const on = active === ch.id
-                      if (ch.voice) return <VoiceChannel key={ch.id} id={ch.id} name={ch.name} serverId={serverId} active={on} onOpen={(view) => setActive(ch.id, view)} />
+                      if (ch.voice) return <ChannelMenu key={ch.id} channelId={ch.id}><VoiceChannel id={ch.id} name={ch.name} serverId={serverId} active={on} onOpen={(view) => setActive(ch.id, view)} /></ChannelMenu>
                       return (
-                        <motion.button key={ch.id} whileTap={{ scale: 0.98 }} onClick={() => setActive(ch.id)}
+                        <ChannelMenu key={ch.id} channelId={ch.id}>
+                        <motion.button whileTap={{ scale: 0.98 }} onClick={() => setActive(ch.id)}
                           className={cx('relative mt-1 flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
                             on || ch.unread ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
                           {on && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
@@ -226,6 +240,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
                           {ch.inVoice > 0 && <span className="relative font-mono text-[11px] text-mint">{ch.inVoice} 人</span>}
                           {ch.mentions > 0 && <span className="relative rounded-md bg-rose-soft px-1.5 font-mono text-[11px] font-bold text-rose-deep"><Roll value={ch.mentions} /></span>}
                         </motion.button>
+                        </ChannelMenu>
                       )
                     })}
                   </motion.div>
