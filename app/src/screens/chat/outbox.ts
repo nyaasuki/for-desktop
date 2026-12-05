@@ -6,8 +6,13 @@ import { errorText } from '../../lib/client'
 /*
   发件箱：按回车以后消息先放这里，显示在列表最下面（「发送中…」），输入框马上清空可以接着打字。
   同一个频道按顺序一条条发；发出去了就去掉（真正的消息由服务器推过来）。
-  失败的留着，可以重试、放回输入框或者删掉。重试用同一个 Idempotency-Key，
-  上次其实发成功了只是没收到回复的话，服务器不会再发一遍。
+  失败的留着，可以重试、放回输入框或者删掉。
+
+  重复发送：每条带一个 Idempotency-Key（服务器存成消息的 nonce）。服务器一收到请求就把这个 key 记下，
+  之后同一个 key 一律回 409，不管上次成没成。所以：
+    - 服务器推来的消息带着我们的 nonce → 已经发出去了（哪怕 HTTP 回复还没到或者丢了），直接去掉
+    - 失败后先查一下频道里有没有这个 nonce 的消息，有就是其实发成了
+    - 没有：服务器明确拒绝过（有错误类型、限流、409）就换个新 key 重试；断网、网关超时这种说不准的，沿用旧 key
 */
 
 export type Payload = { content?: string; attachments?: string[]; replies?: { id: string; mention: boolean }[] }
@@ -16,6 +21,8 @@ export type Outgoing = {
   key: string
   channelId: string
   payload: Payload
+  /** 发给服务器的 Idempotency-Key，也就是发出去以后消息上的 nonce */
+  nonce: string
   /** 显示用的文字（输入框里的样子） */
   text: string
   files: number
@@ -33,6 +40,7 @@ const emit = () => subs.forEach((f) => f())
 const sub = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
 const running = new Set<string>()
 const restorers = new Map<string, (draft: unknown) => void>()
+const watching = new WeakSet<Client>()
 
 function set(key: string, patch: Partial<Outgoing>) {
   items = items.map((x) => (x.key === key ? { ...x, ...patch } : x))
@@ -40,9 +48,41 @@ function set(key: string, patch: Partial<Outgoing>) {
 }
 function drop(key: string) {
   const x = items.find((i) => i.key === key)
+  if (!x) return
   items = items.filter((i) => i.key !== key)
-  x?.done?.()
+  x.done?.()
   emit()
+}
+
+/** 服务器推来的消息带着发件箱里某条的 nonce：那条已经发出去了，去掉（免得和真消息同时出现，或者回复丢了还显示失败） */
+function watch(c: Client) {
+  if (watching.has(c)) return
+  watching.add(c)
+  c.on('messageCreate', (m) => {
+    const n = m.nonce
+    const x = n ? items.find((i) => i.nonce === n) : undefined
+    if (x) drop(x.key)
+  })
+}
+
+/** 这个 nonce 的消息是不是已经在频道里了（本地缓存里找，找不到再问服务器最新一页） */
+async function landed(c: Client, channelId: string, nonce: string) {
+  if (c.messages.find((m) => m.channelId === channelId && m.nonce === nonce)) return true
+  try {
+    const list = await c.api.get(`/channels/${channelId as ''}/messages`, { limit: 20 }) as { nonce?: string }[]
+    return list.some((m) => m.nonce === nonce)
+  } catch {
+    return false
+  }
+}
+
+/** 服务器明确回了「不行」（这次的 key 已经用掉了，重试要换新的）；断网、网关错误这种说不准的算 false */
+function rejected(e: unknown) {
+  if (typeof e === 'string') {
+    if (/<title>409\b/.test(e)) return true
+    try { e = JSON.parse(e) } catch { return false }
+  }
+  return typeof e === 'object' && !!e && ('type' in e || 'retry_after' in e)
 }
 
 async function pump(c: Client, channelId: string) {
@@ -55,10 +95,13 @@ async function pump(c: Client, channelId: string) {
       const ch = c.channels.get(channelId)
       try {
         if (!ch) throw new Error('频道不见了')
-        await ch.sendMessage(next.payload as never, next.key)
+        await ch.sendMessage(next.payload as never, next.nonce)
         drop(next.key)
       } catch (e) {
-        set(next.key, { status: 'failed', error: errorText(e) })
+        if (!items.some((i) => i.key === next.key)) continue
+        // 回复丢了、或者上次其实发成了这次撞了 409：消息已经在频道里，就当发成了
+        if (ch && await landed(c, channelId, next.nonce)) { drop(next.key); continue }
+        set(next.key, { status: 'failed', error: errorText(e), ...(rejected(e) ? { nonce: ulid() } : {}) })
       }
     }
   } finally {
@@ -66,12 +109,13 @@ async function pump(c: Client, channelId: string) {
   }
 }
 
-export function enqueue(c: Client, x: Omit<Outgoing, 'key' | 'status'>) {
-  items = [...items, { ...x, key: ulid(), status: 'sending' }]
+export function enqueue(c: Client, x: Omit<Outgoing, 'key' | 'status' | 'nonce'>) {
+  watch(c)
+  const key = ulid()
+  items = [...items, { ...x, key, nonce: key, status: 'sending' }]
   emit()
   void pump(c, x.channelId)
 }
-
 export function retry(c: Client, key: string) {
   const x = items.find((i) => i.key === key)
   if (!x) return
