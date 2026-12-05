@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { API } from 'stoat-api'
-import { Client } from '../stoat'
+import { Client, ConnectionState } from '../stoat'
 import { deviceName } from './native'
 import { channelMutedOnly, isMuted, resetNotifyPrefs } from './notifyPrefs'
 import { resetOrdering } from './ordering'
@@ -82,6 +82,9 @@ export function errorText(e: unknown): string {
   return '出错了，请再试一次'
 }
 
+/** 每个客户端的「网络恢复时重连」监听，退出登录时拿掉 */
+const unwake = new WeakMap<Client, () => void>()
+
 export function ClientProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<Phase>('boot')
   const [instance, setInst] = useState(getInstance)
@@ -92,6 +95,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
 
   const dispose = useCallback((c: Client | null) => {
     if (!c) return
+    unwake.get(c)?.()
     c.options.autoReconnect = false
     c.removeAllListeners()
     c.events.disconnect()
@@ -100,12 +104,14 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   const connect = useCallback(async (session: StoredSession, inst: string) => {
     setPhase('connecting')
     setError(null)
-    const c = new Client({ baseURL: apiUrl(inst), autoReconnect: true, syncUnreads: true, channelIsMuted: isMuted, channelExclusiveMuted: (ch) => channelMutedOnly(ch.id) })
+    // 重连间隔：SDK 默认是 2^n - 1 秒一直翻倍（断网十次以后要等十几分钟），这里封顶 15 秒
+    const c = new Client({ baseURL: apiUrl(inst), autoReconnect: true, syncUnreads: true, channelIsMuted: isMuted, channelExclusiveMuted: (ch) => channelMutedOnly(ch.id),
+      retryDelayFunction: (n) => Math.min(15, 2 ** n - 1) * (0.8 + Math.random() * 0.4) })
     c.useExistingSession(session)
     c.on('ready', () => { setReconnecting(false); setPhase('ready') })
     c.on('connected', () => setReconnecting(false))
     c.on('disconnected', () => setReconnecting(true))
-    c.on('logout', () => { resetNotifyPrefs(); resetOrdering(); setSession(null); setClient(null); setPhase('login') })
+    c.on('logout', () => { unwake.get(c)?.(); resetNotifyPrefs(); resetOrdering(); setSession(null); setClient(null); setPhase('login') })
     c.on('error', (e) => {
       const type = typeof e === 'object' && e && 'type' in e ? (e as { type: string }).type : ''
       if (type === 'InvalidSession') {
@@ -117,23 +123,51 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       }
     })
     setClient(c)
-    try {
-      await c.initConfig()
-      c.connect()
-    } catch (e) {
-      // 服务器暂时连不上：保留会话，界面上显示重连
-      setError(errorText(e))
-      setReconnecting(true)
-      setTimeout(() => { if (c.options.autoReconnect) c.initConfig().then(() => c.connect()).catch(() => {}) }, 3000)
+    // 先拿服务器配置再连。开机自启时网络常常还没好，拿不到就一直重试（3、6、12…最多 30 秒一次）
+    let tries = 0
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const start = async () => {
+      clearTimeout(timer)
+      if (!c.options.autoReconnect) return
+      try {
+        await c.initConfig()
+        setError(null)
+        c.connect()
+      } catch (e) {
+        // 服务器暂时连不上：保留会话，界面上显示重连
+        setError(errorText(e))
+        setReconnecting(true)
+        timer = setTimeout(start, Math.min(30, 3 * 2 ** tries++) * 1000)
+      }
     }
+    // 网络恢复、电脑睡醒、窗口回到前台时，断着的话马上重连，不等退避计时
+    const wake = () => {
+      if (!c.options.autoReconnect || c.events.state() !== ConnectionState.Disconnected) return
+      if (c.configuration) c.connect(); else { tries = 0; void start() }
+    }
+    const onVisible = () => { if (document.visibilityState === 'visible') wake() }
+    window.addEventListener('online', wake)
+    window.addEventListener('focus', wake)
+    document.addEventListener('visibilitychange', onVisible)
+    unwake.set(c, () => {
+      clearTimeout(timer)
+      window.removeEventListener('online', wake)
+      window.removeEventListener('focus', wake)
+      document.removeEventListener('visibilitychange', onVisible)
+    })
+    await start()
   }, [dispose])
 
   // 启动：有保存的会话就直接连
   useEffect(() => {
+    // 开发模式下 StrictMode 会把 effect 跑两遍，不拦的话会建两个连接
+    let gone = false
     getSession().then((s) => {
+      if (gone) return
       if (s) connect(s, getInstance())
       else setPhase('login')
     })
+    return () => { gone = true }
   }, [connect])
 
   const finish = useCallback(async (s: StoredSession) => {
@@ -187,6 +221,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       setPhase('login')
       if (c) {
         c.options.autoReconnect = false
+        unwake.get(c)?.()
         await c.logout().catch(() => {})
       }
     },

@@ -444,11 +444,15 @@ export class Client extends AsyncEventEmitter<Events> {
     if (!this.#configLock && !this.configuration) {
       //Create promise lock to avoid race condition
       this.#configLock = (async () => {
-        //@ts-expect-error readonly override
-        this.configuration = await this.api.get("/");
-        preConfig?.(this.configuration);
-        this.#setConfigured(true);
-        this.#configLock = undefined;
+        try {
+          //@ts-expect-error readonly override
+          this.configuration = await this.api.get("/");
+          preConfig?.(this.configuration);
+          this.#setConfigured(true);
+        } finally {
+          // patched: a failed fetch used to leave the rejected promise as the lock, so retries never refetched
+          this.#configLock = undefined;
+        }
       })();
     }
     return this.#configLock;
