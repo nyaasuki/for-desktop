@@ -80,13 +80,15 @@ function Admin({ defs, sel, setSel, selected, base }: { defs: ServerBadge[]; sel
   const people = useSnapshot(() => c.users.toList().filter((u) => !u.bot).map((u): Holder => ({ id: u.id, name: u.displayName, avatar: u.avatar ? u.avatarURL : undefined, badges: u.customBadges })))
   const missing = builtin.filter((b) => !defs.some((d) => d._id === b.id))
   const [err, setErr] = useState('')
-  const enable = async (b: Badge) => {
+  const enable = async (list: Badge[]) => {
     setErr('')
     try {
-      await badgeApi(c, 'PUT', `/custom/badges/${b.id}`, { name: b.name, description: b.desc, order: nextOrder(defs) })
+      // 按内置的顺序排在现有徽章后面
+      let order = nextOrder(defs)
+      for (const b of list) await badgeApi(c, 'PUT', `/custom/badges/${b.id}`, { name: b.name, description: b.desc, order: order++ })
       await reloadBadges()
-      setSel(b.id)
-    } catch (e) { setErr(errorText(e)) }
+      if (list.length === 1) setSel(list[0].id)
+    } catch (e) { setErr(errorText(e)); void reloadBadges() }
   }
   return (
     <>
@@ -101,9 +103,10 @@ function Admin({ defs, sel, setSel, selected, base }: { defs: ServerBadge[]; sel
         {missing.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 border-t border-line py-3">
             <span className="text-[12px] text-faint">内置图案，还没加到全站：</span>
+            {missing.length > 1 && <button onClick={() => enable(missing)} className="h-8 rounded-[10px] bg-rose px-3 text-[12.5px] font-bold text-white hover:brightness-105">全部加上</button>}
             {missing.map((b) => (
               <Tip key={b.id} label={`把「${b.name}」加到服务器`}>
-                <button onClick={() => enable(b)} className="well flex h-8 items-center gap-1.5 rounded-[10px] px-2 text-[12.5px] font-semibold text-sub hover:text-ink">
+                <button onClick={() => enable([b])} className="well flex h-8 items-center gap-1.5 rounded-[10px] px-2 text-[12.5px] font-semibold text-sub hover:text-ink">
                   <PixelBadge b={b} size={18} />{b.name}
                 </button>
               </Tip>
