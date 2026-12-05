@@ -383,11 +383,36 @@ fn stash_listed(dir: &Path, files: &[String], backup: &Path) -> Result<Vec<PathB
     Ok(moved)
 }
 
-/// 把挪走的旧文件放回原处，全部放回去了才删备份文件夹。有放不回去的：备份文件夹留着，返回说明
+/// 在换文件记录里追加一行并落盘。没有记录（更早的步骤还没建）就什么都不做
+fn note(backup: &Path, line: &str) -> std::io::Result<()> {
+    let mut file = match std::fs::OpenOptions::new().append(true).open(backup.join(JOURNAL)) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    writeln!(file, "{line}")?;
+    file.sync_data()
+}
+
+/// 换文件记录里的相对路径统一一下再比较（Windows 不分大小写，分隔符两种都可能）
+fn same_key(rel: &Path) -> String {
+    rel.to_string_lossy().replace('\\', "/").to_lowercase()
+}
+
+/// 把挪走的旧文件放回原处，全部放回去了才删备份文件夹。有放不回去的：备份文件夹留着，返回说明。
+/// 每放回一个之前先在换文件记录里记一行 `- 路径`：放到一半断掉，下次恢复知道这个位置上已经是旧文件了，不能当新文件删
 fn restore(dir: &Path, backup: &Path, moved: &[PathBuf]) -> Result<(), String> {
     let mut left = Vec::new();
     for rel in moved {
-        let to = dir.join(rel);
+        // 和删文件一样只认安装文件夹里的普通路径：路上某一级被换成了链接，就不往那边写
+        let Some(to) = listed_path(dir, &rel.to_string_lossy()) else {
+            left.push(format!("{}（路径不对）", rel.display()));
+            continue;
+        };
+        if let Err(error) = note(backup, &format!("- {}", rel.display())) {
+            left.push(format!("{}（{error}）", rel.display()));
+            continue;
+        }
         if let Some(parent) = to.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
@@ -404,7 +429,7 @@ fn restore(dir: &Path, backup: &Path, moved: &[PathBuf]) -> Result<(), String> {
 }
 
 /// 把解压好的文件一个一个挪进安装文件夹，记下放了哪些（相对路径）。目标上已经有文件就失败（该挪走的事先都挪走了）
-fn place(from: &Path, to: &Path, rel: &Path, placed: &mut Vec<PathBuf>, log: &mut dyn FnMut(&Path)) -> std::io::Result<()> {
+fn place(from: &Path, to: &Path, rel: &Path, placed: &mut Vec<PathBuf>, log: &mut dyn FnMut(&Path) -> std::io::Result<()>) -> std::io::Result<()> {
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         let kind = entry.file_type()?;
@@ -419,8 +444,9 @@ fn place(from: &Path, to: &Path, rel: &Path, placed: &mut Vec<PathBuf>, log: &mu
             if target.symlink_metadata().is_ok() {
                 return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, format!("{} 已经存在", rel.display())));
             }
+            // 先记再放：断在两步之间，恢复时照记录去删一个不存在的文件，没关系；反过来就会漏删
+            log(&rel)?;
             std::fs::rename(entry.path(), &target)?;
-            log(&rel);
             placed.push(rel);
         }
     }
@@ -511,10 +537,22 @@ fn recover(dir: &Path) -> Result<(), Stop> {
         let _ = std::fs::remove_dir_all(&backup);
         return Ok(());
     }
-    let placed: Vec<PathBuf> = text.lines().filter_map(|line| line.strip_prefix("+ ")).filter_map(|rel| listed_path(dir, rel).map(|_| PathBuf::from(rel))).collect();
-    unplace(&long(dir), &placed);
     let mut old = Vec::new();
     files_in(&backup, Path::new(""), &mut old);
+    // 旧文件要放回的位置不像样（路上有链接之类）：什么都不动，备份留着
+    if let Some(rel) = old.iter().find(|rel| listed_path(dir, &rel.to_string_lossy()).is_none()) {
+        return Err(Stop::Failed(format!("上次更新没做完，但 {} 的位置不对，没有恢复。备份留在 {}", rel.display(), backup.display())));
+    }
+    // 上次恢复已经放回去的旧文件（记了 `- 路径`、备份里也没有了）：那个位置上是旧文件，不能当新文件删
+    let in_backup: std::collections::HashSet<String> = old.iter().map(|rel| same_key(rel)).collect();
+    let restored: std::collections::HashSet<String> = text.lines().filter_map(|line| line.strip_prefix("- ")).map(|rel| same_key(Path::new(rel))).filter(|key| !in_backup.contains(key)).collect();
+    let placed: Vec<PathBuf> = text
+        .lines()
+        .filter_map(|line| line.strip_prefix("+ "))
+        .filter(|rel| !restored.contains(&same_key(Path::new(rel))))
+        .filter_map(|rel| listed_path(dir, rel).map(|_| PathBuf::from(rel)))
+        .collect();
+    unplace(&long(dir), &placed);
     for rel in placed.iter().chain(&old) {
         remove_or_set_aside(dir, rel);
     }
@@ -592,6 +630,10 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
     let _lock = lock()?;
     // 上次换文件断在半路：先收拾好。断在写完以后（记录里有 done），新版本其实已经装好，下面按它判断要不要更新
     if dir.is_dir() && !is_reparse(dir) {
+        // 客户端开着（比如恢复出来的旧版本已经在用）就别动它的文件
+        if app_running(dir) {
+            return Err(Stop::Busy);
+        }
         recover(dir)?;
     }
     if only_newer {
@@ -675,7 +717,11 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
     })?;
     let mut placed: Vec<PathBuf> = Vec::new();
     let put = (|| -> Result<(), Stop> {
-        let mut log = |rel: &Path| { let _ = writeln!(journal, "+ {}", rel.display()); };
+        // 每放一个新文件之前记一行并落盘；记不下来就停下回滚，不在没记录的情况下动文件
+        let mut log = |rel: &Path| -> std::io::Result<()> {
+            writeln!(journal, "+ {}", rel.display())?;
+            journal.sync_data()
+        };
         // 卸载程序最先放：旧的已经挪进备份了，放文件途中被结束时「已安装的应用」里的卸载命令也还能用
         // （它卸载前会先照换文件记录把旧版本恢复好）
         // 卸载程序就是这个程序去掉安装内容
@@ -684,8 +730,8 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
         std::io::Seek::seek(&mut own, std::io::SeekFrom::Start(0)).and_then(|_| own.read_exact(&mut stub)).map_err(|error| failed("安装失败", error))?;
         // 旧的已经挪进备份了；独占创建
         let uninstaller = long(&dir.join(UNINSTALLER));
+        log(Path::new(UNINSTALLER)).map_err(|error| failed("写不了换文件记录", error))?;
         let created = std::fs::OpenOptions::new().write(true).create_new(true).open(&uninstaller).map_err(|error| failed("写不了卸载程序", error))?;
-        log(Path::new(UNINSTALLER));
         placed.push(UNINSTALLER.into());
         std::io::Write::write_all(&mut &created, &stub).map_err(|error| failed("写不了卸载程序", error))?;
         drop(created);
@@ -694,13 +740,13 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
         files.push(UNINSTALLER.into());
         let manifest = Manifest { version: index.version.clone(), files };
         let manifest_path = long(&dir.join(MANIFEST));
+        log(Path::new(MANIFEST)).map_err(|error| failed("写不了换文件记录", error))?;
         let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&manifest_path).map_err(|error| failed("写不了安装清单", error))?;
-        log(Path::new(MANIFEST));
         placed.push(MANIFEST.into());
         std::io::Write::write_all(&mut file, &serde_json::to_vec(&manifest).unwrap()).and_then(|_| file.sync_all()).map_err(|error| failed("写不了安装清单", error))?;
         drop(file);
         // 新版本齐了：从这里起断掉也不用恢复旧的
-        let _ = writeln!(journal, "done").and_then(|_| journal.sync_all());
+        writeln!(journal, "done").and_then(|_| journal.sync_all()).map_err(|error| failed("写不了换文件记录", error))?;
         system::write_record(&places.key, &index.version, dir, EXE, index.bytes).map_err(Stop::Failed)
     })();
     if let Err(stop) = put {
@@ -763,12 +809,13 @@ pub fn installed_version(dir: &Path) -> Option<String> {
 pub fn uninstall(places: &Places, dir: &Path, purge: bool, report: &mut dyn FnMut(&str, f64)) -> Result<(), Stop> {
     report("check", 0.0);
     let _lock = lock()?;
-    // 上次更新换到一半断掉了：先把旧版本恢复好，清单才对得上
-    recover(dir)?;
-    let manifest = read_manifest(dir).ok_or_else(|| Stop::Failed(format!("{} 里没有安装清单，不知道该删哪些文件。", dir.display())))?;
+    // 客户端还开着就什么都不动（包括下面的恢复）
     if app_running(dir) {
         return Err(Stop::Busy);
     }
+    // 上次更新换到一半断掉了：先把旧版本恢复好，清单才对得上
+    recover(dir)?;
+    let manifest = read_manifest(dir).ok_or_else(|| Stop::Failed(format!("{} 里没有安装清单，不知道该删哪些文件。", dir.display())))?;
     report("remove", 10.0);
     remove_listed(dir, &manifest.files)?;
     let _ = std::fs::remove_file(dir.join(MANIFEST));
@@ -914,7 +961,7 @@ mod tests {
         std::fs::write(base.join("new/b.txt"), "new").unwrap();
         std::fs::write(base.join("dir/x/mine.txt"), "mine").unwrap();
         let mut placed = Vec::new();
-        place(&base.join("new"), &base.join("dir"), Path::new(""), &mut placed, &mut |_| {}).unwrap();
+        place(&base.join("new"), &base.join("dir"), Path::new(""), &mut placed, &mut |_| Ok(())).unwrap();
         assert_eq!(placed.len(), 2);
         assert_eq!(std::fs::read_to_string(base.join("dir/x/index.js")).unwrap(), "new");
         unplace(&base.join("dir"), &placed);
@@ -924,7 +971,7 @@ mod tests {
         std::fs::create_dir_all(base.join("new2")).unwrap();
         std::fs::write(base.join("new2/mine.txt"), "x").unwrap();
         std::fs::write(base.join("dir/mine.txt"), "mine").unwrap();
-        assert!(place(&base.join("new2"), &base.join("dir"), Path::new(""), &mut Vec::new(), &mut |_| {}).is_err());
+        assert!(place(&base.join("new2"), &base.join("dir"), Path::new(""), &mut Vec::new(), &mut |_| Ok(())).is_err());
         assert_eq!(std::fs::read_to_string(base.join("dir/mine.txt")).unwrap(), "mine");
         std::fs::remove_dir_all(base).unwrap();
     }
@@ -996,6 +1043,41 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join(UNINSTALLER)).unwrap(), "old uninstaller");
         assert_eq!(std::fs::read_to_string(dir.join("Stoat.exe")).unwrap(), "old");
         assert!(dir.join(MANIFEST).is_file() && !dir.join(PREVIOUS).exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_rollback_cut_off_halfway_does_not_delete_what_it_already_put_back() {
+        let dir = std::env::temp_dir().join(format!("stoat-setup-txn-again-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // 上次恢复已经把旧 Stoat.exe 放回去了（记了 `- Stoat.exe`），旧 res/a.dat 还在备份里、位置上是新的，然后又断了
+        std::fs::create_dir_all(dir.join(PREVIOUS).join("res")).unwrap();
+        std::fs::write(dir.join(PREVIOUS).join("res/a.dat"), "old a").unwrap();
+        std::fs::write(dir.join(PREVIOUS).join(MANIFEST), "{}").unwrap();
+        std::fs::write(dir.join(PREVIOUS).join(JOURNAL), "v 9.9.9\n+ Stoat.exe\n+ res/a.dat\n+ new.dll\n- Stoat.exe\n- res/a.dat\n").unwrap();
+        std::fs::write(dir.join("Stoat.exe"), "old").unwrap();
+        std::fs::create_dir_all(dir.join("res")).unwrap();
+        std::fs::write(dir.join("res/a.dat"), "new a").unwrap();
+        std::fs::write(dir.join("new.dll"), "new").unwrap();
+        recover(&dir).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("Stoat.exe")).unwrap(), "old");
+        assert_eq!(std::fs::read_to_string(dir.join("res/a.dat")).unwrap(), "old a");
+        assert!(dir.join(MANIFEST).is_file() && !dir.join("new.dll").exists() && !dir.join(PREVIOUS).exists());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn restoring_logs_each_file_before_moving_it_back() {
+        let dir = std::env::temp_dir().join(format!("stoat-setup-txn-log-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let backup = dir.join(PREVIOUS);
+        std::fs::create_dir_all(&backup).unwrap();
+        std::fs::write(backup.join("Stoat.exe"), "old").unwrap();
+        std::fs::write(backup.join(JOURNAL), "v 9.9.9\n").unwrap();
+        // 第二个放不回去（备份里没有）：备份和记录都留着，记录里两个都记了
+        restore(&dir, &backup, &[PathBuf::from("Stoat.exe"), PathBuf::from("gone.dll")]).unwrap_err();
+        assert_eq!(std::fs::read_to_string(dir.join("Stoat.exe")).unwrap(), "old");
+        assert_eq!(std::fs::read_to_string(backup.join(JOURNAL)).unwrap(), "v 9.9.9\n- Stoat.exe\n- gone.dll\n");
         std::fs::remove_dir_all(dir).unwrap();
     }
 

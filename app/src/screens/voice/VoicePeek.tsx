@@ -20,34 +20,43 @@ export function VoicePeek({ c, box, rooms, closed, open }: {
   closed: Record<string, boolean>
   open: (cat: string) => void
 }) {
-  const [sides, setSides] = useState<{ up: Side; down: Side }>({ up: { rooms: [], count: 0 }, down: { rooms: [], count: 0 } })
-  const key = rooms.map((r) => r.id + ':' + r.users.length).join(',') + '|' + Object.keys(closed).filter((k) => closed[k]).join(',')
+  // 只记哪些频道在上面、哪些在下面；里面有谁、几个人按渲染时最新的 rooms 算，不会显示过期的头像
+  const [where, setWhere] = useState<{ up: string[]; down: string[] }>({ up: [], down: [] })
+  const side = (ids: string[]): Side => {
+    const list = ids.map((id) => rooms.find((r) => r.id === id)).filter((r): r is VoiceRoom => !!r && r.users.length > 0)
+    return { rooms: list, count: list.reduce((n, r) => n + r.users.length, 0) }
+  }
+  const sides = { up: side(where.up), down: side(where.down) }
+  const key = rooms.map((r) => r.id).join(',') + '|' + Object.keys(closed).filter((k) => closed[k]).join(',')
 
   useEffect(() => {
     const el = box.current
     if (!el) return
     const measure = () => {
       const view = el.getBoundingClientRect()
-      const up: VoiceRoom[] = [], down: VoiceRoom[] = []
+      const up: string[] = [], down: string[] = []
       for (const r of rooms) {
         // 在收起的分类里：按分类标题的位置算；标题也看得到，就当在下面（点一下展开）
         const row = closed[r.cat] ? null : el.querySelector(`[data-ch="${CSS.escape(r.id)}"]`)
         const at = (row ?? el.querySelector(`[data-cat="${CSS.escape(r.cat)}"]`))?.getBoundingClientRect()
         if (!at) continue
         if (row && at.bottom > view.top + 8 && at.top < view.bottom - 8) continue
-        if (at.bottom <= view.top + 8) up.push(r)
-        else down.push(r)
+        if (at.bottom <= view.top + 8) up.push(r.id)
+        else down.push(r.id)
       }
-      const side = (list: VoiceRoom[]): Side => ({ rooms: list, count: list.reduce((n, r) => n + r.users.length, 0) })
-      setSides({ up: side(up), down: side(down) })
+      setWhere((w) => (w.up.join() === up.join() && w.down.join() === down.join() ? w : { up, down }))
     }
     measure()
     el.addEventListener('scroll', measure, { passive: true })
     const ro = new ResizeObserver(measure)
     ro.observe(el)
+    // 上面加了、删了频道，语音行会挪位置但容器大小不变：列表内容变了也量一次（合到下一帧）
+    let frame = 0
+    const mo = new MutationObserver(() => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure) })
+    mo.observe(el, { childList: true, subtree: true })
     // 分类展开、收起有动画，结束后再量一次
     const t = setTimeout(measure, 400)
-    return () => { el.removeEventListener('scroll', measure); ro.disconnect(); clearTimeout(t) }
+    return () => { el.removeEventListener('scroll', measure); ro.disconnect(); mo.disconnect(); cancelAnimationFrame(frame); clearTimeout(t) }
   }, [box, key]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = (list: VoiceRoom[], dir: 'up' | 'down') => {

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowLeft, Check, Hash, ScrollText, Sparkles, X } from 'lucide-react'
-import type { Client, Onboarding, OnboardingOption } from '../../stoat'
+import type { Client, Onboarding, OnboardingOption, OnboardingQuestion } from '../../stoat'
 import { useClient } from '../../lib/client'
 import { Markdown } from '../../lib/markdown'
 import { useNav } from '../../lib/nav'
@@ -224,14 +224,19 @@ export function SelfRolesDialog({ serverId, open, setOpen }: { serverId: string;
   const flip = (qid: string, o: OnboardingOption) => {
     const q = questions.find((x) => x.id === qid)!
     const mineOpt = rolesOf(o, selfIds)
+    // 还选着的选项给的身份组都留着（不管在哪道题里）：几道题可能给同一个身份组
+    const keptBy = (skip: (qq: OnboardingQuestion, x: OnboardingOption) => boolean) =>
+      new Set(questions.flatMap((qq) => qq.options.filter((x) => !skip(qq, x) && optOn(x)).flatMap((x) => rolesOf(x, selfIds))))
     if (optOn(o)) {
-      // 放下：同一题里别的已选选项也给的身份组留着
-      const keep = new Set(q.options.filter((x) => x.id !== o.id && optOn(x)).flatMap((x) => rolesOf(x, selfIds)))
+      const keep = keptBy((qq, x) => qq.id === q.id && x.id === o.id)
       apply([], mineOpt.filter((r) => !keep.has(r)))
-    } else {
-      // 单选题：换选项时把别的选项的身份组放下
-      const drop = q.multiple ? [] : q.options.filter((x) => x.id !== o.id).flatMap((x) => rolesOf(x, selfIds))
+    } else if (!q.multiple) {
+      // 单选题：换选项时把这道题别的选项的身份组放下，别的题还要的留着
+      const keep = keptBy((qq) => qq.id === q.id)
+      const drop = q.options.filter((x) => x.id !== o.id).flatMap((x) => rolesOf(x, selfIds)).filter((r) => !keep.has(r))
       apply(mineOpt, drop)
+    } else {
+      apply(mineOpt, [])
     }
   }
 

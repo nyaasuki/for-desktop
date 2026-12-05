@@ -22,4 +22,4 @@ export const resetOnboarded = () => store.reset()
 /** 同步设置拉回来了没有。没拉回来之前不要弹引导，免得在别的电脑上看过的又弹一次 */
 export const onboardedLoaded = () => store.loaded()
 export const isOnboarded = (serverId: string) => !!store.get().servers[serverId]
-export const markOnboarded = (serverId: string) => store.update((v) => { v.servers[serverId] = Date.now() })
+export const markOnboarded = (serverId: string) => { store.update((v) => { v.servers[serverId] = Date.now() }); store.flush() }

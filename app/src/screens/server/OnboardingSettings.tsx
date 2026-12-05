@@ -72,6 +72,8 @@ export function OnboardingSettings({ serverId, goRoles }: { serverId: string; go
   const save = () => run(async () => {
     const server = c.servers.get(serverId)!
     await server.edit((empty ? { remove: ['Onboarding'] } : { onboarding: api }) as never)
+    // 服务器没有这个功能时会忽略 onboarding、照样返回成功：看返回的服务器里到底有没有
+    if (!empty && !c.servers.get(serverId)?.onboarding) throw { type: 'SelfRolesUnsupported' }
     setDraft(toDraft(empty ? undefined : api))
     setSaved(true); setTimeout(() => setSaved(false), 1500)
   })

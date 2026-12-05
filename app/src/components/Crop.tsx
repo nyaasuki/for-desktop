@@ -36,10 +36,16 @@ export function cropImage(file: File, kind: CropKind): Promise<File | null> {
   })
 }
 
+// 太大的图不往裁剪窗口里放：解码一张超大图会吃掉很多内存，界面会卡住
+const MAX_BYTES = 40 << 20
+const MAX_PIXELS = 50_000_000
+
 const isGif = (f: File) => f.type === 'image/gif' || /\.gif$/i.test(f.name)
 
 export function CropHost() {
   const j = useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => job)
+  // 主界面卸掉（退出登录、会话失效）时还开着的裁剪当作取消，不留到下次登录
+  useEffect(() => () => { job?.done(null) }, [])
   return (
     <Dialog.Root open={!!j} onOpenChange={(o) => { if (!o) j?.done(null) }}>
       <Dialog.Portal>
@@ -56,17 +62,19 @@ function Cropper({ job: j }: { job: Job }) {
   const k = KINDS[j.kind]
   const fw = k.frame
   const fh = Math.round(fw / k.aspect)
+  const tooBig = j.file.size > MAX_BYTES
   // 在 effect 里建、在它的清理里收（开发模式会把 effect 跑两遍，建在 state 里的会被提前收掉）
   const [url, setUrl] = useState<string>()
   useEffect(() => {
+    if (tooBig) return
     const u = URL.createObjectURL(j.file)
     setUrl(u)
     return () => URL.revokeObjectURL(u)
-  }, [j.file])
+  }, [j.file, tooBig])
   const img = useRef<HTMLImageElement | null>(null)
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
-  const [bad, setBad] = useState(false)
-  const [gifAsk, setGifAsk] = useState(isGif(j.file))
+  const [bad, setBad] = useState<string | null>(tooBig ? '图片太大了（超过 40 MB），换一张小一点的' : null)
+  const [gifAsk, setGifAsk] = useState(isGif(j.file) && !tooBig)
   const [zoom, setZoom] = useState(1)
   const [pos, setPos] = useState({ x: 0, y: 0 })
   const [busy, setBusy] = useState(false)
@@ -100,6 +108,17 @@ function Cropper({ job: j }: { job: Job }) {
   const apply = async () => {
     if (!size || !img.current) return
     setBusy(true)
+    try {
+      const file = await render(img.current, size)
+      if (file) j.done(file)
+      else setBad('这张图片处理不了，换一张试试')
+    } catch {
+      setBad('这张图片处理不了，换一张试试')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const render = async (source: HTMLImageElement, size: { w: number; h: number }) => {
     // 框在原图上的位置（原图像素）
     const sw = fw / scale, sh = fh / scale
     const sx = size.w / 2 - pos.x / scale - sw / 2
@@ -109,14 +128,14 @@ function Cropper({ job: j }: { job: Job }) {
     const oh = Math.max(16, Math.round(ow / k.aspect))
     const canvas = document.createElement('canvas')
     canvas.width = ow; canvas.height = oh
-    const ctx = canvas.getContext('2d')!
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
     ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(img.current, sx, sy, sw, sh, 0, 0, ow, oh)
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, ow, oh)
     const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/webp', 0.92))
-    setBusy(false)
-    if (!blob) { setBad(true); return }
+    if (!blob) return null
     const name = j.file.name.replace(/\.[^.]+$/, '') + '.webp'
-    j.done(new File([blob], name, { type: 'image/webp' }))
+    return new File([blob], name, { type: 'image/webp' })
   }
 
   if (gifAsk) {
@@ -145,13 +164,17 @@ function Cropper({ job: j }: { job: Job }) {
         onWheel={(e) => setZoomTo(zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08))}>
         <div onPointerDown={drag} className="relative cursor-grab touch-none active:cursor-grabbing" style={{ width: fw, height: fh }}>
           {url && <img ref={img} src={url} alt="" draggable={false}
-            onLoad={(e) => setSize({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })} onError={() => setBad(true)}
+            onLoad={(e) => {
+              const w = e.currentTarget.naturalWidth, h = e.currentTarget.naturalHeight
+              if (w * h > MAX_PIXELS) { setBad('图片尺寸太大了，换一张小一点的'); return }
+              setSize({ w, h })
+            }} onError={() => setBad('这张图片打不开，换一张试试')}
             className="pointer-events-none absolute top-1/2 left-1/2 max-w-none select-none"
             style={size ? { width: size.w * scale, height: size.h * scale, transform: `translate(calc(-50% + ${pos.x}px), calc(-50% + ${pos.y}px))` } : { opacity: 0 }} />}
           {/* 框外变暗，框边一圈白线 */}
           <div className={cx('pointer-events-none absolute inset-0 shadow-[0_0_0_999px_rgb(0_0_0/.45)] ring-2 ring-white/90', k.round ? 'rounded-full' : j.kind === 'icon' ? 'rounded-[22%]' : 'rounded-[10px]')} />
         </div>
-        {bad && <div className="absolute inset-0 grid place-items-center text-[13px] font-semibold text-rose-deep">这张图片打不开，换一张试试</div>}
+        {bad && <div className="absolute inset-0 grid place-items-center px-6 text-center text-[13px] font-semibold text-rose-deep">{bad}</div>}
       </div>
       <div className="mt-4 flex items-center gap-3">
         <button onClick={() => setZoomTo(zoom / 1.2)} aria-label="缩小" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]"><ZoomOut size={16} /></button>
@@ -161,7 +184,7 @@ function Cropper({ job: j }: { job: Job }) {
       </div>
       <div className="mt-4 flex justify-end gap-2">
         <Dialog.Close className="h-9 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05]">取消</Dialog.Close>
-        <button disabled={!size || busy || bad} onClick={() => void apply()} className="h-9 rounded-[11px] bg-rose px-5 text-[13.5px] font-bold text-white hover:brightness-105 disabled:opacity-50">{busy ? '请稍等…' : '使用'}</button>
+        <button disabled={!size || busy || !!bad} onClick={() => void apply()} className="h-9 rounded-[11px] bg-rose px-5 text-[13.5px] font-bold text-white hover:brightness-105 disabled:opacity-50">{busy ? '请稍等…' : '使用'}</button>
       </div>
     </div>
   )

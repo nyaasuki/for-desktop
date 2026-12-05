@@ -141,7 +141,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
 
   const ovOf = (r: string) => cur[r] ?? zero
   const o = ovOf(sel)
-  const state = (k: PermKey): Tri => (hasPerm(o.a, k) ? 'allow' : hasPerm(o.d, k) ? 'deny' : 'inherit')
+  const state = (k: PermKey): Tri => (hasPerm(o.d, k) ? 'deny' : hasPerm(o.a, k) ? 'allow' : 'inherit') // 两位都开时服务器按拒绝算
   const set = (k: PermKey, v: Tri) => apply(sel, { a: withPerm(o.a, k, v === 'allow'), d: withPerm(o.d, k, v === 'deny') })
   // 一键：常用权限全部拒绝 / 允许（别的项不动）。语音频道外的语音权限也一起设，挪进语音分类时照样生效
   const bulk = (v: 'deny' | 'allow') => {

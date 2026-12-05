@@ -188,7 +188,17 @@ export class Server {
       headers: { ...(api.config.headers ?? {}), "content-type": "application/json" },
       body: JSON.stringify({ add, remove }),
     });
-    if (!res.ok) throw (await res.text()) || { type: String(res.status) };
+    if (!res.ok) {
+      const text = await res.text();
+      try {
+        const body = JSON.parse(text);
+        if (body && typeof body.type === "string") throw text;
+      } catch (error) {
+        if (error === text) throw error;
+      }
+      // 不是服务器的错误回复（没有这个接口时是网关或框架的 404 页面）：服务器太旧
+      throw { type: res.status === 404 || res.status === 405 ? "SelfRolesUnsupported" : String(res.status) };
+    }
   }
 
   /**

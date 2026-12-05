@@ -167,7 +167,7 @@ function Roles({ serverId }: { serverId: string }) {
     (x, y) => x.a === y.a && x.d === y.d)
   const cur = perms.local[sel] ?? (role ? { a: role.a, d: role.d } : { a: data.def, d: 0 })
   const toggle = (k: PermKey) => { if (data.canPerm) perms.change(sel, { a: withPerm(cur.a, k, !hasPerm(cur.a, k)), d: 0 }) }
-  const tri = (k: PermKey): Tri => (hasPerm(cur.a, k) ? 'allow' : hasPerm(cur.d, k) ? 'deny' : 'inherit')
+  const tri = (k: PermKey): Tri => (hasPerm(cur.d, k) ? 'deny' : hasPerm(cur.a, k) ? 'allow' : 'inherit') // 两位都开时服务器按拒绝算（先允许、后拒绝）
   const setTri = (k: PermKey, v: Tri) => { if (data.canPerm) perms.change(sel, { a: withPerm(cur.a, k, v === 'allow'), d: withPerm(cur.d, k, v === 'deny') }) }
   const create = () => run(async () => {
     const r = await server().createRole('新身份组')
@@ -267,8 +267,15 @@ function RoleHead({ serverId, role, canEdit, onDelete, onMove, first, last }: {
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
         <span className="flex items-center gap-2 text-[13px] whitespace-nowrap text-sub"><Switch on={role.hoist} set={(v) => { if (canEdit) void edit({ hoist: v }) }} label="在成员栏单独显示" />在成员栏单独显示</span>
         {!role.managed && (
-          <span className="ml-3 flex items-center gap-2 text-[13px] whitespace-nowrap text-sub" title="成员可以在「频道和身份组」里自己拿或放下，新成员引导里也能选。只能开基础权限。">
-            <Switch on={role.self} set={(v) => { if (canEdit) void edit({ self_assignable: v } as never) }} label="成员可以自己领取" disabled={!canEdit} />成员可以自己领取
+          <span className="ml-3 flex items-center gap-2 text-[13px] whitespace-nowrap text-sub" title="成员可以在「频道和身份组」里自己拿或放下，新成员引导里也能选。只能开基础权限。关掉时，已经领了的成员会失去这个身份组。">
+            <Switch on={role.self} set={(v) => {
+              if (!canEdit) return
+              void run(async () => {
+                const r = await c.servers.get(serverId)!.editRole(role.id, { self_assignable: v } as never)
+                // 服务器没有这个功能时会忽略这个字段、照样返回成功
+                if (r.selfAssignable !== v) throw { type: 'SelfRolesUnsupported' }
+              })
+            }} label="成员可以自己领取" disabled={!canEdit} />成员可以自己领取
           </span>
         )}
         <span className="flex-1" />

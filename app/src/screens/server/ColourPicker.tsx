@@ -87,9 +87,10 @@ function Panel({ value, onChange, name }: { value: string; onChange: (hex: strin
       <div className="mt-3 flex items-center gap-2">
         <label className="well flex h-9 flex-1 items-center rounded-[11px] px-2.5 font-mono text-[13px]">
           <span className="text-faint">#</span>
-          <input value={text} maxLength={6} spellCheck={false} aria-label="十六进制颜色"
+          <input value={text} spellCheck={false} aria-label="十六进制颜色"
             onChange={(e) => {
-              const t = e.target.value.replace(/[^0-9a-f]/gi, '').toLowerCase()
+              // 先去掉 # 之类再截六位：粘贴 #34a853 不会丢最后一位
+              const t = e.target.value.replace(/[^0-9a-f]/gi, '').toLowerCase().slice(0, 6)
               setText(t)
               if (t.length === 6) { const h = '#' + t; mine.current = h; setHsv(toHsv(h)); onChange(h) }
             }}

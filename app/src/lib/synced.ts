@@ -17,11 +17,17 @@ export function syncedKey<T>(key: string, empty: () => T, clean: (input: unknown
   // 本地改了还没发出去时，不接受服务器推来的（可能是旧的）值
   let dirty = false
 
-  async function save() {
-    if (!client) return
+  async function save(tries = 0) {
+    const c = client
+    if (!c) return
     dirty = false
     ts = Date.now()
-    await client.api.post('/sync/settings/set' as never, { timestamp: ts, [key]: JSON.stringify(get()) } as never).catch(() => {})
+    try {
+      await c.api.post('/sync/settings/set' as never, { timestamp: ts, [key]: JSON.stringify(get()) } as never)
+    } catch {
+      // 没存上：还是同一个账号、期间没再改，就过一会儿再试（最多三次）
+      if (client === c && !dirty && tries < 3) { dirty = true; timer = setTimeout(() => void save(tries + 1), 5000) }
+    }
   }
   function apply(remoteTs: number, json: string) {
     if (dirty || remoteTs < ts) return
@@ -38,7 +44,12 @@ export function syncedKey<T>(key: string, empty: () => T, clean: (input: unknown
       set(() => clean(next))
       dirty = true
       clearTimeout(timer)
-      timer = setTimeout(save, 400)
+      timer = setTimeout(() => void save(), 400)
+    },
+    /** 马上存，不等 400 毫秒（比如看完引导紧接着可能退出登录） */
+    flush() {
+      clearTimeout(timer)
+      if (dirty) void save()
     },
     /** 连上以后拉一次，之后听别的设备改动 */
     bind(c: Client) {
@@ -53,6 +64,11 @@ export function syncedKey<T>(key: string, empty: () => T, clean: (input: unknown
       return () => { c.off('userSettingsUpdate', onUpdate); if (client === c) client = null }
     },
     /** 退出登录时清掉，免得下个账号看到 */
-    reset() { clearTimeout(timer); dirty = false; client = null; set(() => empty()); ts = 0; setLoaded(false) },
+    reset() {
+      // 还没存的改动先发出去（用的还是这个账号的连接），再清
+      clearTimeout(timer)
+      if (dirty) void save()
+      dirty = false; client = null; set(() => empty()); ts = 0; setLoaded(false)
+    },
   }
 }

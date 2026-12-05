@@ -8,7 +8,7 @@ import { resetOrdering } from './ordering'
 import { resetOnboarded } from './onboarded'
 import { resetMemberRoles } from './memberRoles'
 import { resetOutbox } from '../screens/chat/outbox'
-import { apiUrl, getInstance, getSession, setInstance, setSession, storedInstance, type StoredSession } from './session'
+import { apiUrl, DEFAULT_INSTANCE, getInstance, getSession, setInstance, setSession, storedInstance, type StoredSession } from './session'
 
 /*
   登录状态机：
@@ -84,6 +84,7 @@ export function errorText(e: unknown): string {
     NoEffect: '没有变化',
     InvalidOperation: '不能这样做',
     RoleNotSelfAssignable: '这个身份组不能自己领取',
+    SelfRolesUnsupported: '服务器版本太旧，不支持新成员引导和自领身份组',
     SelfAssignableRoleTooPowerful: '可自领的身份组只能开基础权限，先关掉管理类的权限',
     InvalidRole: '身份组不存在，可能刚被删掉了',
     FailedValidation: '格式不对，检查一下填的内容',
@@ -258,10 +259,11 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     getSession().then((s) => {
       if (gone) return
       if (!s) { setPhase('login'); return }
-      // 以前的版本存的会话没记服务器：只认本机记着的那个服务器（当时连的就是它），用它补上。
-      // 本机也没记（一直用的构建自带默认地址）就不知道令牌是哪个服务器发的，不拿去试，重新登录
-      // 不知道来源的旧会话直接删掉：留在钥匙串里的话，用户在登录页选了别的服务器、没登录就退出，下次启动会被当成那个服务器的会话
-      const inst = s.instance ?? storedInstance()
+      // 以前的版本存的会话没记服务器。本机记着的地址在登录页可以随手改（选了别的服务器、没登录就退出），
+      // 不能拿它当会话的来源。只有它和构建自带的默认服务器一致（或者没记过）时，才认定会话是默认服务器发的；
+      // 否则不知道令牌来自哪里，直接删掉、重新登录，不拿去任何服务器试
+      const stored = storedInstance()
+      const inst = s.instance ?? (DEFAULT_INSTANCE && (stored === null || stored === DEFAULT_INSTANCE) ? DEFAULT_INSTANCE : null)
       if (!inst) { void setSession(null).finally(() => setPhase('login')); return }
       if (!s.instance) void setSession({ ...s, instance: inst })
       if (inst !== getInstance()) { setInstance(inst); setInst(inst) }
