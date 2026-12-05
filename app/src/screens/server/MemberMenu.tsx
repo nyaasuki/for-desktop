@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { Ban, Check, ChevronRight, Clock, Copy, MessageCircle, Pencil, Shield, UserMinus } from 'lucide-react'
+import { Ban, Check, ChevronRight, Clock, Copy, Flag, MessageCircle, Pencil, Shield, UserMinus } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useNav } from '../../lib/nav'
 import { useSnapshot } from '../../lib/solid'
@@ -8,6 +8,7 @@ import { cx } from '../../ui'
 import { Confirm, Field, FormDialog, copyText, input } from './dialogs'
 import { menuItem, menuPopup } from './NotifyMenu'
 import { allowed } from './perms'
+import { openReport } from '../Report'
 
 /*
   服务器成员的右键菜单（右边成员栏）：发私信、复制 ID、改昵称、身份组、禁言、踢出、封禁。
@@ -78,6 +79,7 @@ export function MemberMenu({ serverId, userId, children }: { serverId: string; u
               <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{p.name}{p.timeout && ` · ${timeoutText(p.timeout)}`}</div>
               {!p.self && <ContextMenu.Item onClick={async () => { const u = c.users.get(userId); if (u) nav.openDm((await u.openDM()).id) }} className={menuItem}><MessageCircle size={15} />发私信</ContextMenu.Item>}
               <ContextMenu.Item onClick={() => copyText(userId)} className={menuItem}><Copy size={15} />复制用户 ID</ContextMenu.Item>
+              {!p.self && <ContextMenu.Item onClick={() => openReport({ type: 'User', id: userId })} className={menuItem}><Flag size={15} />举报用户</ContextMenu.Item>}
               {manage && <div className="my-1 h-px bg-[#ebe8e3]" />}
               {p.nickname && <ContextMenu.Item onClick={() => setDlg('nick')} className={menuItem}><Pencil size={15} />{p.self ? '改我在这里的昵称' : '改昵称'}</ContextMenu.Item>}
               {p.assignable.length > 0 && (

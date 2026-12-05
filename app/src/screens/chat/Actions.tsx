@@ -2,12 +2,13 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { Popover } from '@base-ui/react/popover'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
-import { BellDot, Copy, Fingerprint, Link2, NotebookPen, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2 } from 'lucide-react'
+import { BellDot, Copy, Fingerprint, Link2, NotebookPen, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, Flag } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
 import { cx } from '../../ui'
 import { Key } from '../../ui'
 import { EmojiPicker, type Picked } from './EmojiPicker'
 import { useChat } from './context'
+import { openReport } from '../Report'
 
 /* 消息上的操作：右键菜单、鼠标悬停时右上角的小工具条、行内编辑、删除确认 */
 
@@ -80,6 +81,7 @@ export function MessageMenu({ id, perms, children, onDelete }: { id: string; per
             <ContextMenu.Item className={item} onClick={a.copyText}><Copy size={15} />复制文字</ContextMenu.Item>
             <ContextMenu.Item className={item} onClick={a.copyLink}><Link2 size={15} />复制消息链接</ContextMenu.Item>
             <ContextMenu.Item className={item} onClick={a.copyId}><Fingerprint size={15} />复制消息 ID</ContextMenu.Item>
+            {!perms.mine && !a.inNotes() && <ContextMenu.Item className={item} onClick={() => openReport({ type: 'Message', id })}><Flag size={15} />举报消息</ContextMenu.Item>}
             {perms.canDelete && (
               <>
                 <ContextMenu.Separator className="mx-2 my-1.5 h-px bg-[#dcd9d4]" />

@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { Bell, BellOff, Check, CheckCheck, ChevronRight, Copy, FolderInput, FolderMinus, FolderPlus } from 'lucide-react'
+import { Bell, BellOff, Check, CheckCheck, ChevronRight, Copy, Flag, FolderInput, FolderMinus, FolderPlus } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { channelOwnLevel, muteUntil, serverLevel, setLevel, setMute, untilText, channelMutedOnly, serverMuted, type Level } from '../../lib/notifyPrefs'
 import { copyText } from './dialogs'
+import { openReport } from '../Report'
 import { createFolder, entries, folderOf, folders, move, placeInFolder, setOrder } from '../../lib/ordering'
 
 /*
@@ -78,6 +79,7 @@ export function ServerRailMenu({ serverId, children }: { serverId: string; child
   const c = client!
   const name = useSnapshot(() => c.servers.get(serverId)?.name ?? '', [serverId])
   const known = () => c.servers.toList().map((s) => s.id)
+  const own = useSnapshot(() => c.servers.get(serverId)?.ownerId === c.user?.id, [serverId])
   // 文件夹列表；mine 是它现在在的文件夹，after 是移出来后放在那个文件夹后面
   const box = useSnapshot(() => {
     const ids = known()
@@ -114,6 +116,7 @@ export function ServerRailMenu({ serverId, children }: { serverId: string; child
             {box.mine && <ContextMenu.Item onClick={() => move(known(), serverId, box.after)} className={menuItem}><FolderMinus size={15} />移出文件夹</ContextMenu.Item>}
             <div className="my-1 h-px bg-[#ebe8e3]" />
             <ContextMenu.Item onClick={() => copyText(serverId)} className={menuItem}><Copy size={15} />复制服务器 ID</ContextMenu.Item>
+            {!own && <ContextMenu.Item onClick={() => openReport({ type: 'Server', id: serverId })} className={menuItem}><Flag size={15} />举报服务器</ContextMenu.Item>}
           </ContextMenu.Popup>
         </ContextMenu.Positioner>
       </ContextMenu.Portal>

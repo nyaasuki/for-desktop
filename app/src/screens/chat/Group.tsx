@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { Camera, Check, CheckCheck, LogOut, Copy, Search, Settings2, UserPlus, X } from 'lucide-react'
+import { Camera, Check, CheckCheck, LogOut, Copy, Search, Settings2, UserPlus, X, Flag } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useNav } from '../../lib/nav'
 import { useSnapshot } from '../../lib/solid'
@@ -9,6 +9,7 @@ import { Avatar, cx } from '../../ui'
 import { Confirm, Field, FormDialog, copyText, input } from '../server/dialogs'
 import { NotifyItems, menuItem, menuPopup } from '../server/NotifyMenu'
 import { useOnce } from '../../lib/lazy'
+import { openReport } from '../Report'
 
 /*
   群聊管理：建群（从好友里挑人）、加人、群设置（名字、简介、图标）、退群。
@@ -169,6 +170,7 @@ export function DmMenu({ channelId, name, children }: { channelId: string; name:
               {p.group && p.invite && <ContextMenu.Item onClick={() => setDlg('add')} className={menuItem}><UserPlus size={15} />添加成员</ContextMenu.Item>}
               {p.group && p.manage && <ContextMenu.Item onClick={() => setDlg('settings')} className={menuItem}><Settings2 size={15} />群设置</ContextMenu.Item>}
               {!p.group && p.uid && <ContextMenu.Item onClick={() => copyText(p.uid!)} className={menuItem}><Copy size={15} />复制用户 ID</ContextMenu.Item>}
+              {!p.group && p.uid && <ContextMenu.Item onClick={() => openReport({ type: 'User', id: p.uid! })} className={menuItem}><Flag size={15} />举报用户</ContextMenu.Item>}
               {p.group
                 ? <ContextMenu.Item onClick={() => setDlg('leave')} className={cx(menuItem, 'text-rose-deep')}><LogOut size={15} />退出群聊</ContextMenu.Item>
                 : <ContextMenu.Item onClick={() => c.channels.get(channelId)?.delete().catch(() => {})} className={menuItem}><X size={15} />关闭私信</ContextMenu.Item>}
