@@ -28,6 +28,11 @@
 }
 
 html, body, #root { height: 100%; }
+/* 键盘焦点用主题色的细圈。按 Esc 关掉右键菜单后焦点会回到原来的按钮上，浏览器默认是一个黑框。
+   放在 base 层，带 outline-none 的输入框照样用自己的样式 */
+@layer base {
+  :focus-visible { outline: 2px solid rgb(224 86 122 / 0.45); outline-offset: 1px; }
+}
 body { margin: 0; background: var(--color-body); color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
 * { scrollbar-width: thin; scrollbar-color: #cfccc7 transparent; }
 ::selection { background: rgb(224 86 122 / 0.25); }

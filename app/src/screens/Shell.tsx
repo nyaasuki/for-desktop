@@ -103,6 +103,8 @@ export function Shell() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [])
   // 私信、群聊在 SDK 里也算 isVoice（可以发起通话），但默认打开文字聊天；这里只认服务器里的语音频道
+  // 退出群聊、频道被删时要跟着刷新，所以这里也订阅
+  const currentExists = useSnapshot(() => !!current && !!c.channels.get(current), [current])
   const currentVoice = useSnapshot(() => { const x = current ? c.channels.get(current) : undefined; return !!x?.isVoice && x.type !== 'DirectMessage' && x.type !== 'Group' }, [current])
   const [switchOpen, setSwitchOpen] = useState(false)
   // 点了消息链接：切到那个频道（Chat 打开后自己跳到那条消息）
@@ -158,9 +160,9 @@ export function Shell() {
             <VoiceCard onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} />
             <UserCard openSettings={() => setSettingsOpen(true)} />
           </aside>
-          {server === HOME && (!current || current === FRIENDS || !c.channels.get(current)) ? (
+          {server === HOME && (!current || current === FRIENDS || !currentExists) ? (
             <><FriendsPage /><ActiveNow /></>
-          ) : current && c.channels.get(current) ? (
+          ) : current && currentExists ? (
             currentVoice && voiceView[current] !== 'chat'
               ? <VoiceStage key={current} channelId={current} serverId={server === HOME ? undefined : server} onChat={() => setVoiceView((m) => ({ ...m, [current]: 'chat' }))} />
               : <Chat key={current} channelId={current} serverId={server === HOME ? undefined : server} onVoice={currentVoice ? () => setVoiceView((m) => ({ ...m, [current]: 'stage' })) : undefined} />

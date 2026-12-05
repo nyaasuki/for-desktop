@@ -44,6 +44,9 @@ export function plain(text: string, c?: Client | null, serverId?: string) {
     .replace(/```[^\n`]*\n?([\s\S]*?)```/g, '$1')
     .replace(/(\*\*|__|~~|\|\||!!|`)/g, '')
     .replace(/^>\s?|^#{1,3}\s+/gm, '')
+    // [文字](链接) 只留文字；列表开头的 - * 1. 去掉
+    .replace(/\[([^\]\n]+)\]\((?:https?:\/\/|mailto:)[^)\s]+\)/g, '$1')
+    .replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, '')
     .replace(/\s+/g, ' ')
     .trim()
 }
