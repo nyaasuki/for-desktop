@@ -146,7 +146,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
           <Markdown text={v.content} after={v.edited && <span title={'编辑于 ' + fullTime(v.edited)} className="ml-1.5 align-baseline font-mono text-[10.5px] text-faint">(已编辑)</span>} />
         </div>
       )}
-      {v.attachments.length > 0 && <div className="mt-1.5 flex flex-wrap gap-2">{v.attachments.map((a) => <Attachment key={a.id} a={a} />)}</div>}
+      {v.attachments.length > 0 && <div className="mt-1.5 flex flex-wrap gap-2">{v.attachments.map((a) => <Attachment key={a.id} a={a} mid={id} />)}</div>}
       {v.embeds.map((e, i) => <EmbedView key={i} e={e} />)}
       {v.invites.map((code) => <InviteCard key={code} code={code} />)}
       {v.reactions.length > 0 && (
@@ -253,7 +253,7 @@ function fit(w = 400, h = 300, maxW = 420, maxH = 320) {
   return { width: Math.max(60, Math.round(w * s)), height: Math.max(40, Math.round(h * s)) }
 }
 
-function Attachment({ a }: { a: Att }) {
+function Attachment({ a, mid }: { a: Att; mid?: string }) {
   const [hidden, setHidden] = useState(a.spoiler)
   const [loaded, setLoaded] = useState(false)
   const [viewing, setViewing] = useState(false)
@@ -269,7 +269,7 @@ function Attachment({ a }: { a: Att }) {
             className={cx('absolute inset-0 size-full object-cover transition-[opacity,filter] duration-300', loaded ? 'opacity-100' : 'opacity-0', hidden && 'blur-2xl')} />
           {hidden && <span className="absolute inset-0 grid place-items-center"><span className="rounded-lg bg-black/55 px-2.5 py-1 text-[12px] font-bold text-white">剧透 · 点击查看</span></span>}
         </button>
-        <ImageViewer f={a} open={viewing} setOpen={setViewing} w={a.w} h={a.h} />
+        <ImageViewer f={a} open={viewing} setOpen={setViewing} w={a.w} h={a.h} mid={mid} />
       </>
     )
   }
