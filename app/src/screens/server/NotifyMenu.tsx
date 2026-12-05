@@ -3,7 +3,7 @@ import { ContextMenu } from '@base-ui/react/context-menu'
 import { Bell, BellOff, Check, CheckCheck, ChevronRight, Copy, Flag, FolderInput, FolderMinus, FolderPlus } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
-import { channelOwnLevel, muteUntil, serverLevel, setLevel, setMute, untilText, channelMutedOnly, serverMuted, type Level } from '../../lib/notifyPrefs'
+import { channelOwnLevel, muteUntil, serverFlag, serverLevel, setLevel, setMute, setServerFlag, untilText, channelMutedOnly, serverMuted, type Level, type ServerFlag } from '../../lib/notifyPrefs'
 import { copyText } from './dialogs'
 import { openReport } from '../Report'
 import { createFolder, entries, folderOf, folders, move, placeInFolder, setOrder } from '../../lib/ordering'
@@ -41,6 +41,7 @@ export function NotifyItems({ kind, id, serverId, what }: { kind: 'server' | 'ch
     byServer: kind === 'channel' && !!serverId && serverMuted(serverId),
     level: (kind === 'server' ? serverLevel(id) : channelOwnLevel(id) ?? 'default') as Level | 'default',
     parent: serverId ? serverLevel(serverId) : undefined,
+    flags: { everyone: serverFlag(id, 'everyone'), roles: serverFlag(id, 'roles'), hideMuted: serverFlag(id, 'hideMuted') } as Record<ServerFlag, boolean>,
   }), [kind, id, serverId])
   const levels: (Level | 'default')[] = kind === 'channel' && serverId ? ['default', 'all', 'mention', 'none'] : ['all', 'mention', 'none']
   return (
@@ -68,6 +69,15 @@ export function NotifyItems({ kind, id, serverId, what }: { kind: 'server' | 'ch
             </ContextMenu.RadioItem>
           ))}
         </ContextMenu.RadioGroup>
+        {kind === 'server' && <>
+          <div className="my-1 h-px bg-line" />
+          {([['everyone', '屏蔽 @所有人 和 @在线'], ['roles', '屏蔽身份组提及'], ['hideMuted', '隐藏静音的频道']] as [ServerFlag, string][]).map(([k, label]) => (
+            <ContextMenu.CheckboxItem key={k} checked={st.flags[k]} onCheckedChange={(v) => setServerFlag(id, k, v)} className={menuItem}>
+              <span className="min-w-0 flex-1 truncate">{label}</span>
+              <ContextMenu.CheckboxItemIndicator><Check size={14} /></ContextMenu.CheckboxItemIndicator>
+            </ContextMenu.CheckboxItem>
+          ))}
+        </>}
       </Sub>
     </>
   )

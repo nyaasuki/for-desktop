@@ -199,13 +199,18 @@ export class Message {
    * Whether this message mentions us
    */
   get mentioned(): boolean {
+    const client = this.#collection.client;
+    const sid = this.channel?.serverId;
+    // 通知设置里可以按服务器屏蔽 @所有人 / @在线 和身份组提及
+    const off = (kind: "everyone" | "roles") =>
+      !!sid && !!client.options.mentionSuppressed?.(sid, kind);
     return (
       // 服务器的 MessageFlags 是位序号（MessageFlagsValue::has 用 1 << flag），@everyone 存的是 4，@online 是 8
-      !!(this.flags & (1 << MessageFlags.MentionsEveryone)) ||
-      !!(this.flags & (1 << MessageFlags.MentionsOnline)) ||
-      (this.#collection.client.user &&
-        this.mentionIds?.includes(this.#collection.client.user.id)) ||
-      this.roleMentions?.some((role) => role.assigned) ||
+      (!off("everyone") &&
+        (!!(this.flags & (1 << MessageFlags.MentionsEveryone)) ||
+          !!(this.flags & (1 << MessageFlags.MentionsOnline)))) ||
+      (client.user && this.mentionIds?.includes(client.user.id)) ||
+      (!off("roles") && this.roleMentions?.some((role) => role.assigned)) ||
       false
     );
   }

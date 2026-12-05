@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
-import { BellOff, ChevronDown, ChevronLeft, ChevronRight, NotebookPen, Hash, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
+import { BellOff, ChevronDown, EyeOff, ChevronLeft, ChevronRight, NotebookPen, Hash, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
@@ -36,7 +36,7 @@ import { MeCard } from './MeCard'
 import { bindShortcuts } from '../lib/shortcuts'
 import { useNavHistory } from '../lib/history'
 import { onMessageLink } from '../lib/invite'
-import { bindNotifyPrefs, channelMutedOnly, levelFor, serverMuted } from '../lib/notifyPrefs'
+import { bindNotifyPrefs, channelMutedOnly, levelFor, serverFlag, serverMuted, setServerFlag } from '../lib/notifyPrefs'
 import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
 import { DropLine, useChannelDrag } from './server/channelDrag'
 
@@ -226,6 +226,10 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
     return next
   })
   const manage = useSnapshot(() => !!c.servers.get(serverId)?.havePermission('ManageChannel'), [serverId])
+  // 「隐藏静音的频道」：自己静音的频道不显示（正在看的那个除外）
+  const hideMuted = useSnapshot(() => serverFlag(serverId, 'hideMuted'), [serverId])
+  const hidden = (ch: { id: string; ownMute: boolean }) => hideMuted && ch.ownMute && ch.id !== active
+  const hiddenCount = data ? data.cats.reduce((n, k) => n + k.channels.filter(hidden).length, 0) : 0
   const dnd = useChannelDrag(c, serverId, manage)
   const it = dnd.intent
 
@@ -262,7 +266,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
               <AnimatePresence initial={false}>
                 {!closed[cat.id] && (
                   <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden px-0.5 pb-1">
-                    {cat.channels.map((ch) => {
+                    {cat.channels.filter((ch) => !hidden(ch)).map((ch) => {
                       const on = active === ch.id
                       const wrap = (node: React.ReactNode) => (
                         <div key={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
@@ -294,6 +298,11 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
           ))}
         </LayoutGroup>
         {it?.kind === 'cat' && !it.before && <div className="relative h-2"><DropLine className="top-0" /></div>}
+        {hiddenCount > 0 && (
+          <button onClick={() => setServerFlag(serverId, 'hideMuted', false)} className="mx-3 mb-2 flex items-center gap-1.5 text-[12px] text-faint hover:text-sub">
+            <EyeOff size={12} />隐藏了 {hiddenCount} 个静音的频道 · 显示
+          </button>
+        )}
         {dnd.ghost}
       </div>
     </>
