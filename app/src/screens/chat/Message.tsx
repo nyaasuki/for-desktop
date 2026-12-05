@@ -2,20 +2,22 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { UserBadges } from '../../lib/badges'
 import { ProfilePopover } from '../Profile'
 import { motion, useReducedMotion } from 'motion/react'
-import { FileText, Reply } from 'lucide-react'
+import { inviteCode, inviteCodes } from '../../lib/invite'
+import { InviteCard } from './InviteCard'
+import { FileText, Pin, Reply } from 'lucide-react'
 import { ImageViewer, useDownloadUi } from './Download'
 import type { Client, Message as SMessage } from '../../stoat'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { Markdown, plain } from '../../lib/markdown'
 import { openExternal } from '../../lib/native'
-import { Avatar, cx, spring } from '../../ui'
+import { Avatar, Tip, cx, spring } from '../../ui'
 import { DeleteDialog, EditBox, HoverBar, MessageMenu, type Perms } from './Actions'
 import { useChat } from './context'
 
 /* 一条消息。所有显示用的字段都在 snapshot 里一次取出来，消息被编辑、加回应时自动刷新。 */
 
-type Att = { id: string; name: string; url: string; preview: string; kind: 'image' | 'video' | 'audio' | 'file'; w?: number; h?: number; size: string; spoiler: boolean }
+type Att = { id: string; name: string; url: string; preview: string; kind: 'image' | 'video' | 'audio' | 'text' | 'file'; w?: number; h?: number; size: string; bytes?: number; spoiler: boolean }
 type Embed =
   | { t: 'image'; url: string; w: number; h: number }
   | { t: 'video'; url: string; w: number; h: number }
@@ -43,15 +45,20 @@ function view(c: Client, m: SMessage) {
     mentioned: m.mentioned,
     replyIds: m.replyIds ?? [],
     system: m.systemMessage ? systemText(m) : null,
+    /** 置顶 / 取消置顶的系统消息：被置顶的那条，点一下跳过去 */
+    systemTarget: (m.systemMessage as { messageId?: string } | undefined)?.messageId,
+    pinned: m.pinned,
     attachments: (m.attachments ?? []).map((f): Att => {
       const md = f.metadata as { type: string; width?: number; height?: number }
-      const kind = md.type === 'Image' ? 'image' : md.type === 'Video' ? 'video' : md.type === 'Audio' ? 'audio' : 'file'
-      return { id: f.id, name: f.filename ?? '文件', url: f.originalUrl, preview: f.previewUrl, kind, w: md.width, h: md.height, size: f.humanReadableSize.replace('Unknown size', ''), spoiler: f.isSpoiler }
+      const kind = md.type === 'Image' ? 'image' : md.type === 'Video' ? 'video' : md.type === 'Audio' ? 'audio' : md.type === 'Text' ? 'text' : 'file'
+      return { id: f.id, name: f.filename ?? '文件', url: f.originalUrl, preview: f.previewUrl, kind, w: md.width, h: md.height, size: f.humanReadableSize.replace('Unknown size', ''), bytes: f.size, spoiler: f.isSpoiler }
     }),
     embeds: (m.embeds ?? []).flatMap((e): Embed[] => {
       const x = e as unknown as Record<string, unknown> & { type: string }
       if (x.type === 'Image') return [{ t: 'image', url: (x.proxiedURL as string) ?? (x.url as string), w: x.width as number, h: x.height as number }]
       if (x.type === 'Video') return [{ t: 'video', url: (x.proxiedURL as string) ?? (x.url as string), w: x.width as number, h: x.height as number }]
+      // 邀请链接用下面的邀请卡，不显示网站预览
+      if (x.type === 'Website' && typeof x.url === 'string' && inviteCode(x.url)) return []
       if (x.type === 'Website' || x.type === 'Text') {
         const img = x.image as { proxiedURL?: string; url: string; width: number; height: number; size: string } | undefined
         const media = x.media as { previewUrl: string; metadata: { width?: number; height?: number } } | undefined
@@ -64,7 +71,8 @@ function view(c: Client, m: SMessage) {
       }
       return []
     }),
-    reactions: [...m.reactions.entries()].map(([emoji, users]) => ({ emoji, count: users.size, mine: !!me && users.has(me) })).filter((r) => r.count > 0),
+    invites: inviteCodes(m.content),
+    reactions: [...m.reactions.entries()].map(([emoji, users]) => ({ emoji, count: users.size, mine: !!me && users.has(me), who: [...users].slice(0, 12).map((id) => (id === me ? '你' : c.users.get(id)?.displayName ?? '有人')) })).filter((r) => r.count > 0),
   }
 }
 
@@ -79,9 +87,10 @@ function systemText(m: SMessage): string {
     case 'user_left': return `${who('user')} 离开了`
     case 'user_kicked': return `${who('user')} 被踢出了服务器`
     case 'user_banned': return `${who('user')} 被封禁了`
-    case 'channel_renamed': return `${who('by')} 把频道改名为「${String(s.name)}」`
-    case 'channel_description_changed': return `${who('by')} 修改了频道说明`
-    case 'channel_icon_changed': return `${who('by')} 修改了频道图标`
+    // 这三种只有群聊会发（服务器频道改名不发系统消息）
+    case 'channel_renamed': return `${who('by')} 把群名改成了「${String(s.name)}」`
+    case 'channel_description_changed': return `${who('by')} 修改了群简介`
+    case 'channel_icon_changed': return `${who('by')} 换了群图标`
     case 'channel_ownership_changed': return `${who('from')} 把群主转给了 ${who('to')}`
     case 'message_pinned': return `${who('by')} 置顶了一条消息`
     case 'message_unpinned': return `${who('by')} 取消置顶了一条消息`
@@ -111,7 +120,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
     const m = c.messages.get(id)
     const ch = m?.channel
     const mine = !!m && m.authorId === c.user?.id && !m.webhook
-    return { mine, canReply: !!ch?.havePermission('SendMessage'), canReact: !!ch?.havePermission('React'), canDelete: mine || !!ch?.havePermission('ManageMessages') }
+    return { mine, canReply: !!ch?.havePermission('SendMessage'), canReact: !!ch?.havePermission('React'), canDelete: mine || !!ch?.havePermission('ManageMessages'), canPin: !!ch?.havePermission('ManageMessages') }
   }, [id])
   const chat = useChat()
   const editing = chat.editing === id
@@ -125,6 +134,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
       <div className="flex items-center gap-3 px-4 py-1.5 text-[12.5px] text-faint">
         <span className="w-[38px] shrink-0 text-center font-mono text-[10.5px]">{clock(v.at)}</span>
         <span className="min-w-0"><Markdown text={v.system} className="inline" /></span>
+        {v.systemTarget && <button onClick={() => chat.jumpTo(v.systemTarget!)} className="shrink-0 font-semibold text-rose-deep hover:underline">看看是哪条</button>}
       </div>
     )
   }
@@ -138,6 +148,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
       )}
       {v.attachments.length > 0 && <div className="mt-1.5 flex flex-wrap gap-2">{v.attachments.map((a) => <Attachment key={a.id} a={a} />)}</div>}
       {v.embeds.map((e, i) => <EmbedView key={i} e={e} />)}
+      {v.invites.map((code) => <InviteCard key={code} code={code} />)}
       {v.reactions.length > 0 && (
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {v.reactions.map((r) => <Reaction key={r.emoji} r={r} onToggle={() => { const m = c.messages.get(id); if (m) (r.mine ? m.unreact(r.emoji) : m.react(r.emoji)).catch(() => {}) }} />)}
@@ -170,8 +181,10 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
                 <UserBadges ids={v.badges} size={15} />
                 {v.bot && <span className="rounded-md bg-[#dfe8f7] px-1.5 font-mono text-[10px] font-bold text-[#3a64a8]">BOT</span>}
                 <span title={fullTime(v.at)} className="font-mono text-[10.5px] leading-none text-faint">{dayLabel(v.at, true)}{clock(v.at)}</span>
+                {v.pinned && <Pinned />}
               </div>
             )}
+            {grouped && v.pinned && <div className="flex h-5 items-center"><Pinned /></div>}
             <div className={grouped ? '' : 'mt-0.5'}>{body}</div>
           </div>
           {!editing && <HoverBar id={id} perms={perms} onDelete={del} />}
@@ -183,11 +196,14 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
   )
 }
 
+const Pinned = () => <span title="已置顶" className="flex items-center gap-0.5 font-mono text-[10.5px] leading-none text-rose"><Pin size={11} />置顶</span>
+
 /** 回复引用：被回复的消息不在缓存里就去拉一次 */
 function ReplyLine({ id, channelId }: { id: string; channelId: string }) {
   const { client } = useClient()
   const c = client!
-  const chatServer = useChat().serverId
+  const chat = useChat()
+  const chatServer = chat.serverId
   const r = useSnapshot(() => {
     const m = c.messages.get(id)
     return m ? { name: m.username ?? '未知用户', text: m.content || (m.attachments?.length ? '[附件]' : ''), colour: m.roleColour ?? undefined, avatar: m.author?.avatar ? m.avatarURL : undefined, uid: m.authorId ?? id } : null
@@ -198,7 +214,8 @@ function ReplyLine({ id, channelId }: { id: string; channelId: string }) {
     c.channels.get(channelId)?.fetchMessage(id).catch(() => setMissing(true))
   }, [c, id, channelId])
   return (
-    <div className="mb-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] text-faint">
+    <button type="button" onClick={() => { if (r) void chat.jumpTo(id) }} title={r ? '跳到原消息' : undefined}
+      className="mb-0.5 flex w-full min-w-0 items-center gap-1.5 text-left text-[12.5px] text-faint hover:text-sub">
       <Reply size={12} className="shrink-0 -scale-x-100" />
       {r ? (
         <>
@@ -207,20 +224,24 @@ function ReplyLine({ id, channelId }: { id: string; channelId: string }) {
           <span className="truncate">{plain(r.text, c, chatServer)}</span>
         </>
       ) : <span className="italic">{missing ? '原消息已删除' : '加载中…'}</span>}
-    </div>
+    </button>
   )
 }
 
-function Reaction({ r, onToggle }: { r: { emoji: string; count: number; mine: boolean }; onToggle: () => void }) {
+function Reaction({ r, onToggle }: { r: { emoji: string; count: number; mine: boolean; who: string[] }; onToggle: () => void }) {
   const { client } = useClient()
   const custom = /^[0-9A-Z]{26}$/.test(r.emoji)
+  // 鼠标停上去看是谁点的（最多列 12 个）
+  const who = r.who.join('、') + (r.count > r.who.length ? ` 等 ${r.count} 人` : '')
   return (
-    <motion.button layout onClick={onToggle} whileTap={{ scale: 0.9 }} transition={spring}
+    <Tip label={who}>
+    <motion.button layout onClick={onToggle} aria-label={`${who} 回应了 ${custom ? '表情' : r.emoji}`} whileTap={{ scale: 0.9 }} transition={spring}
       className={cx('flex h-7 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] transition-[background,box-shadow]',
         r.mine ? 'pressed text-rose-deep ring-1 ring-rose/40' : 'bg-card text-sub ring-1 ring-black/[0.06] hover:ring-black/15')}>
       {custom ? <img src={`${client?.configuration?.features.autumn.url}/emojis/${r.emoji}`} alt="" className="size-[18px] object-contain" /> : <span>{r.emoji}</span>}
       <span className="font-mono text-[11.5px] font-bold tabular-nums">{r.count}</span>
     </motion.button>
+    </Tip>
   )
 }
 
@@ -268,7 +289,44 @@ function Attachment({ a }: { a: Att }) {
       </div>
     )
   }
+  if (a.kind === 'text') return <TextAttachment a={a} />
   return <div className="raised w-[340px] rounded-[16px] p-3"><FileLine a={a} /></div>
+}
+
+/** 文本、代码文件：小于 256 KB 自动拉下来显示前面一段，太长可以展开；大文件点了才加载 */
+const TEXT_AUTO = 256 * 1024
+const TEXT_MAX = 64 * 1024
+function TextAttachment({ a }: { a: Att }) {
+  const [text, setText] = useState<string | null>(null)
+  const [state, setState] = useState<'idle' | 'loading' | 'error'>('idle')
+  const [open, setOpen] = useState(false)
+  const load = () => {
+    setState('loading')
+    fetch(a.url).then((r) => (r.ok ? r.text() : Promise.reject(r.status)))
+      .then((t) => { setText(t.length > TEXT_MAX ? t.slice(0, TEXT_MAX) + '\n…' : t); setState('idle') })
+      .catch(() => setState('error'))
+  }
+  useEffect(() => { if (!a.bytes || a.bytes <= TEXT_AUTO) load() }, [a.url]) // eslint-disable-line react-hooks/exhaustive-deps
+  const long = text !== null && (text.split('\n').length > 12 || text.length > 1200)
+  return (
+    <div className="raised w-[min(560px,100%)] overflow-hidden rounded-[16px]">
+      <div className="p-3"><FileLine a={a} /></div>
+      {text !== null ? (
+        <div className="relative border-t border-[#ebe8e3]">
+          <pre aria-label={`${a.name} 的内容`} className={cx('lcd m-0 overflow-x-auto px-3.5 py-2.5 font-mono text-[12px] leading-[1.55] whitespace-pre text-ink', !open && long && 'max-h-[220px] overflow-y-hidden')}>{text || '（空文件）'}</pre>
+          {long && (
+            <button onClick={() => setOpen(!open)} className={cx('w-full py-1.5 text-[12px] font-semibold text-sub hover:text-ink', !open && 'absolute bottom-0 bg-gradient-to-t from-[#ebe9e5] via-[#ebe9e5]/90 to-transparent pt-6')}>
+              {open ? '收起' : '展开全部'}
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="border-t border-[#ebe8e3] px-3.5 py-2 text-[12px] text-faint">
+          {state === 'loading' ? '加载中…' : state === 'error' ? <>预览加载失败，<button onClick={load} className="font-semibold text-sub underline">再试一次</button></> : <button onClick={load} className="font-semibold text-sub hover:text-ink">加载预览（{a.size}）</button>}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function FileLine({ a }: { a: Att }) {

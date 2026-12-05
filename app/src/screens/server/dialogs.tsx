@@ -7,11 +7,12 @@ import { useSnapshot } from '../../lib/solid'
 import { useNav } from '../../lib/nav'
 import { getInstance } from '../../lib/session'
 import { cx } from '../../ui'
+import { moveChannel } from './channelDrag'
 
 /* 服务器管理用到的小弹窗：确认、表单、建频道、建分类、邀请、创建或加入服务器 */
 
-const popup = 'raised fixed top-1/2 left-1/2 z-[60] -translate-x-1/2 -translate-y-1/2 rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
-const backdrop = 'fixed inset-0 z-[60] bg-[#2f2c2a]/20 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0'
+export const popup = 'raised fixed top-1/2 left-1/2 z-[60] -translate-x-1/2 -translate-y-1/2 rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
+export const backdrop = 'fixed inset-0 z-[60] bg-[#2f2c2a]/20 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0'
 export const input = 'well h-10 w-full rounded-[12px] px-3 text-[14px] outline-none focus:shadow-[0_0_0_2px_#f0b7c6]'
 const cancel = 'h-9 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05]'
 const primary = 'h-9 rounded-[11px] bg-rose px-4 text-[13.5px] font-bold text-white hover:brightness-105 disabled:opacity-50'
@@ -28,8 +29,8 @@ export function useAction() {
 }
 
 /** 确认危险操作（删除、离开、踢出、封禁） */
-export function Confirm({ open, setOpen, title, desc, action, danger = true, onConfirm, children }: {
-  open: boolean; setOpen: (v: boolean) => void; title: string; desc?: ReactNode; action: string; danger?: boolean
+export function Confirm({ open, setOpen, title, desc, action, danger = true, disabled, onConfirm, children }: {
+  open: boolean; setOpen: (v: boolean) => void; title: string; desc?: ReactNode; action: string; danger?: boolean; disabled?: boolean
   onConfirm: () => Promise<unknown>; children?: ReactNode
 }) {
   const { busy, err, setErr, run } = useAction()
@@ -45,7 +46,7 @@ export function Confirm({ open, setOpen, title, desc, action, danger = true, onC
           {err && <div className="mt-3 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
           <div className="mt-4 flex justify-end gap-2">
             <AlertDialog.Close className={cancel}>取消</AlertDialog.Close>
-            <button autoFocus disabled={busy} onClick={async () => { if (await run(onConfirm)) setOpen(false) }}
+            <button autoFocus={!children} disabled={busy || disabled} onClick={async () => { if (await run(onConfirm)) setOpen(false) }}
               className={danger ? primary : primary.replace('bg-rose', 'bg-ink')}>{busy ? '请稍等…' : action}</button>
           </div>
         </AlertDialog.Popup>
@@ -112,12 +113,9 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
     const s = c.servers.get(serverId)!
     const ch = await s.createChannel({ type, name: name.trim() })
     if (cat) {
-      await s.edit({
-        categories: s.orderedChannels.filter((k) => k.id !== 'default').map((k) => ({
-          id: k.id, title: k.title,
-          channels: [...k.channels.map((x) => x.id).filter((id) => id !== ch.id), ...(k.id === cat ? [ch.id] : [])],
-        })),
-      })
+      // 用服务器上原始的分类列表，看不到的频道也留在原处
+      const raw = (s.categories ?? []).map((k) => ({ id: k.id, title: k.title, channels: [...k.channels] }))
+      await s.edit({ categories: moveChannel(raw, ch.id, cat) })
     }
     nav.openChannel(serverId, ch.id, type === 'Voice' ? 'stage' : 'chat')
   }

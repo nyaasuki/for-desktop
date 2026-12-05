@@ -1,18 +1,21 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
-import { ChevronDown, Hash, LogOut, MessageCircle, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
+import { BellOff, ChevronDown, NotebookPen, Hash, LogOut, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
 import { Chat } from './chat/Chat'
-import { SettingsDialog } from './Settings'
+import { useOnce } from '../lib/lazy'
 import { bindNotifications, setActiveChannel } from '../lib/notify'
 import { apply as applySettings, bindZoomKeys, useSettings } from '../lib/settings'
 import { Avatar, Key, Label, Roll, Tip, cx, presenceText, soft, spring, type Presence } from '../ui'
 import { VoiceChannel } from './voice/VoiceChannel'
 import { VoiceCard } from './voice/VoiceCard'
 import { VoiceStage } from './voice/VoiceStage'
+import { IncomingCall } from './voice/IncomingCall'
+import { QuickSwitch } from './QuickSwitch'
+import { bindRinging, fakeIncoming } from '../lib/voice/ring'
 import { bindPushToTalk } from '../lib/voice/ptt'
 import { resetVoice } from '../lib/voice/voice'
 import { clearActivity, startGameDetect } from '../lib/games/detect'
@@ -24,8 +27,16 @@ import { NavContext, type Nav } from '../lib/nav'
 import { FriendsPage, useIncomingCount } from './home/Friends'
 import { ActiveNow } from './home/ActiveNow'
 import { ServerMenu } from './server/ServerMenu'
+import { ServerRail } from './ServerRail'
+import { bindOrdering } from '../lib/ordering'
+import { CreateGroup, DmMenu } from './chat/Group'
+import { InviteJoin } from './chat/InviteCard'
+import { ReportHost } from './Report'
+import { bindShortcuts } from '../lib/shortcuts'
+import { onMessageLink } from '../lib/invite'
+import { bindNotifyPrefs, channelMutedOnly, levelFor, serverMuted } from '../lib/notifyPrefs'
 import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
-import { AddServer } from './server/dialogs'
+import { DropLine, useChannelDrag } from './server/channelDrag'
 
 /*
   阶段 0 的主界面：服务器栏、频道列表、用户卡都读真实数据（stoat.js 实时同步）。
@@ -35,6 +46,8 @@ import { AddServer } from './server/dialogs'
 const HOME = '@home'
 /** 私信主页里「好友」这一页（不是频道 id） */
 const FRIENDS = 'friends'
+// 设置窗口第一次打开时才加载
+const SettingsDialog = lazy(() => import('./Settings').then((m) => ({ default: m.SettingsDialog })))
 
 export function Shell() {
   const { client, reconnecting, instance } = useClient()
@@ -42,23 +55,37 @@ export function Shell() {
   const [server, setServer] = useState<string>(() => localStorage.getItem('stoat:last-server') ?? HOME)
   const [channel, setChannel] = useState<Record<string, string>>(() => JSON.parse(localStorage.getItem('stoat:last-channel') ?? '{}'))
 
-  const servers = useSnapshot(() => c.servers.toList().map((s) => ({ id: s.id, name: s.name, icon: s.iconURL, unread: s.unread, mentions: s.mentions.length })))
-  const dmMentions = useSnapshot(() => c.channels.filter((ch) => (ch.type === 'DirectMessage' || ch.type === 'Group') && ch.unread).length)
+  // 静音的频道不算未读；设成「不通知」的频道不算 @ 我
+  const servers = useSnapshot(() => c.servers.toList().map((s) => {
+    const seen = s.channels.filter((ch) => ch.havePermission('ViewChannel'))
+    return {
+      id: s.id, name: s.name, icon: s.iconURL, muted: serverMuted(s.id),
+      unread: seen.some((ch) => ch.unread && !ch.muted),
+      mentions: seen.reduce((n, ch) => n + (levelFor(ch) === 'none' ? 0 : ch.mentions?.size ?? 0), 0),
+    }
+  }))
+  const dmMentions = useSnapshot(() => c.channels.filter((ch) => (ch.type === 'DirectMessage' || ch.type === 'Group') && ch.unread && !ch.muted).length)
 
   // 选中的服务器被删了 / 被踢了就回主页
   useEffect(() => { if (server !== HOME && servers.length && !servers.some((s) => s.id === server)) setServer(HOME) }, [servers, server])
   useEffect(() => { localStorage.setItem('stoat:last-server', server) }, [server])
   useEffect(() => { localStorage.setItem('stoat:last-channel', JSON.stringify(channel)) }, [channel])
   useEffect(() => { setActiveChannel(channel[server] ?? null) }, [channel, server])
+  useEffect(() => bindNotifyPrefs(c), [c])
+  useEffect(() => bindOrdering(c), [c])
   useEffect(() => bindNotifications(c), [c])
   useEffect(() => { applySettings(); return bindZoomKeys() }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const settingsMounted = useOnce(settingsOpen)
   // 语音频道在主区域显示语音画面还是文字聊天
   const [voiceView, setVoiceView] = useState<Record<string, 'stage' | 'chat'>>({})
   useEffect(() => bindPushToTalk(), [])
   // 退出登录（Shell 卸载）时离开语音
   useEffect(() => () => resetVoice(), [])
   useEffect(() => startGameDetect(c), [c])
+  // 私信、群聊来电
+  useEffect(() => bindRinging(c), [c])
+  useEffect(() => { if (import.meta.env.DEV) Object.assign(window, { __fakeCall: fakeIncoming }) }, [])
   // 退出前清掉「正在玩」（服务器也会在断线时清，这里让别人马上看到）
   useEffect(() => onBeforeQuit(clearActivity), [])
   // 任务栏角标：服务器里 @ 我的数量 + 有未读的私信
@@ -78,10 +105,27 @@ export function Shell() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [])
   // 私信、群聊在 SDK 里也算 isVoice（可以发起通话），但默认打开文字聊天；这里只认服务器里的语音频道
+  // 退出群聊、频道被删时要跟着刷新，所以这里也订阅
+  const currentExists = useSnapshot(() => !!current && !!c.channels.get(current), [current])
   const currentVoice = useSnapshot(() => { const x = current ? c.channels.get(current) : undefined; return !!x?.isVoice && x.type !== 'DirectMessage' && x.type !== 'Group' }, [current])
-  // Ctrl + , 打开设置
+  const [switchOpen, setSwitchOpen] = useState(false)
+  // 点了消息链接：切到那个频道（Chat 打开后自己跳到那条消息）
+  useEffect(() => onMessageLink((l) => { if (l.sid) open(l.sid, l.cid, 'chat'); else nav.openDm(l.cid) }), []) // eslint-disable-line react-hooks/exhaustive-deps
+  // Alt ↑↓ 切频道、Alt Shift ↑↓ 跳未读、Esc 标为已读、Ctrl Shift M/D 语音（lib/shortcuts.ts）
+  const where = useRef({ server, channel: current })
+  where.current = { server, channel: current }
+  useEffect(() => bindShortcuts(c, () => where.current, (x) => {
+    if (x.sid === HOME) nav.openDm(x.id)
+    else open(x.sid, x.id)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [c])
+  // Ctrl + , 打开设置；Ctrl K 快速跳转
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key === ',') { e.preventDefault(); setSettingsOpen(true) } }
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return
+      if (e.key === ',') { e.preventDefault(); setSettingsOpen(true) }
+      else if (e.key.toLowerCase() === 'k') { e.preventDefault(); setSwitchOpen((v) => !v) }
+    }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
@@ -96,9 +140,9 @@ export function Shell() {
     }}>
       <TitleBar>
         <div className="flex items-center gap-3">
-          <div className="well flex h-8 w-[min(420px,40vw)] items-center gap-2 rounded-[11px] px-3 text-[12.5px] text-faint">
-            <Search size={14} />搜索频道、消息、成员<span className="ml-auto rounded-md bg-black/[0.05] px-1.5 font-mono text-[10.5px]">Ctrl K</span>
-          </div>
+          <button onClick={() => setSwitchOpen(true)} onDoubleClick={(e) => e.stopPropagation()} className="well flex h-8 w-[min(420px,40vw)] items-center gap-2 rounded-[11px] px-3 text-[12.5px] text-faint hover:text-sub">
+            <Search size={14} />跳到频道、私信、服务器…<span className="ml-auto rounded-md bg-black/[0.05] px-1.5 font-mono text-[10.5px]">Ctrl K</span>
+          </button>
           <AnimatePresence>
             {reconnecting && (
               <motion.span initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}
@@ -114,69 +158,26 @@ export function Shell() {
         <div className="flex min-w-0 flex-1 rounded-tl-[26px] bg-shell pr-3">
           <aside className="flex w-[252px] shrink-0 flex-col gap-3 px-3 pt-2 pb-3">
             {server === HOME ? <DmList active={channel[HOME]} setActive={(id) => setChannel((m) => ({ ...m, [HOME]: id }))} />
-              : <ChannelList serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} />}
+              : <ChannelList key={server} serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} />}
             <VoiceCard onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} />
             <UserCard openSettings={() => setSettingsOpen(true)} />
           </aside>
-          {server === HOME && (!current || current === FRIENDS || !c.channels.get(current)) ? (
+          {server === HOME && (!current || current === FRIENDS || !currentExists) ? (
             <><FriendsPage /><ActiveNow /></>
-          ) : current && c.channels.get(current) ? (
+          ) : current && currentExists ? (
             currentVoice && voiceView[current] !== 'chat'
               ? <VoiceStage key={current} channelId={current} serverId={server === HOME ? undefined : server} onChat={() => setVoiceView((m) => ({ ...m, [current]: 'chat' }))} />
               : <Chat key={current} channelId={current} serverId={server === HOME ? undefined : server} onVoice={currentVoice ? () => setVoiceView((m) => ({ ...m, [current]: 'stage' })) : undefined} />
           ) : <Placeholder instance={instance} />}
         </div>
       </div>
-      <SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} />
+      {settingsMounted && <Suspense fallback={null}><SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} /></Suspense>}
+      <IncomingCall />
+      <QuickSwitch open={switchOpen} setOpen={setSwitchOpen} openServer={setServer} />
+      <InviteJoin />
+      <ReportHost />
     </div>
     </NavContext.Provider>
-  )
-}
-
-/* ---------- 服务器栏 ---------- */
-
-function ServerRail({ servers, active, setActive, homeBadge }: {
-  servers: { id: string; name: string; icon?: string; unread: boolean; mentions: number }[]; active: string; setActive: (id: string) => void; homeBadge: number
-}) {
-  const list = [{ id: HOME, name: '私信', icon: undefined, unread: false, mentions: homeBadge }, ...servers]
-  const [add, setAdd] = useState(false)
-  return (
-    <nav aria-label="服务器" className="flex w-[76px] shrink-0 flex-col items-center gap-2 overflow-y-auto pt-2 pb-3">
-      <LayoutGroup id="rail">
-        {list.map((s) => {
-          const on = active === s.id
-          return (
-            <Tip key={s.id} label={s.name} side="right">
-              <button aria-label={s.name} aria-current={on} onClick={() => setActive(s.id)} className="group relative grid w-[76px] place-items-center">
-                {on && <motion.span layoutId="rail-pill" transition={spring} className="absolute left-0 h-8 w-1 rounded-r-full bg-rose" />}
-                {!on && s.unread && <span className="absolute left-0 h-2 w-1 rounded-r-full bg-ink/40" />}
-                <motion.div whileHover={{ scale: 1.06 }} transition={spring}
-                  className={cx('grid size-11 place-items-center overflow-hidden rounded-[15px] text-[16px] font-bold ring-1 ring-black/[0.06] transition-[filter,opacity] duration-200',
-                    !on && 'opacity-85 saturate-[.6] group-hover:opacity-100 group-hover:saturate-100',
-                    !s.icon && (on ? 'bg-rose-soft text-rose-deep' : 'bg-card text-sub'))}>
-                  {s.id === HOME ? <MessageCircle size={20} /> : s.icon ? <img src={s.icon} alt="" className="size-full object-cover" draggable={false} /> : [...s.name][0]}
-                </motion.div>
-                <AnimatePresence>
-                  {s.mentions > 0 && (
-                    <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={spring}
-                      className="absolute top-[-4px] right-[12px] grid h-[18px] min-w-[18px] place-items-center rounded-full bg-rose px-1 font-mono text-[10.5px] font-bold text-white ring-2 ring-body">
-                      <Roll value={s.mentions} />
-                    </motion.span>
-                  )}
-                </AnimatePresence>
-              </button>
-            </Tip>
-          )
-        })}
-      </LayoutGroup>
-      <Tip label="创建或加入服务器" side="right">
-        <motion.button whileHover={{ scale: 1.06 }} transition={spring} onClick={() => setAdd(true)} aria-label="创建或加入服务器"
-          className="grid size-11 place-items-center rounded-[15px] border border-dashed border-[#cfcac4] text-faint transition-colors hover:border-rose hover:text-rose">
-          <Plus size={20} />
-        </motion.button>
-      </Tip>
-      <AddServer open={add} setOpen={setAdd} />
-    </nav>
   )
 }
 
@@ -195,12 +196,23 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
       cats: s.orderedChannels.map((cat) => ({
         id: cat.id, title: cat.title,
         channels: cat.channels.filter(Boolean).map((ch) => ({
-          id: ch.id, name: ch.name, voice: ch.isVoice, unread: ch.unread, mentions: ch.mentions?.size ?? 0, inVoice: ch.voiceParticipants.size,
+          id: ch.id, name: ch.name, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: levelFor(ch) === 'none' ? 0 : ch.mentions?.size ?? 0, inVoice: ch.voiceParticipants.size,
         })),
       })),
     }
   }, [serverId])
-  const [closed, setClosed] = useState<Record<string, boolean>>({})
+  // 收起的分类记在本机，重启后还是收起的
+  const [closed, setClosedRaw] = useState<Record<string, boolean>>(() => JSON.parse(localStorage.getItem('stoat:closed-cats') ?? '{}')[serverId] ?? {})
+  const setClosed = (fn: (m: Record<string, boolean>) => Record<string, boolean>) => setClosedRaw((m) => {
+    const next = fn(m)
+    const all = JSON.parse(localStorage.getItem('stoat:closed-cats') ?? '{}')
+    all[serverId] = next
+    localStorage.setItem('stoat:closed-cats', JSON.stringify(all))
+    return next
+  })
+  const manage = useSnapshot(() => !!c.servers.get(serverId)?.havePermission('ManageChannel'), [serverId])
+  const dnd = useChannelDrag(c, serverId, manage)
+  const it = dnd.intent
 
   // 没选过频道就选第一个文字频道
   useEffect(() => {
@@ -219,13 +231,15 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
           <span className="mt-1 font-mono text-[11px] text-faint">{data.channels} 个频道</span>
         </span>
       </ServerMenu>
-      <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
+      <div ref={(el) => { dnd.box.current = el }} onClickCapture={dnd.onClickCapture} className="relative -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
         <LayoutGroup id={'ch-' + serverId}>
           {data.cats.map((cat) => (
-            <div key={cat.id} className="mb-2">
+            <div key={cat.id} className={cx('relative mb-2', dnd.drag?.id === cat.id && 'opacity-40')}>
+              {it?.kind === 'cat' && it.before === cat.id && <DropLine className="-top-1" />}
+              {it?.kind === 'channel' && it.cat === cat.id && !it.before && <DropLine className="-bottom-[3px]" />}
               {cat.id !== 'default' && (
                 <CategoryMenu serverId={serverId} categoryId={cat.id} title={cat.title}>
-                  <button onClick={() => setClosed((m) => ({ ...m, [cat.id]: !m[cat.id] }))} className="w-full">
+                  <button ref={dnd.reg(cat.id, 'cat', cat.id)} onPointerDown={dnd.press(cat.id, 'cat', cat.title)} onClick={() => setClosed((m) => ({ ...m, [cat.id]: !m[cat.id] }))} className="w-full touch-none">
                     <Label right={<motion.span animate={{ rotate: closed[cat.id] ? -90 : 0 }} transition={spring} className="text-faint"><ChevronDown size={13} /></motion.span>}>{cat.title}</Label>
                   </button>
                 </CategoryMenu>
@@ -235,16 +249,23 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
                   <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden px-0.5 pb-1">
                     {cat.channels.map((ch) => {
                       const on = active === ch.id
-                      if (ch.voice) return <ChannelMenu key={ch.id} channelId={ch.id}><VoiceChannel id={ch.id} name={ch.name} serverId={serverId} active={on} onOpen={(view) => setActive(ch.id, view)} /></ChannelMenu>
-                      return (
-                        <ChannelMenu key={ch.id} channelId={ch.id}>
+                      const wrap = (node: React.ReactNode) => (
+                        <div key={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
+                          {it?.kind === 'channel' && it.before === ch.id && <DropLine className="top-[1px]" />}
+                          {node}
+                        </div>
+                      )
+                      if (ch.voice) return wrap(<ChannelMenu channelId={ch.id}><VoiceChannel id={ch.id} name={ch.name} serverId={serverId} active={on} onOpen={(view) => setActive(ch.id, view)} /></ChannelMenu>)
+                      return wrap(
+                        <ChannelMenu channelId={ch.id}>
                         <motion.button whileTap={{ scale: 0.98 }} onClick={() => setActive(ch.id)}
                           className={cx('relative mt-1 flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
-                            on || ch.unread ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+                            on || ch.unread ? 'font-semibold text-ink' : ch.muted ? 'text-faint/80 hover:text-sub' : 'text-sub hover:text-ink')}>
                           {on && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
                           <span className={cx('relative', on ? 'text-rose' : 'text-faint')}>{ch.voice ? <Volume2 size={16} /> : <Hash size={16} />}</span>
                           <span className="relative min-w-0 flex-1 truncate text-left">{ch.name}</span>
                           {ch.inVoice > 0 && <span className="relative font-mono text-[11px] text-mint">{ch.inVoice} 人</span>}
+                          {ch.ownMute && <BellOff size={13} className="relative text-faint" aria-label="已静音" />}
                           {ch.mentions > 0 && <span className="relative rounded-md bg-rose-soft px-1.5 font-mono text-[11px] font-bold text-rose-deep"><Roll value={ch.mentions} /></span>}
                         </motion.button>
                         </ChannelMenu>
@@ -256,6 +277,8 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
             </div>
           ))}
         </LayoutGroup>
+        {it?.kind === 'cat' && !it.before && <div className="relative h-2"><DropLine className="top-0" /></div>}
+        {dnd.ghost}
       </div>
     </>
   )
@@ -272,14 +295,20 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
       const u = ch.type === 'DirectMessage' ? ch.recipient : undefined
       return {
         id: ch.id, name: u ? u.displayName : ch.name, uid: u?.id ?? ch.id, avatar: u?.avatar ? u.avatarURL : ch.iconURL,
-        presence: u ? (u.presence as Presence) : undefined, unread: ch.unread, last: ch.lastMessageId ?? '',
+        presence: u ? (u.presence as Presence) : undefined, unread: ch.unread && !ch.muted, muted: ch.muted, last: ch.lastMessageId ?? '',
+        inCall: ch.voiceParticipants.size,
       }
     })
     .sort((a, b) => (a.last < b.last ? 1 : -1)))
   const incoming = useIncomingCount()
   const [q, setQ] = useState('')
   const shown = q.trim() ? dms.filter((d) => d.name.toLowerCase().includes(q.trim().toLowerCase())) : dms
-  const friendsOn = !active || active === FRIENDS || !dms.some((d) => d.id === active)
+  const notesId = useSnapshot(() => c.channels.find((ch) => ch.type === 'SavedMessages')?.id)
+  const notesOn = !!active && active === notesId
+  const friendsOn = !notesOn && (!active || active === FRIENDS || !dms.some((d) => d.id === active))
+  // 笔记频道第一次用时服务器才建：打开自己的「私信」就是笔记
+  const openNotes = async () => { if (notesId) setActive(notesId); else { const ch = await c.user!.openDM(); setActive(ch.id) } }
+  const [newGroup, setNewGroup] = useState(false)
   return (
     <>
       <div className="raised flex h-[76px] shrink-0 items-center rounded-[20px] px-3">
@@ -296,21 +325,32 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
           <span className="relative flex-1 text-left">好友</span>
           {incoming > 0 && <span className="relative rounded-md bg-rose px-1.5 font-mono text-[11px] font-bold text-white">{incoming}</span>}
         </button>
-        <div className="mt-3"><Label>私信</Label></div>
+        <button onClick={() => void openNotes()}
+          className={cx('relative mt-1 flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors', notesOn ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+          {notesOn && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+          <NotebookPen size={17} className={cx('relative', notesOn ? 'text-rose' : 'text-faint')} />
+          <span className="relative flex-1 text-left">笔记</span>
+        </button>
+        <div className="mt-3"><Label right={<Tip label="创建群聊"><button onClick={() => setNewGroup(true)} aria-label="创建群聊" className="grid size-6 place-items-center rounded-[8px] text-faint hover:bg-black/[0.05] hover:text-ink"><Plus size={14} /></button></Tip>}>私信</Label></div>
         {shown.length === 0 && <div className="px-2 py-6 text-center text-[12.5px] text-faint">{q.trim() ? '没有找到，去「好友」里找找' : '还没有私信'}</div>}
           {shown.map((d) => {
             const on = active === d.id
             return (
-              <button key={d.id} onClick={() => setActive(d.id)} className={cx('relative mt-1 flex h-[48px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left transition-colors', !on && 'hover:bg-white/45')}>
+              <DmMenu key={d.id} channelId={d.id} name={d.name}>
+              <button onClick={() => setActive(d.id)} className={cx('relative mt-1 flex h-[48px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left transition-colors', !on && 'hover:bg-white/45', d.muted && !on && 'opacity-60')}>
                 {on && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
                 <span className="relative"><Avatar id={d.uid} name={d.name} src={d.avatar} size={32} presence={d.presence} /></span>
                 <span className={cx('relative min-w-0 flex-1 truncate text-[13.5px]', on || d.unread ? 'font-semibold text-ink' : 'text-sub')}>{d.name}</span>
+                {d.inCall > 0 && <span className="relative flex items-center gap-1 rounded-md bg-mint/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-mint" title="正在通话"><Phone size={11} />{d.inCall}</span>}
+                {d.muted && <BellOff size={13} className="relative text-faint" aria-label="已静音" />}
                 {d.unread && <span className="relative size-2 rounded-full bg-rose" />}
               </button>
+              </DmMenu>
             )
           })}
         </LayoutGroup>
       </div>
+      <CreateGroup open={newGroup} setOpen={setNewGroup} />
     </>
   )
 }

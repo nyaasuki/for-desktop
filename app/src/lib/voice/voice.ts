@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react'
-import {
-  DisconnectReason, Room, RoomEvent, ScreenSharePresets, Track,
-  type LocalTrackPublication, type RemoteAudioTrack, type RemoteParticipant, type RemoteTrackPublication, type ScreenShareCaptureOptions, type VideoEncoding,
+import type {
+  Room, LocalTrackPublication, RemoteAudioTrack, RemoteParticipant, RemoteTrackPublication, ScreenShareCaptureOptions, VideoEncoding,
 } from 'livekit-client'
 import type { Client } from '../../stoat'
 import { errorText } from '../client'
@@ -48,6 +47,13 @@ export type VoiceSnap = {
 
 const IDLE: VoiceSnap = { status: 'idle', muted: false, deafened: false, talking: false, micLive: false, sharing: false, dfn: 'off', speaking: [], micOff: [], streams: [], canSpeak: true }
 
+/*
+  LiveKit 的库很大（占了主包一半），只在第一次进语音时才加载，启动更快。
+  下面用到 LK 的地方都在连上房间之后，那时它一定已经加载好了。
+*/
+let LK: typeof import('livekit-client')
+const loadLiveKit = async () => (LK ??= await import('livekit-client'))
+
 let snap: VoiceSnap = IDLE
 const subs = new Set<() => void>()
 let room: Room | null = null
@@ -65,6 +71,9 @@ function set(patch: Partial<VoiceSnap>) {
 
 export function getVoice() { return snap }
 export function getRoom() { return room }
+
+/** 通话状态变了就调用 fn（来电铃声用来判断自己是不是已经进了这个通话） */
+export function subscribeVoice(fn: () => void) { subs.add(fn); return () => { subs.delete(fn) } }
 
 export function useVoice(): VoiceSnap {
   return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => snap)
@@ -109,18 +118,18 @@ export async function joinVoice(c: Client, channelId: string) {
     if (!c.configuration?.features.livekit?.enabled || !nodes.length) throw new Error('这个服务器没有开启语音')
     const node = await pickNode(nodes)
     if (mine !== attempt) return
-    const auth = await channel.joinCall(node)
+    const [auth] = await Promise.all([channel.joinCall(node), loadLiveKit()])
     if (mine !== attempt) return
 
     const s = getSettings()
-    const r = new Room({
+    const r = new LK.Room({
       adaptiveStream: true,
       dynacast: true,
       // 每个人的音量走 WebAudio，才能调到 100% 以上；48 kHz 是为了 DeepFilterNet（见 callAudioContext）
       webAudioMix: { audioContext: callAudioContext() },
       audioCaptureDefaults: captureOptions(s),
       audioOutput: s.speakerId ? { deviceId: s.speakerId } : undefined,
-      publishDefaults: { dtx: true, red: true, screenShareEncoding: ScreenSharePresets.h1080fps30.encoding },
+      publishDefaults: { dtx: true, red: true, screenShareEncoding: LK.ScreenSharePresets.h1080fps30.encoding },
     })
     room = r
     bindRoom(r)
@@ -169,57 +178,57 @@ function disconnect(withSound: boolean) {
 
 function bindRoom(r: Room) {
   const live = () => room === r
-  r.on(RoomEvent.Reconnecting, () => live() && set({ status: 'reconnecting' }))
-  r.on(RoomEvent.Reconnected, () => { if (live()) { set({ status: 'connected' }); recompute() } })
-  r.on(RoomEvent.Disconnected, (reason) => {
+  r.on(LK.RoomEvent.Reconnecting, () => live() && set({ status: 'reconnecting' }))
+  r.on(LK.RoomEvent.Reconnected, () => { if (live()) { set({ status: 'connected' }); recompute() } })
+  r.on(LK.RoomEvent.Disconnected, (reason) => {
     // 连接过程中失败由 joinVoice 的 catch 报错
     if (!live() || snap.status === 'connecting') return
-    const why = reason === DisconnectReason.DUPLICATE_IDENTITY ? '你在别的地方加入了语音，这边断开了'
-      : reason === DisconnectReason.PARTICIPANT_REMOVED ? '你被移出了语音频道'
-      : reason === DisconnectReason.ROOM_DELETED ? undefined
-      : reason === DisconnectReason.CLIENT_INITIATED ? undefined
+    const why = reason === LK.DisconnectReason.DUPLICATE_IDENTITY ? '你在别的地方加入了语音，这边断开了'
+      : reason === LK.DisconnectReason.PARTICIPANT_REMOVED ? '你被移出了语音频道'
+      : reason === LK.DisconnectReason.ROOM_DELETED ? undefined
+      : reason === LK.DisconnectReason.CLIENT_INITIATED ? undefined
       : '语音连接断开了'
     disconnect(true)
     if (why) set({ error: why })
   })
-  r.on(RoomEvent.ParticipantConnected, (p) => { if (!live()) return; subscribeAudio(p); recompute(); sounds.someoneJoined() })
-  r.on(RoomEvent.ParticipantDisconnected, () => { if (!live()) return; recompute(); sounds.someoneLeft() })
-  r.on(RoomEvent.TrackPublished, (pub, p) => {
+  r.on(LK.RoomEvent.ParticipantConnected, (p) => { if (!live()) return; subscribeAudio(p); recompute(); sounds.someoneJoined() })
+  r.on(LK.RoomEvent.ParticipantDisconnected, () => { if (!live()) return; recompute(); sounds.someoneLeft() })
+  r.on(LK.RoomEvent.TrackPublished, (pub, p) => {
     if (!live()) return
-    if (pub.kind === Track.Kind.Audio) pub.setSubscribed(true)
-    if (pub.source === Track.Source.ScreenShare) sounds.streamStart()
+    if (pub.kind === LK.Track.Kind.Audio) pub.setSubscribed(true)
+    if (pub.source === LK.Track.Source.ScreenShare) sounds.streamStart()
     recompute(); void p
   })
-  r.on(RoomEvent.TrackUnpublished, (pub) => { if (!live()) return; if (pub.source === Track.Source.ScreenShare) sounds.streamEnd(); recompute() })
-  r.on(RoomEvent.TrackMuted, () => live() && recompute())
-  r.on(RoomEvent.TrackUnmuted, () => live() && recompute())
-  r.on(RoomEvent.TrackSubscribed, (track, _pub, p) => {
-    if (!live() || track.kind !== Track.Kind.Audio) return
+  r.on(LK.RoomEvent.TrackUnpublished, (pub) => { if (!live()) return; if (pub.source === LK.Track.Source.ScreenShare) sounds.streamEnd(); recompute() })
+  r.on(LK.RoomEvent.TrackMuted, () => live() && recompute())
+  r.on(LK.RoomEvent.TrackUnmuted, () => live() && recompute())
+  r.on(LK.RoomEvent.TrackSubscribed, (track, _pub, p) => {
+    if (!live() || track.kind !== LK.Track.Kind.Audio) return
     const el = track.attach()
     audioBox?.appendChild(el)
     applyVolume(p)
   })
-  r.on(RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach((el) => el.remove()) })
-  r.on(RoomEvent.ActiveSpeakersChanged, (speakers) => live() && set({ speaking: speakers.map((p) => p.identity) }))
-  r.on(RoomEvent.LocalTrackPublished, (pub: LocalTrackPublication) => {
+  r.on(LK.RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach((el) => el.remove()) })
+  r.on(LK.RoomEvent.ActiveSpeakersChanged, (speakers) => live() && set({ speaking: speakers.map((p) => p.identity) }))
+  r.on(LK.RoomEvent.LocalTrackPublished, (pub: LocalTrackPublication) => {
     if (!live()) return
-    if (pub.source === Track.Source.Microphone && pub.audioTrack && !pub.audioTrack.getProcessor()) {
+    if (pub.source === LK.Track.Source.Microphone && pub.audioTrack && !pub.audioTrack.getProcessor()) {
       processor = new VoiceProcessor((dfn) => live() && set({ dfn }))
       pub.audioTrack.setProcessor(processor).catch((e) => console.error('[voice] 麦克风处理链失败', e))
     }
     recompute()
   })
-  r.on(RoomEvent.LocalTrackUnpublished, (pub) => {
+  r.on(LK.RoomEvent.LocalTrackUnpublished, (pub) => {
     if (!live()) return
-    if (pub.source === Track.Source.ScreenShare) {
+    if (pub.source === LK.Track.Source.ScreenShare) {
       // 在系统的共享条上点了「停止共享」：把系统声音也一起停掉
-      const a = r.localParticipant.getTrackPublication(Track.Source.ScreenShareAudio)
+      const a = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShareAudio)
       if (a?.track) r.localParticipant.unpublishTrack(a.track).catch(() => {})
       sounds.streamEnd()
     }
     recompute()
   })
-  r.on(RoomEvent.MediaDevicesError, (e) => live() && set({ error: micError(e) }))
+  r.on(LK.RoomEvent.MediaDevicesError, (e) => live() && set({ error: micError(e) }))
 }
 
 function micError(e: unknown) {
@@ -231,7 +240,7 @@ function micError(e: unknown) {
 }
 
 function subscribeAudio(p: RemoteParticipant) {
-  p.trackPublications.forEach((pub) => { if (pub.kind === Track.Kind.Audio) (pub as RemoteTrackPublication).setSubscribed(true) })
+  p.trackPublications.forEach((pub) => { if (pub.kind === LK.Track.Kind.Audio) (pub as RemoteTrackPublication).setSubscribed(true) })
 }
 
 function recompute() {
@@ -241,7 +250,7 @@ function recompute() {
   const lp = r.localParticipant
   set({
     micOff: [...remotes.filter((p) => !p.isMicrophoneEnabled).map((p) => p.identity), ...(snap.micLive ? [] : [lp.identity || myId])],
-    streams: [...(lp.isScreenShareEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => p.getTrackPublication(Track.Source.ScreenShare)).map((p) => p.identity)],
+    streams: [...(lp.isScreenShareEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => p.getTrackPublication(LK.Track.Source.ScreenShare)).map((p) => p.identity)],
     sharing: lp.isScreenShareEnabled,
   })
 }
@@ -281,7 +290,7 @@ subscribeSettings(() => {
   if (s.outputVolume !== prev.outputVolume || s.userVolumes !== prev.userVolumes || s.userMutes !== prev.userMutes) applyVolumes()
   if (s.inputVolume !== prev.inputVolume) processor?.setGain(s.inputVolume)
   if (s.speakerId !== prev.speakerId) room.switchActiveDevice('audiooutput', s.speakerId || 'default').catch(() => {})
-  const mic = room.localParticipant.getTrackPublication(Track.Source.Microphone)?.audioTrack
+  const mic = room.localParticipant.getTrackPublication(LK.Track.Source.Microphone)?.audioTrack
   if (s.micId !== prev.micId) room.switchActiveDevice('audioinput', s.micId || 'default').catch(() => {})
   if (mic && (s.noise !== prev.noise || s.echoCancellation !== prev.echoCancellation || s.autoGain !== prev.autoGain)) {
     // 浏览器自带的降噪要重新打开麦克风才生效；DeepFilterNet 只要重接处理链
@@ -347,12 +356,14 @@ export function pushToTalk(down: boolean) {
 
 /* ---------- 屏幕共享 ---------- */
 
-const QUALITY: Record<ShareQuality, { label: string; capture: ScreenShareCaptureOptions['resolution']; encoding: VideoEncoding; hint: 'motion' | 'detail' }> = {
-  low: { label: '720p · 30 帧', capture: ScreenSharePresets.h720fps30.resolution, encoding: ScreenSharePresets.h720fps30.encoding, hint: 'motion' },
-  high: { label: '1080p · 30 帧', capture: ScreenSharePresets.h1080fps30.resolution, encoding: ScreenSharePresets.h1080fps30.encoding, hint: 'motion' },
-  text: { label: '原画 · 5 帧（看文字）', capture: { width: 3840, height: 2160, frameRate: 5 }, encoding: ScreenSharePresets.original.encoding, hint: 'detail' },
+const QUALITY_LABEL: Record<ShareQuality, string> = { low: '720p · 30 帧', high: '1080p · 30 帧', text: '原画 · 5 帧（看文字）' }
+function quality(q: ShareQuality): { capture: ScreenShareCaptureOptions['resolution']; encoding: VideoEncoding; hint: 'motion' | 'detail' } {
+  const P = LK.ScreenSharePresets
+  return q === 'low' ? { capture: P.h720fps30.resolution, encoding: P.h720fps30.encoding, hint: 'motion' }
+    : q === 'high' ? { capture: P.h1080fps30.resolution, encoding: P.h1080fps30.encoding, hint: 'motion' }
+    : { capture: { width: 3840, height: 2160, frameRate: 5 }, encoding: P.original.encoding, hint: 'detail' }
 }
-export const shareQualities = Object.entries(QUALITY).map(([k, v]) => ({ id: k as ShareQuality, label: v.label }))
+export const shareQualities = Object.entries(QUALITY_LABEL).map(([k, label]) => ({ id: k as ShareQuality, label }))
 
 export async function toggleShare() {
   const r = room
@@ -363,7 +374,7 @@ export async function toggleShare() {
     return
   }
   const s = getSettings()
-  const q = QUALITY[s.shareQuality]
+  const q = quality(s.shareQuality)
   try {
     await r.localParticipant.setScreenShareEnabled(true, {
       audio: s.shareAudio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
@@ -385,17 +396,17 @@ export function watchStream(identity: string, el: HTMLVideoElement) {
   const r = room
   if (!r) return () => {}
   if (identity === (r.localParticipant.identity || myId)) {
-    const t = r.localParticipant.getTrackPublication(Track.Source.ScreenShare)?.videoTrack
+    const t = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShare)?.videoTrack
     t?.attach(el)
     return () => { t?.detach(el) }
   }
   const p = r.getParticipantByIdentity(identity) as RemoteParticipant | undefined
-  const pub = p?.getTrackPublication(Track.Source.ScreenShare) as RemoteTrackPublication | undefined
+  const pub = p?.getTrackPublication(LK.Track.Source.ScreenShare) as RemoteTrackPublication | undefined
   if (!p || !pub) return () => {}
   pub.setSubscribed(true)
   const attach = () => pub.videoTrack?.attach(el)
   attach()
-  const onSub = (t: { kind: string }) => { if (t.kind === Track.Kind.Video) attach() }
+  const onSub = (t: { kind: string }) => { if (t.kind === LK.Track.Kind.Video) attach() }
   pub.on('subscribed', onSub)
   return () => {
     pub.off('subscribed', onSub)

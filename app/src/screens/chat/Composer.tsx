@@ -26,7 +26,14 @@ import { nameStyle } from './Message'
 type Up = { key: string; file: File; preview?: string; pct: number; id?: string; err?: string; ctrl: AbortController }
 type Suggest = { key: string; label: string; sub?: string; icon: React.ReactNode; insert: string; token?: [string, string] }
 
-const drafts = new Map<string, string>()
+/** 没发出去的草稿：按频道存，重启后还在（存在本机，不同步） */
+const K_DRAFTS = 'stoat:drafts'
+const drafts = new Map<string, string>((() => { try { return Object.entries(JSON.parse(localStorage.getItem(K_DRAFTS) ?? '{}')) as [string, string][] } catch { return [] } })())
+let draftTimer: ReturnType<typeof setTimeout> | undefined
+const saveDrafts = () => {
+  clearTimeout(draftTimer)
+  draftTimer = setTimeout(() => localStorage.setItem(K_DRAFTS, JSON.stringify(Object.fromEntries([...drafts].filter(([, v]) => v.trim()).slice(-100)))), 500)
+}
 const K_MAX = 5
 
 export function Composer({ title, canSend, canUpload }: { title: string; canSend: boolean; canUpload: boolean }) {
@@ -50,8 +57,14 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   const limits = (() => { try { return c.limits } catch { return undefined } })()
   const maxLen = limits?.message_length ?? 2000
   const maxFiles = limits?.message_attachments ?? K_MAX
+  // 被禁言时输入框显示到几点（禁言期间权限计算里没有发言权限）
+  const mutedUntil = useSnapshot(() => {
+    const t = serverId && c.user ? c.serverMembers.getByKey({ server: serverId, user: c.user.id })?.timeout : undefined
+    if (!t || t <= new Date()) return ''
+    return (new Date().toDateString() === t.toDateString() ? '' : `${t.getMonth() + 1}月${t.getDate()}日 `) + t.toTimeString().slice(0, 5)
+  }, [serverId])
 
-  useEffect(() => { drafts.set(channelId, text) }, [channelId, text])
+  useEffect(() => { if (text) drafts.set(channelId, text); else drafts.delete(channelId); saveDrafts() }, [channelId, text])
   useEffect(() => { chat.bindFocus(() => ref.current?.focus()) }, [chat])
   useEffect(() => { ref.current?.focus() }, [channelId])
   // 插入补全或表情后把光标放到插入内容后面（在同一次渲染里做，避免和继续打字的字抢位置）
@@ -127,7 +140,14 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
         .map((p): Suggest => ({ key: p.id, label: p.name, sub: '@' + p.username, icon: <Avatar id={p.id} name={p.name} src={p.avatar} size={26} />, insert: `@${p.name} `, token: [`@${p.name}`, `<@${p.id}>`] }))
       const roles = serverId ? (c.servers.get(serverId)?.orderedRoles ?? []).filter((r) => r.name.toLowerCase().includes(q)).slice(0, 4)
         .map((r): Suggest => ({ key: r.id, label: r.name, sub: '身份组', icon: <span className="grid size-[26px] place-items-center rounded-full bg-black/[0.05]" style={nameStyle(r.colour)}><Shield size={14} /></span>, insert: `@${r.name} `, token: [`@${r.name}`, `<%${r.id}>`] })) : []
-      return [...users, ...roles]
+      // @所有人 / @在线：服务器频道里，有「@所有人 和 @在线」权限才给
+      const ch = c.channels.get(channelId)
+      const mass = serverId && ch?.havePermission('MentionEveryone')
+        ? ([['everyone', '所有人', '通知这个频道里的每个人'], ['online', '在线', '只通知现在在线的人']] as const)
+          .filter(([raw, zh]) => !q || raw.startsWith(q) || zh.includes(q))
+          .map(([raw, zh, sub]): Suggest => ({ key: raw, label: zh, sub, icon: <span className="grid size-[26px] place-items-center rounded-full bg-rose-soft text-rose"><AtSign size={14} /></span>, insert: `@${zh} `, token: [`@${zh}`, `@${raw}`] }))
+        : []
+      return [...users, ...roles, ...mass]
     }
     if (trigger.kind === '#') {
       if (!serverId) return []
@@ -165,12 +185,25 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   const failed = files.some((f) => f.err)
   const ready = (!!text.trim() || files.some((f) => f.id)) && !uploading && !failed && text.length <= maxLen
 
+  /** 手打完整的 :名字: 也换成自定义表情（补全和表情面板插入的已经换过了）。重名时先用这个服务器的；代码里的不动 */
+  const customEmojiIds = (s: string) => {
+    const byName = new Map<string, string>()
+    for (const e of c.emojis.toList()) {
+      const here = !!serverId && e.parent.type === 'Server' && (e.parent as { id: string }).id === serverId
+      if (here || !byName.has(e.name)) byName.set(e.name, e.id)
+    }
+    if (!byName.size) return s
+    return s.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, i) => i % 2 ? part
+      : part.replace(/:([a-z0-9_]{1,32}):/g, (m, n: string) => byName.has(n) ? `:${byName.get(n)}:` : m)).join('')
+  }
+
   const send = async () => {
     if (!ready || busy) return
     const ch = c.channels.get(channelId)
     if (!ch) return
     let content = text.trim()
     for (const [k, v] of [...tokens.current].sort((a, b) => b[0].length - a[0].length)) content = content.split(k).join(v)
+    content = customEmojiIds(content)
     const attachments = files.map((f) => f.id!).filter(Boolean)
     const replies = chat.replies
     const snapshot = { text, files }
@@ -197,7 +230,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   }
 
   if (!canSend) {
-    return <div className="mx-4 mb-4 grid h-[52px] place-items-center rounded-[18px] bg-black/[0.035] text-[13px] text-faint">你没有在这个频道发言的权限</div>
+    return <div className="mx-4 mb-4 grid h-[52px] place-items-center rounded-[18px] bg-black/[0.035] text-[13px] text-faint">{mutedUntil ? `你被禁言了，${mutedUntil} 后才能发言` : '你没有在这个频道发言的权限'}</div>
   }
   return (
     <div className="relative px-4 pt-1 pb-4">
@@ -243,7 +276,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
             </>
           )}
           <label className="flex min-w-0 flex-1"><span className="sr-only">消息</span>
-            <textarea ref={ref} rows={1} value={text} placeholder={`给 ${title} 发消息`}
+            <textarea data-composer ref={ref} rows={1} value={text} placeholder={`给 ${title} 发消息`}
               onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(null); if (e.target.value) c.channels.get(channelId)?.startTyping() }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               onPaste={(e) => {
@@ -262,7 +295,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
                   if (e.key === 'Escape') { e.preventDefault(); setDismissed(`${trigger!.start}${trigger!.kind}`); return }
                 }
                 if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); return }
-                if (e.key === 'ArrowUp' && !text) { e.preventDefault(); editLast(); return }
+                if (e.key === 'ArrowUp' && !text && !e.altKey && !e.ctrlKey) { e.preventDefault(); editLast(); return }
                 if (e.key === 'Escape' && chat.replies.length) { e.preventDefault(); chat.setReplies(() => []) }
               }}
               className="max-h-[40vh] min-h-[36px] flex-1 resize-none bg-transparent px-2 py-[7px] text-[14.5px] leading-[22px] outline-none placeholder:text-faint" />

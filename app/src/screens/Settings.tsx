@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { AppWindow, Bell, Camera, Gamepad2, Info, Laptop, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
+import { AppWindow, Bell, Bot as BotIcon, Camera, Gamepad2, ImagePlus, Info, Keyboard, Laptop, ShieldCheck, LogOut, Mic, Monitor, Palette, Smartphone, Trash2, User, X } from 'lucide-react'
+import { Block, Row, Seg, Switch, btn, field } from '../components/form'
 import { VoiceSettings } from './VoiceSettings'
 import { GameSettings } from './GameSettings'
 import type { Session } from '../stoat'
@@ -13,17 +14,22 @@ import { SCALES, setSettings, useSettings } from '../lib/settings'
 import { autostart } from '../lib/desktop'
 import { ding, ensurePermission, show } from '../lib/notify'
 import { relative } from '../lib/markdown'
+import { SHORTCUTS } from '../lib/shortcuts'
+import { ConfirmIdentity, Security } from './Security'
+import { Bots } from './Bots'
 import { Avatar, cx, presenceColor, presenceText, spring, type Presence } from '../ui'
 
 /*
   设置窗口：左边分组导航，右边内容（和原型同一个样子）。
-  现在有：我的账号、登录设备、语音和视频、游戏、通知、窗口和启动、外观、关于。隐私、快捷键等后面阶段补。
+  现在有：我的账号、账号安全、登录设备、我的机器人、语音和视频、游戏、通知、窗口和启动、外观、快捷键、关于。隐私、快捷键等后面阶段补。
 */
 
 const nav = [
   { group: '用户设置', items: [
     { id: 'account', label: '我的账号', icon: User },
+    { id: 'security', label: '账号安全', icon: ShieldCheck },
     { id: 'sessions', label: '登录设备', icon: Laptop },
+    { id: 'bots', label: '我的机器人', icon: BotIcon },
   ] },
   { group: '应用设置', items: [
     { id: 'voice', label: '语音和视频', icon: Mic },
@@ -31,60 +37,10 @@ const nav = [
     { id: 'notify', label: '通知', icon: Bell },
     { id: 'desktop', label: '窗口和启动', icon: AppWindow },
     { id: 'look', label: '外观', icon: Palette },
+    { id: 'keys', label: '快捷键', icon: Keyboard },
   ] },
   { group: '', items: [{ id: 'about', label: '关于', icon: Info }] },
 ]
-
-/* ---------- 小控件 ---------- */
-
-export function Switch({ on, set, label }: { on: boolean; set: (v: boolean) => void; label: string }) {
-  return (
-    <button role="switch" aria-checked={on} aria-label={label} onClick={() => set(!on)}
-      className={cx('relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-200', on ? 'bg-rose' : 'bg-[#dcd8d3]')}>
-      <motion.span layout transition={spring} className="absolute top-[3px] size-5 rounded-full bg-white shadow-[0_1px_3px_rgb(60_50_40/.3)]" style={{ left: on ? 21 : 3 }} />
-    </button>
-  )
-}
-
-export function Seg<T extends string | number>({ value, set, options, id }: { value: T; set: (v: T) => void; options: { v: T; label: ReactNode }[]; id: string }) {
-  return (
-    <LayoutGroup id={'seg-' + id}>
-      <div className="well inline-flex flex-wrap gap-1 rounded-[13px] p-1">
-        {options.map((o) => (
-          <button key={String(o.v)} onClick={() => set(o.v)} aria-pressed={value === o.v}
-            className={cx('relative h-8 rounded-[10px] px-3 text-[13px] font-semibold transition-colors', value === o.v ? 'text-rose-deep' : 'text-sub hover:text-ink')}>
-            {value === o.v && <motion.span layoutId="pill" transition={spring} className="raised absolute inset-0 rounded-[10px]" />}
-            <span className="relative flex items-center gap-1.5">{o.label}</span>
-          </button>
-        ))}
-      </div>
-    </LayoutGroup>
-  )
-}
-
-export function Row({ title, desc, children }: { title: string; desc?: ReactNode; children?: ReactNode }) {
-  return (
-    <div className="flex items-center gap-6 py-3.5">
-      <div className="min-w-0 flex-1">
-        <div className="text-[14px] font-semibold">{title}</div>
-        {desc && <div className="mt-0.5 text-[12.5px] leading-relaxed text-faint">{desc}</div>}
-      </div>
-      {children}
-    </div>
-  )
-}
-
-export function Block({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="mb-6">
-      <div className="mb-1 font-mono text-[11px] font-semibold tracking-wider text-faint">{title}</div>
-      <div className="divide-y divide-[#ebe8e3]">{children}</div>
-    </section>
-  )
-}
-
-export const btn = 'well h-9 shrink-0 rounded-[11px] px-3.5 text-[13px] font-semibold text-sub hover:text-ink disabled:opacity-50'
-export const field = 'well h-10 w-full rounded-[12px] px-3 text-[13.5px] outline-none focus:shadow-[0_0_0_1.5px_#e0567a,0_0_0_5px_rgb(224_86_122/.12)]'
 
 /* ---------- 我的账号 ---------- */
 
@@ -93,28 +49,33 @@ function Account() {
   const c = client!
   const me = useSnapshot(() => {
     const u = c.user
-    return u ? { id: u.id, name: u.displayName, display: u.displayName === u.username ? '' : u.displayName, username: u.username, disc: u.discriminator, avatar: u.avatar ? u.avatarURL : undefined, presence: (u.presence ?? 'Online') as Presence, status: u.status?.text ?? '' } : null
+    return u ? { id: u.id, name: u.displayName, display: u.displayName === u.username ? '' : u.displayName, username: u.username, disc: u.discriminator, avatar: u.avatar ? u.avatarURL : undefined, presence: (u.presence ?? 'Online') as Presence, status: u.status?.text ?? '', pronouns: u.pronouns ?? '' } : null
   })
   const [display, setDisplay] = useState(me?.display ?? '')
   const [status, setStatus] = useState(me?.status ?? '')
+  const [pronouns, setPronouns] = useState(me?.pronouns ?? '')
   const [bio, setBio] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [avatarPct, setAvatarPct] = useState<number | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-  useEffect(() => { c.user?.fetchProfile().then((p) => setBio(p.content ?? '')).catch(() => setBio('')) }, [c])
+  const [banner, setBanner] = useState<string | undefined>()
+  const [bannerPct, setBannerPct] = useState<number | null>(null)
+  const bannerRef = useRef<HTMLInputElement>(null)
+  useEffect(() => { c.user?.fetchProfile().then((p) => { setBio(p.content ?? ''); setBanner(p.bannerURL) }).catch(() => setBio('')) }, [c])
   if (!me) return null
 
   const run = async (fn: () => Promise<unknown>, ok = '已保存') => {
     setSaving(true); setMsg(null)
     try { await fn(); setMsg({ ok: true, text: ok }) } catch (e) { setMsg({ ok: false, text: errorText(e) }) } finally { setSaving(false) }
   }
-  const dirty = display !== me.display || status !== me.status
+  const dirty = display !== me.display || status !== me.status || pronouns !== me.pronouns
   const save = () => run(async () => {
     const data: Record<string, unknown> = {}
     const remove: string[] = []
     if (display !== me.display) { if (display.trim()) data.display_name = display.trim(); else remove.push('DisplayName') }
     if (status !== me.status) { if (status.trim()) data.status = { text: status.trim(), presence: me.presence }; else remove.push('StatusText') }
+    if (pronouns !== me.pronouns) { if (pronouns.trim()) data.pronouns = pronouns.trim(); else remove.push('Pronouns') }
     if (bio !== null) data.profile = { content: bio }
     if (remove.length) data.remove = remove
     await c.user!.edit(data as never)
@@ -129,11 +90,32 @@ function Account() {
     }, '头像已更新')
     setAvatarPct(null)
   }
+  // 资料卡顶上的背景图（服务器会裁到 1280×720 以内，最大 6 MB）
+  const pickBanner = async (f?: File) => {
+    if (!f) return
+    setBannerPct(0)
+    await run(async () => {
+      const id = await uploadFile(c, f, { tag: 'backgrounds', onProgress: setBannerPct })
+      await c.user!.edit({ profile: { background: id } } as never)
+      setBanner((await c.user!.fetchProfile()).bannerURL)
+    }, '背景图已更新')
+    setBannerPct(null)
+  }
+  const dropBanner = () => run(async () => { await c.user!.edit({ remove: ['ProfileBackground'] } as never); setBanner(undefined) }, '已移除背景图')
 
   return (
     <>
       <div className="raised mb-6 overflow-hidden rounded-[22px]">
-        <div className="relative h-[84px] bg-[#f4b3c3]"><div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" /></div>
+        <div className="group/bn relative h-[110px] bg-[#f4b3c3] bg-cover bg-center" style={banner ? { backgroundImage: `url("${banner}")` } : undefined}>
+          {!banner && <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" />}
+          <div className="absolute top-3 right-3 flex gap-2 opacity-0 transition-opacity group-hover/bn:opacity-100 focus-within:opacity-100">
+            {banner && <button disabled={saving} onClick={dropBanner} className="h-8 rounded-[10px] bg-black/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-black/60">移除背景</button>}
+            <button disabled={saving} onClick={() => bannerRef.current?.click()} className="flex h-8 items-center gap-1.5 rounded-[10px] bg-black/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-black/60">
+              <ImagePlus size={14} />{bannerPct !== null ? `${bannerPct}%` : banner ? '换背景图' : '加背景图'}
+            </button>
+          </div>
+          <input ref={bannerRef} type="file" accept="image/*" hidden onChange={(e) => { pickBanner(e.target.files?.[0]); e.target.value = '' }} />
+        </div>
         <div className="flex items-end gap-4 px-5 pb-4">
           <button onClick={() => fileRef.current?.click()} aria-label="更换头像" className="group/av relative -mt-9 rounded-full bg-[#fbfaf8] p-1">
             <Avatar id={me.id} name={me.name} src={me.avatar} size={76} />
@@ -162,6 +144,8 @@ function Account() {
             <input className={field} value={display} maxLength={32} placeholder={me.username} onChange={(e) => setDisplay(e.target.value)} /></label>
           <label className="block"><div className="mb-1.5 text-[13px] font-semibold text-sub">状态文字</div>
             <input className={field} value={status} maxLength={128} placeholder="比如：今晚八点开黑" onChange={(e) => setStatus(e.target.value)} /></label>
+          <label className="block"><div className="mb-1.5 text-[13px] font-semibold text-sub">代词（可以不填）</div>
+            <input className={field} value={pronouns} maxLength={32} placeholder="比如：她 / 他 / TA" onChange={(e) => setPronouns(e.target.value)} /></label>
         </div>
         <label className="block py-3.5"><div className="mb-1.5 text-[13px] font-semibold text-sub">个人简介</div>
           <textarea className={cx(field, 'h-24 resize-none py-2.5 leading-relaxed')} value={bio ?? ''} disabled={bio === null} maxLength={2000} placeholder={bio === null ? '加载中…' : '介绍一下自己，支持 Markdown'} onChange={(e) => setBio(e.target.value)} />
@@ -220,48 +204,6 @@ function Sessions() {
           await load()
         }} />
     </>
-  )
-}
-
-/** 敏感操作前确认身份：开了两步验证就输验证码，没开就输密码 */
-function ConfirmIdentity({ open, onClose, what, onTicket }: { open: boolean; onClose: () => void; what: string; onTicket: (t: Parameters<Session['delete']>[0]) => Promise<void> }) {
-  const { client } = useClient()
-  const [method, setMethod] = useState<'Password' | 'Totp' | null>(null)
-  const [value, setValue] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [err, setErr] = useState<string | null>(null)
-  useEffect(() => {
-    if (!open) return
-    setValue(''); setErr(null); setMethod(null)
-    client?.account.mfa().then((m) => setMethod(m.authenticatorEnabled ? 'Totp' : 'Password')).catch(() => setMethod('Password'))
-  }, [open, client])
-  const go = async () => {
-    if (!client || !value) return
-    setBusy(true); setErr(null)
-    try {
-      const mfa = await client.account.mfa()
-      const ticket = await mfa.createTicket(method === 'Totp' ? { totp_code: value } : { password: value })
-      await onTicket(ticket)
-      onClose()
-    } catch (e) { setErr(errorText(e)) } finally { setBusy(false) }
-  }
-  return (
-    <Dialog.Root open={open} onOpenChange={(v) => !v && onClose()}>
-      <Dialog.Portal>
-        <Dialog.Backdrop className="fixed inset-0 z-[60] bg-[#2f2c2a]/20 transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <Dialog.Popup className="raised fixed top-1/2 left-1/2 z-[60] w-[400px] -translate-x-1/2 -translate-y-1/2 rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
-          <Dialog.Title className="text-[17px] font-bold">确认是你本人</Dialog.Title>
-          <Dialog.Description className="mt-1 text-[13px] text-sub">要{what}，请先{method === 'Totp' ? '输入验证器 App 里的 6 位数字' : '输入登录密码'}。</Dialog.Description>
-          <input autoFocus type={method === 'Totp' ? 'text' : 'password'} inputMode={method === 'Totp' ? 'numeric' : undefined} aria-label={method === 'Totp' ? '验证码' : '密码'}
-            value={value} onChange={(e) => setValue(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && go()} className={cx(field, 'mt-4')} />
-          {err && <div className="mt-2 text-[12.5px] text-rose-deep">{err}</div>}
-          <div className="mt-4 flex justify-end gap-2">
-            <Dialog.Close className="h-9 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05]">取消</Dialog.Close>
-            <button disabled={busy || !value || !method} onClick={go} className="h-9 rounded-[11px] bg-rose px-4 text-[13.5px] font-bold text-white hover:brightness-105 disabled:opacity-50">确认</button>
-          </div>
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
   )
 }
 
@@ -346,6 +288,25 @@ function Look() {
   )
 }
 
+/* ---------- 快捷键 ---------- */
+
+function Keys() {
+  return (
+    <>
+      {SHORTCUTS.map((g) => (
+        <Block key={g.group} title={g.group}>
+          {g.items.map(([k, what]) => (
+            <Row key={k} title={what}>
+              <span className="flex shrink-0 gap-1">{k.split(' ').map((part, i) => part === '/' ? <span key={i} className="self-center text-faint">/</span>
+                : <kbd key={i} className="well min-w-7 rounded-[8px] px-2 py-1 text-center font-mono text-[11.5px] font-semibold text-sub">{part}</kbd>)}</span>
+            </Row>
+          ))}
+        </Block>
+      ))}
+    </>
+  )
+}
+
 /* ---------- 关于 ---------- */
 
 function About() {
@@ -421,7 +382,7 @@ export function SettingsDialog({ open, setOpen }: { open: boolean; setOpen: (v: 
             <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
               <AnimatePresence mode="wait">
                 <motion.div key={page} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
-                  {page === 'account' ? <Account /> : page === 'sessions' ? <Sessions /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : <About />}
+                  {page === 'account' ? <Account /> : page === 'security' ? <Security /> : page === 'sessions' ? <Sessions /> : page === 'bots' ? <Bots /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : page === 'keys' ? <Keys /> : <About />}
                 </motion.div>
               </AnimatePresence>
             </div>

@@ -2,6 +2,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { API } from 'stoat-api'
 import { Client } from '../stoat'
 import { deviceName } from './native'
+import { channelMutedOnly, isMuted, resetNotifyPrefs } from './notifyPrefs'
+import { resetOrdering } from './ordering'
 import { apiUrl, getInstance, getSession, setInstance, setSession, type StoredSession } from './session'
 
 /*
@@ -66,8 +68,15 @@ export function errorText(e: unknown): string {
     TooManyPendingFriendRequests: '待处理的好友请求太多了',
     NoEffect: '没有变化',
     InvalidOperation: '不能这样做',
+    FailedValidation: '格式不对，检查一下填的内容',
+    ReachedMaximumBots: '机器人数量到上限了',
+    MissingPermission: '你没有这个权限',
+    AlreadyInServer: '已经在这个服务器里了',
+    BotIsPrivate: '这个机器人是私有的，只有主人能加',
   }
   if (map[type]) return map[type]
+  // 限流时服务器返回的是 { retry_after: 毫秒 }，没有 type
+  if (typeof e === 'object' && e && 'retry_after' in e) return map.RateLimited
   if (e instanceof TypeError) return '连不上服务器，检查一下网络或服务器地址'
   if (type) return `出错了：${type}`
   return '出错了，请再试一次'
@@ -91,12 +100,12 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   const connect = useCallback(async (session: StoredSession, inst: string) => {
     setPhase('connecting')
     setError(null)
-    const c = new Client({ baseURL: apiUrl(inst), autoReconnect: true, syncUnreads: true })
+    const c = new Client({ baseURL: apiUrl(inst), autoReconnect: true, syncUnreads: true, channelIsMuted: isMuted, channelExclusiveMuted: (ch) => channelMutedOnly(ch.id) })
     c.useExistingSession(session)
     c.on('ready', () => { setReconnecting(false); setPhase('ready') })
     c.on('connected', () => setReconnecting(false))
     c.on('disconnected', () => setReconnecting(true))
-    c.on('logout', () => { setSession(null); setClient(null); setPhase('login') })
+    c.on('logout', () => { resetNotifyPrefs(); resetOrdering(); setSession(null); setClient(null); setPhase('login') })
     c.on('error', (e) => {
       const type = typeof e === 'object' && e && 'type' in e ? (e as { type: string }).type : ''
       if (type === 'InvalidSession') {

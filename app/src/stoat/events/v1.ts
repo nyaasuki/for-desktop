@@ -77,6 +77,7 @@ type ServerMessage =
       id: string;
       channel: string;
       data: Partial<Message>;
+      clear?: ("Pinned" | string)[];
     }
   | {
       type: "MessageAppend";
@@ -444,6 +445,8 @@ export async function handleEvent(
           channelId: event.channel,
         };
 
+        // 置顶 / 取消置顶也会发 MessageUpdate，那种不算编辑；取消置顶是 clear: ["Pinned"]
+        const edited = event.data.content !== undefined || "edited" in event.data;
         client.messages.updateUnderlyingObject(event.id, {
           ...hydrate(
             "message",
@@ -451,7 +454,8 @@ export async function handleEvent(
             client,
             false,
           ),
-          editedAt: new Date(),
+          ...(edited ? { editedAt: new Date() } : {}),
+          ...(event.clear?.includes("Pinned") ? { pinned: false } : {}),
         });
 
         client.emit("messageUpdate", message, previousMessage);

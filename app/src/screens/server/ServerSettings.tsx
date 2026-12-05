@@ -3,33 +3,22 @@ import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
 import { Popover } from '@base-ui/react/popover'
 import { Menu } from '@base-ui/react/menu'
-import { ArrowDown, ArrowUp, Ban, Check, Copy, Gavel, Image, Link2, MoreHorizontal, Plus, Search, Settings2, Shield, Trash2, UserMinus, Users, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Ban, Check, Copy, Image, MoreHorizontal, Plus, Search, Trash2, Upload, UserMinus, X } from 'lucide-react'
 import type { Server } from '../../stoat'
 import { Permission } from '../../stoat/permissions/definitions'
 import { errorText, useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { uploadFile } from '../../lib/upload'
 import { Avatar, cx, spring } from '../../ui'
-import { Block, Row, Switch } from '../Settings'
+import { Block, Row, Switch } from '../../components/form'
 import { Confirm, Field, copyText, input, inviteLink, useAction } from './dialogs'
+import { COLOURS, allowed, pages, permGroups, type PermKey, type ServerPage } from './perms'
+export type { ServerPage } from './perms'
 
 /*
-  服务器设置窗口（照原型）：概览、身份组与权限、成员、封禁、邀请码，左下角删除服务器（只有所有者）。
+  服务器设置窗口（照原型）：概览、身份组与权限、表情、成员、封禁、邀请码，左下角删除服务器（只有所有者）。
   每一页按自己的权限显示，没权限的页不出现。
 */
-
-export type ServerPage = 'overview' | 'roles' | 'members' | 'bans' | 'invites'
-
-const pages: { id: ServerPage; label: string; icon: typeof Users; need: (keyof typeof Permission)[] }[] = [
-  { id: 'overview', label: '概览', icon: Settings2, need: ['ManageServer'] },
-  { id: 'roles', label: '身份组与权限', icon: Shield, need: ['ManageRole', 'ManagePermissions'] },
-  { id: 'members', label: '成员', icon: Users, need: ['KickMembers', 'BanMembers', 'AssignRoles'] },
-  { id: 'bans', label: '封禁', icon: Gavel, need: ['BanMembers'] },
-  { id: 'invites', label: '邀请码', icon: Link2, need: ['ManageServer'] },
-]
-
-const allowed = (s: Server, need: (keyof typeof Permission)[]) => (!!s.member && s.ownerId === s.member.id.user) || need.some((k) => s.havePermission(k))
-export const canOpenSettings = (s: Server) => pages.some((p) => allowed(s, p.need))
 
 const day = (d?: Date) => (d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }).replace(/\//g, '-') : '')
 
@@ -112,53 +101,6 @@ function Overview({ serverId }: { serverId: string }) {
 }
 
 /* ---------- 身份组与权限 ---------- */
-
-type PermKey = keyof typeof Permission
-const permGroups: { title: string; perms: { k: PermKey; name: string; desc?: string }[] }[] = [
-  { title: '服务器', perms: [
-    { k: 'ManageServer', name: '管理服务器', desc: '改名字、简介、图标、横幅，管理邀请码' },
-    { k: 'ManageChannel', name: '管理频道', desc: '创建、编辑、删除频道和分类' },
-    { k: 'ManageRole', name: '管理身份组', desc: '只能管理比自己低的身份组' },
-    { k: 'ManagePermissions', name: '管理权限', desc: '改身份组和频道的权限' },
-    { k: 'ManageCustomisation', name: '管理表情' },
-    { k: 'ViewAuditLogs', name: '查看审计日志' },
-  ] },
-  { title: '成员', perms: [
-    { k: 'InviteOthers', name: '创建邀请' },
-    { k: 'KickMembers', name: '踢出成员' },
-    { k: 'BanMembers', name: '封禁成员' },
-    { k: 'TimeoutMembers', name: '禁言成员' },
-    { k: 'AssignRoles', name: '分配身份组' },
-    { k: 'ChangeNickname', name: '改自己的昵称' },
-    { k: 'ManageNicknames', name: '改别人的昵称' },
-    { k: 'ChangeAvatar', name: '改自己在服务器里的头像' },
-    { k: 'RemoveAvatars', name: '移除别人的头像' },
-  ] },
-  { title: '文字', perms: [
-    { k: 'ViewChannel', name: '查看频道' },
-    { k: 'ReadMessageHistory', name: '查看历史消息' },
-    { k: 'SendMessage', name: '发送消息' },
-    { k: 'ManageMessages', name: '管理消息', desc: '删除别人的消息、置顶' },
-    { k: 'SendEmbeds', name: '发送链接预览' },
-    { k: 'UploadFiles', name: '上传文件' },
-    { k: 'React', name: '添加回应' },
-    { k: 'MentionEveryone', name: '@所有人 和 @在线' },
-    { k: 'MentionRoles', name: '@身份组' },
-    { k: 'UseExternalEmojis', name: '使用其他服务器的表情' },
-    { k: 'Masquerade', name: '伪装', desc: '用别的名字和头像发消息（给机器人用）' },
-    { k: 'ManageWebhooks', name: '管理 Webhook' },
-  ] },
-  { title: '语音', perms: [
-    { k: 'Connect', name: '连接' },
-    { k: 'Speak', name: '说话' },
-    { k: 'Listen', name: '收听' },
-    { k: 'Video', name: '摄像头和屏幕共享' },
-    { k: 'MuteMembers', name: '让别人静音' },
-    { k: 'DeafenMembers', name: '让别人听不到' },
-    { k: 'MoveMembers', name: '移动成员', desc: '把人移到别的语音频道' },
-  ] },
-]
-const COLOURS = ['#e0567a', '#d99a2b', '#3aa57a', '#4f8ac9', '#8b6fd6', '#c2410c', '#8a847e']
 
 function Roles({ serverId }: { serverId: string }) {
   const { client } = useClient()
@@ -426,6 +368,105 @@ function Bans({ serverId }: { serverId: string }) {
   )
 }
 
+/* ---------- 表情 ---------- */
+
+/** 表情名字只能是小写字母、数字、下划线，最长 32 个字 */
+const emojiName = (s: string) => s.toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 32)
+const EMOJI_MAX = 100
+
+function Emojis({ serverId }: { serverId: string }) {
+  const { client } = useClient()
+  const c = client!
+  const list = useSnapshot(() => c.emojis.filter((e) => e.parent.type === 'Server' && (e.parent as { id: string }).id === serverId)
+    .map((e) => ({ id: e.id, name: e.name, url: e.url, by: e.creator?.displayName ?? '', animated: e.animated }))
+    .sort((a, b) => a.id.localeCompare(b.id)), [serverId])
+  useEffect(() => { void c.servers.get(serverId)?.fetchEmojis().catch(() => {}) }, [c, serverId])
+  const [file, setFile] = useState<File | null>(null)
+  const [preview, setPreview] = useState('')
+  const [name, setName] = useState('')
+  const [pct, setPct] = useState<number | null>(null)
+  const [del, setDel] = useState<{ id: string; name: string } | null>(null)
+  const { busy, err, setErr, run } = useAction()
+  const fileRef = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (!file) { setPreview(''); return } const u = URL.createObjectURL(file); setPreview(u); return () => URL.revokeObjectURL(u) }, [file])
+  const pick = (f?: File) => {
+    if (!f) return
+    setErr('')
+    if (f.size > 500_000) { setErr('图片不能超过 500 KB'); return }
+    setFile(f); setName(emojiName(f.name) || 'emoji')
+  }
+  const taken = list.some((e) => e.name === name)
+  const upload = () => run(async () => {
+    setPct(0)
+    try {
+      const id = await uploadFile(c, file!, { tag: 'emojis', onProgress: setPct })
+      await c.servers.get(serverId)!.createEmoji(id, { name })
+      setFile(null); setName('')
+    } finally { setPct(null) }
+  })
+  const rename = (id: string, next: string) => {
+    const n = emojiName(next)
+    const e = c.emojis.get(id)
+    if (!e || !n || n === e.name) return
+    void run(() => e.edit({ name: n }))
+  }
+  return (
+    <>
+      <div className="lcd mb-6 flex items-center gap-4 rounded-[20px] p-4">
+        <button onClick={() => fileRef.current?.click()} aria-label="选择图片"
+          className="grid size-16 shrink-0 place-items-center overflow-hidden rounded-[16px] border-2 border-dashed border-[#d8d3cd] bg-white/60 text-faint hover:border-rose/60 hover:text-rose">
+          {preview ? <img src={preview} alt="" className="size-12 object-contain" /> : <Upload size={20} />}
+        </button>
+        <input ref={fileRef} type="file" accept="image/png,image/gif,image/webp,image/jpeg" hidden onChange={(e) => { pick(e.target.files?.[0]); e.target.value = '' }} />
+        <div className="min-w-0 flex-1">
+          {file ? (
+            <>
+              <div className="flex items-center gap-1 font-mono text-[14px]">
+                <span className="text-faint">:</span>
+                <input autoFocus value={name} onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_').slice(0, 32))} maxLength={32} aria-label="表情名字"
+                  className="well h-9 min-w-0 flex-1 rounded-[10px] px-2.5 outline-none focus:shadow-[0_0_0_1.5px_#e0567a]" />
+                <span className="text-faint">:</span>
+              </div>
+              <div className={cx('mt-1 text-[12px]', taken ? 'text-rose-deep' : 'text-faint')}>{taken ? '这个名字已经有了' : '只能用小写字母、数字和下划线'}</div>
+            </>
+          ) : (
+            <>
+              <div className="text-[14px] font-semibold">上传表情</div>
+              <div className="mt-0.5 text-[12px] text-faint">PNG、GIF（动图）、WebP 或 JPG，不超过 500 KB，会缩成 128×128。最多 {EMOJI_MAX} 个，现在 {list.length} 个</div>
+            </>
+          )}
+        </div>
+        {file && <button onClick={() => setFile(null)} className="h-10 rounded-[12px] px-3 text-[13px] font-semibold text-sub hover:bg-black/[0.05]">取消</button>}
+        <motion.button whileTap={{ scale: 0.96 }} onClick={file ? upload : () => fileRef.current?.click()} disabled={busy || (!!file && (!name || taken)) || list.length >= EMOJI_MAX}
+          className="flex h-10 items-center gap-1.5 rounded-[12px] bg-rose px-4 text-[13px] font-semibold text-white disabled:opacity-50">
+          <Plus size={15} />{pct !== null ? `${pct}%` : file ? '上传' : '选择图片'}
+        </motion.button>
+      </div>
+      {err && <div className="mb-2 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] gap-2">
+        <AnimatePresence initial={false}>
+          {list.map((e) => (
+            <motion.div key={e.id} layout initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={spring}
+              className="group flex items-center gap-2.5 rounded-[14px] px-2.5 py-2 hover:bg-white/70">
+              <img src={e.url} alt={e.name} className="size-9 shrink-0 object-contain" />
+              <div className="min-w-0 flex-1 leading-tight">
+                <input defaultValue={e.name} key={e.name} aria-label={`表情 ${e.name} 的名字`} maxLength={32}
+                  onBlur={(ev) => rename(e.id, ev.target.value)} onKeyDown={(ev) => { if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur() }}
+                  className="w-full rounded-md bg-transparent px-1 font-mono text-[13px] font-semibold outline-none focus:bg-white focus:shadow-[0_0_0_1.5px_#e0567a]" />
+                <div className="truncate px-1 text-[11px] text-faint">{e.by ? `${e.by} 上传` : ''}{e.animated ? ' · 动图' : ''}</div>
+              </div>
+              <button aria-label={`删除 ${e.name}`} onClick={() => setDel({ id: e.id, name: e.name })} className="grid size-8 shrink-0 place-items-center rounded-[10px] text-faint opacity-0 group-hover:opacity-100 hover:bg-rose-soft hover:text-rose-deep focus:opacity-100"><Trash2 size={15} /></button>
+            </motion.div>
+          ))}
+        </AnimatePresence>
+      </div>
+      {list.length === 0 && <div className="lcd grid h-32 place-items-center rounded-[20px] font-mono text-[12px] text-faint">还没有表情，传一个吧</div>}
+      <Confirm open={!!del} setOpen={(v) => { if (!v) setDel(null) }} title={`删除表情 :${del?.name}:？`} desc="删除后就不能再用了。已经发出去的消息里还会照常显示。" action="删除"
+        onConfirm={async () => { await c.emojis.get(del!.id)?.delete() }} />
+    </>
+  )
+}
+
 /* ---------- 邀请码 ---------- */
 
 function Invites({ serverId }: { serverId: string }) {
@@ -533,7 +574,7 @@ export function ServerSettings({ serverId, open, setOpen, page, setPage }: { ser
             <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
               <AnimatePresence mode="wait">
                 <motion.div key={cur.id} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
-                  {cur.id === 'overview' ? <Overview serverId={serverId} /> : cur.id === 'roles' ? <Roles serverId={serverId} /> : cur.id === 'members' ? <Members serverId={serverId} />
+                  {cur.id === 'overview' ? <Overview serverId={serverId} /> : cur.id === 'roles' ? <Roles serverId={serverId} /> : cur.id === 'members' ? <Members serverId={serverId} /> : cur.id === 'emojis' ? <Emojis serverId={serverId} />
                     : cur.id === 'bans' ? <Bans serverId={serverId} /> : <Invites serverId={serverId} />}
                 </motion.div>
               </AnimatePresence>

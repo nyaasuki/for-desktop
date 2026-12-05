@@ -5,6 +5,7 @@ import { Check, Copy } from 'lucide-react'
 import { useClient } from './client'
 import { useSnapshot } from './solid'
 import { openExternal } from './native'
+import { inviteCode, messageLink, openInvite, openMessageLink } from './invite'
 import { cx } from '../ui'
 
 /*
@@ -43,6 +44,9 @@ export function plain(text: string, c?: Client | null, serverId?: string) {
     .replace(/```[^\n`]*\n?([\s\S]*?)```/g, '$1')
     .replace(/(\*\*|__|~~|\|\||!!|`)/g, '')
     .replace(/^>\s?|^#{1,3}\s+/gm, '')
+    // [文字](链接) 只留文字；列表开头的 - * 1. 去掉
+    .replace(/\[([^\]\n]+)\]\((?:https?:\/\/|mailto:)[^)\s]+\)/g, '$1')
+    .replace(/^\s*(?:[-*+]|\d+\.)\s+/gm, '')
     .replace(/\s+/g, ' ')
     .trim()
 }
@@ -121,6 +125,7 @@ const RULES: [string, RegExp][] = [
   ['user', new RegExp(`<@(${ULID})>`)],
   ['role', new RegExp(`<%(${ULID})>`)],
   ['channel', new RegExp(`<#(${ULID})>`)],
+  ['mass', /(?<![\w@])@(everyone|online)(?![\w])/],
   ['emoji', new RegExp(`:(${ULID}):`)],
   ['time', /<t:(-?\d{1,13})(?::([tTdDfFR]))?>/],
   ['mlink', /\[([^\]\n]+)\]\(<?(https?:\/\/[^\s)>]+)>?\)/],
@@ -152,6 +157,7 @@ function inline(text: string, depth = 0): ReactNode[] {
       case 'user': out.push(<UserMention key={k} id={g} />); break
       case 'role': out.push(<RoleMention key={k} id={g} />); break
       case 'channel': out.push(<ChannelMention key={k} id={g} />); break
+      case 'mass': out.push(<span key={k} className={pill} title={'@' + g}>@{g === 'everyone' ? '所有人' : '在线'}</span>); break
       case 'emoji': out.push(<CustomEmoji key={k} id={g} />); break
       case 'time': out.push(<Timestamp key={k} unix={Number(m[1])} fmt={m[2]} />); break
       case 'mlink': out.push(<Link key={k} href={m[2]}>{inline(m[1], depth + 1)}</Link>); break
@@ -167,8 +173,16 @@ function inline(text: string, depth = 0): ReactNode[] {
 }
 
 function Link({ href, children }: { href: string; children: ReactNode }) {
+  const { client } = useClient()
   return (
-    <a href={href} title={href} onClick={(e) => { e.preventDefault(); openExternal(href) }}
+    <a href={href} title={href} onClick={(e) => {
+      e.preventDefault()
+      const code = inviteCode(href)
+      const msg = code ? null : messageLink(client, href)
+      if (code) openInvite(code)
+      else if (msg) openMessageLink(msg)
+      else openExternal(href)
+    }}
       className="text-[#2f6fd6] underline-offset-2 hover:underline">{children}</a>
   )
 }

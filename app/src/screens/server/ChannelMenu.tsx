@@ -1,27 +1,34 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { CheckCheck, Copy, Pencil, Plus, Trash2 } from 'lucide-react'
+import { CheckCheck, Copy, Pencil, Plus, Shield, Trash2, Webhook } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { cx } from '../../ui'
 import { Confirm, CreateChannel, Field, FormDialog, copyText, input } from './dialogs'
+import { useOnce } from '../../lib/lazy'
+import { Switch } from '../../components/form'
+import { NotifyItems, menuItem as item, menuPopup as popup } from './NotifyMenu'
 
-/* 频道和分类的右键菜单：标为已读、编辑、删除；分类里可以直接建频道 */
+const ChannelPerms = lazy(() => import('./ChannelPerms').then((m) => ({ default: m.ChannelPerms })))
+const Webhooks = lazy(() => import('./Webhooks').then((m) => ({ default: m.Webhooks })))
 
-const popup = 'raised w-52 origin-[var(--transform-origin)] rounded-[16px] p-1.5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
-const item = 'flex h-9 cursor-default items-center gap-2.5 rounded-xl px-2.5 text-[13.5px] outline-none select-none data-highlighted:bg-rose-soft data-highlighted:text-rose-deep'
+/* 频道和分类的右键菜单：标为已读、静音、通知设置、编辑、频道权限、删除；分类里可以直接建频道 */
+
 
 export function ChannelMenu({ channelId, children }: { channelId: string; children: ReactNode }) {
   const { client } = useClient()
   const c = client!
   const ch = useSnapshot(() => {
     const x = c.channels.get(channelId)
-    return x ? { name: x.name ?? '', desc: x.description ?? '', manage: x.havePermission('ManageChannel'), voice: x.isVoice } : null
+    return x ? { name: x.name ?? '', desc: x.description ?? '', mature: !!x.mature, manage: x.havePermission('ManageChannel'), perms: x.havePermission('ManagePermissions'), hooks: !x.isVoice && x.type === 'TextChannel' && x.havePermission('ManageWebhooks'), voice: x.isVoice, server: x.serverId } : null
   }, [channelId])
-  const [dlg, setDlg] = useState<'' | 'edit' | 'delete'>('')
+  const [dlg, setDlg] = useState<'' | 'edit' | 'perms' | 'hooks' | 'delete'>('')
+  const permsMounted = useOnce(dlg === 'perms')
+  const hooksMounted = useOnce(dlg === 'hooks')
   const [name, setName] = useState('')
   const [desc, setDesc] = useState('')
-  useEffect(() => { if (dlg === 'edit' && ch) { setName(ch.name); setDesc(ch.desc) } }, [dlg]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [mature, setMature] = useState(false)
+  useEffect(() => { if (dlg === 'edit' && ch) { setName(ch.name); setDesc(ch.desc); setMature(ch.mature) } }, [dlg]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!ch) return <>{children}</>
   const channel = () => c.channels.get(channelId)!
   return (
@@ -33,23 +40,32 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
             <ContextMenu.Popup className={popup}>
               <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{ch.voice ? '🔊' : '#'} {ch.name}</div>
               <ContextMenu.Item onClick={() => channel().ack()} className={item}><CheckCheck size={15} />标为已读</ContextMenu.Item>
+              <NotifyItems kind="channel" id={channelId} serverId={ch.server} what="频道" />
               <ContextMenu.Item onClick={() => copyText(channelId)} className={item}><Copy size={15} />复制频道 ID</ContextMenu.Item>
-              {ch.manage && <>
-                <div className="my-1 h-px bg-[#ebe8e3]" />
-                <ContextMenu.Item onClick={() => setDlg('edit')} className={item}><Pencil size={15} />编辑频道</ContextMenu.Item>
-                <ContextMenu.Item onClick={() => setDlg('delete')} className={cx(item, 'text-rose-deep')}><Trash2 size={15} />删除频道</ContextMenu.Item>
-              </>}
+              {(ch.manage || ch.perms || ch.hooks) && <div className="my-1 h-px bg-[#ebe8e3]" />}
+              {ch.manage && <ContextMenu.Item onClick={() => setDlg('edit')} className={item}><Pencil size={15} />编辑频道</ContextMenu.Item>}
+              {ch.perms && <ContextMenu.Item onClick={() => setDlg('perms')} className={item}><Shield size={15} />频道权限</ContextMenu.Item>}
+              {ch.hooks && <ContextMenu.Item onClick={() => setDlg('hooks')} className={item}><Webhook size={15} />Webhook</ContextMenu.Item>}
+              {ch.manage && <ContextMenu.Item onClick={() => setDlg('delete')} className={cx(item, 'text-rose-deep')}><Trash2 size={15} />删除频道</ContextMenu.Item>}
             </ContextMenu.Popup>
           </ContextMenu.Positioner>
         </ContextMenu.Portal>
       </ContextMenu.Root>
       <FormDialog open={dlg === 'edit'} setOpen={(v) => setDlg(v ? 'edit' : '')} title="编辑频道" action="保存" disabled={!name.trim()}
-        onSubmit={() => channel().edit({ name: name.trim(), ...(desc.trim() ? { description: desc } : { remove: ['Description'] }) })}>
+        onSubmit={() => channel().edit({ name: name.trim(), ...(desc.trim() ? { description: desc } : { remove: ['Description'] }), ...(mature !== ch.mature ? { nsfw: mature } : {}) })}>
         <Field label="频道名称"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} className={input} /></Field>
         <Field label="频道简介" hint="显示在频道标题下面，可以不填。">
           <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={3} maxLength={1024} className={cx(input, 'h-auto resize-none py-2 text-[13.5px] leading-relaxed')} />
         </Field>
+        {!ch.voice && (
+          <div className="mt-3 flex items-center gap-3 rounded-[12px] px-1">
+            <div className="min-w-0 flex-1"><div className="text-[13.5px] font-semibold">成人内容</div><div className="text-[12px] text-faint">别人第一次进这个频道前要先确认已满 18 岁</div></div>
+            <Switch label="成人内容" on={mature} set={setMature} />
+          </div>
+        )}
       </FormDialog>
+      {ch.perms && permsMounted && <Suspense fallback={null}><ChannelPerms channelId={channelId} open={dlg === 'perms'} setOpen={(v) => setDlg(v ? 'perms' : '')} /></Suspense>}
+      {ch.hooks && hooksMounted && <Suspense fallback={null}><Webhooks channelId={channelId} open={dlg === 'hooks'} setOpen={(v) => setDlg(v ? 'hooks' : '')} /></Suspense>}
       <Confirm open={dlg === 'delete'} setOpen={(v) => setDlg(v ? 'delete' : '')} title={`删除「${ch.name}」？`} desc="频道里的消息都会被删除，找不回来。" action="删除"
         onConfirm={() => channel().delete()} />
     </>

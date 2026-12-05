@@ -1,13 +1,17 @@
-import { useState, type ReactNode } from 'react'
+import { Suspense, lazy, useState, type ReactNode } from 'react'
 import { Popover } from '@base-ui/react/popover'
-import { CheckCheck, FolderPlus, LogOut, Plus, Settings2, UserPlus } from 'lucide-react'
+import { Bell, BellOff, CheckCheck, FolderPlus, LogOut, Plus, Settings2, UserPlus } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { cx } from '../../ui'
 import { Confirm, CreateCategory, CreateChannel, InviteDialog } from './dialogs'
-import { ServerSettings, canOpenSettings, type ServerPage } from './ServerSettings'
+import { canOpenSettings, type ServerPage } from './perms'
+import { useOnce } from '../../lib/lazy'
+import { muteUntil, serverLevel, serverMuted, setLevel, setMute, untilText, type Level } from '../../lib/notifyPrefs'
 
-/* 点频道栏顶部的服务器卡片弹出的菜单：邀请、服务器设置、建频道、建分类、标为已读、离开 */
+const ServerSettings = lazy(() => import('./ServerSettings').then((m) => ({ default: m.ServerSettings })))
+
+/* 点频道栏顶部的服务器卡片弹出的菜单：邀请、服务器设置、建频道、建分类、标为已读、通知级别、静音、离开（按时间静音在服务器图标的右键菜单里） */
 
 const item = 'flex h-9 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[13.5px] outline-none transition-colors'
 
@@ -22,9 +26,11 @@ export function ServerMenu({ serverId, children }: { serverId: string; children:
       invite: !!s?.channels.some((ch) => ch.havePermission('InviteOthers')),
       channels: !!s?.havePermission('ManageChannel'),
       settings: !!s && canOpenSettings(s),
+      level: serverLevel(serverId), muted: serverMuted(serverId), until: muteUntil('server', serverId),
     }
   }, [serverId])
   const [dlg, setDlg] = useState<'' | 'invite' | 'channel' | 'category' | 'leave' | 'settings'>('')
+  const settingsMounted = useOnce(dlg === 'settings')
   const [page, setPage] = useState<ServerPage>('overview')
   const set = (k: typeof dlg) => (v: boolean) => setDlg(v ? k : '')
   const settings = (pg: ServerPage) => { setPage(pg); setDlg('settings') }
@@ -45,6 +51,18 @@ export function ServerMenu({ serverId, children }: { serverId: string; children:
                 <Popover.Close onClick={() => setDlg('category')} className={cx(item, 'text-ink hover:bg-black/[0.04]')}><FolderPlus size={16} className="text-faint" />创建分类</Popover.Close>
               </>}
               <Popover.Close onClick={() => { c.servers.get(serverId)?.ack().catch(() => {}) }} className={cx(item, 'text-ink hover:bg-black/[0.04]')}><CheckCheck size={16} className="text-faint" />全部标为已读</Popover.Close>
+              <div className="my-1 h-px bg-[#ebe8e3]" />
+              <div className="px-2.5 pt-1 pb-1.5 font-mono text-[10.5px] text-faint">通知</div>
+              <div role="radiogroup" aria-label="服务器通知" className="well mx-1 mb-1 flex gap-0.5 rounded-[11px] p-[3px]">
+                {([['all', '全部'], ['mention', '@ 我'], ['none', '不通知']] as [Level, string][]).map(([v, label]) => (
+                  <button key={v} role="radio" aria-checked={p.level === v} onClick={() => setLevel('server', serverId, v)}
+                    className={cx('h-7 flex-1 rounded-[8px] text-[12px] font-semibold transition-colors', p.level === v ? 'bg-white text-rose-deep shadow-[0_1px_3px_rgb(60_50_40/.2)]' : 'text-faint hover:text-ink')}>{label}</button>
+                ))}
+              </div>
+              <Popover.Close onClick={() => setMute('server', serverId, !p.muted)} className={cx(item, 'text-ink hover:bg-black/[0.04]')}>
+                {p.muted ? <Bell size={16} className="text-faint" /> : <BellOff size={16} className="text-faint" />}
+                {p.muted ? <span className="flex min-w-0 flex-col leading-tight">取消静音<span className="truncate font-mono text-[10.5px] text-faint">{untilText(p.until)}</span></span> : '静音服务器'}
+              </Popover.Close>
               {!p.owner && <>
                 <div className="my-1 h-px bg-[#ebe8e3]" />
                 <Popover.Close onClick={() => setDlg('leave')} className={cx(item, 'text-rose-deep hover:bg-rose-soft')}><LogOut size={16} />离开服务器</Popover.Close>
@@ -58,7 +76,7 @@ export function ServerMenu({ serverId, children }: { serverId: string; children:
       <CreateCategory serverId={serverId} open={dlg === 'category'} setOpen={set('category')} />
       <Confirm open={dlg === 'leave'} setOpen={set('leave')} title={`离开「${p.name}」？`} desc="离开后要别人重新邀请才能回来。" action="离开"
         onConfirm={() => c.servers.get(serverId)!.delete()} />
-      <ServerSettings serverId={serverId} open={dlg === 'settings'} setOpen={set('settings')} page={page} setPage={setPage} />
+      {settingsMounted && <Suspense fallback={null}><ServerSettings serverId={serverId} open={dlg === 'settings'} setOpen={set('settings')} page={page} setPage={setPage} /></Suspense>}
     </>
   )
 }

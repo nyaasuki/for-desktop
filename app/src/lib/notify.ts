@@ -2,10 +2,11 @@ import type { Client, Message } from '../stoat'
 import { getSettings } from './settings'
 import { isTauri } from './native'
 import { plain } from './markdown'
+import { levelFor } from './notifyPrefs'
 
 /*
   系统通知：私信、@ 我（含 @ 我所在的身份组）、可选的全部消息。
-  正在看的那个频道、窗口在前台时不弹；静音的频道不弹。
+  正在看的那个频道、窗口在前台时不弹；静音的频道不弹；频道、服务器设成「不通知」的不弹（lib/notifyPrefs）。
   桌面版走 Windows 系统通知并闪一下任务栏；浏览器里用网页通知。
 */
 
@@ -63,7 +64,10 @@ export function bindNotifications(c: Client) {
     if (!ch || ch.muted) return
     if (document.hasFocus() && activeChannel === ch.id) return
     const dm = ch.type === 'DirectMessage' || ch.type === 'Group'
-    const want = dm ? s.notifyDM : (m.mentioned && s.notifyMention) || s.notifyAll
+    // 频道 / 服务器自己的通知级别（右键设置）优先；「全部消息」的总开关在设置里
+    const level = levelFor(ch)
+    if (level === 'none') return
+    const want = dm ? s.notifyDM : level === 'all' || s.notifyAll || (m.mentioned && s.notifyMention)
     if (!want || m.isSuppressed) return
     const who = m.username ?? '有人'
     const title = ch.type === 'DirectMessage' ? who : ch.type === 'Group' ? `${who} · ${ch.name}` : `${who} · #${ch.name}（${ch.server?.name ?? ''}）`

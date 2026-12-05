@@ -28,6 +28,14 @@
 }
 
 html, body, #root { height: 100%; }
+/* 键盘焦点用主题色的细圈。按 Esc 关掉右键菜单后焦点会回到原来的按钮上，浏览器默认是一个黑框。
+   放在 base 层，带 outline-none 的输入框照样用自己的样式 */
+@layer base {
+  :focus-visible { outline: 2px solid rgb(224 86 122 / 0.45); outline-offset: 1px; }
+  /* 服务器栏的按钮占满整栏宽度，圈会被栏边裁成两条横线；改成圈住里面的图标 */
+  nav[aria-label="服务器"] button:focus-visible { outline: none; }
+  nav[aria-label="服务器"] button:focus-visible > div { outline: 2px solid rgb(224 86 122 / 0.45); outline-offset: 2px; }
+}
 body { margin: 0; background: var(--color-body); color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
 * { scrollbar-width: thin; scrollbar-color: #cfccc7 transparent; }
 ::selection { background: rgb(224 86 122 / 0.25); }
@@ -62,6 +70,9 @@ button { cursor: default; }
 .fade-b { mask-image: linear-gradient(180deg, #000 10%, transparent); }
 /* 说话波纹：圆形向外扩散并变淡 */
 .ripple { position: absolute; inset: -2px; border-radius: 9999px; border: 1.5px solid #e0567a; animation: ripple 1.2s cubic-bezier(.2,.6,.3,1) infinite; }
+/* 跳到某条消息时闪一下 */
+@keyframes msgflash { 0%, 30% { background: rgb(224 86 122 / .16); } 100% { background: transparent; } }
+[data-flash] { animation: msgflash 1.8s ease-out; border-radius: 14px; }
 @keyframes ripple { from { transform: scale(1); opacity: .7; } to { transform: scale(1.55); opacity: 0; } }
 .engrave { color: #a7a19a; text-shadow: 0 1px 0 rgb(255 255 255 / 0.9); }
 
