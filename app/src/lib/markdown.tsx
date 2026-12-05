@@ -125,6 +125,7 @@ const RULES: [string, RegExp][] = [
   ['user', new RegExp(`<@(${ULID})>`)],
   ['role', new RegExp(`<%(${ULID})>`)],
   ['channel', new RegExp(`<#(${ULID})>`)],
+  ['mass', /(?<![\w@])@(everyone|online)(?![\w])/],
   ['emoji', new RegExp(`:(${ULID}):`)],
   ['time', /<t:(-?\d{1,13})(?::([tTdDfFR]))?>/],
   ['mlink', /\[([^\]\n]+)\]\(<?(https?:\/\/[^\s)>]+)>?\)/],
@@ -156,6 +157,7 @@ function inline(text: string, depth = 0): ReactNode[] {
       case 'user': out.push(<UserMention key={k} id={g} />); break
       case 'role': out.push(<RoleMention key={k} id={g} />); break
       case 'channel': out.push(<ChannelMention key={k} id={g} />); break
+      case 'mass': out.push(<span key={k} className={pill} title={'@' + g}>@{g === 'everyone' ? '所有人' : '在线'}</span>); break
       case 'emoji': out.push(<CustomEmoji key={k} id={g} />); break
       case 'time': out.push(<Timestamp key={k} unix={Number(m[1])} fmt={m[2]} />); break
       case 'mlink': out.push(<Link key={k} href={m[2]}>{inline(m[1], depth + 1)}</Link>); break

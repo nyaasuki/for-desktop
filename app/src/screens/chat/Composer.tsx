@@ -140,7 +140,14 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
         .map((p): Suggest => ({ key: p.id, label: p.name, sub: '@' + p.username, icon: <Avatar id={p.id} name={p.name} src={p.avatar} size={26} />, insert: `@${p.name} `, token: [`@${p.name}`, `<@${p.id}>`] }))
       const roles = serverId ? (c.servers.get(serverId)?.orderedRoles ?? []).filter((r) => r.name.toLowerCase().includes(q)).slice(0, 4)
         .map((r): Suggest => ({ key: r.id, label: r.name, sub: '身份组', icon: <span className="grid size-[26px] place-items-center rounded-full bg-black/[0.05]" style={nameStyle(r.colour)}><Shield size={14} /></span>, insert: `@${r.name} `, token: [`@${r.name}`, `<%${r.id}>`] })) : []
-      return [...users, ...roles]
+      // @所有人 / @在线：服务器频道里，有「@所有人 和 @在线」权限才给
+      const ch = c.channels.get(channelId)
+      const mass = serverId && ch?.havePermission('MentionEveryone')
+        ? ([['everyone', '所有人', '通知这个频道里的每个人'], ['online', '在线', '只通知现在在线的人']] as const)
+          .filter(([raw, zh]) => !q || raw.startsWith(q) || zh.includes(q))
+          .map(([raw, zh, sub]): Suggest => ({ key: raw, label: zh, sub, icon: <span className="grid size-[26px] place-items-center rounded-full bg-rose-soft text-rose"><AtSign size={14} /></span>, insert: `@${zh} `, token: [`@${zh}`, `@${raw}`] }))
+        : []
+      return [...users, ...roles, ...mass]
     }
     if (trigger.kind === '#') {
       if (!serverId) return []
