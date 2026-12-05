@@ -19,7 +19,7 @@ import { QuickSwitch } from './QuickSwitch'
 import { Inbox } from './Inbox'
 import { bindRinging, fakeIncoming } from '../lib/voice/ring'
 import { bindPushToTalk } from '../lib/voice/ptt'
-import { resetVoice } from '../lib/voice/voice'
+import { resetVoice, useVoice } from '../lib/voice/voice'
 import { clearActivity, startGameDetect } from '../lib/games/detect'
 import { onBeforeQuit, setBadge } from '../lib/desktop'
 import { NavContext, type Nav } from '../lib/nav'
@@ -101,10 +101,16 @@ export function Shell() {
   useEffect(() => { if (import.meta.env.DEV) Object.assign(window, { __fakeCall: fakeIncoming }) }, [])
   // 退出前清掉「正在玩」（服务器也会在断线时清，这里让别人马上看到）
   useEffect(() => onBeforeQuit(clearActivity), [])
-  // 任务栏角标：服务器里 @ 我的数量 + 有未读的私信
+  // 任务栏角标，按这个顺序只显示一种：服务器里 @ 我的数量 + 有未读的私信显示红色数字；
+  // 有别的未读（静音的频道和服务器不算）显示小红点；都没有、人在语音里显示小绿点
   const { taskbarBadge } = useSettings()
   const badge = servers.reduce((n, s) => n + s.mentions, 0) + dmMentions
-  useEffect(() => { setBadge(taskbarBadge ? badge : 0, badge ? `Stoat · ${badge} 条新消息` : 'Stoat') }, [badge, taskbarBadge])
+  const anyUnread = servers.some((s) => s.unread && !s.muted)
+  const inVoice = useVoice().status !== 'idle'
+  useEffect(() => {
+    const tip = ['Stoat', badge ? `${badge} 条新消息` : anyUnread ? '有未读消息' : '', inVoice ? '语音中' : ''].filter(Boolean).join(' · ')
+    setBadge(!taskbarBadge ? 0 : badge || (anyUnread ? -1 : inVoice ? -2 : 0), tip)
+  }, [badge, anyUnread, inVoice, taskbarBadge])
   useEffect(() => () => setBadge(0, 'Stoat'), [])
   const open = (sid: string, id: string, view?: 'stage' | 'chat') => {
     setServer(sid)
