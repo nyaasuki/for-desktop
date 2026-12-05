@@ -41,6 +41,16 @@ mod secret {
     }
 }
 
+/// 是不是我们自己的界面：打包后是 tauri://localhost（Windows 上 http(s)://tauri.localhost），开发时是 devUrl
+fn own_page(url: &tauri::Url) -> bool {
+    match (url.scheme(), url.host_str()) {
+        ("tauri", Some("localhost")) => true,
+        ("http" | "https", Some("tauri.localhost")) => true,
+        ("http", Some("localhost")) if cfg!(debug_assertions) => url.port() == Some(1420),
+        _ => false,
+    }
+}
+
 /// 界面全在 React 里，这里只放必须由系统做的事：窗口、托盘、开机自启、单实例、外链、通知、钥匙串、下载附件、按键说话、列出进程（识别游戏）。
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -78,14 +88,20 @@ pub fn run() {
             // 先不显示，恢复好位置再显示；开机自启的话交给界面决定要不要只待在托盘里
             let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?
                 .visible(false)
-                .on_permission_request(|_, kind| match kind {
+                // 只给我们自己的界面放行；万一页面跑到了别的地址，权限照样问用户，也不让主窗口离开自己的界面
+                .on_permission_request(|webview, kind| match kind {
                     PermissionKind::Microphone
                     | PermissionKind::Camera
                     | PermissionKind::Notifications
                     | PermissionKind::ClipboardRead
-                    | PermissionKind::Autoplay => PermissionResponse::Allow,
+                    | PermissionKind::Autoplay
+                        if webview.url().is_ok_and(|url| own_page(&url)) =>
+                    {
+                        PermissionResponse::Allow
+                    }
                     _ => PermissionResponse::Default,
                 })
+                .on_navigation(own_page)
                 .build()?;
             // 主窗口没了（不是缩到托盘）就把覆盖层也关掉，程序才能退出
             let handle = app.handle().clone();
