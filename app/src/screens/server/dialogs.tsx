@@ -11,8 +11,8 @@ import { moveChannel } from './channelDrag'
 
 /* 服务器管理用到的小弹窗：确认、表单、建频道、建分类、邀请、创建或加入服务器 */
 
-const popup = 'raised fixed top-1/2 left-1/2 z-[60] -translate-x-1/2 -translate-y-1/2 rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
-const backdrop = 'fixed inset-0 z-[60] bg-[#2f2c2a]/20 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0'
+export const popup = 'raised fixed top-1/2 left-1/2 z-[60] -translate-x-1/2 -translate-y-1/2 rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
+export const backdrop = 'fixed inset-0 z-[60] bg-[#2f2c2a]/20 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0'
 export const input = 'well h-10 w-full rounded-[12px] px-3 text-[14px] outline-none focus:shadow-[0_0_0_2px_#f0b7c6]'
 const cancel = 'h-9 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05]'
 const primary = 'h-9 rounded-[11px] bg-rose px-4 text-[13.5px] font-bold text-white hover:brightness-105 disabled:opacity-50'
