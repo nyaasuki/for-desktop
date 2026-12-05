@@ -9,6 +9,8 @@ import type { Client } from '../stoat'
 
 export function syncedKey<T>(key: string, empty: () => T, clean: (input: unknown) => T) {
   const [get, set] = createSignal<T>(empty())
+  // 第一次从服务器拉完了没有（拉失败也算完）。要根据它决定弹不弹窗的地方先看这个
+  const [loaded, setLoaded] = createSignal(false)
   let ts = 0
   let client: Client | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -28,6 +30,7 @@ export function syncedKey<T>(key: string, empty: () => T, clean: (input: unknown
 
   return {
     get,
+    loaded,
     /** 改一份新的（fn 拿到的是拷贝，可以直接改），400 毫秒后存到服务器 */
     update(fn: (v: T) => T | void) {
       const copy = structuredClone(get())
@@ -44,11 +47,12 @@ export function syncedKey<T>(key: string, empty: () => T, clean: (input: unknown
         // 退出登录以后才回来的结果不要了（不然会写进下一个账号）
         .then((r) => { if (client === c && r?.[key]) apply(r[key][0], r[key][1]) })
         .catch(() => {})
+        .finally(() => { if (client === c) setLoaded(true) })
       const onUpdate = (_id: string, u: Record<string, [number, string]>) => { if (u[key]) apply(u[key][0], u[key][1]) }
       c.on('userSettingsUpdate', onUpdate)
       return () => { c.off('userSettingsUpdate', onUpdate); if (client === c) client = null }
     },
     /** 退出登录时清掉，免得下个账号看到 */
-    reset() { clearTimeout(timer); dirty = false; client = null; set(() => empty()); ts = 0 },
+    reset() { clearTimeout(timer); dirty = false; client = null; set(() => empty()); ts = 0; setLoaded(false) },
   }
 }

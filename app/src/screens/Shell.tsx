@@ -29,6 +29,8 @@ import { ActiveNow } from './home/ActiveNow'
 import { ServerMenu } from './server/ServerMenu'
 import { ServerRail } from './ServerRail'
 import { bindOrdering } from '../lib/ordering'
+import { bindOnboarded } from '../lib/onboarded'
+import { OnboardingHost } from './server/Onboarding'
 import { CreateGroup, DmMenu } from './chat/Group'
 import { InviteJoin } from './chat/InviteCard'
 import { ReportHost } from './Report'
@@ -87,6 +89,7 @@ export function Shell() {
     return () => { c.off('ready', run) }
   }, [c, flagKey])
   useEffect(() => bindOrdering(c), [c])
+  useEffect(() => bindOnboarded(c), [c])
   useEffect(() => bindNotifications(c), [c])
   useEffect(() => { applySettings(); return bindZoomKeys() }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -211,6 +214,7 @@ export function Shell() {
       <InviteJoin />
       <ReportHost />
       <CropHost />
+      <OnboardingHost serverId={server === HOME ? null : server} />
       <ForwardHost />
       <UpdateHost />
     </div>

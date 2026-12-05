@@ -22,7 +22,7 @@ import { decodeTime } from "ulid";
 
 import type { ServerCollection } from "../collections/ServerCollection.js";
 import { hydrate } from "../hydration/index.js";
-import type { ServerFlags } from "../hydration/server.js";
+import type { Onboarding, ServerFlags } from "../hydration/server.js";
 import { HydratedServerMember } from "../hydration/serverMember.js";
 import { HydratedUser } from "../hydration/user.js";
 import {
@@ -154,6 +154,41 @@ export class Server {
    */
   get categories(): Category[] | undefined {
     return this.#collection.getUnderlyingObject(this.id).categories;
+  }
+
+  /**
+   * nyaasuki/stoatchat fork：新成员引导
+   */
+  get onboarding(): Onboarding | undefined {
+    return this.#collection.getUnderlyingObject(this.id).onboarding;
+  }
+
+  /**
+   * Roles members can give themselves (nyaasuki/stoatchat fork)
+   */
+  get selfAssignableRoles(): ServerRole[] {
+    return [...this.roles.values()]
+      .filter((role) => role.selfAssignable && !role.owner)
+      .sort((a, b) => a.rank - b.rank);
+  }
+
+  /**
+   * Give yourself self-assignable roles or take them away (nyaasuki/stoatchat fork)
+   * @param add Roles to add
+   * @param remove Roles to remove
+   */
+  async editSelfRoles(add: string[], remove: string[] = []): Promise<void> {
+    // stoat-api 不认识这个路径，会发空的请求体，所以自己发（出错时和它一样抛响应正文）
+    const api = this.#collection.client.api as unknown as {
+      baseURL: string;
+      config: { headers?: Record<string, string> };
+    };
+    const res = await fetch(`${api.baseURL}/servers/${this.id}/self_roles`, {
+      method: "PATCH",
+      headers: { ...(api.config.headers ?? {}), "content-type": "application/json" },
+      body: JSON.stringify({ add, remove }),
+    });
+    if (!res.ok) throw (await res.text()) || { type: String(res.status) };
   }
 
   /**

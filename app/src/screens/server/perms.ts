@@ -1,13 +1,14 @@
-import { Gavel, Link2, Settings2, Shield, Smile, Users } from 'lucide-react'
+import { Gavel, Link2, Settings2, Shield, Smile, Sparkles, Users } from 'lucide-react'
 import type { Server } from '../../stoat'
 import { Permission } from '../../stoat/permissions/definitions'
 
 /* 服务器设置的页面列表（每页要什么权限）和权限开关的分组。单独放一个文件，菜单判断能不能打开设置时不用加载整个设置窗口 */
 
-export type ServerPage = 'overview' | 'roles' | 'emojis' | 'members' | 'bans' | 'invites'
+export type ServerPage = 'overview' | 'onboarding' | 'roles' | 'emojis' | 'members' | 'bans' | 'invites'
 
 export const pages: { id: ServerPage; label: string; icon: typeof Users; need: (keyof typeof Permission)[] }[] = [
   { id: 'overview', label: '概览', icon: Settings2, need: ['ManageServer'] },
+  { id: 'onboarding', label: '新成员引导', icon: Sparkles, need: ['ManageServer'] },
   { id: 'roles', label: '身份组与权限', icon: Shield, need: ['ManageRole', 'ManagePermissions'] },
   { id: 'emojis', label: '表情', icon: Smile, need: ['ManageCustomisation'] },
   { id: 'members', label: '成员', icon: Users, need: ['KickMembers', 'BanMembers', 'AssignRoles'] },
@@ -77,3 +78,9 @@ export const COLOURS = ['#e0567a', '#e74c3c', '#e67e22', '#f1c40f', '#2ecc71', '
 */
 export const hasPerm = (v: number, k: PermKey) => (BigInt(v) & Permission[k]) !== 0n
 export const withPerm = (v: number, k: PermKey, on: boolean) => Number(on ? BigInt(v) | Permission[k] : BigInt(v) & ~Permission[k])
+
+/** 可自领的身份组只能开这些权限（和后端 SELF_ASSIGNABLE_PERMISSIONS 一致），别的开关在它身上是锁着的 */
+export const SELF_SAFE: PermKey[] = ['ViewChannel', 'ReadMessageHistory', 'SendMessage', 'InviteOthers', 'SendEmbeds', 'UploadFiles', 'React',
+  'Connect', 'Speak', 'Video', 'Listen', 'ChangeNickname', 'ChangeAvatar', 'UseExternalEmojis']
+/** 这个「允许」位图在可自领的身份组上能不能用 */
+export const selfSafe = (a: number) => (BigInt(a) & ~SELF_SAFE.reduce((m, k) => m | Permission[k], 0n)) === 0n

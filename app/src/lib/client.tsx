@@ -5,6 +5,7 @@ import { deviceName } from './native'
 import { channelMutedOnly, isMuted, mentionSuppressed, resetNotifyPrefs } from './notifyPrefs'
 import { resetMentionReasons } from './mentionCount'
 import { resetOrdering } from './ordering'
+import { resetOnboarded } from './onboarded'
 import { resetMemberRoles } from './memberRoles'
 import { resetOutbox } from '../screens/chat/outbox'
 import { apiUrl, getInstance, getSession, setInstance, setSession, storedInstance, type StoredSession } from './session'
@@ -82,6 +83,9 @@ export function errorText(e: unknown): string {
     TooManyPendingFriendRequests: '待处理的好友请求太多了',
     NoEffect: '没有变化',
     InvalidOperation: '不能这样做',
+    RoleNotSelfAssignable: '这个身份组不能自己领取',
+    SelfAssignableRoleTooPowerful: '可自领的身份组只能开基础权限，先关掉管理类的权限',
+    InvalidRole: '身份组不存在，可能刚被删掉了',
     FailedValidation: '格式不对，检查一下填的内容',
     ReachedMaximumBots: '机器人数量到上限了',
     MissingPermission: '你没有这个权限',
@@ -122,7 +126,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
 
   /** 退出登录、会话失效时清掉跟账号有关的本地状态 */
   const teardown = useCallback(() => {
-    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOutbox(); resetMemberRoles()
+    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOnboarded(); resetOutbox(); resetMemberRoles()
     pending.current = null
     // 还在等的启动检查、登录结果都作废
     gen.current++

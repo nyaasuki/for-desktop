@@ -22,6 +22,8 @@ export class ServerRole {
   readonly hoist: boolean;
   readonly rank: number;
   readonly owner: string;
+  /** nyaasuki/stoatchat fork：成员可以自己领取 */
+  readonly selfAssignable: boolean;
 
   /**
    * Construct server role
@@ -45,6 +47,9 @@ export class ServerRole {
     this.hoist = data.hoist || false;
     this.rank = data.rank ?? 0;
     this.owner = data.owner ?? "";
+    // 事件里的部分更新会和旧的 ServerRole 合并，两种写法都认
+    const extra = data as { self_assignable?: boolean; selfAssignable?: boolean };
+    this.selfAssignable = extra.self_assignable ?? extra.selfAssignable ?? false;
   }
 
   /**
