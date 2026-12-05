@@ -52,9 +52,12 @@ function record() {
   const [v, dir] = readFileSync(file, 'utf8').split('\n');
   return { version: v, dir };
 }
+/** 假装装着的是旧版本：记录和安装清单里的版本都改掉（更新模式按两者里大的那个判断要不要更新） */
 function setRecordVersion(v) {
   if (WINDOWS) spawnSync('reg', ['add', UNINSTALL_KEY, '/v', 'DisplayVersion', '/d', v, '/f']);
   else writeFileSync(join(FAKE, 'records', KEY), `${v}\n${record().dir}`);
+  const manifest = join(DIR, 'install-manifest.json');
+  if (existsSync(manifest)) writeFileSync(manifest, JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), version: v }));
 }
 function runValue() {
   if (WINDOWS) return regValues(RUN_KEY)?.[KEY] ?? null;
@@ -70,8 +73,9 @@ function addCredential() {
   else { mkdirSync(join(FAKE, 'credentials'), { recursive: true }); writeFileSync(join(FAKE, 'credentials', SERVICE), 'secret'); }
 }
 function hasCredential() {
-  // cmdkey /list:<名字> 找不到时也会把名字印出来（「Currently stored credentials for …」），要看「Target:」那一行
-  if (WINDOWS) return spawnSync('cmdkey', [`/list:me.${SERVICE}`], { encoding: 'utf8' }).stdout.split('\n').some((line) => line.trim().startsWith('Target:') && line.includes(`me.${SERVICE}`));
+  // cmdkey /list:<名字> 找不到时也会把名字印出来（「Currently stored credentials for …」），要看凭据那一行。
+  // 那一行的开头跟着系统语言变（英文「Target:」、中文「目标:」），只认语言无关的「target=名字」
+  if (WINDOWS) return spawnSync('cmdkey', [`/list:me.${SERVICE}`], { encoding: 'utf8' }).stdout.split('\n').some((line) => line.toLowerCase().includes(`target=me.${SERVICE}`.toLowerCase()));
   return existsSync(join(FAKE, 'credentials', SERVICE));
 }
 function cleanSystem() {
@@ -105,12 +109,16 @@ if (!WINDOWS) chmodSync(setup, 0o755);
 assert.equal(setupIndex(setup).version, version);
 
 step('同名记录是旧版客户端（Tauri 的 NSIS 安装程序装的）：先卸掉它再装');
-// 旧版的记录：位置带引号、卸载命令只有路径、记着主程序名；Windows 上它的「卸载程序」用 where.exe 冒充（什么都不删），
+// 旧版的记录：位置带引号、卸载命令只有路径、记着主程序名；Windows 上它的「卸载程序」是现编的一个空程序（什么都不删、退出码 0），
 // 所以主程序要靠安装程序自己删。别的系统上用假的 NSIS 卸载程序
 mkdirSync(DIR, { recursive: true });
 writeFileSync(join(DIR, 'stoat-desktop.exe'), 'old client');
 if (WINDOWS) {
-  copyFileSync(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'where.exe'), join(DIR, 'uninstall.exe'));
+  // 系统自带的小程序不认 NSIS 的参数（/S _?=…），会以非 0 退出，安装程序就当旧版卸载失败了
+  writeFileSync(join(ROOT, 'fake-uninstall.rs'), 'fn main() {}\n');
+  const fake = spawnSync('rustc', ['-O', '-o', join(ROOT, 'fake-uninstall.exe'), join(ROOT, 'fake-uninstall.rs')], { stdio: 'inherit' });
+  assert.equal(fake.status, 0, 'rustc fake-uninstall');
+  copyFileSync(join(ROOT, 'fake-uninstall.exe'), join(DIR, 'uninstall.exe'));
   for (const [name, value] of [['DisplayVersion', '1.6.0'], ['InstallLocation', `"${DIR}"`], ['UninstallString', `"${join(DIR, 'uninstall.exe')}"`], ['MainBinaryName', 'stoat-desktop.exe']]) {
     spawnSync('reg', ['add', UNINSTALL_KEY, '/v', name, '/d', value, '/f']);
   }

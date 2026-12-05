@@ -344,7 +344,9 @@ mod imp {
     /// 路径里有 `&`、`%`、`^` 之类也只是文件名。返回能不能启动
     pub fn delete_later(file: &Path, folder: Option<&Path>) -> bool {
         use std::os::windows::process::CommandExt;
-        let mut line = String::from("/d /v:on /c ping -n 3 127.0.0.1 >nul & del /f /q \"!STOAT_DEL_FILE!\"");
+        // 每秒试删一次，删掉了就不再等（剩下的轮次只是一次 if exist），最多等 3 分钟：
+        // 卸载前的恢复可能要动几千个文件，卸载程序要过好一会儿才退出。整个循环加括号，后面接的 rmdir 只跑一次
+        let mut line = String::from("/d /v:on /c (for /l %i in (1,1,180) do if exist \"!STOAT_DEL_FILE!\" (ping -n 2 127.0.0.1 >nul & del /f /q \"!STOAT_DEL_FILE!\" 2>nul))");
         if folder.is_some() {
             line.push_str(" & rmdir /q \"!STOAT_DEL_DIR!\"");
         }

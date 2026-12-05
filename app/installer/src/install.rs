@@ -36,6 +36,8 @@ const PREVIOUS: &str = ".stoat-previous";
 /// 换文件的记录，放在 PREVIOUS 里：第一行 `v <新版本>`，每放好一个新文件记一行 `+ <相对路径>`，新清单写好后记 `done`。
 /// 换到一半断电、被结束：下次安装或卸载先照它把旧版本恢复回来（见 recover）
 const JOURNAL: &str = ".stoat-txn";
+/// 用完、正在删的备份文件夹的名字前缀
+const TRASH: &str = ".stoat-setup-trash-";
 const SHORTCUT: &str = "Stoat.lnk";
 /// 客户端开机自启时带的参数（src-tauri/src/desktop.rs AUTOSTART_ARG）
 const AUTOSTART_ARG: &str = "--autostart";
@@ -383,6 +385,45 @@ fn stash_listed(dir: &Path, files: &[String], backup: &Path) -> Result<Vec<PathB
     Ok(moved)
 }
 
+/// 用完的备份文件夹改名成 `.stoat-setup-trash-<16 位>` 再删：删到一半被结束，留下的是一眼就知道能删的废料，
+/// 下次运行安装程序时清掉；不会变成「有备份、没记录」而被当成不知来历的备份永久留着。
+/// 改不了名（里面有文件被占用）就先删别的、最后删换文件记录
+fn drop_backup(backup: &Path) {
+    if backup.symlink_metadata().is_err() {
+        return;
+    }
+    let trash = backup.with_file_name(format!("{TRASH}{:016x}", random_seed()));
+    if std::fs::rename(backup, &trash).is_ok() {
+        let _ = std::fs::remove_dir_all(&trash);
+        return;
+    }
+    if let Ok(entries) = std::fs::read_dir(backup) {
+        for entry in entries.flatten() {
+            if entry.file_name() == JOURNAL {
+                continue;
+            }
+            let _ = match entry.file_type() {
+                Ok(kind) if kind.is_dir() => std::fs::remove_dir_all(entry.path()),
+                _ => std::fs::remove_file(entry.path()),
+            };
+        }
+    }
+    let _ = std::fs::remove_file(backup.join(JOURNAL));
+    let _ = std::fs::remove_dir(backup);
+}
+
+/// 上次删到一半的废料文件夹（只认安装程序自己起的名字）
+fn clear_trash(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(long(dir)) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let ours = name.strip_prefix(TRASH).is_some_and(|hex| hex.len() == 16 && hex.chars().all(|c| c.is_ascii_hexdigit()));
+        if ours && entry.file_type().is_ok_and(|kind| kind.is_dir()) && !is_reparse(&entry.path()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 /// 在换文件记录里追加一行并落盘。没有记录（更早的步骤还没建）就什么都不做
 fn note(backup: &Path, line: &str) -> std::io::Result<()> {
     let mut file = match std::fs::OpenOptions::new().append(true).open(backup.join(JOURNAL)) {
@@ -421,7 +462,7 @@ fn restore(dir: &Path, backup: &Path, moved: &[PathBuf]) -> Result<(), String> {
         }
     }
     if left.is_empty() {
-        let _ = std::fs::remove_dir_all(backup);
+        drop_backup(backup);
         Ok(())
     } else {
         Err(format!("{} 没能放回去，原文件留在 {}", left.join("、"), backup.display()))
@@ -524,6 +565,7 @@ fn remove_or_set_aside(dir: &Path, rel: &Path) {
 /// * 没有记录的备份（更早的安装程序留下的）：挪到一边留着，不删
 /// 拿着安装锁的时候才调用
 fn recover(dir: &Path) -> Result<(), Stop> {
+    clear_trash(dir);
     let backup = long(&dir.join(PREVIOUS));
     let journal = backup.join(JOURNAL);
     if backup.symlink_metadata().is_err() {
@@ -534,7 +576,7 @@ fn recover(dir: &Path) -> Result<(), Stop> {
     }
     let text = std::fs::read_to_string(&journal).unwrap_or_default();
     if text.lines().any(|line| line == "done") {
-        let _ = std::fs::remove_dir_all(&backup);
+        drop_backup(&backup);
         return Ok(());
     }
     let mut old = Vec::new();
@@ -764,7 +806,7 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
         });
     }
     let _ = std::fs::remove_dir_all(long(&incoming));
-    let _ = std::fs::remove_dir_all(&backup);
+    drop_backup(&backup);
 
     // 新版本放好了，再卸旧的 MSI 版和装在别处的 NSIS 旧版（在建快捷方式之前：它们的快捷方式和我们的同名，后卸会把我们的也删了）
     let mut msi = MsiStep::None;
@@ -1078,6 +1120,23 @@ mod tests {
         restore(&dir, &backup, &[PathBuf::from("Stoat.exe"), PathBuf::from("gone.dll")]).unwrap_err();
         assert_eq!(std::fs::read_to_string(dir.join("Stoat.exe")).unwrap(), "old");
         assert_eq!(std::fs::read_to_string(backup.join(JOURNAL)).unwrap(), "v 9.9.9\n- Stoat.exe\n- gone.dll\n");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_finished_backup_is_renamed_before_it_is_deleted_and_leftovers_are_cleared() {
+        let dir = std::env::temp_dir().join(format!("stoat-setup-trash-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(PREVIOUS)).unwrap();
+        std::fs::write(dir.join(PREVIOUS).join("a.dll"), "old").unwrap();
+        std::fs::write(dir.join(PREVIOUS).join(JOURNAL), "v 9.9.9\ndone\n").unwrap();
+        // 上次删到一半留下的废料，和一个用户自己的、名字很像的文件夹
+        std::fs::create_dir_all(dir.join(format!("{TRASH}0123456789abcdef"))).unwrap();
+        std::fs::write(dir.join(format!("{TRASH}0123456789abcdef")).join("b.dll"), "old").unwrap();
+        std::fs::create_dir_all(dir.join(format!("{TRASH}mine"))).unwrap();
+        recover(&dir).unwrap();
+        let left: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(left, vec![format!("{TRASH}mine")]);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
