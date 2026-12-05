@@ -14,6 +14,8 @@ type Queue = {
   next: Promise<void> | null
   /** 还没发的：身份组 → 要不要有 */
   want: Map<string, boolean>
+  /** 正在发的那一批（界面上照样算上） */
+  inflight: Map<string, boolean>
   /** 发成功了、缓存里还没变过来的 */
   applied: Map<string, boolean>
 }
@@ -41,7 +43,7 @@ export function memberRoles(c: Client, server: string, user: string): string[] {
   tick()
   const q = queues.get(keyOf(server, user))
   const roles = base(c, server, user, q)
-  for (const [role, on] of q?.want ?? []) {
+  for (const [role, on] of [...(q?.inflight ?? []), ...(q?.want ?? [])]) {
     if (on) roles.add(role)
     else roles.delete(role)
   }
@@ -53,7 +55,7 @@ export function setMemberRole(c: Client, server: string, user: string, role: str
   const key = keyOf(server, user)
   let q = queues.get(key)
   if (!q) {
-    q = { chain: Promise.resolve(), next: null, want: new Map(), applied: new Map() }
+    q = { chain: Promise.resolve(), next: null, want: new Map(), inflight: new Map(), applied: new Map() }
     queues.set(key, q)
   }
   const queue = q
@@ -65,6 +67,7 @@ export function setMemberRole(c: Client, server: string, user: string, role: str
     if (!queue.want.size) return
     const want = new Map(queue.want)
     queue.want.clear()
+    queue.inflight = want
     const roles = base(c, server, user, queue)
     for (const [r, v] of want) {
       if (v) roles.add(r)
@@ -77,6 +80,7 @@ export function setMemberRole(c: Client, server: string, user: string, role: str
       await member.edit(list.length ? { roles: list } : { remove: ['Roles'] })
       for (const [r, v] of want) queue.applied.set(r, v)
     } finally {
+      queue.inflight = new Map()
       bump()
     }
   })
