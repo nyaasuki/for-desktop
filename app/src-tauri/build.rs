@@ -31,6 +31,7 @@ fn main() {
         "download_open",
         "download_reveal",
         "list_processes",
+        "process_started",
         "foreground_app",
         "overlay_begin",
         "overlay_ready",

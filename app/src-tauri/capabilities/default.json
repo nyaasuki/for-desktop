@@ -31,6 +31,7 @@
     "allow-download-open",
     "allow-download-reveal",
     "allow-list-processes",
+    "allow-process-started",
     "allow-foreground-app",
     "allow-overlay-begin",
     "allow-overlay-show",

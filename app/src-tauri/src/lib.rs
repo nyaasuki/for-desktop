@@ -128,6 +128,7 @@ pub fn run() {
             download::download_open,
             download::download_reveal,
             procs::list_processes,
+            procs::process_started,
             overlay::foreground_app,
             overlay::overlay_begin,
             overlay::overlay_ready,
