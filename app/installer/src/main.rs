@@ -47,10 +47,37 @@ fn flag(name: &str) -> bool {
     std::env::args().skip(1).any(|arg| arg == name)
 }
 
-/// 卸载程序删不了自己所在的文件夹，所以先把自己复制到临时文件夹，让那份去卸，自己退出
-fn restart_from_temp(own: &Path, dir: &Path) -> std::io::Result<()> {
-    let copy = std::env::temp_dir().join(format!("stoat-uninstall-{}.exe", std::process::id()));
-    std::fs::copy(own, &copy)?;
+/// 卸载程序删不了自己所在的文件夹，所以先把自己复制到临时文件夹里一个新建的、名字随机的文件夹，让那份去卸。
+/// 复制出来的文件在启动之前一直锁着（只许读），别的进程换不掉它
+fn restart_from_temp(own: &Path, dir: &Path) -> std::io::Result<std::process::Child> {
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos() as u64) ^ ((std::process::id() as u64) << 32);
+    let mut folder = None;
+    for attempt in 0..16u64 {
+        let path = std::env::temp_dir().join(format!("stoat-uninstall-{:016x}", seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(attempt)));
+        match std::fs::create_dir(&path) {
+            Ok(()) => {
+                folder = Some(path);
+                break;
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(error),
+        }
+    }
+    let folder = folder.ok_or_else(|| std::io::Error::other("建不了临时文件夹"))?;
+    let copy = folder.join("uninstall.exe");
+    {
+        let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&copy)?;
+        std::io::copy(&mut File::open(own)?, &mut out)?;
+        out.sync_all()?;
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(0x1); // FILE_SHARE_READ：启动之前不许写、不许删、不许改名
+    }
+    let lock = options.open(&copy)?;
     let mut command = std::process::Command::new(&copy);
     command.arg("--uninstall").arg("--dir").arg(dir).arg("--remove-self");
     for pass in ["--silent", "--purge"] {
@@ -58,16 +85,23 @@ fn restart_from_temp(own: &Path, dir: &Path) -> std::io::Result<()> {
             command.arg(pass);
         }
     }
-    command.spawn().map(|_| ())
+    let child = command.spawn();
+    drop(lock);
+    child
 }
 
-/// 退出后过一会儿删掉自己（正在运行的程序删不了自己）
+/// 退出后过一会儿删掉自己（正在运行的程序删不了自己），再删掉自己所在的文件夹（里面空了才删得掉）
 fn remove_self_later() {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         if let Ok(own) = std::env::current_exe() {
-            let _ = std::process::Command::new("cmd").args(["/c", "ping", "-n", "3", "127.0.0.1", ">nul", "&", "del", "/f", "/q"]).arg(own)
+            let mut command = std::process::Command::new("cmd");
+            command.args(["/c", "ping", "-n", "3", "127.0.0.1", ">nul", "&", "del", "/f", "/q"]).arg(&own);
+            if let Some(folder) = own.parent() {
+                command.args(["&", "rmdir", "/q"]).arg(folder);
+            }
+            let _ = command
                 .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
                 .spawn();
         }
@@ -117,7 +151,7 @@ fn work(job: &Job, places: &Places, dir: &Path, purge: bool, mut report: impl Fn
             if let Some(pid) = wait_pid() {
                 install::wait_for_app(pid, dir, &mut report);
             }
-            install::install(exe, index, places, found, dir, &mut report).map(|done| {
+            install::install(exe, index, places, found, dir, flag("--update"), &mut report).map(|done| {
                 let mut event = serde_json::to_value(done).unwrap();
                 event["type"] = "done".into();
                 event
@@ -153,11 +187,20 @@ fn main() {
             // 卸载：指定了文件夹就卸那个，没指定就是这个程序所在的文件夹
             let dir = argument("--dir").map(PathBuf::from).or_else(|| own.parent().map(Path::to_path_buf)).expect("一个文件夹");
             if !flag("--remove-self") && own.starts_with(&dir) {
-                if let Err(error) = restart_from_temp(&own, &dir) {
-                    fail_early(&format!("启动不了卸载程序：{error}"));
-                    std::process::exit(2);
+                match restart_from_temp(&own, &dir) {
+                    Err(error) => {
+                        fail_early(&format!("启动不了卸载程序：{error}"));
+                        std::process::exit(2);
+                    }
+                    // 静默卸载（「已安装的应用」或者脚本调的）：等那份卸完，把它的退出码交回去；
+                    // 这份卸载程序删不了自己，退出后自己删（文件夹空了也一起删）
+                    Ok(mut child) if flag("--silent") => {
+                        let code = child.wait().ok().and_then(|status| status.code()).unwrap_or(1);
+                        remove_self_later();
+                        std::process::exit(code);
+                    }
+                    Ok(_) => return,
                 }
-                return;
             }
             let version = install::installed_version(&dir);
             Job::Uninstall { dir, version }

@@ -45,13 +45,14 @@ mod imp {
     use std::path::{Path, PathBuf};
 
     use windows::core::{w, Interface, GUID, HSTRING, PCWSTR};
-    use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, HWND, WAIT_OBJECT_0};
+    use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, ERROR_MORE_DATA, ERROR_NOT_FOUND, ERROR_SUCCESS, HANDLE, HWND, WAIT_ABANDONED, WAIT_OBJECT_0};
     use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
-    use windows::Win32::Security::Credentials::{CredDeleteW, CredEnumerateW, CredFree, CREDENTIALW, CRED_ENUMERATE_FLAGS, CRED_TYPE_GENERIC};
+    use windows::Win32::Security::Credentials::{CredDeleteW, CredEnumerateW, CredFree, CREDENTIALW, CRED_ENUMERATE_ALL_CREDENTIALS, CRED_TYPE_GENERIC};
     use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED};
     use windows::Win32::System::SystemInformation::GetLocalTime;
-    use windows::Win32::System::Threading::{GetExitCodeProcess, OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
+    use windows::Win32::System::RestartManager::{RmEndSession, RmGetList, RmRegisterResources, RmStartSession, CCH_RM_SESSION_KEY};
+    use windows::Win32::System::Threading::{CreateMutexW, GetExitCodeProcess, OpenProcess, ReleaseMutex, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE};
     use windows::Win32::UI::Shell::{FOLDERID_Desktop, FOLDERID_Programs, IShellLinkW, SHGetKnownFolderPath, ShellExecuteExW, ShellLink, KF_FLAG_DEFAULT, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MB_YESNO, SW_HIDE, SW_SHOWNORMAL};
     use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, KEY_WOW64_32KEY, KEY_WOW64_64KEY};
@@ -174,16 +175,16 @@ mod imp {
         }
     }
 
-    /// 删掉凭据管理器里客户端存的登录（keyring 的名字是「账号.服务名」）
-    pub fn delete_credentials(service: &str) -> usize {
-        let filter = HSTRING::from(format!("*.{service}"));
+    /// 删掉凭据管理器里客户端存的登录（keyring 的名字是「账号.服务名」）。枚举当前用户的全部凭据再在本地按服务名
+    /// 挑（CredEnumerateW 的过滤只认前缀），删不掉的说出来
+    pub fn delete_credentials(service: &str) -> Result<usize, String> {
         let mut count = 0u32;
         let mut list: *mut *mut CREDENTIALW = std::ptr::null_mut();
         let mut targets = Vec::new();
         // SAFETY: 系统分配的列表只在这里读，读完用 CredFree 释放
         unsafe {
-            if CredEnumerateW(PCWSTR(filter.as_ptr()), Some(CRED_ENUMERATE_FLAGS(0)), &mut count, &mut list).is_err() {
-                return 0;
+            if let Err(error) = CredEnumerateW(PCWSTR::null(), Some(CRED_ENUMERATE_ALL_CREDENTIALS), &mut count, &mut list) {
+                return if error.code() == ERROR_NOT_FOUND.to_hresult() { Ok(0) } else { Err(format!("读不了凭据管理器：{error}")) };
             }
             for at in 0..count as usize {
                 let credential = &**list.add(at);
@@ -196,15 +197,71 @@ mod imp {
             CredFree(list as *const _);
         }
         let suffix = format!(".{service}");
-        targets.retain(|target| target.ends_with(&suffix));
+        targets.retain(|target| target.ends_with(&suffix) || target == service);
         let mut deleted = 0;
         for target in targets {
             // SAFETY: 字符串活过这次调用
-            if unsafe { CredDeleteW(&HSTRING::from(target), CRED_TYPE_GENERIC, None) }.is_ok() {
-                deleted += 1;
+            match unsafe { CredDeleteW(&HSTRING::from(target.as_str()), CRED_TYPE_GENERIC, None) } {
+                Ok(()) => deleted += 1,
+                Err(error) if error.code() == ERROR_NOT_FOUND.to_hresult() => {}
+                Err(error) => return Err(format!("删不了登录 {target}：{error}")),
             }
         }
-        deleted
+        Ok(deleted)
+    }
+
+    /// 同一时间只让一个安装程序（安装、更新或卸载）干活。拿到了就一直拿着，直到这个值被丢掉
+    pub struct SetupLock(HANDLE);
+
+    impl Drop for SetupLock {
+        fn drop(&mut self) {
+            // SAFETY: 句柄是 lock_setup 开的，只在这里关
+            unsafe {
+                let _ = ReleaseMutex(self.0);
+                let _ = CloseHandle(self.0);
+            }
+        }
+    }
+
+    /// 等一会儿（另一个安装程序可能正在退出），还拿不到就是 `None`
+    pub fn lock_setup() -> Option<SetupLock> {
+        // SAFETY: 普通的内核对象调用；拿不到时关掉句柄
+        unsafe {
+            let handle = CreateMutexW(None, false, w!("Local\\com.nyaasuki.stoat.setup")).ok()?;
+            let waited = WaitForSingleObject(handle, 5000);
+            if waited == WAIT_OBJECT_0 || waited == WAIT_ABANDONED {
+                Some(SetupLock(handle))
+            } else {
+                let _ = CloseHandle(handle);
+                None
+            }
+        }
+    }
+
+    /// 有没有进程正开着这个文件（问 Restart Manager，不用写权限：装在 Program Files 里的 MSI 版也能问）。问不出来是 `None`
+    pub fn file_in_use(path: &Path) -> Option<bool> {
+        let mut session = 0u32;
+        let mut key = [0u16; CCH_RM_SESSION_KEY as usize + 1];
+        let name = HSTRING::from(path.as_os_str());
+        // SAFETY: 缓冲区和字符串都活过调用；会话在返回前结束
+        unsafe {
+            if RmStartSession(&mut session, None, windows::core::PWSTR(key.as_mut_ptr())) != ERROR_SUCCESS {
+                return None;
+            }
+            let answer = (|| {
+                if RmRegisterResources(session, Some(&[PCWSTR(name.as_ptr())]), None, None) != ERROR_SUCCESS {
+                    return None;
+                }
+                let (mut needed, mut count, mut reasons) = (0u32, 0u32, 0u32);
+                match RmGetList(session, &mut needed, &mut count, None, &mut reasons) {
+                    error if error == ERROR_SUCCESS => Some(needed > 0),
+                    error if error == ERROR_MORE_DATA => Some(true),
+                    _ => None,
+                }
+            })();
+            let _ = RmEndSession(session);
+            answer
+        }
     }
 
     /// 等一个进程结束，最多 `timeout`。结束了（或者本来就没在跑）返回 true
@@ -414,10 +471,32 @@ mod imp {
         remove("run", name)
     }
 
-    pub fn delete_credentials(service: &str) -> usize {
+    pub fn delete_credentials(service: &str) -> Result<usize, String> {
+        if read("credentials-answer", service).as_deref() == Some("fail") {
+            return Err("删不了登录".into());
+        }
         let had = read("credentials", service).is_some();
         remove("credentials", service);
-        had as usize
+        Ok(had as usize)
+    }
+
+    pub struct SetupLock(#[allow(dead_code)] std::fs::File);
+
+    /// 假的锁：一个独占创建的文件，丢掉时删掉
+    pub fn lock_setup() -> Option<SetupLock> {
+        let path = root().join("setup.lock");
+        let _ = std::fs::create_dir_all(root());
+        std::fs::OpenOptions::new().write(true).create_new(true).open(&path).ok().map(SetupLock)
+    }
+
+    impl Drop for SetupLock {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(root().join("setup.lock"));
+        }
+    }
+
+    pub fn file_in_use(_path: &Path) -> Option<bool> {
+        None
     }
 
     pub fn wait_for_process(_pid: u32, _timeout: std::time::Duration) -> bool {

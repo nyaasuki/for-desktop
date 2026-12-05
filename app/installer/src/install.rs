@@ -19,13 +19,14 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use stoat_setup::compare_versions;
 use stoat_setup::container::Index;
-use stoat_setup::payload::{self, long};
+use stoat_setup::payload::{self, is_reparse, long};
 
 use crate::system::{self, Elevated, Msi};
 
 pub const EXE: &str = "Stoat.exe";
 const MANIFEST: &str = "install-manifest.json";
 const UNINSTALLER: &str = "uninstall.exe";
+/// 解压用的文件夹名的开头；每次安装用一个新建的 `.incoming-<随机>`，旧的在拿到锁以后清掉
 const INCOMING: &str = ".incoming";
 /// 更新时旧文件先挪到这里，新文件全部放好才删；中途失败就挪回去
 const PREVIOUS: &str = ".previous";
@@ -140,17 +141,39 @@ fn ours(record: &system::Record) -> bool {
     record.uninstall.contains("--uninstall") || record.dir.join(MANIFEST).is_file()
 }
 
+/// 一个普通的文件名（不带文件夹、盘符），在 `dir` 里面、不是链接
+fn plain_file_in(dir: &Path, name: &str) -> Option<PathBuf> {
+    use std::path::Component;
+    let mut parts = Path::new(name).components();
+    let (Some(Component::Normal(_)), None) = (parts.next(), parts.next()) else { return None };
+    if name.contains([':', '/', '\\']) {
+        return None;
+    }
+    let path = dir.join(name);
+    (!is_reparse(&path)).then_some(path)
+}
+
+/// 记录里的东西谁都能改（它在 HKCU 下），所以只认旧版文件夹里的东西：卸载程序只能是那个文件夹里的
+/// uninstall.exe（Tauri 的 NSIS 安装程序就叫这个名字），主程序只能是那个文件夹里的一个 .exe。文件夹本身得是
+/// 绝对路径、不是链接
 fn legacy_of(record: system::Record) -> Legacy {
+    let dir_ok = record.dir.is_absolute() && record.dir.is_dir() && !is_reparse(&record.dir);
     // 卸载命令可能是 "路径" 加参数，也可能只有路径
     let command = record.uninstall.trim();
     let path = match command.strip_prefix('"') {
         Some(rest) => rest.split('"').next().unwrap_or_default(),
         None => command,
     };
-    let uninstaller = (!path.is_empty() && !path.to_lowercase().contains("msiexec")).then(|| PathBuf::from(path)).filter(|path| path.is_file());
-    let exe = record.main.as_deref().map(|name| {
+    let path = Path::new(path);
+    let uninstaller = (dir_ok && path.parent().is_some_and(|parent| long(parent) == long(&record.dir)))
+        .then(|| path.file_name().and_then(|name| name.to_str()))
+        .flatten()
+        .filter(|name| name.eq_ignore_ascii_case(UNINSTALLER))
+        .and_then(|name| plain_file_in(&record.dir, name))
+        .filter(|path| path.is_file());
+    let exe = record.main.as_deref().filter(|_| dir_ok).and_then(|name| {
         let name = name.trim();
-        record.dir.join(if name.to_lowercase().ends_with(".exe") { name.to_string() } else { format!("{name}.exe") })
+        plain_file_in(&record.dir, &if name.to_lowercase().ends_with(".exe") { name.to_string() } else { format!("{name}.exe") })
     });
     Legacy { version: record.version, dir: record.dir, uninstaller, exe }
 }
@@ -158,7 +181,10 @@ fn legacy_of(record: system::Record) -> Legacy {
 /// 卸掉旧版：先跑它自己的卸载程序（会删它的程序、同名的快捷方式和记录，不删它的数据），再把漏下的主程序删掉
 fn remove_legacy(old: &Legacy, dir: &Path) -> MsiStep {
     if let Some(uninstaller) = &old.uninstaller {
-        let _ = system::run_nsis_uninstaller(uninstaller, &old.dir);
+        // 卸载程序说失败了（或者根本没跑起来）：不再接着删它的东西
+        if system::run_nsis_uninstaller(uninstaller, &old.dir) != Ok(0) {
+            return MsiStep::Failed;
+        }
         // 原地跑的卸载程序删不了自己。和我们装在同一个文件夹时，我们的卸载程序会盖掉它；装在别处就删掉，连同空下来的文件夹
         if long(&old.dir) != long(dir) {
             let _ = std::fs::remove_file(uninstaller);
@@ -228,9 +254,18 @@ pub struct Done {
     pub dir: PathBuf,
 }
 
-/// 程序文件是不是正在用：Windows 不让以写的方式打开正在运行的程序
+/// 程序文件是不是正在用：Windows 不让以写的方式打开正在运行的程序（共享冲突）。打不开是别的原因（比如
+/// Program Files 里的 MSI 版普通用户本来就没有写权限）就问 Restart Manager 有没有进程开着它；问不出来当没在用
 fn in_use(path: &Path) -> bool {
-    path.is_file() && std::fs::OpenOptions::new().write(true).open(path).is_err()
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    if !path.is_file() {
+        return false;
+    }
+    match std::fs::OpenOptions::new().write(true).open(path) {
+        Ok(_) => false,
+        Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION) && cfg!(windows) => true,
+        Err(_) => system::file_in_use(path).unwrap_or(false),
+    }
 }
 
 fn app_running(dir: &Path) -> bool {
@@ -257,20 +292,6 @@ pub fn wait_for_app(pid: u32, dir: &Path, report: &mut dyn FnMut(&str, f64)) {
 
 fn read_manifest(dir: &Path) -> Option<Manifest> {
     serde_json::from_slice(&std::fs::read(dir.join(MANIFEST)).ok()?).ok()
-}
-
-/// 是不是重解析点（符号链接、目录联接）：跟着它走就出了安装文件夹
-fn is_reparse(path: &Path) -> bool {
-    let Ok(meta) = std::fs::symlink_metadata(path) else { return false };
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-        if meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
-            return true;
-        }
-    }
-    meta.file_type().is_symlink()
 }
 
 /// 清单里的一项换成安装文件夹里的路径。只认普通的相对路径（不能是绝对路径、不能有 `..`），
@@ -301,6 +322,8 @@ fn remove_listed(dir: &Path, files: &[String]) -> Result<(), Stop> {
         match std::fs::remove_file(&path) {
             Ok(()) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            // 静默卸载时安装文件夹里那份卸载程序还在等结果，删不掉；它退出后自己删（main.rs remove_self_later）
+            Err(_) if file == UNINSTALLER => {}
             Err(error) => return Err(failed(&format!("删不了 {file}"), error)),
         }
         let mut folder = path.parent();
@@ -377,12 +400,55 @@ fn point_autostart(key: &str, exe: &Path) {
     }
 }
 
+/// 拿安装程序的锁：同一时间只有一个安装程序在改文件
+fn lock() -> Result<system::SetupLock, Stop> {
+    system::lock_setup().ok_or_else(|| Stop::Failed("另一个 Stoat 安装程序正在运行，等它结束再试。".into()))
+}
+
+/// 删掉以前没装完留下的解压文件夹（拿着锁的时候才做，别的安装程序不会正在用它们）
+fn clear_incoming(dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(long(dir)) else { return };
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(INCOMING) {
+            let path = entry.path();
+            let _ = if is_reparse(&path) || !path.is_dir() { std::fs::remove_file(&path).or_else(|_| std::fs::remove_dir(&path)) } else { std::fs::remove_dir_all(&path) };
+        }
+    }
+}
+
+/// 新建一个只给这次安装用的解压文件夹：名字随机，已经有了就换一个（create_dir 是原子的）
+fn new_incoming(dir: &Path) -> Result<PathBuf, Stop> {
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos() as u64) ^ ((std::process::id() as u64) << 32);
+    for attempt in 0..16u64 {
+        let name = format!("{INCOMING}-{:016x}", seed.wrapping_mul(0x9e37_79b9_7f4a_7c15).wrapping_add(attempt));
+        let path = long(&dir.join(name));
+        match std::fs::create_dir(&path) {
+            Ok(()) => return Ok(path),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => return Err(failed("建不了解压文件夹", error)),
+        }
+    }
+    Err(Stop::Failed("建不了解压文件夹。".into()))
+}
+
 /// 安装或更新。
 /// * `exe` - 这个程序自己的文件（带着安装内容）
 /// * `dir` - 安装文件夹（绝对路径）
+/// * `only_newer` - 自动更新：拿到锁以后再看一次装着的版本，只有这个包严格更新才装
 /// * `report` - 每一步的名字和进度，0 到 100
-pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &Path, report: &mut dyn FnMut(&str, f64)) -> Result<Done, Stop> {
+pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &Path, only_newer: bool, report: &mut dyn FnMut(&str, f64)) -> Result<Done, Stop> {
     report("check", 0.0);
+    let _lock = lock()?;
+    if only_newer {
+        // 按文件夹里的清单和记录里的版本，取大的那个
+        let actual = [installed_version(dir), system::read_record(&places.key).filter(ours).map(|record| record.version)]
+            .into_iter()
+            .flatten()
+            .max_by(|a, b| compare_versions(a, b));
+        if let Some(actual) = actual.filter(|actual| compare_versions(actual, &index.version) != Ordering::Less) {
+            return Err(Stop::Failed(format!("已经装着 {actual}，不比这次的 {} 旧，不用更新。", index.version)));
+        }
+    }
     if app_running(dir) || found.msi.as_ref().is_some_and(msi_running) || found.legacy.as_ref().and_then(|old| old.exe.as_deref()).is_some_and(in_use) {
         return Err(Stop::Busy);
     }
@@ -392,11 +458,13 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
     }
     std::fs::create_dir_all(dir).map_err(|error| failed("建不了安装文件夹", error))?;
 
-    // 先解到安装文件夹里的一个子文件夹
-    let incoming = dir.join(INCOMING);
-    if incoming.exists() {
-        std::fs::remove_dir_all(long(&incoming)).map_err(|error| failed("清不掉上次没装完的文件", error))?;
+    if is_reparse(dir) {
+        return Err(Stop::Failed(format!("{} 是个链接，不往里装。", dir.display())));
     }
+
+    // 先解到安装文件夹里一个新建的子文件夹
+    clear_incoming(dir);
+    let incoming = new_incoming(dir)?;
     let section = index.open(exe, "app").map_err(|error| failed("读不了安装内容", error))?.ok_or_else(|| Stop::Failed("这个安装程序里没有安装内容。".into()))?;
     let total = index.bytes.max(1) as f64;
     let mut shown = -1.0;
@@ -454,7 +522,20 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
         let mut stub = vec![0u8; index.stub as usize];
         let mut own = exe.try_clone().map_err(|error| failed("安装失败", error))?;
         std::io::Seek::seek(&mut own, std::io::SeekFrom::Start(0)).and_then(|_| own.read_exact(&mut stub)).map_err(|error| failed("安装失败", error))?;
-        std::fs::write(dir.join(UNINSTALLER), stub).map_err(|error| failed("写不了卸载程序", error))?;
+        // 旧的已经挪进备份了；新建，独占创建
+        let uninstaller = long(&dir.join(UNINSTALLER));
+        // 备份里没有的同名文件（比如装在旧版文件夹里时旧版的卸载程序）直接删掉
+        match std::fs::remove_file(&uninstaller) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(failed("换不了卸载程序", error)),
+        }
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&uninstaller)
+            .and_then(|mut file| std::io::Write::write_all(&mut file, &stub))
+            .map_err(|error| failed("写不了卸载程序", error))?;
         let mut files = index.files.clone();
         files.push(UNINSTALLER.into());
         let manifest = Manifest { version: index.version.clone(), files };
@@ -498,6 +579,7 @@ pub fn installed_version(dir: &Path) -> Option<String> {
 /// 卸载：按清单删文件，删快捷方式、开机自启项和记录。`purge` 时还清掉本机设置和登录。
 pub fn uninstall(places: &Places, dir: &Path, purge: bool, report: &mut dyn FnMut(&str, f64)) -> Result<(), Stop> {
     report("check", 0.0);
+    let _lock = lock()?;
     let manifest = read_manifest(dir).ok_or_else(|| Stop::Failed(format!("{} 里没有安装清单，不知道该删哪些文件。", dir.display())))?;
     if app_running(dir) {
         return Err(Stop::Busy);
@@ -505,8 +587,10 @@ pub fn uninstall(places: &Places, dir: &Path, purge: bool, report: &mut dyn FnMu
     report("remove", 10.0);
     remove_listed(dir, &manifest.files)?;
     let _ = std::fs::remove_file(dir.join(MANIFEST));
-    let _ = std::fs::remove_dir_all(long(&dir.join(INCOMING)));
-    let _ = std::fs::remove_dir_all(long(&dir.join(PREVIOUS)));
+    clear_incoming(dir);
+    if !is_reparse(&dir.join(PREVIOUS)) {
+        let _ = std::fs::remove_dir_all(long(&dir.join(PREVIOUS)));
+    }
     // 里面没别的东西才删得掉
     let _ = std::fs::remove_dir(dir);
     report("finish", 70.0);
@@ -518,7 +602,7 @@ pub fn uninstall(places: &Places, dir: &Path, purge: bool, report: &mut dyn FnMu
     if purge {
         report("purge", 85.0);
         let _ = std::fs::remove_dir_all(long(&places.data));
-        system::delete_credentials(&places.credentials);
+        system::delete_credentials(&places.credentials).map_err(|message| Stop::Failed(format!("程序已经卸掉了，但{message}。可以在 Windows 的凭据管理器里手动删掉。")))?;
     }
     report("done", 100.0);
     Ok(())
@@ -552,6 +636,14 @@ mod tests {
         let old = legacy_of(nsis);
         assert_eq!(old.uninstaller, Some(dir.join("uninstall.exe")));
         assert_eq!(old.exe, Some(dir.join("stoat-desktop.exe")));
+        // 记录指到文件夹外面的程序，或者主程序名带着路径：都不认
+        let outside = dir.parent().unwrap().join(format!("stoat-setup-legacy-outside-{}.exe", std::process::id()));
+        std::fs::write(&outside, "x").unwrap();
+        let bad = system::Record { version: "1.6.0".into(), dir: dir.clone(), uninstall: format!("\"{}\"", outside.display()), main: Some(format!("..{}{}", std::path::MAIN_SEPARATOR, outside.file_name().unwrap().to_string_lossy())) };
+        let old = legacy_of(bad);
+        assert_eq!(old.uninstaller, None);
+        assert_eq!(old.exe, None);
+        std::fs::remove_file(outside).unwrap();
         let mine = system::Record { version: "0.2.0".into(), dir: dir.clone(), uninstall: format!("\"{}\" --uninstall", dir.join("uninstall.exe").display()), main: None };
         assert!(ours(&mine));
         std::fs::remove_dir_all(dir).unwrap();
