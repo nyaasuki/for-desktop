@@ -248,6 +248,8 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       const inst = s.instance ?? getInstance()
       // 旧会话没记服务器、这个版本也没配默认服务器：不知道连哪，重新登录
       if (!inst) { setPhase('login'); return }
+      // 以前的版本存的会话没记服务器：用当时连的那个补上，以后换成不带默认服务器的版本也认得
+      if (!s.instance) void setSession({ ...s, instance: inst })
       if (inst !== getInstance()) { setInstance(inst); setInst(inst) }
       void resume(s, inst)
     })
