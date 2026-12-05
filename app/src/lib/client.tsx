@@ -170,9 +170,12 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       starting = true
       try {
         await c.initConfig()
+        // 等配置的时候回了登录页、退出了或换了账号（这个客户端已经被丢掉）：不要再连
+        if (!c.options.autoReconnect) return
         setError(null)
         c.connect()
       } catch (e) {
+        if (!c.options.autoReconnect) return
         // 服务器暂时连不上：保留会话，界面上显示重连
         setError(errorText(e))
         setReconnecting(true)
@@ -253,8 +256,9 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       if (!s) { setPhase('login'); return }
       // 以前的版本存的会话没记服务器：只认本机记着的那个服务器（当时连的就是它），用它补上。
       // 本机也没记（一直用的构建自带默认地址）就不知道令牌是哪个服务器发的，不拿去试，重新登录
+      // 不知道来源的旧会话直接删掉：留在钥匙串里的话，用户在登录页选了别的服务器、没登录就退出，下次启动会被当成那个服务器的会话
       const inst = s.instance ?? storedInstance()
-      if (!inst) { setPhase('login'); return }
+      if (!inst) { void setSession(null).finally(() => setPhase('login')); return }
       if (!s.instance) void setSession({ ...s, instance: inst })
       if (inst !== getInstance()) { setInstance(inst); setInst(inst) }
       void resume(s, inst)

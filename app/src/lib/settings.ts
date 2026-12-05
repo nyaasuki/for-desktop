@@ -84,7 +84,7 @@ export type Settings = {
 }
 
 const DEFAULTS: Settings = {
-  theme: 'light', accent: 'rose', fontSize: 14.5, reduceMotion: false, scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true,
+  theme: 'system', accent: 'rose', fontSize: 14.5, reduceMotion: false, scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true,
   micId: '', speakerId: '', camId: '', inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
   ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, userVolumes: {}, userMutes: {},
   gameDetect: true, customGames: [], hiddenGames: [],
@@ -94,7 +94,15 @@ const DEFAULTS: Settings = {
 const KEY = 'stoat:settings'
 
 let state: Settings = (() => {
-  try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') } } catch { return DEFAULTS }
+  try {
+    const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>
+    // 0.2.1 起默认跟随系统。以前存下的「浅色」基本都是旧默认值（改别的设置时一起存进去的），换成跟随系统，只换这一次
+    if (!localStorage.getItem('stoat:theme-system')) {
+      localStorage.setItem('stoat:theme-system', '1')
+      if (saved.theme === 'light') { saved.theme = 'system'; localStorage.setItem(KEY, JSON.stringify(saved)) }
+    }
+    return { ...DEFAULTS, ...saved }
+  } catch { return DEFAULTS }
 })()
 const subs = new Set<() => void>()
 

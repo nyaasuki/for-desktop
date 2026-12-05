@@ -4,7 +4,7 @@ import { useClient } from '../../lib/client'
 import { useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
 import { clearVoiceError, leaveVoice, micAnalyser, toggleDeafen, toggleMute, toggleShare, useVoice } from '../../lib/voice/voice'
-import { DotWave, Key, Roll, clock, cx, soft, useNow } from '../../ui'
+import { DotWave, Key, Marquee, Roll, clock, cx, soft, useNow } from '../../ui'
 import { CamKey } from './VoiceStage'
 
 /* 左下角的通话卡：连接状态、降噪状态、自己的声音波形、频道名，下面一排静音 / 关闭声音 / 摄像头 / 共享 / 断开 */
@@ -40,7 +40,7 @@ export function VoiceCard({ onOpen }: { onOpen: (channelId: string) => void }) {
               </div>
               <DotWave live={v.micLive} source={micAnalyser} />
               <div className="mt-2 flex items-baseline justify-between gap-2">
-                <span className="min-w-0 truncate text-[13px] font-semibold">{ch.name}{ch.server && <span className="font-normal text-faint"> · {ch.server}</span>}</span>
+                <Marquee className="text-[13px] font-semibold">{ch.name}{ch.server && <span className="font-normal text-faint"> · {ch.server}</span>}</Marquee>
                 <span className="shrink-0 font-mono text-[18px] leading-none font-bold text-rose"><Roll value={ch.count} /><span className="text-[11px]">人</span></span>
               </div>
             </button>

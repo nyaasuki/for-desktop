@@ -260,11 +260,14 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
   if (!data) return <div className="flex-1" />
   return (
     <>
-      <ServerMenu serverId={serverId}>
-        {data.banner ? <img src={data.banner} alt="" className="absolute inset-0 size-full object-cover opacity-30" /> : <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[60%] opacity-70" />}
-        <span className="relative flex h-full flex-col justify-center">
-          <span className="flex min-w-0 items-center gap-1 text-[16px] font-bold"><span className="truncate">{data.name}</span><ChevronDown size={15} className="chev shrink-0 text-faint transition-transform duration-200" /></span>
-          <span className="mt-1 font-mono text-[11px] text-faint">{data.channels} 个频道</span>
+      {/* 有横幅：卡片拉高，图片不再淡化，底下一层渐暗托住白字；GIF 横幅服务器直接给原图，会动 */}
+      <ServerMenu serverId={serverId} tall={!!data.banner}>
+        {data.banner
+          ? <><img src={data.banner} alt="" className="absolute inset-0 size-full object-cover" /><span className="absolute inset-0 bg-gradient-to-t from-shade/70 via-shade/15 to-transparent" /></>
+          : <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[60%] opacity-70" />}
+        <span className={cx('relative flex h-full flex-col', data.banner ? 'justify-end pb-3 text-white [text-shadow:0_1px_3px_rgb(0_0_0/.45)]' : 'justify-center')}>
+          <span className="flex min-w-0 items-center gap-1 text-[16px] font-bold"><span className="truncate">{data.name}</span><ChevronDown size={15} className={cx('chev shrink-0 transition-transform duration-200', data.banner ? 'text-white/80' : 'text-faint')} /></span>
+          <span className={cx('mt-1 font-mono text-[11px]', data.banner ? 'text-white/80' : 'text-faint')}>{data.channels} 个频道</span>
         </span>
       </ServerMenu>
       <div ref={(el) => { dnd.box.current = el }} onClickCapture={dnd.onClickCapture} className="relative -mx-1 min-h-0 flex-1 overflow-y-auto px-1">

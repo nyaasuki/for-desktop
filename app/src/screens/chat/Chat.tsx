@@ -50,8 +50,8 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
       mature: !!x.mature || !!x.server?.mature,
     }
   }, [channelId])
-  // 成人内容频道：每个频道确认一次，记在本机
-  const [matureOk, setMatureOk] = useState(() => (JSON.parse(localStorage.getItem('stoat:mature-ok') ?? '[]') as string[]).includes(channelId))
+  // 成人内容频道：每次打开都问一次（不记在本机）
+  const [matureOk, setMatureOk] = useState(false)
   const [replies, setReplies] = useState<{ id: string; mention: boolean }[]>([])
   const [editing, setEditing] = useState<string | null>(null)
   const addRef = useRef<(f: File[]) => void>(() => {})
@@ -92,11 +92,7 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
 
   if (!head) return <main className="flex-1" />
   if (head.mature && !matureOk) {
-    const ok = () => {
-      const list = JSON.parse(localStorage.getItem('stoat:mature-ok') ?? '[]') as string[]
-      localStorage.setItem('stoat:mature-ok', JSON.stringify([...list.filter((x) => x !== channelId), channelId].slice(-200)))
-      setMatureOk(true)
-    }
+    const ok = () => setMatureOk(true)
     return (
       <main className="flex min-w-0 flex-1 flex-col py-2">
         <div className="raised relative grid flex-1 place-items-center overflow-hidden rounded-[26px]">
@@ -104,7 +100,7 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
           <div className="relative flex max-w-[380px] flex-col items-center gap-3 px-6 text-center">
             <span className="grid size-14 place-items-center rounded-[18px] bg-rose-soft text-rose"><ShieldAlert size={26} /></span>
             <div className="text-[18px] font-bold">#{head.name} 是成人内容频道</div>
-            <div className="text-[13.5px] leading-relaxed text-sub">这里可能有不适合未成年人看的内容。确认你已满 18 岁并且愿意看，再进去。这台电脑只问一次。</div>
+            <div className="text-[13.5px] leading-relaxed text-sub">这里可能有不适合未成年人看的内容。确认你已满 18 岁并且愿意看，再进去。</div>
             <button onClick={ok} className="mt-2 h-10 rounded-[12px] bg-rose px-5 text-[13.5px] font-bold text-white hover:brightness-105">我已满 18 岁，进去看</button>
           </div>
         </div>

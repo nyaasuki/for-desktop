@@ -22,6 +22,7 @@ use stoat_setup::container::Index;
 use stoat_setup::payload::{self, is_reparse, long};
 
 use crate::system::{self, Elevated, Msi};
+use std::io::Write as _;
 
 pub const EXE: &str = "Stoat.exe";
 const MANIFEST: &str = "install-manifest.json";
@@ -30,10 +31,11 @@ const UNINSTALLER: &str = "uninstall.exe";
 /// 拿到锁以后只清名字和标记都对得上的（用户自己的同名文件夹不碰）
 const STAGE: &str = ".stoat-setup-";
 const STAGE_MARK: &str = ".stoat-setup-stage";
-/// 更早的安装程序用的固定名字，只认这一个名字
-const OLD_STAGE: &str = ".incoming";
 /// 更新时旧文件先挪到这里，新文件全部放好才删；中途失败就挪回去。挪不回去的留着，不删
 const PREVIOUS: &str = ".stoat-previous";
+/// 换文件的记录，放在 PREVIOUS 里：第一行 `v <新版本>`，每放好一个新文件记一行 `+ <相对路径>`，新清单写好后记 `done`。
+/// 换到一半断电、被结束：下次安装或卸载先照它把旧版本恢复回来（见 recover）
+const JOURNAL: &str = ".stoat-txn";
 const SHORTCUT: &str = "Stoat.lnk";
 /// 客户端开机自启时带的参数（src-tauri/src/desktop.rs AUTOSTART_ARG）
 const AUTOSTART_ARG: &str = "--autostart";
@@ -402,7 +404,7 @@ fn restore(dir: &Path, backup: &Path, moved: &[PathBuf]) -> Result<(), String> {
 }
 
 /// 把解压好的文件一个一个挪进安装文件夹，记下放了哪些（相对路径）。目标上已经有文件就失败（该挪走的事先都挪走了）
-fn place(from: &Path, to: &Path, rel: &Path, placed: &mut Vec<PathBuf>) -> std::io::Result<()> {
+fn place(from: &Path, to: &Path, rel: &Path, placed: &mut Vec<PathBuf>, log: &mut dyn FnMut(&Path)) -> std::io::Result<()> {
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
         let kind = entry.file_type()?;
@@ -412,12 +414,13 @@ fn place(from: &Path, to: &Path, rel: &Path, placed: &mut Vec<PathBuf>) -> std::
             if !target.is_dir() {
                 std::fs::create_dir(&target)?;
             }
-            place(&entry.path(), to, &rel, placed)?;
+            place(&entry.path(), to, &rel, placed, log)?;
         } else {
             if target.symlink_metadata().is_ok() {
                 return Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, format!("{} 已经存在", rel.display())));
             }
             std::fs::rename(entry.path(), &target)?;
+            log(&rel);
             placed.push(rel);
         }
     }
@@ -462,6 +465,52 @@ fn set_aside_backup(dir: &Path) -> Result<(), Stop> {
     Err(Stop::Failed("挪不开上次留下的备份。".into()))
 }
 
+/// 备份文件夹里的所有文件（相对路径），不含换文件记录
+fn files_in(root: &Path, rel: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(root.join(rel)) else { return };
+    for entry in entries.flatten() {
+        let rel = rel.join(entry.file_name());
+        let Ok(kind) = entry.file_type() else { continue };
+        if kind.is_dir() {
+            files_in(root, &rel, out);
+        } else if kind.is_file() && rel != Path::new(JOURNAL) {
+            out.push(rel);
+        }
+    }
+}
+
+/// 上一次换文件换到一半就断了（断电、被结束）：照换文件记录收拾。
+/// * 记录里有 `done`：新版本已经放好，备份没用了，删掉
+/// * 没有：删掉记着的新文件，把备份里的旧文件全部挪回去（目标上已经有的只可能是新放的，先删），旧版本又能用了
+/// * 没有记录的备份（更早的安装程序留下的）：挪到一边留着，不删
+/// 拿着安装锁的时候才调用
+fn recover(dir: &Path) -> Result<(), Stop> {
+    let backup = long(&dir.join(PREVIOUS));
+    let journal = backup.join(JOURNAL);
+    if backup.symlink_metadata().is_err() {
+        return Ok(());
+    }
+    if is_reparse(&backup) || !backup.is_dir() || !journal.is_file() {
+        return set_aside_backup(dir);
+    }
+    let text = std::fs::read_to_string(&journal).unwrap_or_default();
+    if text.lines().any(|line| line == "done") {
+        let _ = std::fs::remove_dir_all(&backup);
+        return Ok(());
+    }
+    let placed: Vec<PathBuf> = text.lines().filter_map(|line| line.strip_prefix("+ ")).filter_map(|rel| listed_path(dir, rel).map(|_| PathBuf::from(rel))).collect();
+    unplace(&long(dir), &placed);
+    let mut old = Vec::new();
+    files_in(&backup, Path::new(""), &mut old);
+    for rel in &old {
+        let target = long(dir).join(rel);
+        if target.is_file() && !is_reparse(&target) {
+            let _ = std::fs::remove_file(&target);
+        }
+    }
+    restore(&long(dir), &backup, &old).map_err(|left| Stop::Failed(format!("上次更新没做完，旧版本没能完全恢复：{left}")))
+}
+
 fn random_seed() -> u64 {
     let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |time| time.as_nanos() as u64);
     (time ^ ((std::process::id() as u64) << 32)).wrapping_mul(0x9e37_79b9_7f4a_7c15)
@@ -481,15 +530,12 @@ fn lock() -> Result<system::SetupLock, Stop> {
     system::lock_setup().ok_or_else(|| Stop::Failed("另一个 Stoat 安装程序正在运行，等它结束再试。".into()))
 }
 
-/// 是不是安装程序建的解压文件夹：名字是 `.stoat-setup-<16 位十六进制>`、是普通文件夹、里面有标记文件；
-/// 或者更早的安装程序用的固定名字 `.incoming`
+/// 是不是安装程序建的解压文件夹：名字是 `.stoat-setup-<16 位十六进制>`、是普通文件夹、里面有标记文件。
+/// 更早的测试版用过固定名字 `.incoming`，没有标记，分不清是不是用户自己的，不碰
 fn is_stage(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else { return false };
     if is_reparse(path) || !path.is_dir() {
         return false;
-    }
-    if name == OLD_STAGE {
-        return true;
     }
     name.strip_prefix(STAGE).is_some_and(|hex| hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
         && path.join(STAGE_MARK).is_file()
@@ -559,7 +605,7 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
 
     // 先解到安装文件夹里一个新建的子文件夹（标记文件在它根上，内容放在它的 files 里）
     clear_incoming(dir);
-    set_aside_backup(dir)?;
+    recover(dir)?;
     let incoming = new_incoming(dir)?;
     let unpacked = incoming.join("files");
     let section = index.open(exe, "app").map_err(|error| failed("读不了安装内容", error))?.ok_or_else(|| Stop::Failed("这个安装程序里没有安装内容。".into()))?;
@@ -577,21 +623,11 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
         failed("解压失败（安装程序可能没下载完整）", error)
     })?;
 
-    // 旧的 MSI 版：在建快捷方式之前卸掉（它的快捷方式和我们的同名，后卸会把我们的也删了）
-    let mut msi = MsiStep::None;
-    if let Some(old) = &found.msi {
-        report("msi", 82.0);
-        msi = match system::remove_msi(old) {
-            // 3010：卸好了，Windows 想找时间重启
-            Elevated::Exited(0) | Elevated::Exited(3010) => MsiStep::Removed,
-            // 1602：在 MSI 自己的界面上取消了
-            Elevated::Declined | Elevated::Exited(1602) => MsiStep::Declined,
-            Elevated::Exited(_) | Elevated::Failed(_) => MsiStep::Failed,
-        };
-    }
-    // NSIS 装的旧版：同样在建快捷方式、写记录之前卸（它会删同名的快捷方式和记录）
+    // NSIS 装的旧版和我们在同一个文件夹：它的卸载程序会按名字删文件（和我们的同名），只能先卸再放新文件。
+    // 别的情况（MSI 在 Program Files、NSIS 在别的文件夹）都等新版本放好以后再卸：中途失败时旧版本还在，不会两个都用不了
     let mut legacy = MsiStep::None;
-    if let Some(old) = &found.legacy {
+    let same_folder = found.legacy.as_ref().is_some_and(|old| long(&old.dir) == long(dir));
+    if let Some(old) = found.legacy.as_ref().filter(|_| same_folder) {
         report("legacy", 86.0);
         legacy = remove_legacy(old, dir);
     }
@@ -611,12 +647,22 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
     let mut old_files = read_manifest(dir).map(|old| old.files).unwrap_or_default();
     old_files.push(MANIFEST.into());
     old_files.extend(new_files.iter().cloned());
+    // 先建备份文件夹，写好换文件记录（第一行是新版本），之后每放一个新文件记一行：中途断掉，下次能照着恢复
+    let mut journal = std::fs::create_dir(&backup)
+        .and_then(|_| std::fs::OpenOptions::new().create_new(true).append(true).open(backup.join(JOURNAL)))
+        .and_then(|mut file| { writeln!(file, "v {}", index.version)?; file.sync_all()?; Ok(file) })
+        .map_err(|error| {
+            let _ = std::fs::remove_dir_all(&backup);
+            let _ = std::fs::remove_dir_all(long(&incoming));
+            failed("建不了备份文件夹", error)
+        })?;
     let moved = stash_listed(&long(dir), &old_files, &backup).inspect_err(|_| {
         let _ = std::fs::remove_dir_all(long(&incoming));
     })?;
     let mut placed: Vec<PathBuf> = Vec::new();
     let put = (|| -> Result<(), Stop> {
-        place(&unpacked, &long(dir), Path::new(""), &mut placed).map_err(|error| failed("写不进安装文件夹", error))?;
+        let mut log = |rel: &Path| { let _ = writeln!(journal, "+ {}", rel.display()); };
+        place(&unpacked, &long(dir), Path::new(""), &mut placed, &mut log).map_err(|error| failed("写不进安装文件夹", error))?;
         // 卸载程序就是这个程序去掉安装内容
         let mut stub = vec![0u8; index.stub as usize];
         let mut own = exe.try_clone().map_err(|error| failed("安装失败", error))?;
@@ -624,6 +670,7 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
         // 旧的已经挪进备份了；独占创建
         let uninstaller = long(&dir.join(UNINSTALLER));
         let created = std::fs::OpenOptions::new().write(true).create_new(true).open(&uninstaller).map_err(|error| failed("写不了卸载程序", error))?;
+        log(Path::new(UNINSTALLER));
         placed.push(UNINSTALLER.into());
         std::io::Write::write_all(&mut &created, &stub).map_err(|error| failed("写不了卸载程序", error))?;
         drop(created);
@@ -632,9 +679,12 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
         let manifest = Manifest { version: index.version.clone(), files };
         let manifest_path = long(&dir.join(MANIFEST));
         let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&manifest_path).map_err(|error| failed("写不了安装清单", error))?;
+        log(Path::new(MANIFEST));
         placed.push(MANIFEST.into());
-        std::io::Write::write_all(&mut file, &serde_json::to_vec(&manifest).unwrap()).map_err(|error| failed("写不了安装清单", error))?;
+        std::io::Write::write_all(&mut file, &serde_json::to_vec(&manifest).unwrap()).and_then(|_| file.sync_all()).map_err(|error| failed("写不了安装清单", error))?;
         drop(file);
+        // 新版本齐了：从这里起断掉也不用恢复旧的
+        let _ = writeln!(journal, "done").and_then(|_| journal.sync_all());
         system::write_record(&places.key, &index.version, dir, EXE, index.bytes).map_err(Stop::Failed)
     })();
     if let Err(stop) = put {
@@ -653,6 +703,27 @@ pub fn install(exe: &File, index: &Index, places: &Places, found: &Found, dir: &
     }
     let _ = std::fs::remove_dir_all(long(&incoming));
     let _ = std::fs::remove_dir_all(&backup);
+
+    // 新版本放好了，再卸旧的 MSI 版和装在别处的 NSIS 旧版（在建快捷方式之前：它们的快捷方式和我们的同名，后卸会把我们的也删了）
+    let mut msi = MsiStep::None;
+    if let Some(old) = &found.msi {
+        report("msi", 92.0);
+        msi = match system::remove_msi(old) {
+            // 3010：卸好了，Windows 想找时间重启
+            Elevated::Exited(0) | Elevated::Exited(3010) => MsiStep::Removed,
+            // 1602：在 MSI 自己的界面上取消了
+            Elevated::Declined | Elevated::Exited(1602) => MsiStep::Declined,
+            Elevated::Exited(_) | Elevated::Failed(_) => MsiStep::Failed,
+        };
+    }
+    if let Some(old) = found.legacy.as_ref().filter(|_| !same_folder) {
+        report("legacy", 93.0);
+        legacy = remove_legacy(old, dir);
+    }
+    if msi != MsiStep::None || legacy != MsiStep::None {
+        // 旧版的卸载程序可能把同名的「已安装的应用」记录删了：再写一遍
+        let _ = system::write_record(&places.key, &index.version, dir, EXE, index.bytes);
+    }
 
     report("finish", 95.0);
 
@@ -676,6 +747,8 @@ pub fn installed_version(dir: &Path) -> Option<String> {
 pub fn uninstall(places: &Places, dir: &Path, purge: bool, report: &mut dyn FnMut(&str, f64)) -> Result<(), Stop> {
     report("check", 0.0);
     let _lock = lock()?;
+    // 上次更新换到一半断掉了：先把旧版本恢复好，清单才对得上
+    recover(dir)?;
     let manifest = read_manifest(dir).ok_or_else(|| Stop::Failed(format!("{} 里没有安装清单，不知道该删哪些文件。", dir.display())))?;
     if app_running(dir) {
         return Err(Stop::Busy);
@@ -825,7 +898,7 @@ mod tests {
         std::fs::write(base.join("new/b.txt"), "new").unwrap();
         std::fs::write(base.join("dir/x/mine.txt"), "mine").unwrap();
         let mut placed = Vec::new();
-        place(&base.join("new"), &base.join("dir"), Path::new(""), &mut placed).unwrap();
+        place(&base.join("new"), &base.join("dir"), Path::new(""), &mut placed, &mut |_| {}).unwrap();
         assert_eq!(placed.len(), 2);
         assert_eq!(std::fs::read_to_string(base.join("dir/x/index.js")).unwrap(), "new");
         unplace(&base.join("dir"), &placed);
@@ -835,7 +908,7 @@ mod tests {
         std::fs::create_dir_all(base.join("new2")).unwrap();
         std::fs::write(base.join("new2/mine.txt"), "x").unwrap();
         std::fs::write(base.join("dir/mine.txt"), "mine").unwrap();
-        assert!(place(&base.join("new2"), &base.join("dir"), Path::new(""), &mut Vec::new()).is_err());
+        assert!(place(&base.join("new2"), &base.join("dir"), Path::new(""), &mut Vec::new(), &mut |_| {}).is_err());
         assert_eq!(std::fs::read_to_string(base.join("dir/mine.txt")).unwrap(), "mine");
         std::fs::remove_dir_all(base).unwrap();
     }
@@ -848,10 +921,10 @@ mod tests {
         let ours = new_incoming(&dir).unwrap();
         std::fs::create_dir_all(dir.join(".incoming-mine")).unwrap();
         std::fs::create_dir_all(dir.join(".stoat-setup-0123456789abcdef")).unwrap(); // 名字像，没有标记
-        std::fs::create_dir_all(dir.join(OLD_STAGE)).unwrap();
+        std::fs::create_dir_all(dir.join(".incoming")).unwrap(); // 更早的测试版用过的名字：没有标记，分不清，不碰
         clear_incoming(&dir);
-        assert!(!ours.exists() && !dir.join(OLD_STAGE).exists());
-        assert!(dir.join(".incoming-mine").exists() && dir.join(".stoat-setup-0123456789abcdef").exists());
+        assert!(!ours.exists());
+        assert!(dir.join(".incoming-mine").exists() && dir.join(".stoat-setup-0123456789abcdef").exists() && dir.join(".incoming").exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -866,6 +939,43 @@ mod tests {
         let aside: Vec<_> = std::fs::read_dir(&dir).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(PREVIOUS)).collect();
         assert_eq!(aside.len(), 1);
         assert_eq!(std::fs::read_to_string(aside[0].path().join("Stoat.exe")).unwrap(), "old");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_update_cut_off_halfway_is_rolled_back_next_time() {
+        let dir = std::env::temp_dir().join(format!("stoat-setup-txn-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // 旧 Stoat.exe 已经挪进备份、新的 Stoat.exe 和一个新文件已经放好，还没写完就断了
+        std::fs::create_dir_all(dir.join(PREVIOUS).join("res")).unwrap();
+        std::fs::write(dir.join(PREVIOUS).join("Stoat.exe"), "old").unwrap();
+        std::fs::write(dir.join(PREVIOUS).join("res/a.dat"), "old a").unwrap();
+        std::fs::write(dir.join(PREVIOUS).join(MANIFEST), "{}").unwrap();
+        std::fs::write(dir.join(PREVIOUS).join(JOURNAL), "v 9.9.9\n+ Stoat.exe\n+ new.dll\n").unwrap();
+        std::fs::write(dir.join("Stoat.exe"), "new").unwrap();
+        std::fs::write(dir.join("new.dll"), "new").unwrap();
+        std::fs::create_dir_all(dir.join("res")).unwrap();
+        std::fs::write(dir.join("res/a.dat"), "new a, not in the journal yet").unwrap();
+        std::fs::write(dir.join("mine.txt"), "mine").unwrap();
+        recover(&dir).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("Stoat.exe")).unwrap(), "old");
+        assert_eq!(std::fs::read_to_string(dir.join("res/a.dat")).unwrap(), "old a");
+        assert!(dir.join(MANIFEST).is_file() && !dir.join("new.dll").exists() && !dir.join(PREVIOUS).exists());
+        assert_eq!(std::fs::read_to_string(dir.join("mine.txt")).unwrap(), "mine");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn an_update_cut_off_after_it_finished_keeps_the_new_version() {
+        let dir = std::env::temp_dir().join(format!("stoat-setup-txn-done-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(PREVIOUS)).unwrap();
+        std::fs::write(dir.join(PREVIOUS).join("Stoat.exe"), "old").unwrap();
+        std::fs::write(dir.join(PREVIOUS).join(JOURNAL), "v 9.9.9\n+ Stoat.exe\n+ install-manifest.json\ndone\n").unwrap();
+        std::fs::write(dir.join("Stoat.exe"), "new").unwrap();
+        recover(&dir).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("Stoat.exe")).unwrap(), "new");
+        assert!(!dir.join(PREVIOUS).exists());
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

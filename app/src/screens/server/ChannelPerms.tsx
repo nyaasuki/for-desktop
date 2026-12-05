@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { Check, Folder, Hash, Lock, RefreshCw, Slash, Users, Volume2, X } from 'lucide-react'
+import { Folder, Hash, Lock, RefreshCw, Users, Volume2, X } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { cx, soft, spring } from '../../ui'
 import { RolePicker } from './RolePicker'
 import { Block, Row, Switch } from '../../components/form'
 import { createSaveStore, useSaveQueue } from './savequeue'
-import { hasPerm, permGroups, withPerm, type PermKey } from './perms'
+import { COMMON_PERMS, hasPerm, permGroups, withPerm, type PermKey } from './perms'
+import { TriSwitch, type Tri } from './TriSwitch'
 import { catSetOf, chSet, isZero, pendingCat, rememberCat, sameOv, setKey, setPendingCat, zero, type Ov, type OvSet } from './catperms'
 
 /*
@@ -19,7 +20,7 @@ import { catSetOf, chSet, isZero, pendingCat, rememberCat, sameOv, setKey, setPe
   每次点都排队提交（savequeue.ts），按钮先在本地变。
 */
 
-type Tri = 'deny' | 'inherit' | 'allow'
+const COMMON_LABEL = '查看频道、历史消息、发消息、回应、上传文件、链接预览、语音连接说话收听和视频'
 type Target = { type: 'channel'; id: string } | { type: 'category'; id: string; serverId: string }
 
 const extra: { k: PermKey; name: string; desc?: string }[] = [
@@ -27,24 +28,6 @@ const extra: { k: PermKey; name: string; desc?: string }[] = [
   { k: 'ManagePermissions', name: '管理权限', desc: '改这个频道的权限' },
   { k: 'InviteOthers', name: '创建邀请' },
 ]
-
-function TriSwitch({ value, set, label }: { value: Tri; set: (v: Tri) => void; label: string }) {
-  const opts: { v: Tri; icon: typeof X; tip: string; on: string }[] = [
-    { v: 'deny', icon: X, tip: '拒绝', on: 'bg-rose text-white' },
-    { v: 'inherit', icon: Slash, tip: '继承', on: 'bg-paper text-sub shadow-[0_1px_3px_rgb(60_50_40/.2)]' },
-    { v: 'allow', icon: Check, tip: '允许', on: 'bg-mint text-white' },
-  ]
-  return (
-    <div role="radiogroup" aria-label={label} className="well flex shrink-0 gap-0.5 rounded-[11px] p-[3px]">
-      {opts.map((o) => (
-        <button key={o.v} role="radio" aria-checked={value === o.v} aria-label={`${label}：${o.tip}`} title={o.tip} onClick={() => set(o.v)}
-          className={cx('grid h-7 w-8 place-items-center rounded-[8px] transition-colors', value === o.v ? o.on : 'text-faint hover:text-ink')}>
-          <o.icon size={14} strokeWidth={2.4} />
-        </button>
-      ))}
-    </div>
-  )
-}
 
 export function ChannelPerms({ channelId, open, setOpen }: { channelId: string; open: boolean; setOpen: (v: boolean) => void }) {
   return <PermsDialog target={{ type: 'channel', id: channelId }} open={open} setOpen={setOpen} />
@@ -160,6 +143,12 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   const o = ovOf(sel)
   const state = (k: PermKey): Tri => (hasPerm(o.a, k) ? 'allow' : hasPerm(o.d, k) ? 'deny' : 'inherit')
   const set = (k: PermKey, v: Tri) => apply(sel, { a: withPerm(o.a, k, v === 'allow'), d: withPerm(o.d, k, v === 'deny') })
+  // 一键：常用权限全部拒绝 / 允许（别的项不动）。语音频道外的语音权限也一起设，挪进语音分类时照样生效
+  const bulk = (v: 'deny' | 'allow') => {
+    let { a, d } = o
+    for (const k of COMMON_PERMS) { a = withPerm(a, k, v === 'allow'); d = withPerm(d, k, v === 'deny') }
+    apply(sel, { a, d })
+  }
   const voice = isCat ? true : !!self?.voice
   const groups = [
     ...permGroups.filter((g) => g.title === '文字' || (voice && g.title === '语音')),
@@ -258,6 +247,8 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
               <div className="mb-3 flex items-center gap-3">
                 <div className="font-mono text-[11px] font-semibold tracking-wider text-faint">高级 · {selName} 逐项设置</div>
                 <div className="flex-1" />
+                <button onClick={() => bulk('deny')} title={`${COMMON_LABEL}全部拒绝，做隐藏频道用`} className="h-8 rounded-[10px] px-3 text-[12.5px] font-semibold text-rose-deep hover:bg-rose-soft">一键关闭常用权限</button>
+                <button onClick={() => bulk('allow')} title={`${COMMON_LABEL}全部允许`} className="h-8 rounded-[10px] px-3 text-[12.5px] font-semibold text-mint hover:bg-mint-soft">一键开启常用权限</button>
                 {changed(sel) && <button onClick={() => apply(sel, zero)} className="h-8 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">全部改回继承</button>}
               </div>
               <div className="lcd mb-5 flex items-center gap-3 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">

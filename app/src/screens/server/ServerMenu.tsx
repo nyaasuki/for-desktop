@@ -15,7 +15,7 @@ const ServerSettings = lazy(() => import('./ServerSettings').then((m) => ({ defa
 
 const item = 'flex h-9 w-full items-center gap-2.5 rounded-[11px] px-2.5 text-left text-[13.5px] outline-none transition-colors'
 
-export function ServerMenu({ serverId, children }: { serverId: string; children: ReactNode }) {
+export function ServerMenu({ serverId, children, tall }: { serverId: string; children: ReactNode; tall?: boolean }) {
   const { client } = useClient()
   const c = client!
   const p = useSnapshot(() => {
@@ -39,7 +39,7 @@ export function ServerMenu({ serverId, children }: { serverId: string; children:
   return (
     <>
       <Popover.Root>
-        <Popover.Trigger className="raised relative h-[76px] w-full shrink-0 overflow-hidden rounded-[20px] px-4 text-left outline-none data-[popup-open]:[&_.chev]:rotate-180">
+        <Popover.Trigger className={cx('raised relative w-full', tall ? 'h-[124px]' : 'h-[76px]', ' shrink-0 overflow-hidden rounded-[20px] px-4 text-left outline-none data-[popup-open]:[&_.chev]:rotate-180')}>
           {children}
         </Popover.Trigger>
         <Popover.Portal>

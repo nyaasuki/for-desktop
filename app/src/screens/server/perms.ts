@@ -65,7 +65,11 @@ export const permGroups: { title: string; perms: { k: PermKey; name: string; des
   ] },
 ]
 /** 身份组颜色的预设 */
-export const COLOURS = ['#e0567a', '#d99a2b', '#3aa57a', '#4f8ac9', '#8b6fd6', '#c2410c', '#8a847e']
+/** 「常用权限」：一键全部拒绝 / 允许用（做隐藏频道、只读频道）。看、读、发、回应、传文件、链接预览、进语音说话听 */
+export const COMMON_PERMS: PermKey[] = ['ViewChannel', 'ReadMessageHistory', 'SendMessage', 'React', 'UploadFiles', 'SendEmbeds', 'Connect', 'Speak', 'Listen', 'Video']
+
+/** 身份组常用色：和 Discord 那套差不多的鲜亮色（大家认得、在深浅色背景上都看得清），加上我们自己的粉色 */
+export const COLOURS = ['#e0567a', '#e74c3c', '#e67e22', '#f1c40f', '#2ecc71', '#1abc9c', '#3498db', '#5865f2', '#9b59b6', '#95a5a6']
 
 /*
   权限是 64 位的位图，JS 的 & | ~ 只算低 32 位：Video（2^32）以上的权限（语音管理、@所有人、查看审计日志、外部表情…）
