@@ -1,4 +1,4 @@
-import { useEffect, useId, useSyncExternalStore } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { useClient } from './client'
 import { apiUrl } from './session'
 import { Tip, cx } from '../ui'
@@ -176,47 +176,49 @@ const GOLD = '#f5b40a'
 const GOLD_D = '#c98a00'
 
 /** 十字星：白芯金边，从一个点长成大十字再收回，然后停一会儿（11 帧，2.2 秒） */
-function Sparkle({ c, r }: { c: number; r: number }) {
-  const P = (x: number, y: number, fill: string) => <rect key={x + '-' + y + fill} x={x} y={y} width={1.02} height={1.02} fill={fill} />
-  const frame = (on: number[]) => <animate attributeName="opacity" values={on.join(';')} dur="2.2s" repeatCount="indefinite" calcMode="discrete" />
-  const plus = (d: number, fill: string) => [P(c - d, r, fill), P(c + d, r, fill), P(c, r - d, fill), P(c, r + d, fill)]
-  return (
-    <g>
-      <g opacity="0">{P(c, r, '#fff')}{plus(1, GOLD)}{frame([1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0])}</g>
-      <g opacity="0">{P(c, r, '#fff')}{plus(1, '#fff')}{plus(2, GOLD)}{[P(c - 1, r - 1, GOLD), P(c + 1, r - 1, GOLD), P(c - 1, r + 1, GOLD), P(c + 1, r + 1, GOLD)]}{frame([0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0])}</g>
-      <g opacity="0">{P(c, r, '#fff')}{plus(1, '#fff')}{plus(2, GOLD)}{plus(3, GOLD_D)}{frame([0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])}</g>
-    </g>
-  )
+function sparkle(c: number, r: number) {
+  const P = (x: number, y: number, fill: string) => `<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${fill}"/>`
+  const frame = (on: number[]) => `<animate attributeName="opacity" values="${on.join(';')}" dur="2.2s" repeatCount="indefinite" calcMode="discrete"/>`
+  const plus = (d: number, fill: string) => P(c - d, r, fill) + P(c + d, r, fill) + P(c, r - d, fill) + P(c, r + d, fill)
+  return '<g>'
+    + `<g opacity="0">${P(c, r, '#fff')}${plus(1, GOLD)}${frame([1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0])}</g>`
+    + `<g opacity="0">${P(c, r, '#fff')}${plus(1, '#fff')}${plus(2, GOLD)}${P(c - 1, r - 1, GOLD)}${P(c + 1, r - 1, GOLD)}${P(c - 1, r + 1, GOLD)}${P(c + 1, r + 1, GOLD)}${frame([0, 1, 0, 1, 0, 0, 0, 0, 0, 0, 0])}</g>`
+    + `<g opacity="0">${P(c, r, '#fff')}${plus(1, '#fff')}${plus(2, GOLD)}${plus(3, GOLD_D)}${frame([0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0])}</g>`
+    + '</g>'
+}
+
+/*
+  像素徽章画成一张 SVG 图片（data URL），每种徽章只生成一次。
+  以前每个徽章是几百个 <rect>，消息多的时候一屏几万个节点，切频道明显变慢；
+  做成 <img> 以后一条消息只多一个节点，动画（SMIL）在图片里照样会动。
+*/
+const svgCache = new Map<string, string>()
+function badgeUrl(b: Badge) {
+  const hit = svgCache.get(b.id)
+  if (hit) return hit
+  const N = b.rows.length // 一般 12×12，樱花这种细节多的用 15×15
+  const byColour = new Map<string, string>()
+  let all = ''
+  b.rows.forEach((row, y) => [...row].forEach((ch, x) => {
+    if (!b.pal[ch]) return
+    const d = `M${x} ${y}h1.02v1.02h-1.02z`
+    byColour.set(ch, (byColour.get(ch) ?? '') + d)
+    all += d
+  }))
+  const blink = b.blink ?? 'r'
+  const paths = [...byColour].map(([ch, d]) => `<path fill="${b.pal[ch]}" d="${d}">${b.fx === 'blink' && ch === blink ? '<animate attributeName="opacity" values="1;1;.15;.15" dur="1s" repeatCount="indefinite" calcMode="discrete"/>' : ''}</path>`).join('')
+  // 一道斜向白光按像素一格一格扫过，然后停一会儿
+  const shine = b.fx === 'shine'
+    ? `<defs><clipPath id="c"><path d="${all}"/></clipPath></defs><g clip-path="url(#c)"><polygon points="0,0 2,0 -2,12 -4,12" fill="#fff" opacity=".75"><animateTransform attributeName="transform" type="translate" dur="2.4s" repeatCount="indefinite" calcMode="discrete" values="${[...[-2, 0, 2, 4, 6, 8, 10, 12, 14, 16].map((x) => x + ' 0'), ...Array(12).fill('18 0')].join(';')}"/></polygon></g>`
+    : ''
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${N} ${N}" shape-rendering="crispEdges">${paths}${shine}${b.fx === 'twinkle' ? sparkle(N - 3, 2) : ''}</svg>`
+  const url = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg)
+  svgCache.set(b.id, url)
+  return url
 }
 
 export function PixelBadge({ b, size = 16 }: { b: Badge; size?: number }) {
-  const uid = useId().replace(/:/g, '')
-  const N = b.rows.length // 一般 12×12，樱花这种细节多的用 15×15
-  const cells: { x: number; y: number; c: string }[] = []
-  b.rows.forEach((row, y) => [...row].forEach((ch, x) => { if (b.pal[ch]) cells.push({ x, y, c: ch }) }))
-  const rects = cells.map(({ x, y, c }) => (
-    <rect key={x + '-' + y} x={x} y={y} width={1.02} height={1.02} fill={b.pal[c]}>
-      {b.fx === 'blink' && c === (b.blink ?? 'r') && <animate attributeName="opacity" values="1;1;.15;.15" dur="1s" repeatCount="indefinite" calcMode="discrete" />}
-    </rect>
-  ))
-  return (
-    <svg viewBox={`0 0 ${N} ${N}`} width={size} height={size} shapeRendering="crispEdges" className={cx('inline-block shrink-0', b.fx === 'bob' && 'px-bob')} aria-label={b.name}>
-      <defs>
-        <clipPath id={'c' + uid}>{cells.map(({ x, y }) => <rect key={x + '-' + y} x={x} y={y} width={1.02} height={1.02} />)}</clipPath>
-      </defs>
-      {rects}
-      {b.fx === 'shine' && (
-        <g clipPath={`url(#c${uid})`}>
-          {/* 一道斜向白光按像素一格一格扫过，然后停一会儿 */}
-          <polygon points="0,0 2,0 -2,12 -4,12" fill="#fff" opacity=".75">
-            <animateTransform attributeName="transform" type="translate" dur="2.4s" repeatCount="indefinite" calcMode="discrete"
-              values={[...[-2, 0, 2, 4, 6, 8, 10, 12, 14, 16].map((x) => x + ' 0'), ...Array(12).fill('18 0')].join(';')} />
-          </polygon>
-        </g>
-      )}
-      {b.fx === 'twinkle' && <Sparkle c={N - 3} r={2} />}
-    </svg>
-  )
+  return <img src={badgeUrl(b)} alt={b.name} width={size} height={size} draggable={false} className={cx('inline-block shrink-0', b.fx === 'bob' && 'px-bob')} />
 }
 
 /** 名字后面那一串徽章，悬停显示名字和说明 */
