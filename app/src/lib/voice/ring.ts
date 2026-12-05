@@ -98,7 +98,7 @@ export function bindRinging(c: Client) {
     set({ channelId: ev.channel_id, from: ev.initiator_id, at: Date.now() })
     startRing()
     const who = c.users.get(ev.initiator_id)?.displayName ?? '有人'
-    void show(ch.type === 'Group' ? `${who} 在「${ch.name}」发起了通话` : `${who} 给你打电话`, '打开 Stoat 接听')
+    void show(ch.type === 'Group' ? `${who} 在「${ch.name}」发起了通话` : `${who} 给你打电话`, '点这里打开 Stoat 接听', { cid: ev.channel_id })
   }
   // 自己已经进了这个通话（比如在别的设备上接了，或点了私信里的「加入」），铃声停
   const offVoice = subscribeVoice(() => {
