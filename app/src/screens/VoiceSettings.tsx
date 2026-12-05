@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { setSettings, useSettings, type NoiseMode, type ShareQuality } from '../lib/settings'
 import { keyName, mouseCode, pausePtt } from '../lib/voice/ptt'
-import { shareQualities, useVoice } from '../lib/voice/voice'
+import { camError, shareQualities, useVoice } from '../lib/voice/voice'
 import { DeepFilterNode } from '../lib/voice/deepfilter'
 import { isTauri } from '../lib/native'
 import { cx } from '../ui'
@@ -143,7 +143,7 @@ function CamTest() {
     setNote(null)
     navigator.mediaDevices.getUserMedia({ video: { deviceId: s.camId ? { exact: s.camId } : undefined, width: 1280, height: 720 } })
       .then((st) => { if (stop) { st.getTracks().forEach((t) => t.stop()); return } stream = st; if (ref.current) ref.current.srcObject = st })
-      .catch((e) => { setNote((e as Error)?.name === 'NotAllowedError' ? '没有摄像头权限：Windows 设置 → 隐私和安全性 → 相机' : (e as Error)?.name === 'NotReadableError' ? '摄像头被别的程序占用了' : '摄像头打不开'); setOn(false) })
+      .catch((e) => { setNote(camError(e)); setOn(false) })
     return () => { stop = true; stream?.getTracks().forEach((t) => t.stop()) }
   }, [on, s.camId])
   return (

@@ -247,11 +247,12 @@ function micError(e: unknown) {
   return '麦克风打不开'
 }
 
-function camError(e: unknown) {
+export function camError(e: unknown) {
   const name = (e as Error)?.name
   if (name === 'NotAllowedError') return '没有摄像头权限：Windows 设置 → 隐私和安全性 → 相机'
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return '找不到摄像头'
-  if (name === 'NotReadableError') return '摄像头被别的程序占用了'
+  // 被占用、或者是没开的虚拟摄像头（OBS、远程软件装的那种）都是这个错
+  if (name === 'NotReadableError') return '摄像头打不开：可能被别的程序占用，或者是没有画面的虚拟摄像头'
   return '摄像头打不开'
 }
 
