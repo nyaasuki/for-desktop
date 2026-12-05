@@ -101,7 +101,7 @@ export function Shell() {
   useEffect(() => { if (import.meta.env.DEV) Object.assign(window, { __fakeCall: fakeIncoming }) }, [])
   // 退出前清掉「正在玩」（服务器也会在断线时清，这里让别人马上看到）
   useEffect(() => onBeforeQuit(clearActivity), [])
-  // 任务栏角标（和 Discord 一样）：服务器里 @ 我的数量 + 有未读的私信显示红色数字；
+  // 任务栏角标：服务器里 @ 我的数量 + 有未读的私信显示红色数字；
   // 没有这些、但有别的未读（静音的频道和服务器不算）或者人在语音里，就只显示一个红点
   const { taskbarBadge } = useSettings()
   const badge = servers.reduce((n, s) => n + s.mentions, 0) + dmMentions
