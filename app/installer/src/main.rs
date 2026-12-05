@@ -80,21 +80,24 @@ fn wait_pid() -> Option<u32> {
 }
 
 /// 启动装好的客户端，和窗口上的「打开 Stoat」一样
-fn launch(dir: &Path) {
+fn launch(dir: &Path) -> bool {
     let app = dir.join(install::EXE);
     match std::process::Command::new(&app).current_dir(dir).spawn() {
-        Ok(_) => log(&format!("launched {}", app.display())),
-        Err(error) => log(&format!("cannot start {}: {error}", app.display())),
+        Ok(_) => {
+            log(&format!("launched {}", app.display()));
+            true
+        }
+        Err(error) => {
+            log(&format!("cannot start {}: {error}", app.display()));
+            false
+        }
     }
 }
 
-/// 带 `--launch` 时，做完再启动客户端；失败了也启动（旧版本还在），只有因为客户端还在运行而停下时不启动
+/// 带 `--launch` 时，做完再启动客户端；失败了也启动（换文件失败会挪回旧版本），只有因为客户端还在运行而停下时不启动。
+/// 返回真的启动起来了没有，界面照这个说话
 fn launch_after(job: &Job, event: &Value, dir: &Path) -> bool {
-    let again = flag("--launch") && matches!(job, Job::Install { .. }) && event["type"] != "busy";
-    if again {
-        launch(dir);
-    }
-    again
+    flag("--launch") && matches!(job, Job::Install { .. }) && event["type"] != "busy" && launch(dir)
 }
 
 fn state_event(job: &Job, dir: &Path) -> Value {

@@ -353,7 +353,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
 function Outbox({ channelId }: { channelId: string }) {
   const { client } = useClient()
   const c = client!
-  const list = useOutbox(channelId)
+  const list = useOutbox(c, channelId)
   if (!list.length) return null
   return (
     <>

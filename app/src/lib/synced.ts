@@ -12,14 +12,17 @@ export function syncedKey<T>(key: string, empty: () => T, clean: (input: unknown
   let ts = 0
   let client: Client | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
+  // 本地改了还没发出去时，不接受服务器推来的（可能是旧的）值
+  let dirty = false
 
   async function save() {
     if (!client) return
+    dirty = false
     ts = Date.now()
     await client.api.post('/sync/settings/set' as never, { timestamp: ts, [key]: JSON.stringify(get()) } as never).catch(() => {})
   }
   function apply(remoteTs: number, json: string) {
-    if (remoteTs < ts) return
+    if (dirty || remoteTs < ts) return
     try { ts = remoteTs; set(() => clean(JSON.parse(json))) } catch { /* 坏数据不管 */ }
   }
 
@@ -30,6 +33,7 @@ export function syncedKey<T>(key: string, empty: () => T, clean: (input: unknown
       const copy = structuredClone(get())
       const next = (fn(copy) ?? copy) as T
       set(() => clean(next))
+      dirty = true
       clearTimeout(timer)
       timer = setTimeout(save, 400)
     },
@@ -37,13 +41,14 @@ export function syncedKey<T>(key: string, empty: () => T, clean: (input: unknown
     bind(c: Client) {
       client = c
       void (c.api.post('/sync/settings/fetch' as never, { keys: [key] } as never) as Promise<Record<string, [number, string]>>)
-        .then((r) => { if (r?.[key]) apply(r[key][0], r[key][1]) })
+        // 退出登录以后才回来的结果不要了（不然会写进下一个账号）
+        .then((r) => { if (client === c && r?.[key]) apply(r[key][0], r[key][1]) })
         .catch(() => {})
       const onUpdate = (_id: string, u: Record<string, [number, string]>) => { if (u[key]) apply(u[key][0], u[key][1]) }
       c.on('userSettingsUpdate', onUpdate)
       return () => { c.off('userSettingsUpdate', onUpdate); if (client === c) client = null }
     },
     /** 退出登录时清掉，免得下个账号看到 */
-    reset() { clearTimeout(timer); set(() => empty()); ts = 0 },
+    reset() { clearTimeout(timer); dirty = false; client = null; set(() => empty()); ts = 0 },
   }
 }

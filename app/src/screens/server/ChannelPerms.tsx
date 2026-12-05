@@ -59,8 +59,11 @@ type Chan = { id: string; name: string; voice: boolean; set: OvSet }
 /** 分类权限和频道权限改的是同一批「频道|身份组」，共用一个提交队列和本地值，互相不会拿旧值盖掉 */
 const store = createSaveStore<Ov>()
 
-/** 照分类同步后，原来 @所有人 不能查看的频道会变成能看到 */
-const opensUp = (from: OvSet, to: OvSet) => hasPerm(from.default?.d ?? 0, 'ViewChannel') && !hasPerm(to.default?.d ?? 0, 'ViewChannel')
+/** 照分类同步后，这个频道会不会让更多人看到：任何一个对象（@所有人 或某个身份组）原来拒绝查看、之后不拒绝了，
+    或者原来没有允许查看、之后允许了。看的是覆盖本身，不猜服务器的默认权限，宁可多问一次 */
+const opensUp = (from: OvSet, to: OvSet) => [...new Set([...Object.keys(from), ...Object.keys(to)])].some((k) =>
+  (hasPerm(from[k]?.d ?? 0, 'ViewChannel') && !hasPerm(to[k]?.d ?? 0, 'ViewChannel'))
+  || (!hasPerm(from[k]?.a ?? 0, 'ViewChannel') && hasPerm(to[k]?.a ?? 0, 'ViewChannel')))
 
 function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean; setOpen: (v: boolean) => void }) {
   const { client } = useClient()
@@ -97,10 +100,11 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
     return c.channels.get(ch)!.setPermissions(role, { allow: next.a, deny: next.d } as never)
   }, sameOv, store)
   // 同步会把私密频道变公开时，按钮要再点一次确认
-  const [confirmOpen, setConfirmOpen] = useState(false)
+  // 确认只对当时看到的那一批改动有效：频道或分类权限变了就要重新确认
+  const [confirmKey, setConfirmKey] = useState('')
   useEffect(() => {
     if (!open) return
-    q.setErr(''); setSel('default'); setConfirmOpen(false)
+    q.setErr(''); setSel('default'); setConfirmKey('')
     if (target.type === 'category') setPending(pendingCat(target.id))
     // 打开时把现在的分类权限记下来，之后在这里改频道也不会把「分类」认成改过的那套
     if (data?.cat && data.inCat.length) { const cs = catSetOf(data.cat.id, data.inCat.map((x) => x.set)); if (cs) rememberCat(data.cat.id, cs) }
@@ -120,6 +124,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   const isCat = target.type === 'category'
   const cur: OvSet = isCat ? catSet ?? {} : self?.set ?? {}
   const followers = isCat ? inCat.filter(synced) : []
+  const confirmOpen = confirmKey !== ''
 
   const apply = (role: string, next: Ov) => {
     if (!isCat) { q.change(`${self!.id}|${role}`, next); return }
@@ -132,8 +137,9 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   }
   const resync = (xs: Chan[]) => {
     if (!catSet) return
-    if (!confirmOpen && xs.some((x) => opensUp(x.set, catSet))) { setConfirmOpen(true); return }
-    setConfirmOpen(false)
+    const key = setKey(catSet) + '|' + xs.map((x) => x.id + setKey(x.set)).join(',')
+    if (confirmKey !== key && xs.some((x) => opensUp(x.set, catSet))) { setConfirmKey(key); return }
+    setConfirmKey('')
     for (const x of xs) for (const r of roleIds) {
       const want = catSet[r] ?? zero
       if (!sameOv(x.set[r] ?? zero, want)) q.change(`${x.id}|${r}`, want)
@@ -199,14 +205,14 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                 <div className={cx('mb-4 flex items-center gap-3 rounded-[16px] px-4 py-3 text-[13px]', synced(self) ? 'bg-mint-soft text-mint' : 'bg-warn-soft text-warn')}>
                   {synced(self) ? <RefreshCw size={16} /> : <Lock size={16} />}
                   <span className="flex-1">{synced(self) ? `和分类「${data.cat.title}」同步，改分类权限时这里跟着变。` : `已自定义，不再跟着分类「${data.cat.title}」。`}</span>
-                  {!synced(self) && <button onClick={() => resync([self])} className={cx('rounded-[10px] px-3 py-1.5 text-[12.5px] font-semibold', confirmOpen ? 'bg-rose text-white' : 'bg-paper/80 hover:bg-paper')}>{confirmOpen ? '会变成所有人可见，确定同步' : '重新同步'}</button>}
+                  {!synced(self) && <button onClick={() => resync([self])} className={cx('rounded-[10px] px-3 py-1.5 text-[12.5px] font-semibold', confirmOpen ? 'bg-rose text-white' : 'bg-paper/80 hover:bg-paper')}>{confirmOpen ? '会让更多人看到这个频道，确定同步' : '重新同步'}</button>}
                 </div>
               )}
               {isCat && (
                 <div className="well mb-4 rounded-[16px] p-3">
                   <div className="mb-2 flex items-center gap-2 px-1 text-[12.5px] text-sub">
                     <span className="flex-1">分类里的频道</span>
-                    {inCat.length > followers.length && <button onClick={() => resync(inCat.filter((x) => !synced(x)))} className={cx('flex items-center gap-1 rounded-[9px] px-2 py-1 font-semibold', confirmOpen ? 'bg-rose text-white' : 'text-rose-deep hover:bg-rose-soft')}><RefreshCw size={12} />{confirmOpen ? `${inCat.filter((x) => !synced(x) && opensUp(x.set, catSet ?? {})).length} 个私密频道会变成所有人可见，确定同步` : '全部同步'}</button>}
+                    {inCat.length > followers.length && <button onClick={() => resync(inCat.filter((x) => !synced(x)))} className={cx('flex items-center gap-1 rounded-[9px] px-2 py-1 font-semibold', confirmOpen ? 'bg-rose text-white' : 'text-rose-deep hover:bg-rose-soft')}><RefreshCw size={12} />{confirmOpen ? `${inCat.filter((x) => !synced(x) && opensUp(x.set, catSet ?? {})).length} 个频道会让更多人看到，确定同步` : '全部同步'}</button>}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {!inCat.length && <span className="px-1 text-[12.5px] leading-relaxed text-faint">还没有频道。这里设的权限只存在这台电脑上，之后你在这台电脑上建进这个分类的频道照着用；别的管理员、别的电脑看不到。</span>}
