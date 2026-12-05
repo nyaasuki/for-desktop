@@ -87,7 +87,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
         )}
       </div>
       <div className="px-4 pb-4">
-        <div className="-mt-10 mb-2 w-fit rounded-full bg-surface p-1">
+        <div className="relative -mt-10 mb-2 w-fit rounded-full bg-surface p-1">
           <Avatar id={d.id} name={d.name} src={d.avatar} size={72} speaking={v.speaking.includes(d.id)} />
         </div>
         <div className="flex items-center gap-2">

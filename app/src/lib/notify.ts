@@ -87,6 +87,8 @@ export function bindNotifications(c: Client) {
     const s = getSettings()
     const me = c.user?.id
     if (!me || m.authorId === me || m.systemMessage) return
+    // 「请勿打扰」：不弹通知（未读和 @ 数照常记）
+    if (c.user?.presence === 'Busy') return
     const ch = m.channel
     if (!ch || ch.muted) return
     if (document.hasFocus() && activeChannel === ch.id) return
