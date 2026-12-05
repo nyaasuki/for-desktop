@@ -339,6 +339,19 @@ mod imp {
         }
     }
 
+    /// 过一会儿删掉一个文件（正在运行的程序删不了自己，等它退出），再试着删掉 `folder`（空了才删得掉）
+    pub fn delete_later(file: &Path, folder: Option<&Path>) {
+        use std::os::windows::process::CommandExt;
+        let mut command = std::process::Command::new("cmd");
+        command.args(["/c", "ping", "-n", "3", "127.0.0.1", ">nul", "&", "del", "/f", "/q"]).arg(file);
+        if let Some(folder) = folder {
+            command.args(["&", "rmdir", "/q"]).arg(folder);
+        }
+        let _ = command
+            .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+            .spawn();
+    }
+
     /// 用浏览器打开一个地址
     pub fn open_url(url: &str) {
         let url = HSTRING::from(url);
@@ -513,6 +526,14 @@ mod imp {
 
     pub fn free_space(_path: &Path) -> Option<u64> {
         None
+    }
+
+    /// 测试用：Linux 上正在运行的程序也删得掉，直接删
+    pub fn delete_later(file: &Path, folder: Option<&Path>) {
+        let _ = std::fs::remove_file(file);
+        if let Some(folder) = folder {
+            let _ = std::fs::remove_dir(folder);
+        }
     }
 
     pub fn timestamp() -> String {

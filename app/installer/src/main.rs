@@ -64,6 +64,15 @@ fn restart_from_temp(own: &Path, dir: &Path) -> std::io::Result<std::process::Ch
         }
     }
     let folder = folder.ok_or_else(|| std::io::Error::other("建不了临时文件夹"))?;
+    // 后面哪一步失败都把这个临时文件夹删掉；启动成功以后由那份自己删
+    let started = copy_and_start(&folder, own, dir);
+    if started.is_err() {
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+    started
+}
+
+fn copy_and_start(folder: &Path, own: &Path, dir: &Path) -> std::io::Result<std::process::Child> {
     let copy = folder.join("uninstall.exe");
     {
         let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&copy)?;
@@ -90,21 +99,11 @@ fn restart_from_temp(own: &Path, dir: &Path) -> std::io::Result<std::process::Ch
     child
 }
 
-/// 退出后过一会儿删掉自己（正在运行的程序删不了自己），再删掉自己所在的文件夹（里面空了才删得掉）
+/// 退出后过一会儿删掉自己（正在运行的程序删不了自己），再删掉自己所在的文件夹（里面空了才删得掉）。
+/// 只给临时文件夹里那份卸载程序用；安装文件夹里那份由卸载过程在锁里改名后再删（install.rs remove_listed）
 fn remove_self_later() {
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        if let Ok(own) = std::env::current_exe() {
-            let mut command = std::process::Command::new("cmd");
-            command.args(["/c", "ping", "-n", "3", "127.0.0.1", ">nul", "&", "del", "/f", "/q"]).arg(&own);
-            if let Some(folder) = own.parent() {
-                command.args(["&", "rmdir", "/q"]).arg(folder);
-            }
-            let _ = command
-                .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
-                .spawn();
-        }
+    if let Ok(own) = std::env::current_exe() {
+        system::delete_later(&own, own.parent());
     }
 }
 
@@ -192,14 +191,11 @@ fn main() {
                         fail_early(&format!("启动不了卸载程序：{error}"));
                         std::process::exit(2);
                     }
-                    // 静默卸载（「已安装的应用」或者脚本调的）：等那份卸完，把它的退出码交回去；
-                    // 卸成功了这份卸载程序退出后自己删（文件夹空了也一起删）。没卸成（Stoat 还开着、
-                    // 找不到清单……）就留着它，不然「已安装的应用」里的记录就没法再卸了
+                    // 静默卸载（「已安装的应用」或者脚本调的）：等那份卸完，把它的退出码交回去。
+                    // 这份卸载程序那边卸的时候在锁里改了名、安排好了删除（不按原名删，免得紧接着重装的新卸载程序被删掉）；
+                    // 没卸成（Stoat 还开着、找不到清单……）就原样留着，「已安装的应用」里的记录还能再卸
                     Ok(mut child) if flag("--silent") => {
                         let code = child.wait().ok().and_then(|status| status.code()).unwrap_or(1);
-                        if code == 0 {
-                            remove_self_later();
-                        }
                         std::process::exit(code);
                     }
                     Ok(_) => return,

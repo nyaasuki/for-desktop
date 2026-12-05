@@ -156,6 +156,15 @@ assert.equal(run.code, 0, run.out);
 assert.equal(readFileSync(join(DIR, 'my-note.txt'), 'utf8'), 'mine', '用户自己放的文件留着');
 assert.ok(!existsSync(join(DIR, 'left-by-an-older-version.dll')), '只在旧清单里的文件删掉了');
 assert.ok(!existsSync(join(DIR, '.incoming')));
+assert.deepEqual(readdirSync(DIR).filter((name) => name.startsWith('.stoat-')), [], '解压文件夹和备份都清掉了');
+
+step('用户自己的 .incoming-* 文件夹不会被清掉');
+mkdirSync(join(DIR, '.incoming-mine'), { recursive: true });
+writeFileSync(join(DIR, '.incoming-mine', 'keep.txt'), 'mine');
+run = silent(setup);
+assert.equal(run.code, 0, run.out);
+assert.equal(readFileSync(join(DIR, '.incoming-mine', 'keep.txt'), 'utf8'), 'mine');
+rmSync(join(DIR, '.incoming-mine'), { recursive: true });
 
 step('从旧版本更新；开机自启项改到新位置');
 setRecordVersion('0.0.9');
