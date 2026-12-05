@@ -4,7 +4,7 @@ import { ProfilePopover } from '../Profile'
 import { motion, useReducedMotion } from 'motion/react'
 import { inviteCode, inviteCodes } from '../../lib/invite'
 import { InviteCard } from './InviteCard'
-import { FileText, Pin, Reply } from 'lucide-react'
+import { Check, FileText, Pin, Reply } from 'lucide-react'
 import { ImageViewer, useDownloadUi } from './Download'
 import type { Client, Message as SMessage } from '../../stoat'
 import { useClient } from '../../lib/client'
@@ -14,6 +14,7 @@ import { openExternal } from '../../lib/native'
 import { Avatar, Tip, cx, spring } from '../../ui'
 import { DeleteDialog, EditBox, HoverBar, MessageMenu, type Perms } from './Actions'
 import { useChat } from './context'
+import { toggleSelect, useIsSelected, useSelecting } from './select'
 
 /* 一条消息。所有显示用的字段都在 snapshot 里一次取出来，消息被编辑、加回应时自动刷新。 */
 
@@ -124,6 +125,8 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
   }, [id])
   const chat = useChat()
   const editing = chat.editing === id
+  const selecting = useSelecting(chat.channelId)
+  const selected = useIsSelected(id)
   const [confirm, setConfirm] = useState(false)
   const reduce = useReducedMotion()
   if (!v) return null
@@ -160,10 +163,19 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
   return (
     <motion.div data-mid={id} initial={fresh && !reduce ? { opacity: 0, y: 12 } : false} animate={{ opacity: 1, y: 0 }} transition={spring}>
       <MessageMenu id={id} perms={perms} onDelete={del}>
-        <div className={cx('group relative flex gap-3.5 rounded-2xl px-4 transition-colors hover:bg-white/45',
+        <div onClickCapture={selecting ? (e) => { e.preventDefault(); e.stopPropagation(); toggleSelect(id, e.shiftKey) } : undefined}
+          aria-selected={selecting ? selected : undefined}
+          className={cx('group relative flex gap-3.5 rounded-2xl px-4 transition-colors hover:bg-white/45',
+          selecting && 'cursor-pointer select-none',
+          selected && '!bg-rose-soft/70 shadow-[inset_3px_0_0_#e0567a]',
           grouped ? 'py-0.5' : 'msg-head mt-2 pt-2 pb-1',
           editing && 'bg-white/45',
           v.mentioned && 'bg-rose-soft/50 shadow-[inset_3px_0_0_#e0567a] hover:bg-rose-soft/70')}>
+          {selecting && (
+            <span className={cx('mt-2.5 grid size-[18px] shrink-0 place-items-center rounded-md ring-1 transition-colors', selected ? 'bg-rose text-white ring-rose' : 'bg-white/70 ring-black/15')}>
+              {selected && <Check size={12} strokeWidth={3} />}
+            </span>
+          )}
           {grouped ? (
             <span title={fullTime(v.at)} className="msg-gutter w-[38px] shrink-0 pt-[5px] text-center font-mono text-[10px] text-faint opacity-0 group-hover:opacity-100">{clock(v.at)}</span>
           ) : (
@@ -187,7 +199,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
             {grouped && v.pinned && <div className="flex h-5 items-center"><Pinned /></div>}
             <div className={grouped ? '' : 'mt-0.5'}>{body}</div>
           </div>
-          {!editing && <HoverBar id={id} perms={perms} onDelete={del} />}
+          {!editing && !selecting && <HoverBar id={id} perms={perms} onDelete={del} />}
         </div>
       </MessageMenu>
       <DeleteDialog open={confirm} setOpen={setConfirm} onConfirm={() => { c.messages.get(id)?.delete().catch(() => {}); if (editing) chat.setEditing(null) }}

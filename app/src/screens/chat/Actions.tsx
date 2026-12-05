@@ -2,13 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { Popover } from '@base-ui/react/popover'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
-import { BellDot, Copy, Fingerprint, Link2, NotebookPen, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, Flag } from 'lucide-react'
+import { BellDot, CheckSquare, Copy, Fingerprint, Link2, NotebookPen, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, Flag } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
 import { cx } from '../../ui'
 import { Key } from '../../ui'
 import { EmojiPicker, type Picked } from './EmojiPicker'
 import { useChat } from './context'
 import { openReport } from '../Report'
+import { startSelect } from './select'
 
 /* 消息上的操作：右键菜单、鼠标悬停时右上角的小工具条、行内编辑、删除确认 */
 
@@ -58,6 +59,7 @@ function useActions(id: string) {
 
 export function MessageMenu({ id, perms, children, onDelete }: { id: string; perms: Perms; children: ReactNode; onDelete: (skipConfirm: boolean) => void }) {
   const a = useActions(id)
+  const chat = useChat()
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger render={<div />}>{children}</ContextMenu.Trigger>
@@ -85,6 +87,7 @@ export function MessageMenu({ id, perms, children, onDelete }: { id: string; per
             {perms.canDelete && (
               <>
                 <ContextMenu.Separator className="mx-2 my-1.5 h-px bg-[#dcd9d4]" />
+                {perms.canPin && <ContextMenu.Item className={item} onClick={() => startSelect(chat.channelId, id)}><CheckSquare size={15} />选择多条消息</ContextMenu.Item>}
                 <ContextMenu.Item className={cx(item, 'text-rose-deep data-highlighted:bg-rose data-highlighted:text-white')} onClick={(e) => onDelete(e.shiftKey)}><Trash2 size={15} />删除消息</ContextMenu.Item>
               </>
             )}

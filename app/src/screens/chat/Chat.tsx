@@ -10,6 +10,8 @@ import { PinsPanel } from './PinsPanel'
 import { onMessageLink, takeJump } from '../../lib/invite'
 import { joinVoice, useVoice } from '../../lib/voice/voice'
 import { DmCall } from '../voice/DmCall'
+import { SelectBar } from './SelectBar'
+import { setSelectOrder, stopSelect, useSelecting } from './select'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { useMessages } from '../../lib/messages'
@@ -30,6 +32,9 @@ const GROUP_GAP = 7 * 60 * 1000
 export function Chat({ channelId, serverId, onVoice }: { channelId: string; serverId?: string; onVoice?: () => void }) {
   const { client } = useClient()
   const c = client!
+  const selecting = useSelecting(channelId)
+  // 换频道、关掉聊天时退出选择
+  useEffect(() => () => stopSelect(), [channelId])
   const head = useSnapshot(() => {
     const x = c.channels.get(channelId)
     if (!x) return null
@@ -153,7 +158,8 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
           {(head.kind === 'dm' || head.kind === 'group') && <DmCall channelId={channelId} />}
           <MessageList channelId={channelId} title={head.name} kind={head.kind} />
           <Typing channelId={channelId} />
-          <Composer title={head.kind === 'dm' ? '@' + head.name : head.kind === 'group' || head.kind === 'notes' ? head.name : '#' + head.name} canSend={head.canSend} canUpload={head.canUpload} />
+          {selecting ? <SelectBar channelId={channelId} />
+            : <Composer title={head.kind === 'dm' ? '@' + head.name : head.kind === 'group' || head.kind === 'notes' ? head.name : '#' + head.name} canSend={head.canSend} canUpload={head.canUpload} />}
         </div>
       </main>
       <AnimatePresence initial={false}>
@@ -172,6 +178,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   const c = client!
   const list = useMessages(c, channelId)
   const { ids, loading, atStart, loadingOlder, loadOlder } = list
+  setSelectOrder(ids)
   const me = c.user?.id
 
   // 打开频道那一刻的已读位置，用来画「新消息」分隔线
