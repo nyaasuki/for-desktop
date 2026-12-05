@@ -7,14 +7,16 @@ import { isTauri } from '../lib/native'
 import { cx } from '../ui'
 import { Block, Row, Seg, Switch, btn, field } from '../components/form'
 
-/* 设置 → 语音和视频：设备、音量、降噪、按键说话、屏幕共享 */
+/* 设置 → 语音和视频：设备、音量、降噪、按键说话、摄像头、屏幕共享 */
 
 type Dev = { id: string; label: string }
 
 function useDevices() {
   const [mics, setMics] = useState<Dev[]>([])
   const [outs, setOuts] = useState<Dev[]>([])
+  const [cams, setCams] = useState<Dev[]>([])
   const [needPerm, setNeedPerm] = useState(false)
+  const [needCamPerm, setNeedCamPerm] = useState(false)
   const load = async () => {
     try {
       const all = await navigator.mediaDevices.enumerateDevices()
@@ -22,6 +24,8 @@ function useDevices() {
         .map((d, i) => ({ id: d.deviceId, label: d.label || `设备 ${i + 1}` }))
       setMics(pick('audioinput'))
       setOuts(pick('audiooutput'))
+      setCams(pick('videoinput'))
+      setNeedCamPerm(all.some((d) => d.kind === 'videoinput' && !d.label))
       // 没给过麦克风权限时拿不到设备名
       setNeedPerm(all.some((d) => d.kind === 'audioinput' && !d.label))
     } catch { /* 没有媒体设备 */ }
@@ -35,7 +39,11 @@ function useDevices() {
     try { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()) } catch { /* 拒绝了 */ }
     load()
   }
-  return { mics, outs, needPerm, ask }
+  const askCam = async () => {
+    try { (await navigator.mediaDevices.getUserMedia({ video: true })).getTracks().forEach((t) => t.stop()) } catch { /* 拒绝了 */ }
+    load()
+  }
+  return { mics, outs, cams, needPerm, needCamPerm, ask, askCam }
 }
 
 function Slider({ value, set, max = 2, label }: { value: number; set: (v: number) => void; max?: number; label: string }) {
@@ -122,6 +130,37 @@ function MicTest() {
   )
 }
 
+/** 摄像头预览：只在本机看，不发出去；左右镜像 */
+function CamTest() {
+  const s = useSettings()
+  const [on, setOn] = useState(false)
+  const [note, setNote] = useState<string | null>(null)
+  const ref = useRef<HTMLVideoElement>(null)
+  useEffect(() => {
+    if (!on) return
+    let stream: MediaStream | undefined
+    let stop = false
+    setNote(null)
+    navigator.mediaDevices.getUserMedia({ video: { deviceId: s.camId ? { exact: s.camId } : undefined, width: 1280, height: 720 } })
+      .then((st) => { if (stop) { st.getTracks().forEach((t) => t.stop()); return } stream = st; if (ref.current) ref.current.srcObject = st })
+      .catch((e) => { setNote((e as Error)?.name === 'NotAllowedError' ? '没有摄像头权限：Windows 设置 → 隐私和安全性 → 相机' : (e as Error)?.name === 'NotReadableError' ? '摄像头被别的程序占用了' : '摄像头打不开'); setOn(false) })
+    return () => { stop = true; stream?.getTracks().forEach((t) => t.stop()) }
+  }, [on, s.camId])
+  return (
+    <div className="py-3.5">
+      <div className="flex items-center gap-3">
+        <button className={cx(btn, on && '!text-rose-deep')} onClick={() => setOn(!on)}>{on ? '关掉预览' : '预览摄像头'}</button>
+        {note && <span className="text-[12px] text-rose-deep">{note}</span>}
+      </div>
+      {on && (
+        <div className="lcd relative mt-3 aspect-video w-[360px] overflow-hidden rounded-[16px]">
+          <video ref={ref} aria-label="摄像头预览" autoPlay playsInline muted className="absolute inset-0 size-full -scale-x-100 object-cover" />
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** 录按键：点一下，然后按键盘上的键或鼠标侧键 */
 function KeyRecorder() {
   const s = useSettings()
@@ -190,6 +229,16 @@ export function VoiceSettings() {
             </Row>
           </>
         )}
+      </Block>
+
+      <Block title="摄像头">
+        <Row title="摄像头" desc={d.needCamPerm ? <>还没有摄像头权限，看不到设备名。<button className="text-[#2f6fd6] hover:underline" onClick={d.askCam}>允许</button></> : '在语音频道和通话里点摄像头按钮打开，别人就能看到你'}>
+          <select aria-label="摄像头" value={s.camId} onChange={(e) => setSettings({ camId: e.target.value })} className={cx(field.replace('w-full', ''), 'w-[260px] shrink-0')}>
+            <option value="">系统默认</option>
+            {d.cams.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+          </select>
+        </Row>
+        <CamTest />
       </Block>
 
       <Block title="屏幕共享">

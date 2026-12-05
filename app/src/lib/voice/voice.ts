@@ -13,7 +13,7 @@ import { sounds } from './sounds'
 
   - 进频道：挑延迟最低的 LiveKit 节点 → POST /channels/:id/join_call 拿 token → 连 LiveKit
   - 麦克风：经过 VoiceProcessor（DeepFilterNet 降噪 + 输入音量）再发出去
-  - 别人的声音：只订阅音频；屏幕共享的画面在界面上要看时才订阅
+  - 别人的声音：只订阅音频；屏幕共享和摄像头的画面在界面上要看时才订阅
   - 麦克风开不开由「静音、关闭声音、按键说话」一起决定，见 micShouldBeOn()
 */
 
@@ -33,6 +33,8 @@ export type VoiceSnap = {
   /** 麦克风现在真的在发声音 */
   micLive: boolean
   sharing: boolean
+  /** 自己的摄像头开着 */
+  camera: boolean
   dfn: DfnState
   error?: string
   /** 正在说话的人（用户 ID，包括自己） */
@@ -41,11 +43,15 @@ export type VoiceSnap = {
   micOff: string[]
   /** 在共享屏幕的人 */
   streams: string[]
+  /** 开着摄像头的人（包括自己） */
+  cams: string[]
   /** 这个频道里能不能说话（没有 Speak 权限就只能听） */
   canSpeak: boolean
+  /** 这个频道里能不能开摄像头（Video 权限） */
+  canVideo: boolean
 }
 
-const IDLE: VoiceSnap = { status: 'idle', muted: false, deafened: false, talking: false, micLive: false, sharing: false, dfn: 'off', speaking: [], micOff: [], streams: [], canSpeak: true }
+const IDLE: VoiceSnap = { status: 'idle', muted: false, deafened: false, talking: false, micLive: false, sharing: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], cams: [], canSpeak: true, canVideo: true }
 
 /*
   LiveKit 的库很大（占了主包一半），只在第一次进语音时才加载，启动更快。
@@ -110,7 +116,8 @@ export async function joinVoice(c: Client, channelId: string) {
   const mine = ++attempt
   myId = c.user?.id ?? ''
   const canSpeak = channel.havePermission('Speak')
-  set({ ...IDLE, muted: snap.muted, deafened: snap.deafened, status: 'connecting', channelId, canSpeak })
+  const canVideo = channel.havePermission('Video')
+  set({ ...IDLE, muted: snap.muted, deafened: snap.deafened, status: 'connecting', channelId, canSpeak, canVideo })
 
   try {
     if (!channel.havePermission('Connect')) throw new Error('没有加入这个语音频道的权限')
@@ -129,6 +136,7 @@ export async function joinVoice(c: Client, channelId: string) {
       webAudioMix: { audioContext: callAudioContext() },
       audioCaptureDefaults: captureOptions(s),
       audioOutput: s.speakerId ? { deviceId: s.speakerId } : undefined,
+      videoCaptureDefaults: { deviceId: s.camId || undefined, resolution: LK.VideoPresets.h720.resolution },
       publishDefaults: { dtx: true, red: true, screenShareEncoding: LK.ScreenSharePresets.h1080fps30.encoding },
     })
     room = r
@@ -228,7 +236,7 @@ function bindRoom(r: Room) {
     }
     recompute()
   })
-  r.on(LK.RoomEvent.MediaDevicesError, (e) => live() && set({ error: micError(e) }))
+  r.on(LK.RoomEvent.MediaDevicesError, (e, kind) => live() && set({ error: kind === 'videoinput' ? camError(e) : micError(e) }))
 }
 
 function micError(e: unknown) {
@@ -237,6 +245,14 @@ function micError(e: unknown) {
   if (name === 'NotFoundError') return '找不到麦克风'
   if (name === 'NotReadableError') return '麦克风被别的程序占用了'
   return '麦克风打不开'
+}
+
+function camError(e: unknown) {
+  const name = (e as Error)?.name
+  if (name === 'NotAllowedError') return '没有摄像头权限：Windows 设置 → 隐私和安全性 → 相机'
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return '找不到摄像头'
+  if (name === 'NotReadableError') return '摄像头被别的程序占用了'
+  return '摄像头打不开'
 }
 
 function subscribeAudio(p: RemoteParticipant) {
@@ -252,6 +268,8 @@ function recompute() {
     micOff: [...remotes.filter((p) => !p.isMicrophoneEnabled).map((p) => p.identity), ...(snap.micLive ? [] : [lp.identity || myId])],
     streams: [...(lp.isScreenShareEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => p.getTrackPublication(LK.Track.Source.ScreenShare)).map((p) => p.identity)],
     sharing: lp.isScreenShareEnabled,
+    cams: [...(lp.isCameraEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => { const c = p.getTrackPublication(LK.Track.Source.Camera); return c && !c.isMuted }).map((p) => p.identity)],
+    camera: lp.isCameraEnabled,
   })
 }
 
@@ -292,6 +310,7 @@ subscribeSettings(() => {
   if (s.speakerId !== prev.speakerId) room.switchActiveDevice('audiooutput', s.speakerId || 'default').catch(() => {})
   const mic = room.localParticipant.getTrackPublication(LK.Track.Source.Microphone)?.audioTrack
   if (s.micId !== prev.micId) room.switchActiveDevice('audioinput', s.micId || 'default').catch(() => {})
+  if (s.camId !== prev.camId && room.localParticipant.isCameraEnabled) room.switchActiveDevice('videoinput', s.camId || 'default').catch(() => {})
   if (mic && (s.noise !== prev.noise || s.echoCancellation !== prev.echoCancellation || s.autoGain !== prev.autoGain)) {
     // 浏览器自带的降噪要重新打开麦克风才生效；DeepFilterNet 只要重接处理链
     mic.restartTrack(captureOptions(s)).catch(() => {})
@@ -391,17 +410,47 @@ export async function toggleShare() {
   recompute()
 }
 
-/** 拿到某人的屏幕共享轨道（看的时候才订阅，不看就退订，省流量） */
-export function watchStream(identity: string, el: HTMLVideoElement) {
+/* ---------- 摄像头 ---------- */
+
+let camBusy = false
+export async function toggleCamera() {
+  const r = room
+  if (!r || snap.status !== 'connected' || camBusy) return
+  camBusy = true
+  try {
+    const lp = r.localParticipant
+    if (lp.isCameraEnabled) {
+      // 关的时候直接取消发布：摄像头灯会灭，服务器上的「开着摄像头」状态也会跟着变
+      const pub = lp.getTrackPublication(LK.Track.Source.Camera)
+      if (pub?.track) await lp.unpublishTrack(pub.track).catch(() => {})
+    } else {
+      if (!snap.canVideo) { set({ error: '这里没有开摄像头的权限' }); return }
+      const s = getSettings()
+      await lp.setCameraEnabled(true, { deviceId: s.camId || undefined, resolution: LK.VideoPresets.h720.resolution })
+    }
+  } catch (e) {
+    set({ error: camError(e) })
+  } finally {
+    camBusy = false
+    if (room === r) recompute()
+  }
+}
+
+/** 视频的来源：屏幕共享还是摄像头 */
+export type VideoKind = 'screen' | 'camera'
+
+/** 把某人的屏幕共享或摄像头画面挂到 <video> 上（看的时候才订阅，不看就退订，省流量） */
+export function watchVideo(identity: string, kind: VideoKind, el: HTMLVideoElement) {
   const r = room
   if (!r) return () => {}
+  const source = kind === 'camera' ? LK.Track.Source.Camera : LK.Track.Source.ScreenShare
   if (identity === (r.localParticipant.identity || myId)) {
-    const t = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShare)?.videoTrack
+    const t = r.localParticipant.getTrackPublication(source)?.videoTrack
     t?.attach(el)
     return () => { t?.detach(el) }
   }
   const p = r.getParticipantByIdentity(identity) as RemoteParticipant | undefined
-  const pub = p?.getTrackPublication(LK.Track.Source.ScreenShare) as RemoteTrackPublication | undefined
+  const pub = p?.getTrackPublication(source) as RemoteTrackPublication | undefined
   if (!p || !pub) return () => {}
   pub.setSubscribed(true)
   const attach = () => pub.videoTrack?.attach(el)

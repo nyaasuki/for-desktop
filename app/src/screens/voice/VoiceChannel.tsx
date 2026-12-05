@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { HeadphoneOff, MicOff, Volume2 } from 'lucide-react'
+import { HeadphoneOff, MicOff, Video, Volume2 } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { joinVoice, useVoice } from '../../lib/voice/voice'
 import { Avatar, Live, clock, cx, soft, spring, useNow } from '../../ui'
@@ -26,6 +26,7 @@ function Row({ p, speaking, me }: { p: VoicePerson; speaking: boolean; me?: bool
           {p.deaf && <span title="关闭了声音"><HeadphoneOff size={13} /></span>}
         </span>
       )}
+      {p.cam && <span title="开着摄像头" className="text-faint"><Video size={13} /></span>}
       {p.live && <Live />}
     </motion.div>
   )
@@ -52,7 +53,7 @@ export function VoiceChannel({ id, name, serverId, active, onOpen }: { id: strin
   const server = useVoicePeople(id, serverId)
   const meId = c.user?.id
   // 自己在的频道：自己的麦克风、关闭声音按本机状态显示，比服务器推送快
-  const ppl = mine ? server.map((p) => p.id === meId ? { ...p, micOff: !v.micLive, deaf: v.deafened, live: v.sharing } : { ...p, micOff: v.micOff.includes(p.id) || p.micOff, live: v.streams.includes(p.id) }) : server
+  const ppl = mine ? server.map((p) => p.id === meId ? { ...p, micOff: !v.micLive, deaf: v.deafened, live: v.sharing, cam: v.camera } : { ...p, micOff: v.micOff.includes(p.id) || p.micOff, live: v.streams.includes(p.id), cam: v.cams.includes(p.id) }) : server
   const busy = ppl.length > 0
   const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)

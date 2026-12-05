@@ -5,8 +5,9 @@ import { useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
 import { clearVoiceError, leaveVoice, toggleDeafen, toggleMute, toggleShare, useVoice } from '../../lib/voice/voice'
 import { DotWave, Key, Roll, clock, cx, soft, useNow } from '../../ui'
+import { CamKey } from './VoiceStage'
 
-/* 左下角的通话卡：连接状态、降噪状态、自己的声音波形、频道名，下面一排静音 / 关闭声音 / 共享 / 断开 */
+/* 左下角的通话卡：连接状态、降噪状态、自己的声音波形、频道名，下面一排静音 / 关闭声音 / 摄像头 / 共享 / 断开 */
 
 export function VoiceCard({ onOpen }: { onOpen: (channelId: string) => void }) {
   const { client } = useClient()
@@ -51,6 +52,7 @@ export function VoiceCard({ onOpen }: { onOpen: (channelId: string) => void }) {
               <Key label={v.deafened ? '开启声音' : '关闭声音'} on={v.deafened} led={v.deafened} onClick={toggleDeafen} size={36}>
                 {v.deafened ? <HeadphoneOff size={17} /> : <Headphones size={17} />}
               </Key>
+              <CamKey size={36} icon={17} />
               <Key label={v.sharing ? '停止共享' : '共享屏幕'} on={v.sharing} led={v.sharing} onClick={toggleShare} size={36}>
                 {v.sharing ? <MonitorX size={17} /> : <MonitorUp size={17} />}
               </Key>

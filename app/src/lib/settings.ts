@@ -18,6 +18,8 @@ export type Settings = {
   /** 语音：设备 ID，空字符串是系统默认 */
   micId: string
   speakerId: string
+  /** 摄像头设备 ID，空字符串是系统默认 */
+  camId: string
   /** 输入、输出音量，1 是原始音量，最大 2 */
   inputVolume: number
   outputVolume: number
@@ -54,7 +56,7 @@ export type Settings = {
 
 const DEFAULTS: Settings = {
   scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true,
-  micId: '', speakerId: '', inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
+  micId: '', speakerId: '', camId: '', inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
   ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, userVolumes: {}, userMutes: {},
   gameDetect: true, customGames: [], hiddenGames: [],
   closeToTray: true, startHidden: true, taskbarBadge: true,
