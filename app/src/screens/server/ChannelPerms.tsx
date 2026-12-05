@@ -6,8 +6,8 @@ import { Permission } from '../../stoat/permissions/definitions'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { cx, spring } from '../../ui'
-import { Block, Row } from '../Settings'
-import { permGroups, type PermKey } from './ServerSettings'
+import { Block, Row } from '../../components/form'
+import { permGroups, type PermKey } from './perms'
 import { useAction } from './dialogs'
 
 /*

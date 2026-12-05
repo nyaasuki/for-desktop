@@ -3,34 +3,22 @@ import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
 import { Popover } from '@base-ui/react/popover'
 import { Menu } from '@base-ui/react/menu'
-import { ArrowDown, ArrowUp, Ban, Check, Copy, Gavel, Image, Link2, MoreHorizontal, Plus, Search, Settings2, Shield, Smile, Trash2, Upload, UserMinus, Users, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Ban, Check, Copy, Image, MoreHorizontal, Plus, Search, Trash2, Upload, UserMinus, X } from 'lucide-react'
 import type { Server } from '../../stoat'
 import { Permission } from '../../stoat/permissions/definitions'
 import { errorText, useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { uploadFile } from '../../lib/upload'
 import { Avatar, cx, spring } from '../../ui'
-import { Block, Row, Switch } from '../Settings'
+import { Block, Row, Switch } from '../../components/form'
 import { Confirm, Field, copyText, input, inviteLink, useAction } from './dialogs'
+import { COLOURS, allowed, pages, permGroups, type PermKey, type ServerPage } from './perms'
+export type { ServerPage } from './perms'
 
 /*
   服务器设置窗口（照原型）：概览、身份组与权限、表情、成员、封禁、邀请码，左下角删除服务器（只有所有者）。
   每一页按自己的权限显示，没权限的页不出现。
 */
-
-export type ServerPage = 'overview' | 'roles' | 'emojis' | 'members' | 'bans' | 'invites'
-
-const pages: { id: ServerPage; label: string; icon: typeof Users; need: (keyof typeof Permission)[] }[] = [
-  { id: 'overview', label: '概览', icon: Settings2, need: ['ManageServer'] },
-  { id: 'roles', label: '身份组与权限', icon: Shield, need: ['ManageRole', 'ManagePermissions'] },
-  { id: 'emojis', label: '表情', icon: Smile, need: ['ManageCustomisation'] },
-  { id: 'members', label: '成员', icon: Users, need: ['KickMembers', 'BanMembers', 'AssignRoles'] },
-  { id: 'bans', label: '封禁', icon: Gavel, need: ['BanMembers'] },
-  { id: 'invites', label: '邀请码', icon: Link2, need: ['ManageServer'] },
-]
-
-const allowed = (s: Server, need: (keyof typeof Permission)[]) => (!!s.member && s.ownerId === s.member.id.user) || need.some((k) => s.havePermission(k))
-export const canOpenSettings = (s: Server) => pages.some((p) => allowed(s, p.need))
 
 const day = (d?: Date) => (d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }).replace(/\//g, '-') : '')
 
@@ -113,53 +101,6 @@ function Overview({ serverId }: { serverId: string }) {
 }
 
 /* ---------- 身份组与权限 ---------- */
-
-export type PermKey = keyof typeof Permission
-export const permGroups: { title: string; perms: { k: PermKey; name: string; desc?: string }[] }[] = [
-  { title: '服务器', perms: [
-    { k: 'ManageServer', name: '管理服务器', desc: '改名字、简介、图标、横幅，管理邀请码' },
-    { k: 'ManageChannel', name: '管理频道', desc: '创建、编辑、删除频道和分类' },
-    { k: 'ManageRole', name: '管理身份组', desc: '只能管理比自己低的身份组' },
-    { k: 'ManagePermissions', name: '管理权限', desc: '改身份组和频道的权限' },
-    { k: 'ManageCustomisation', name: '管理表情' },
-    { k: 'ViewAuditLogs', name: '查看审计日志' },
-  ] },
-  { title: '成员', perms: [
-    { k: 'InviteOthers', name: '创建邀请' },
-    { k: 'KickMembers', name: '踢出成员' },
-    { k: 'BanMembers', name: '封禁成员' },
-    { k: 'TimeoutMembers', name: '禁言成员' },
-    { k: 'AssignRoles', name: '分配身份组' },
-    { k: 'ChangeNickname', name: '改自己的昵称' },
-    { k: 'ManageNicknames', name: '改别人的昵称' },
-    { k: 'ChangeAvatar', name: '改自己在服务器里的头像' },
-    { k: 'RemoveAvatars', name: '移除别人的头像' },
-  ] },
-  { title: '文字', perms: [
-    { k: 'ViewChannel', name: '查看频道' },
-    { k: 'ReadMessageHistory', name: '查看历史消息' },
-    { k: 'SendMessage', name: '发送消息' },
-    { k: 'ManageMessages', name: '管理消息', desc: '删除别人的消息、置顶' },
-    { k: 'SendEmbeds', name: '发送链接预览' },
-    { k: 'UploadFiles', name: '上传文件' },
-    { k: 'React', name: '添加回应' },
-    { k: 'MentionEveryone', name: '@所有人 和 @在线' },
-    { k: 'MentionRoles', name: '@身份组' },
-    { k: 'UseExternalEmojis', name: '使用其他服务器的表情' },
-    { k: 'Masquerade', name: '伪装', desc: '用别的名字和头像发消息（给机器人用）' },
-    { k: 'ManageWebhooks', name: '管理 Webhook' },
-  ] },
-  { title: '语音', perms: [
-    { k: 'Connect', name: '连接' },
-    { k: 'Speak', name: '说话' },
-    { k: 'Listen', name: '收听' },
-    { k: 'Video', name: '摄像头和屏幕共享' },
-    { k: 'MuteMembers', name: '让别人静音' },
-    { k: 'DeafenMembers', name: '让别人听不到' },
-    { k: 'MoveMembers', name: '移动成员', desc: '把人移到别的语音频道' },
-  ] },
-]
-const COLOURS = ['#e0567a', '#d99a2b', '#3aa57a', '#4f8ac9', '#8b6fd6', '#c2410c', '#8a847e']
 
 function Roles({ serverId }: { serverId: string }) {
   const { client } = useClient()

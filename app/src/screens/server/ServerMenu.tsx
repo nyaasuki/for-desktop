@@ -1,11 +1,14 @@
-import { useState, type ReactNode } from 'react'
+import { Suspense, lazy, useState, type ReactNode } from 'react'
 import { Popover } from '@base-ui/react/popover'
 import { CheckCheck, FolderPlus, LogOut, Plus, Settings2, UserPlus } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { cx } from '../../ui'
 import { Confirm, CreateCategory, CreateChannel, InviteDialog } from './dialogs'
-import { ServerSettings, canOpenSettings, type ServerPage } from './ServerSettings'
+import { canOpenSettings, type ServerPage } from './perms'
+import { useOnce } from '../../lib/lazy'
+
+const ServerSettings = lazy(() => import('./ServerSettings').then((m) => ({ default: m.ServerSettings })))
 
 /* 点频道栏顶部的服务器卡片弹出的菜单：邀请、服务器设置、建频道、建分类、标为已读、离开 */
 
@@ -25,6 +28,7 @@ export function ServerMenu({ serverId, children }: { serverId: string; children:
     }
   }, [serverId])
   const [dlg, setDlg] = useState<'' | 'invite' | 'channel' | 'category' | 'leave' | 'settings'>('')
+  const settingsMounted = useOnce(dlg === 'settings')
   const [page, setPage] = useState<ServerPage>('overview')
   const set = (k: typeof dlg) => (v: boolean) => setDlg(v ? k : '')
   const settings = (pg: ServerPage) => { setPage(pg); setDlg('settings') }
@@ -58,7 +62,7 @@ export function ServerMenu({ serverId, children }: { serverId: string; children:
       <CreateCategory serverId={serverId} open={dlg === 'category'} setOpen={set('category')} />
       <Confirm open={dlg === 'leave'} setOpen={set('leave')} title={`离开「${p.name}」？`} desc="离开后要别人重新邀请才能回来。" action="离开"
         onConfirm={() => c.servers.get(serverId)!.delete()} />
-      <ServerSettings serverId={serverId} open={dlg === 'settings'} setOpen={set('settings')} page={page} setPage={setPage} />
+      {settingsMounted && <Suspense fallback={null}><ServerSettings serverId={serverId} open={dlg === 'settings'} setOpen={set('settings')} page={page} setPage={setPage} /></Suspense>}
     </>
   )
 }

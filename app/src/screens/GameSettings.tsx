@@ -4,7 +4,7 @@ import { getSettings, setSettings, useSettings } from '../lib/settings'
 import { useGameDetect } from '../lib/games/detect'
 import { exeName } from '../lib/games'
 import { isTauri } from '../lib/native'
-import { Block, Row, Switch, btn, field } from './Settings'
+import { Block, Row, Switch, btn, field } from '../components/form'
 
 /* 设置 → 游戏：自动识别开关、现在认出的游戏、自己加的游戏、不显示的游戏 */
 

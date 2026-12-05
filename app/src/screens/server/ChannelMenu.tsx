@@ -1,11 +1,13 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { CheckCheck, Copy, Pencil, Plus, Shield, Trash2 } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { cx } from '../../ui'
 import { Confirm, CreateChannel, Field, FormDialog, copyText, input } from './dialogs'
-import { ChannelPerms } from './ChannelPerms'
+import { useOnce } from '../../lib/lazy'
+
+const ChannelPerms = lazy(() => import('./ChannelPerms').then((m) => ({ default: m.ChannelPerms })))
 
 /* 频道和分类的右键菜单：标为已读、编辑、频道权限、删除；分类里可以直接建频道 */
 
@@ -20,6 +22,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
     return x ? { name: x.name ?? '', desc: x.description ?? '', manage: x.havePermission('ManageChannel'), perms: x.havePermission('ManagePermissions'), voice: x.isVoice } : null
   }, [channelId])
   const [dlg, setDlg] = useState<'' | 'edit' | 'perms' | 'delete'>('')
+  const permsMounted = useOnce(dlg === 'perms')
   const [name, setName] = useState('')
   const [desc, setDesc] = useState('')
   useEffect(() => { if (dlg === 'edit' && ch) { setName(ch.name); setDesc(ch.desc) } }, [dlg]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -50,7 +53,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
           <textarea value={desc} onChange={(e) => setDesc(e.target.value)} rows={3} maxLength={1024} className={cx(input, 'h-auto resize-none py-2 text-[13.5px] leading-relaxed')} />
         </Field>
       </FormDialog>
-      {ch.perms && <ChannelPerms channelId={channelId} open={dlg === 'perms'} setOpen={(v) => setDlg(v ? 'perms' : '')} />}
+      {ch.perms && permsMounted && <Suspense fallback={null}><ChannelPerms channelId={channelId} open={dlg === 'perms'} setOpen={(v) => setDlg(v ? 'perms' : '')} /></Suspense>}
       <Confirm open={dlg === 'delete'} setOpen={(v) => setDlg(v ? 'delete' : '')} title={`删除「${ch.name}」？`} desc="频道里的消息都会被删除，找不回来。" action="删除"
         onConfirm={() => channel().delete()} />
     </>

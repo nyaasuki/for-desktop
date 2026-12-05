@@ -1,0 +1,54 @@
+import type { ReactNode } from 'react'
+import { LayoutGroup, motion } from 'motion/react'
+import { cx, spring } from '../ui'
+
+/* 设置页、服务器设置、频道权限共用的小控件：开关、分段选择、一行设置、一组设置、按钮和输入框样式 */
+
+export function Switch({ on, set, label }: { on: boolean; set: (v: boolean) => void; label: string }) {
+  return (
+    <button role="switch" aria-checked={on} aria-label={label} onClick={() => set(!on)}
+      className={cx('relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-200', on ? 'bg-rose' : 'bg-[#dcd8d3]')}>
+      <motion.span layout transition={spring} className="absolute top-[3px] size-5 rounded-full bg-white shadow-[0_1px_3px_rgb(60_50_40/.3)]" style={{ left: on ? 21 : 3 }} />
+    </button>
+  )
+}
+
+export function Seg<T extends string | number>({ value, set, options, id }: { value: T; set: (v: T) => void; options: { v: T; label: ReactNode }[]; id: string }) {
+  return (
+    <LayoutGroup id={'seg-' + id}>
+      <div className="well inline-flex flex-wrap gap-1 rounded-[13px] p-1">
+        {options.map((o) => (
+          <button key={String(o.v)} onClick={() => set(o.v)} aria-pressed={value === o.v}
+            className={cx('relative h-8 rounded-[10px] px-3 text-[13px] font-semibold transition-colors', value === o.v ? 'text-rose-deep' : 'text-sub hover:text-ink')}>
+            {value === o.v && <motion.span layoutId="pill" transition={spring} className="raised absolute inset-0 rounded-[10px]" />}
+            <span className="relative flex items-center gap-1.5">{o.label}</span>
+          </button>
+        ))}
+      </div>
+    </LayoutGroup>
+  )
+}
+
+export function Row({ title, desc, children }: { title: string; desc?: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="flex items-center gap-6 py-3.5">
+      <div className="min-w-0 flex-1">
+        <div className="text-[14px] font-semibold">{title}</div>
+        {desc && <div className="mt-0.5 text-[12.5px] leading-relaxed text-faint">{desc}</div>}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+export function Block({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="mb-6">
+      <div className="mb-1 font-mono text-[11px] font-semibold tracking-wider text-faint">{title}</div>
+      <div className="divide-y divide-[#ebe8e3]">{children}</div>
+    </section>
+  )
+}
+
+export const btn = 'well h-9 shrink-0 rounded-[11px] px-3.5 text-[13px] font-semibold text-sub hover:text-ink disabled:opacity-50'
+export const field = 'well h-10 w-full rounded-[12px] px-3 text-[13.5px] outline-none focus:shadow-[0_0_0_1.5px_#e0567a,0_0_0_5px_rgb(224_86_122/.12)]'

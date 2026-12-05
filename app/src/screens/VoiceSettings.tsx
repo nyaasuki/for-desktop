@@ -5,7 +5,7 @@ import { shareQualities, useVoice } from '../lib/voice/voice'
 import { DeepFilterNode } from '../lib/voice/deepfilter'
 import { isTauri } from '../lib/native'
 import { cx } from '../ui'
-import { Block, Row, Seg, Switch, btn, field } from './Settings'
+import { Block, Row, Seg, Switch, btn, field } from '../components/form'
 
 /* 设置 → 语音和视频：设备、音量、降噪、按键说话、屏幕共享 */
 

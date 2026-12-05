@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
 import { ChevronDown, Hash, LogOut, MessageCircle, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
@@ -6,7 +6,7 @@ import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
 import { Chat } from './chat/Chat'
-import { SettingsDialog } from './Settings'
+import { useOnce } from '../lib/lazy'
 import { bindNotifications, setActiveChannel } from '../lib/notify'
 import { apply as applySettings, bindZoomKeys, useSettings } from '../lib/settings'
 import { Avatar, Key, Label, Roll, Tip, cx, presenceText, soft, spring, type Presence } from '../ui'
@@ -38,6 +38,8 @@ import { AddServer } from './server/dialogs'
 const HOME = '@home'
 /** 私信主页里「好友」这一页（不是频道 id） */
 const FRIENDS = 'friends'
+// 设置窗口第一次打开时才加载
+const SettingsDialog = lazy(() => import('./Settings').then((m) => ({ default: m.SettingsDialog })))
 
 export function Shell() {
   const { client, reconnecting, instance } = useClient()
@@ -56,6 +58,7 @@ export function Shell() {
   useEffect(() => bindNotifications(c), [c])
   useEffect(() => { applySettings(); return bindZoomKeys() }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const settingsMounted = useOnce(settingsOpen)
   // 语音频道在主区域显示语音画面还是文字聊天
   const [voiceView, setVoiceView] = useState<Record<string, 'stage' | 'chat'>>({})
   useEffect(() => bindPushToTalk(), [])
@@ -138,7 +141,7 @@ export function Shell() {
           ) : <Placeholder instance={instance} />}
         </div>
       </div>
-      <SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} />
+      {settingsMounted && <Suspense fallback={null}><SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} /></Suspense>}
       <IncomingCall />
       <QuickSwitch open={switchOpen} setOpen={setSwitchOpen} openServer={setServer} />
     </div>

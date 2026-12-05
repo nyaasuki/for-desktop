@@ -1,0 +1,68 @@
+import { Gavel, Link2, Settings2, Shield, Smile, Users } from 'lucide-react'
+import type { Server } from '../../stoat'
+import { Permission } from '../../stoat/permissions/definitions'
+
+/* 服务器设置的页面列表（每页要什么权限）和权限开关的分组。单独放一个文件，菜单判断能不能打开设置时不用加载整个设置窗口 */
+
+export type ServerPage = 'overview' | 'roles' | 'emojis' | 'members' | 'bans' | 'invites'
+
+export const pages: { id: ServerPage; label: string; icon: typeof Users; need: (keyof typeof Permission)[] }[] = [
+  { id: 'overview', label: '概览', icon: Settings2, need: ['ManageServer'] },
+  { id: 'roles', label: '身份组与权限', icon: Shield, need: ['ManageRole', 'ManagePermissions'] },
+  { id: 'emojis', label: '表情', icon: Smile, need: ['ManageCustomisation'] },
+  { id: 'members', label: '成员', icon: Users, need: ['KickMembers', 'BanMembers', 'AssignRoles'] },
+  { id: 'bans', label: '封禁', icon: Gavel, need: ['BanMembers'] },
+  { id: 'invites', label: '邀请码', icon: Link2, need: ['ManageServer'] },
+]
+
+export const allowed = (s: Server, need: (keyof typeof Permission)[]) => (!!s.member && s.ownerId === s.member.id.user) || need.some((k) => s.havePermission(k))
+export const canOpenSettings = (s: Server) => pages.some((p) => allowed(s, p.need))
+
+
+export type PermKey = keyof typeof Permission
+export const permGroups: { title: string; perms: { k: PermKey; name: string; desc?: string }[] }[] = [
+  { title: '服务器', perms: [
+    { k: 'ManageServer', name: '管理服务器', desc: '改名字、简介、图标、横幅，管理邀请码' },
+    { k: 'ManageChannel', name: '管理频道', desc: '创建、编辑、删除频道和分类' },
+    { k: 'ManageRole', name: '管理身份组', desc: '只能管理比自己低的身份组' },
+    { k: 'ManagePermissions', name: '管理权限', desc: '改身份组和频道的权限' },
+    { k: 'ManageCustomisation', name: '管理表情' },
+    { k: 'ViewAuditLogs', name: '查看审计日志' },
+  ] },
+  { title: '成员', perms: [
+    { k: 'InviteOthers', name: '创建邀请' },
+    { k: 'KickMembers', name: '踢出成员' },
+    { k: 'BanMembers', name: '封禁成员' },
+    { k: 'TimeoutMembers', name: '禁言成员' },
+    { k: 'AssignRoles', name: '分配身份组' },
+    { k: 'ChangeNickname', name: '改自己的昵称' },
+    { k: 'ManageNicknames', name: '改别人的昵称' },
+    { k: 'ChangeAvatar', name: '改自己在服务器里的头像' },
+    { k: 'RemoveAvatars', name: '移除别人的头像' },
+  ] },
+  { title: '文字', perms: [
+    { k: 'ViewChannel', name: '查看频道' },
+    { k: 'ReadMessageHistory', name: '查看历史消息' },
+    { k: 'SendMessage', name: '发送消息' },
+    { k: 'ManageMessages', name: '管理消息', desc: '删除别人的消息、置顶' },
+    { k: 'SendEmbeds', name: '发送链接预览' },
+    { k: 'UploadFiles', name: '上传文件' },
+    { k: 'React', name: '添加回应' },
+    { k: 'MentionEveryone', name: '@所有人 和 @在线' },
+    { k: 'MentionRoles', name: '@身份组' },
+    { k: 'UseExternalEmojis', name: '使用其他服务器的表情' },
+    { k: 'Masquerade', name: '伪装', desc: '用别的名字和头像发消息（给机器人用）' },
+    { k: 'ManageWebhooks', name: '管理 Webhook' },
+  ] },
+  { title: '语音', perms: [
+    { k: 'Connect', name: '连接' },
+    { k: 'Speak', name: '说话' },
+    { k: 'Listen', name: '收听' },
+    { k: 'Video', name: '摄像头和屏幕共享' },
+    { k: 'MuteMembers', name: '让别人静音' },
+    { k: 'DeafenMembers', name: '让别人听不到' },
+    { k: 'MoveMembers', name: '移动成员', desc: '把人移到别的语音频道' },
+  ] },
+]
+/** 身份组颜色的预设 */
+export const COLOURS = ['#e0567a', '#d99a2b', '#3aa57a', '#4f8ac9', '#8b6fd6', '#c2410c', '#8a847e']
