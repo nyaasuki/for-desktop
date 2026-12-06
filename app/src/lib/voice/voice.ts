@@ -5,6 +5,7 @@ import type {
 } from 'livekit-client'
 import { VoiceParticipant, type Client } from '../../stoat'
 import { errorText } from '../client'
+import { isTauri } from '../native'
 import { getSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
 import { VoiceProcessor, type DfnState } from './processor'
 import { setCueContext, sounds } from './sounds'
@@ -99,7 +100,14 @@ export function useVoice(): VoiceSnap {
 */
 let callCtx: AudioContext | null = null
 function callAudioContext() {
-  if (!callCtx || callCtx.state === 'closed') callCtx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
+  if (!callCtx || callCtx.state === 'closed') {
+    const c = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
+    callCtx = c
+    // 通话中被系统挂起（睡眠唤醒、音频设备重置、蓝牙耳机切模式）就马上叫醒，不然别人的声音全没了；
+    // 设备出错（error 事件）也走一遍自愈。退出通话时是我们自己挂起的，那时 room 已经是 null，不会叫醒
+    c.addEventListener('statechange', () => { if (room && c === callCtx && c.state !== 'running' && c.state !== 'closed') healSoon() })
+    c.addEventListener('error', () => { if (room && c === callCtx) healSoon() })
+  }
   return callCtx
 }
 
@@ -162,6 +170,7 @@ export async function joinVoice(c: Client, channelId: string) {
 
     set({ status: 'connected', since: Date.now() })
     r.startAudio().catch(() => {})
+    startWatch()
     // 提示音从现在起走通话那一路；它刚开始出声，先让它稳一会儿（开麦克风的这段时间正好）
     setCueContext(callAudioContext())
     for (const p of r.remoteParticipants.values()) subscribeAudio(p)
@@ -232,6 +241,7 @@ function disconnect(withSound: boolean) {
   unwatchPerms?.()
   unwatchPerms = null
   clearTimeout(releaseTimer)
+  stopWatch()
   // 麦克风队列跟着房间走：旧房间还卡在等设备的操作不会挡住新房间
   micBusy = Promise.resolve()
   const r = room
@@ -280,7 +290,8 @@ function bindRoom(r: Room) {
   const live = () => room === r
   r.on(LK.RoomEvent.Reconnecting, () => live() && set({ status: 'reconnecting' }))
   // 重连好了按现在的状态重新对一次麦克风（重连期间松开了按键说话、点了静音，都在这里补上）
-  r.on(LK.RoomEvent.Reconnected, () => { if (live()) { set({ status: 'connected' }); recompute(); void syncMic() } })
+  // 再过一会儿自愈一次：重连后补订阅别人的声音、叫醒挂起的播放、检查麦克风（重连时缓存的事件这时也都发完了）
+  r.on(LK.RoomEvent.Reconnected, () => { if (live()) { set({ status: 'connected' }); recompute(); void syncMic(); healSoon(1000) } })
   r.on(LK.RoomEvent.Disconnected, (reason) => {
     // 连接过程中失败由 joinVoice 的 catch 报错
     if (!live() || snap.status === 'connecting') return
@@ -293,7 +304,7 @@ function bindRoom(r: Room) {
     if (why) set({ error: why })
   })
   r.on(LK.RoomEvent.ParticipantConnected, (p) => { if (!live()) return; subscribeAudio(p); recompute(); sounds.someoneJoined(); setTimeout(() => live() && fillFromRoom(r), 3000) })
-  r.on(LK.RoomEvent.ParticipantDisconnected, (p) => { if (!live()) return; dropFilled(p.identity); recompute(); sounds.someoneLeft() })
+  r.on(LK.RoomEvent.ParticipantDisconnected, (p) => { if (!live()) return; dropFilled(p.identity); dropMeter(p.identity); recompute(); sounds.someoneLeft() })
   r.on(LK.RoomEvent.TrackPublished, (pub, p) => {
     if (!live()) return
     if (pub.kind === LK.Track.Kind.Audio) pub.setSubscribed(snap.canListen)
@@ -303,14 +314,18 @@ function bindRoom(r: Room) {
   r.on(LK.RoomEvent.TrackUnpublished, (pub) => { if (!live()) return; if (pub.source === LK.Track.Source.ScreenShare) sounds.streamEnd(); recompute() })
   r.on(LK.RoomEvent.TrackMuted, () => live() && recompute())
   r.on(LK.RoomEvent.TrackUnmuted, () => live() && recompute())
-  r.on(LK.RoomEvent.TrackSubscribed, (track, _pub, p) => {
+  r.on(LK.RoomEvent.TrackSubscribed, (track, pub, p) => {
     if (!live() || track.kind !== LK.Track.Kind.Audio) return
     const el = track.attach()
     audioBox?.appendChild(el)
     applyVolume(p)
+    if (pub.source === LK.Track.Source.Microphone) addMeter(p.identity, track.mediaStreamTrack)
   })
-  r.on(LK.RoomEvent.TrackUnsubscribed, (track) => { track.detach().forEach((el) => el.remove()) })
-  r.on(LK.RoomEvent.ActiveSpeakersChanged, (speakers) => live() && set({ speaking: speakers.map((p) => p.identity) }))
+  r.on(LK.RoomEvent.TrackUnsubscribed, (track, pub, p) => {
+    track.detach().forEach((el) => el.remove())
+    if (pub.source === LK.Track.Source.Microphone) dropMeter(p.identity, track.mediaStreamTrack)
+  })
+  r.on(LK.RoomEvent.ActiveSpeakersChanged, (speakers) => { if (live()) { serverSpeaking = speakers.map((p) => p.identity); tickSpeaking() } })
   r.on(LK.RoomEvent.LocalTrackPublished, (pub: LocalTrackPublication) => {
     if (!live()) return
     if (pub.source === LK.Track.Source.Microphone && pub.audioTrack && !pub.audioTrack.getProcessor()) {
@@ -326,16 +341,51 @@ function bindRoom(r: Room) {
       const a = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShareAudio)
       if (a?.track) r.localParticipant.unpublishTrack(a.track).catch(() => {})
       sounds.streamEnd()
+      // 停共享（尤其是带系统声音的）会动到系统的音频设备，过一会儿检查一遍通话的声音还通不通
+      healSoon(800)
     }
     recompute()
   })
-  r.on(LK.RoomEvent.MediaDevicesError, (e, kind) => live() && set({ error: kind === 'videoinput' ? camError(e) : micError(e) }))
+  /*
+    LiveKit 的 MediaDevicesError 不再监听：麦克风、摄像头打不开的错误 syncMic、toggleCamera 自己会接住并显示。
+    以前在这里把 kind 为空的错误也当成麦克风的：共享屏幕时在选择窗口里点取消（或者选择窗口自己关了）
+    也是 NotAllowedError、kind 为空，于是就误报「没有麦克风权限」
+  */
 }
 
-function micError(e: unknown) {
+/*
+  设备错误的提示：记下是谁报的，那个设备之后成功打开了就把它的提示收起来
+  （以前麦克风报过一次错，后来打开成功了，红字还一直挂着，看起来像一直没权限）
+*/
+const shownError: { mic?: string; cam?: string } = {}
+function deviceError(kind: 'mic' | 'cam', msg: string) { shownError[kind] = msg; set({ error: msg }) }
+function deviceOk(kind: 'mic' | 'cam') {
+  const msg = shownError[kind]
+  shownError[kind] = undefined
+  if (msg && snap.error === msg) set({ error: undefined })
+}
+
+/** Windows「隐私和安全性 → 麦克风」是不是关着（读注册表）；不是桌面版或者读不到就是 unknown */
+async function micPrivacy(): Promise<'allow' | 'deny' | 'unknown'> {
+  if (!isTauri) return 'unknown'
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    return await invoke<'allow' | 'deny' | 'unknown'>('mic_privacy')
+  } catch {
+    return 'unknown'
+  }
+}
+
+/** 麦克风打不开的提示：被拒绝（NotAllowedError）时先看 Windows 的开关，真关着才叫用户去设置里开 */
+async function micError(e: unknown) {
   const name = (e as Error)?.name
-  if (name === 'NotAllowedError') return '没有麦克风权限：Windows 设置 → 隐私和安全性 → 麦克风'
-  if (name === 'NotFoundError') return '找不到麦克风'
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    const p = await micPrivacy()
+    if (p === 'deny') return '没有麦克风权限：Windows 设置 → 隐私和安全性 → 麦克风'
+    // Windows 是允许的：多半是设备正在切换之类的一下子的问题，不让用户白跑一趟去设置里找
+    return p === 'allow' ? '麦克风这次没打开，再点一下麦克风试试' : '麦克风被拒绝打开，再点一下麦克风试试'
+  }
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return '找不到麦克风'
   if (name === 'NotReadableError') return '麦克风被别的程序占用了'
   return '麦克风打不开'
 }
@@ -366,6 +416,195 @@ function recompute() {
     cams: [...(lp.isCameraEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => { const c = p.getTrackPublication(LK.Track.Source.Camera); return c && !c.isMuted }).map((p) => p.identity)],
     camera: lp.isCameraEnabled,
   })
+}
+
+/* ---------- 自愈：声音通路卡住时自己恢复 ---------- */
+
+/*
+  有人反馈：静音、关闭声音很久以后再打开，或者开关过带系统声音的直播之后，听不到别人、自己说话也发不出去。
+  没抓到现场，就把可能卡住的地方都在这里查一遍，能恢复的直接恢复：
+  - 播放：通话的 AudioContext 被系统挂起；别人声音的 <audio> 被暂停（WebRTC 的声音要挂在元素上才会流进音频图）
+  - 订阅：别人的声音没订阅上（房间关了自动订阅，重连以后全靠我们自己订）
+  - 麦克风：原始麦克风断了、一直没数据，或者处理链的 AudioContext 被挂起、被关
+  什么时候查：打开麦克风或声音、重连好、停共享、音频设备变了、窗口回到前台、通话的 AudioContext 状态变了；
+  另外通话中每 8 秒巡检一次
+*/
+let healTimer: ReturnType<typeof setTimeout> | undefined
+let watchTimer: ReturnType<typeof setInterval> | undefined
+function healSoon(delay = 0) {
+  clearTimeout(healTimer)
+  healTimer = setTimeout(heal, delay)
+}
+
+/** 上一次巡检时没收到声音的订阅：连着两次都没有才重新订阅（刚订阅的本来就要等一下） */
+let missing = new Set<string>()
+/** 自动重开麦克风：最多 30 秒一次，连着重开两次还不好、或者重开失败了，就不再自动重开，
+    等用户自己点（免得一直报错，或者每 30 秒重开一次设备） */
+let lastMicRestart = 0
+let micRestarts = 0
+let micRestartFailed = false
+
+function heal() {
+  const r = room
+  if (!r || snap.status !== 'connected') return
+  try {
+    // 播放
+    if (callCtx && callCtx.state !== 'running' && callCtx.state !== 'closed') callCtx.resume().catch(() => {})
+    const paused = [...(audioBox?.querySelectorAll('audio') ?? [])].some((el) => el.paused)
+    if (paused || !r.canPlaybackAudio) r.startAudio().catch(() => {})
+    // 订阅
+    const nowMissing = new Set<string>()
+    if (snap.canListen) {
+      for (const p of r.remoteParticipants.values()) {
+        for (const pub of p.audioTrackPublications.values()) {
+          const t = pub.track
+          if (t && t.mediaStreamTrack.readyState !== 'ended') {
+            // 订阅上了但没挂到元素上（极少见）：挂上
+            if (!t.attachedElements.length) { audioBox?.appendChild(t.attach()); applyVolume(p) }
+            continue
+          }
+          if (!missing.has(pub.trackSid)) { nowMissing.add(pub.trackSid); continue }
+          // 连着两次都没有声音：重新订阅一次（轨道已经停了的先退订再订）
+          if (t) { pub.setSubscribed(false); setTimeout(() => room === r && snap.canListen && pub.setSubscribed(true), 300) }
+          else pub.setSubscribed(true)
+        }
+      }
+    }
+    missing = nowMissing
+    applyVolumes()
+  } catch (e) {
+    console.warn('[voice] 自愈检查出错', e)
+  }
+  healMic(r)
+}
+
+function healMic(r: Room) {
+  micBusy = micBusy.then(async () => {
+    try {
+      if (room !== r || snap.status !== 'connected' || !micShouldBeOn()) return
+      const track = r.localParticipant.getTrackPublication(LK.Track.Source.Microphone)?.audioTrack
+      if (!track || track.isMuted) return
+      const h = processor ? processor.health() : track.mediaStreamTrack.readyState === 'ended' ? 'input' : 'ok'
+      if (h === 'suspended') { await processor?.resume(); return }
+      if (h === 'ok') { micRestarts = 0; return }
+      if (micRestartFailed || micRestarts >= 2 || Date.now() - lastMicRestart < 30_000) return
+      lastMicRestart = Date.now()
+      micRestarts++
+      try {
+        // 重新打开麦克风，处理链（降噪）也跟着重建
+        await track.restartTrack(captureOptions(getSettings()))
+        if (room === r) deviceOk('mic')
+      } catch (e) {
+        micRestartFailed = true
+        const msg = await micError(e)
+        if (room === r) deviceError('mic', msg)
+      }
+    } catch (e) {
+      console.warn('[voice] 麦克风自愈出错', e)
+    }
+  })
+}
+
+function startWatch() {
+  stopWatch()
+  micRestartFailed = false
+  micRestarts = 0
+  watchTimer = setInterval(heal, 8000)
+  meterTimer = setInterval(tickSpeaking, 50)
+}
+
+function stopWatch() {
+  clearInterval(watchTimer)
+  clearInterval(meterTimer)
+  clearTimeout(healTimer)
+  watchTimer = meterTimer = healTimer = undefined
+  for (const id of [...meters.keys()]) dropMeter(id)
+  missing = new Set()
+  serverSpeaking = []
+  lastLoud.clear()
+  loudRun.clear()
+}
+
+if (typeof window !== 'undefined') {
+  // 睡眠唤醒、从托盘里拿出来、插拔耳机以后都查一遍
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') healSoon(200) })
+  window.addEventListener('focus', () => healSoon(200))
+  navigator.mediaDevices?.addEventListener?.('devicechange', () => healSoon(1500))
+}
+
+/* ---------- 谁在说话 ---------- */
+
+/*
+  以前只用 LiveKit 服务器算的「正在说话」（ActiveSpeakersChanged）：服务器要攒一段音量再判断，门槛也偏高，
+  小声说话、刚开口的那一下常常不亮。现在本地也听每个人的音量（自己听发出去的声音，别人听收到的声音）：
+  连着两次（约 0.1 秒）过门槛就亮，停下后再亮 0.4 秒才灭，字和字之间的停顿不会闪。
+  服务器说在说话的也算，两边谁先发现都亮。头像上的动画本身没改。
+*/
+/** 均方根音量门槛，约 -44 dBFS：正常说话在 -35～-15 之间，降噪后的底噪、对方没说话时都在 -60 以下 */
+const LEVEL_ON = 0.006
+const HOLD_MS = 400
+const meters = new Map<string, { track: MediaStreamTrack; src: MediaStreamAudioSourceNode; an: AnalyserNode }>()
+/** 最后一次听到声音的时间（还在这里面的就是亮着的） */
+const lastLoud = new Map<string, number>()
+/** 连着过门槛的次数 */
+const loudRun = new Map<string, number>()
+let serverSpeaking: string[] = []
+let meterTimer: ReturnType<typeof setInterval> | undefined
+const levelBuf = new Float32Array(2048)
+
+/** 别人的麦克风声音接一个分析器（只听，不接扬声器，不影响播放） */
+function addMeter(id: string, track: MediaStreamTrack) {
+  dropMeter(id)
+  try {
+    const ctx = callAudioContext()
+    const src = ctx.createMediaStreamSource(new MediaStream([track]))
+    const an = ctx.createAnalyser()
+    an.fftSize = 2048
+    src.connect(an)
+    meters.set(id, { track, src, an })
+  } catch { /* 接不上就只靠服务器的判断 */ }
+}
+
+function dropMeter(id: string, track?: MediaStreamTrack) {
+  const m = meters.get(id)
+  if (!m || (track && m.track !== track)) return
+  m.src.disconnect()
+  meters.delete(id)
+  lastLoud.delete(id)
+  loudRun.delete(id)
+}
+
+function loud(an: AnalyserNode) {
+  const b = levelBuf.subarray(0, Math.min(an.fftSize, levelBuf.length))
+  an.getFloatTimeDomainData(b)
+  let sum = 0
+  for (let i = 0; i < b.length; i++) sum += b[i] * b[i]
+  return Math.sqrt(sum / b.length) >= LEVEL_ON
+}
+
+function mark(id: string, isLoud: boolean, now: number) {
+  if (!isLoud) { loudRun.delete(id); return }
+  const n = (loudRun.get(id) ?? 0) + 1
+  loudRun.set(id, n)
+  // 已经亮着的，一次过门槛就续上；没亮的要连着两次，键盘声、碰麦克风那一下不会亮
+  if (n >= 2 || lastLoud.has(id)) lastLoud.set(id, now)
+}
+
+function tickSpeaking() {
+  const r = room
+  if (!r) return
+  const now = performance.now()
+  try {
+    const an = snap.micLive ? processor?.analyser : undefined
+    mark(r.localParticipant.identity || myId, !!an && loud(an), now)
+    for (const [id, m] of meters) mark(id, loud(m.an), now)
+  } catch { /* 音频图正在重建，下一次再算 */ }
+  const next = new Set(serverSpeaking)
+  for (const [id, t] of lastLoud) {
+    if (now - t <= HOLD_MS) next.add(id)
+    else lastLoud.delete(id)
+  }
+  if (next.size !== snap.speaking.length || snap.speaking.some((id) => !next.has(id))) set({ speaking: [...next] })
 }
 
 /* ---------- 音量、设备 ---------- */
@@ -434,10 +673,22 @@ function syncMic() {
       try {
         await r.localParticipant.setMicrophoneEnabled(on)
       } catch (e) {
-        failed = true
-        if (room === r) set({ error: micError(e) })
+        // 被拒绝有时只是一下子的（系统音频设备正在切换），等一秒悄悄再试一次，还不行再报
+        let err = e
+        if (on && (e as Error)?.name === 'NotAllowedError' && room === r) {
+          await new Promise((done) => setTimeout(done, 1000))
+          err = room === r && micShouldBeOn() && !r.localParticipant.isMicrophoneEnabled
+            ? await r.localParticipant.setMicrophoneEnabled(true).then(() => null, (e2) => e2)
+            : null
+        }
+        if (err) {
+          failed = true
+          const msg = await micError(err)
+          if (room === r) deviceError('mic', msg)
+        }
       }
     }
+    if (room === r && on && r.localParticipant.isMicrophoneEnabled) deviceOk('mic')
     if (room === r) {
       // 等设备的时候想要的状态又变了（比如松开了按键），再对一次。
       // 设备打不开（没插、被占用、没权限）时不自己重试，等用户再点或者换设备，免得一直刷
@@ -452,15 +703,26 @@ function syncMic() {
 
 export function toggleMute() {
   // 关闭声音时点麦克风：等于同时打开声音和麦克风
-  if (snap.deafened) { set({ deafened: false, muted: false }); applyVolumes(); return afterMic(sounds.undeafen) }
+  if (snap.deafened) { set({ deafened: false, muted: false }); applyVolumes(); return healAfter(afterMic(sounds.undeafen)) }
   set({ muted: !snap.muted })
-  return afterMic(snap.muted ? sounds.mute : sounds.unmute)
+  const done = afterMic(snap.muted ? sounds.mute : sounds.unmute)
+  return snap.muted ? done : healAfter(done)
 }
 
 export function toggleDeafen() {
   set({ deafened: !snap.deafened })
   applyVolumes()
-  return afterMic(snap.deafened ? sounds.deafen : sounds.undeafen)
+  const done = afterMic(snap.deafened ? sounds.deafen : sounds.undeafen)
+  return snap.deafened ? done : healAfter(done)
+}
+
+/** 打开麦克风 / 声音以后检查一遍通路（静音、关闭声音很久后再打开，正是设备容易出问题的时候）；用户手动点了，允许再自动重开一次麦克风 */
+function healAfter(done: Promise<void>) {
+  micRestartFailed = false
+  micRestarts = 0
+  lastMicRestart = 0
+  void done.finally(() => healSoon(300))
+  return done
 }
 
 /** 提示音等麦克风开关做完再放（和加入音一样）：开关麦克风的那一下（打开设备、蓝牙耳机切通话模式、
@@ -502,6 +764,7 @@ export async function toggleShare() {
   if (r.localParticipant.isScreenShareEnabled) {
     await r.localParticipant.setScreenShareEnabled(false).catch(() => {})
     recompute()
+    healSoon(800)
     return
   }
   if (!snap.canVideo) { set({ error: '这里没有共享屏幕的权限' }); return }
@@ -540,9 +803,10 @@ export async function toggleCamera() {
       if (!snap.canVideo) { set({ error: '这里没有开摄像头的权限' }); return }
       const s = getSettings()
       await lp.setCameraEnabled(true, { deviceId: s.camId || undefined, resolution: LK.VideoPresets.h720.resolution })
+      deviceOk('cam')
     }
   } catch (e) {
-    set({ error: camError(e) })
+    deviceError('cam', camError(e))
   } finally {
     camBusy = false
     if (room === r) recompute()
@@ -577,7 +841,7 @@ export function watchVideo(identity: string, kind: VideoKind, el: HTMLVideoEleme
   }
 }
 
-export function clearVoiceError() { if (snap.error) set({ error: undefined }) }
+export function clearVoiceError() { shownError.mic = shownError.cam = undefined; if (snap.error) set({ error: undefined }) }
 
 /** 退出登录、换账号时 */
 export function resetVoice() { disconnect(false); set(IDLE) }
