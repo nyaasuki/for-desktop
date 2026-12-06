@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
-import { AppWindow, Check, Monitor, Volume2, VolumeX } from 'lucide-react'
+import { AppWindow, Check, Gauge, Monitor, Volume2, VolumeX } from 'lucide-react'
 import { Seg, Switch } from '../../components/form'
 import { getSettings, type ShareQuality } from '../../lib/settings'
 import { answerPicker, listSources, loadThumbs, pickerOpen, subscribePicker } from '../../lib/voice/nativeShare'
@@ -72,12 +72,12 @@ export function SharePickerView({ sources, quality, audio, audioSupported = true
           <div className="mt-1 text-[13px] text-sub">选一个窗口或整个屏幕，语音里的人就能看到</div>
         </div>
         <Seg<'window' | 'screen'> id="share-tab" value={tab} set={setTab} options={[
-          { v: 'window', label: <><AppWindow size={14} />窗口<span className="font-mono text-[11px] opacity-60">{windows}</span></> },
-          { v: 'screen', label: <><Monitor size={14} />整个屏幕<span className="font-mono text-[11px] opacity-60">{screens}</span></> },
+          { v: 'window', label: <><AppWindow size={14} /><Count text="窗口" n={windows} /></> },
+          { v: 'screen', label: <><Monitor size={14} /><Count text="整个屏幕" n={screens} /></> },
         ]} />
       </div>
 
-      <div className="-mx-2 mt-4 min-h-[180px] overflow-y-auto px-2 py-1">
+      <div className="-mx-2.5 mt-4 min-h-[180px] overflow-y-auto px-0.5 py-1">
         {sources === null ? (
           <div className="grid grid-cols-3 gap-3">{Array.from({ length: 6 }, (_, i) => <Tile key={i} />)}</div>
         ) : list.length === 0 ? (
@@ -91,6 +91,7 @@ export function SharePickerView({ sources, quality, audio, audioSupported = true
 
       <div className="well mt-4 shrink-0 rounded-[16px] px-4 py-1">
         <div className="flex items-center gap-4 py-2.5">
+          <div className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-black/[0.04] text-sub"><Gauge size={16} /></div>
           <div className="min-w-0 flex-1 text-[13.5px] font-semibold">清晰度</div>
           <Seg<ShareQuality> id="share-q" value={q} set={setQ} options={QUALITY} />
         </div>
@@ -113,9 +114,14 @@ export function SharePickerView({ sources, quality, audio, audioSupported = true
   )
 }
 
+/** 分页上的「窗口 7」：数字小一号，和文字按基线对齐 */
+function Count({ text, n }: { text: string; n: number }) {
+  return <span className="flex items-baseline gap-1.5">{text}<span className="font-mono text-[11px] opacity-60">{n}</span></span>
+}
+
 /** 一个来源：缩略图 + 图标 + 标题。没有 s 时是加载中的占位 */
 function Tile({ s, on, onClick, onDouble }: { s?: ShareSource; on?: boolean; onClick?: () => void; onDouble?: () => void }) {
-  const sub = s?.kind === 'screen' ? `${s.primary ? '主屏幕 · ' : ''}${s.width}×${s.height}` : undefined
+
   return (
     <button type="button" disabled={!s} onClick={onClick} onDoubleClick={onDouble} title={s?.title}
       className={cx('group relative min-w-0 rounded-[16px] p-2 text-left transition-[background,box-shadow] duration-150',
@@ -130,8 +136,11 @@ function Tile({ s, on, onClick, onDouble }: { s?: ShareSource; on?: boolean; onC
           : s.kind === 'screen' ? <span className="grid size-4 shrink-0 place-items-center text-sub"><Monitor size={14} /></span>
           : s.icon ? <img src={s.icon} alt="" className="size-4 shrink-0" />
           : <span className="grid size-4 shrink-0 place-items-center text-sub"><AppWindow size={14} /></span>}
-        {s && <span className={cx('min-w-0 flex-1 truncate text-[12.5px] font-semibold', on ? 'text-rose-deep' : 'text-ink')}>{s.title}</span>}
-        {sub && <span className="shrink-0 font-mono text-[10.5px] text-faint">{sub}</span>}
+        {/* 标题和右边的小字按基线对齐，不是按中线 */}
+        {s && <span className="flex min-w-0 flex-1 items-baseline gap-2">
+          <span className={cx('min-w-0 flex-1 truncate text-[12.5px] font-semibold', on ? 'text-rose-deep' : 'text-ink')}>{s.title}</span>
+          {s.kind === 'screen' && <span className="shrink-0 text-[11px] text-faint">{s.primary && '主屏幕 · '}<span className="font-mono text-[10.5px]">{s.width}×{s.height}</span></span>}
+        </span>}
       </div>
     </button>
   )
