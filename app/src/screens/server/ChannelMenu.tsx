@@ -11,7 +11,7 @@ import { Confirm, CreateChannel, Field, FormDialog, copyText, input } from './di
 import { useOnce } from '../../lib/lazy'
 import { Switch } from '../../components/form'
 import { NotifyItems, menuItem as item, menuPopup as popup } from './NotifyMenu'
-import { cropImage } from '../../components/Crop'
+import { cropImage, imageSize } from '../../components/Crop'
 
 const ChannelPerms = lazy(() => import('./ChannelPerms').then((m) => ({ default: m.ChannelPerms })))
 const CategoryPerms = lazy(() => import('./ChannelPerms').then((m) => ({ default: m.CategoryPerms })))
@@ -89,7 +89,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
             )
           })()}
           <div className="min-w-0 flex-1 text-[12px] leading-relaxed text-faint">
-            频道图标，显示在频道列表和标题上，不设就用 #。
+            频道图标，显示在频道列表和标题上，不设就用 #。推荐 {imageSize('icon')}。
             {(icon ? true : icon === undefined && !!ch.icon) && <button type="button" onClick={() => setIcon(ch.icon ? null : undefined)} className="ml-2 font-semibold text-faint hover:text-rose-deep">去掉图标</button>}
           </div>
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={async (e) => { const pick = e.target.files?.[0]; e.target.value = ''; const f = pick && await cropImage(pick, 'icon'); if (f) setIcon({ file: f, url: URL.createObjectURL(f) }); e.target.value = '' }} />

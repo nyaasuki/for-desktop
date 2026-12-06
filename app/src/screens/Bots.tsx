@@ -9,7 +9,7 @@ import { hydrate } from '../stoat/hydration'
 import { uploadFile } from '../lib/upload'
 import { Avatar, cx, soft } from '../ui'
 import { Confirm, Field, FormDialog, copyText, input } from './server/dialogs'
-import { cropImage } from '../components/Crop'
+import { cropImage, imageSize } from '../components/Crop'
 
 /*
   设置 → 我的机器人：建机器人、拿令牌、改名字 / 头像 / 公开、加到服务器、删除。
@@ -129,7 +129,7 @@ function BotDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
         </div>
       </Block>
       <Block title="资料">
-        <Row title="头像" desc="机器人的头像，别人在消息里看到的就是它。">
+        <Row title="头像" desc={`机器人的头像，别人在消息里看到的就是它。推荐 ${imageSize('avatar')}。`}>
           <button disabled={busy} onClick={() => fileRef.current?.click()} className={cx(btn, 'flex items-center gap-1.5')}><Camera size={14} />{pct !== null ? `${pct}%` : '换头像'}</button>
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { pickAvatar(e.target.files?.[0]); e.target.value = '' }} />
         </Row>

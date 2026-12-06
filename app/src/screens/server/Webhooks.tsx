@@ -8,7 +8,7 @@ import { uploadFile } from '../../lib/upload'
 import { Avatar, cx } from '../../ui'
 import { btn } from '../../components/form'
 import { Confirm, backdrop, copyText, input, popup } from './dialogs'
-import { cropImage } from '../../components/Crop'
+import { cropImage, imageSize } from '../../components/Crop'
 
 /*
   频道的 Webhook：别的程序往这个地址 POST 就能在频道里发消息（GitHub、监控报警之类）。
@@ -80,7 +80,7 @@ export function Webhooks({ channelId, open, setOpen }: { channelId: string; open
               : hooks.length === 0 ? <div className="lcd flex flex-col items-center gap-2 rounded-[16px] py-8 text-[13px] text-faint"><Webhook size={22} />这个频道还没有 Webhook</div>
               : hooks.map((w) => (
                 <div key={w.id} className="mb-2 flex items-center gap-3 rounded-[16px] bg-card p-3 ring-1 ring-black/[0.05]">
-                  <button type="button" aria-label={`换 ${w.name} 的头像`} disabled={busy} onClick={() => { picking.current = w.id; fileRef.current?.click() }} className="group/av relative shrink-0 rounded-full">
+                  <button type="button" aria-label={`换 ${w.name} 的头像`} title={`换头像 · 推荐 ${imageSize('avatar')}`} disabled={busy} onClick={() => { picking.current = w.id; fileRef.current?.click() }} className="group/av relative shrink-0 rounded-full">
                     <Avatar id={w.id} name={w.name} src={w.avatar} size={40} />
                     <span className="absolute inset-0 grid place-items-center rounded-full bg-shade/45 text-white opacity-0 transition-opacity group-hover/av:opacity-100">
                       {pct[w.id] !== undefined ? <span className="font-mono text-[10px] font-bold">{pct[w.id]}%</span> : <Camera size={15} />}

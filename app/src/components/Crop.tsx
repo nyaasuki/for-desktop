@@ -23,6 +23,9 @@ const KINDS: Record<CropKind, { title: string; aspect: number; ratio: string; ou
   background: { title: '裁剪资料背景', aspect: 320 / 92, ratio: '资料卡比例', out: 1200, round: false, frame: 460 },
 }
 
+/** 推荐分辨率（裁剪后输出的尺寸），上传入口上写给用户看：头像 / 图标 512×512，横幅 1200×653，资料背景 1200×345 */
+export const imageSize = (kind: CropKind) => `${KINDS[kind].out}×${Math.round(KINDS[kind].out / KINDS[kind].aspect)}`
+
 type Job = { file: File; kind: CropKind; done: (f: File | null) => void }
 let job: Job | null = null
 const subs = new Set<() => void>()

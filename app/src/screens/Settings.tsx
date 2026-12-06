@@ -20,7 +20,7 @@ import { Bots } from './Bots'
 import { BadgeSettings } from './BadgeSettings'
 import { UpdateBlock } from './Update'
 import { Avatar, Tip, cx, presenceColor, presenceText, spring, type Presence } from '../ui'
-import { cropImage } from '../components/Crop'
+import { cropImage, imageSize } from '../components/Crop'
 
 /*
   设置窗口：左边分组导航，右边内容（和原型同一个样子）。
@@ -115,6 +115,8 @@ function Account() {
       <div className="raised mb-6 overflow-hidden rounded-[22px]">
         <div className="group/bn relative h-[110px] bg-rose-pale bg-cover bg-center" style={banner ? { backgroundImage: `url("${banner}")` } : undefined}>
           {!banner && <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" />}
+          {banner && <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-shade/50 to-transparent" />}
+          <span className={cx('absolute right-4 bottom-2.5 left-[120px] truncate text-right font-mono text-[11px]', banner ? 'text-white/75' : 'text-rose-deep/70')}>资料背景 · 推荐 {imageSize('background')} · 6 MB 以内</span>
           <div className="absolute top-3 right-3 flex gap-2 opacity-0 transition-opacity group-hover/bn:opacity-100 focus-within:opacity-100">
             {banner && <button disabled={saving} onClick={dropBanner} className="h-8 rounded-[10px] bg-shade/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-shade/60">移除背景</button>}
             <button disabled={saving} onClick={() => bannerRef.current?.click()} className="flex h-8 items-center gap-1.5 rounded-[10px] bg-shade/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-shade/60">
@@ -133,7 +135,7 @@ function Account() {
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { pickAvatar(e.target.files?.[0]); e.target.value = '' }} />
           <div className="min-w-0 flex-1 pb-1">
             <div className="truncate text-[19px] font-bold text-rose-deep">{me.name}</div>
-            <div className="font-mono text-[12px] text-faint">{me.username}#{me.disc}</div>
+            <div className="truncate font-mono text-[12px] text-faint">{me.username}#{me.disc}<span className="ml-2 text-[11px] text-faint/80">· 头像推荐 {imageSize('avatar')}</span></div>
           </div>
           {me.avatar && <button disabled={saving} onClick={() => run(() => c.user!.edit({ remove: ['Avatar'] } as never), '已移除头像')} className={cx(btn, 'mb-1')}>移除头像</button>}
         </div>
