@@ -29,6 +29,7 @@ export function OverlayView({ s, height, className }: { s: OverlayState; height:
   const list = s.speakingOnly ? s.people.filter((p) => p.speaking) : s.people
   const right = s.corner.endsWith('r')
   const bottom = s.corner.startsWith('b')
+  const middle = s.corner.startsWith('m') // 左中 / 右中：上下都贴满，内容在竖直方向居中
   const fit = Math.max(1, Math.floor((height - 8) / ROW))
   const max = list.length > fit ? fit - 1 : fit // 留一行给「还有 N 人」
   let shown = list
@@ -40,7 +41,7 @@ export function OverlayView({ s, height, className }: { s: OverlayState; height:
   }
   return (
     <div className={'pointer-events-none absolute flex flex-col gap-1.5 p-1 ' + (className ?? '')}
-      style={{ opacity: s.opacity, [bottom ? 'bottom' : 'top']: 0, [right ? 'right' : 'left']: 0, alignItems: right ? 'flex-end' : 'flex-start', justifyContent: bottom ? 'flex-end' : 'flex-start' }}>
+      style={{ opacity: s.opacity, ...(middle ? { top: 0, bottom: 0 } : { [bottom ? 'bottom' : 'top']: 0 }), [right ? 'right' : 'left']: 0, alignItems: right ? 'flex-end' : 'flex-start', justifyContent: middle ? 'center' : bottom ? 'flex-end' : 'flex-start' }}>
       {shown.map((p) => (
         <div key={p.id} className="flex items-center gap-1.5">
           <Face p={p} size={30} accent={s.accent} />
