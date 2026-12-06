@@ -37,6 +37,8 @@ async function nativeTrack(): Promise<MediaStreamTrack> {
     }
     // 每次抓取有自己的编号，停的时候只停自己这一次
     id = await invoke<number>('sysaudio_start', { onChunk: ch })
+    // 前面等了好几步，AudioContext 可能还没跑起来（没跑起来发出去的就是静音）
+    if (ctx.state !== 'running') await ctx.resume().catch(() => {})
     return wrap(dest.stream.getAudioTracks()[0], ctx, id)
   } catch (e) {
     // 半路失败：音频图和原生抓取都收掉
@@ -73,10 +75,17 @@ export function installSystemAudio() {
     if (surface !== 'monitor') return stream
     try {
       const track = await nativeTrack()
+      const videos = stream.getVideoTracks()
+      // 等原生抓取启动的这段时间里共享已经停了（系统共享条上点了停止）：ended 事件已经错过，
+      // 不查的话这一路原生抓取和它的 AudioContext 就一直留着
+      if (!videos.length || videos.some((v) => v.readyState === 'ended')) {
+        track.stop()
+        return stream
+      }
       for (const t of stream.getAudioTracks()) { t.stop(); stream.removeTrack(t) }
       stream.addTrack(track)
       // 共享的窗口关了，声音也停
-      for (const v of stream.getVideoTracks()) v.addEventListener('ended', () => track.stop())
+      for (const v of videos) v.addEventListener('ended', () => track.stop(), { once: true })
     } catch (e) {
       console.error('[voice] 抓系统声音失败，用 WebView2 自己的', e)
     }

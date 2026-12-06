@@ -39,6 +39,7 @@
     "allow-overlay-close",
     "allow-ptt-watch",
     "allow-ptt-stop",
+    "allow-mic-privacy",
     "allow-sysaudio-supported",
     "allow-sysaudio-start",
     "allow-sysaudio-stop",
