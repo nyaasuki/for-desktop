@@ -125,6 +125,8 @@ type ServerMessage =
       id: string;
       server: Server;
       channels: Channel[];
+      /** 刚加入的服务器里，语音频道已经在场的人 */
+      voice_states?: ChannelVoiceState[];
     }
   | {
       type: "ServerUpdate";
@@ -767,6 +769,20 @@ export async function handleEvent(
           }
 
           client.servers.getOrCreate(event.server._id, event.server, true);
+
+          // 刚加入服务器时，语音频道里已经有人：和 Ready 一样把名单填上，
+          // 否则要等他们退出重进语音、或者自己重开客户端才看得到
+          for (const state of event.voice_states ?? []) {
+            const channel = client.channels.get(state.id);
+            if (!channel) continue;
+            channel.voiceParticipants.clear();
+            for (const participant of state.participants) {
+              channel.voiceParticipants.set(
+                participant.id,
+                new VoiceParticipant(client, participant),
+              );
+            }
+          }
         });
       }
       break;
