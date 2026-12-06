@@ -7,6 +7,7 @@ mod overlay;
 mod procs;
 mod ptt;
 mod sysaudio;
+mod toast;
 mod update;
 
 /// 登录会话存在系统钥匙串里（Windows 是「凭据管理器」），不放 localStorage。
@@ -64,7 +65,7 @@ pub fn run() {
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
                 .skip_initial_state(desktop::MAIN)
                 // 覆盖层每次都贴着游戏窗口摆，不用记
-                .with_denylist(&[overlay::LABEL])
+                .with_denylist(&[overlay::LABEL, toast::LABEL])
                 .build(),
         )
         .plugin(tauri_plugin_autostart::Builder::new().arg(desktop::AUTOSTART_ARG).build())
@@ -74,6 +75,7 @@ pub fn run() {
         .manage(sysaudio::SysAudio::default())
         .manage(desktop::Desktop::default())
         .manage(overlay::Overlay::default())
+        .manage(toast::Toast::default())
         .setup(|app| {
             // 主窗口在这里建（tauri.conf.json 里 create: false），为了能处理权限请求：
             // 页面只有我们自己的界面，麦克风、摄像头、通知、自动播放直接允许，不弹 WebView2 的询问框。
@@ -109,6 +111,7 @@ pub fn run() {
             window.on_window_event(move |e| {
                 if let tauri::WindowEvent::Destroyed = e {
                     overlay::close_with_main(&handle);
+                    toast::close_with_main(&handle);
                 }
             });
             let autostarted = std::env::args().any(|a| a == desktop::AUTOSTART_ARG);
@@ -134,6 +137,11 @@ pub fn run() {
             overlay::overlay_show,
             overlay::overlay_hide,
             overlay::overlay_close,
+            toast::toast_can_show,
+            toast::toast_open,
+            toast::toast_ready,
+            toast::toast_layout,
+            toast::toast_action,
             ptt::ptt_watch,
             ptt::ptt_stop,
             sysaudio::sysaudio_supported,

@@ -225,18 +225,22 @@ function Notify() {
   return (
     <>
       <Block title="什么时候提醒我">
-        <Row title="私信和群聊" desc="收到私信或群聊消息时弹系统通知"><Switch label="私信通知" on={s.notifyDM} set={(v) => setSettings({ notifyDM: v })} /></Row>
+        <Row title="私信和群聊" desc="收到私信或群聊消息时弹通知"><Switch label="私信通知" on={s.notifyDM} set={(v) => setSettings({ notifyDM: v })} /></Row>
         <Row title="有人 @ 我" desc="包括 @ 我所在的身份组"><Switch label="提及通知" on={s.notifyMention} set={(v) => setSettings({ notifyMention: v })} /></Row>
         <Row title="服务器里的所有消息" desc="我不推荐你打开"><Switch label="全部消息通知" on={s.notifyAll} set={(v) => setSettings({ notifyAll: v })} /></Row>
       </Block>
-      <Block title="声音">
+      <Block title="样式和声音">
+        {isTauri && <Row title="用 Windows 系统通知" desc="默认是客户端自己画的弹出通知（右下角，带「已读」「打开」）；打开这个换回系统自带的"><Switch label="用系统通知" on={s.notifyNative} set={(v) => setSettings({ notifyNative: v })} /></Row>}
         <Row title="提示音" desc="弹通知时响一下"><Switch label="提示音" on={s.notifySound} set={(v) => setSettings({ notifySound: v })} /></Row>
       </Block>
       <div className="flex items-center gap-3">
-        <button className={btn} onClick={async () => { const ok = await ensurePermission(); setPerm(ok); if (ok) show('Stoat 测试通知', '能看到这条，说明通知没问题'); else ding() }}>发一条测试通知</button>
+        <button className={btn} onClick={async () => {
+          if (isTauri && !s.notifyNative) { show('Stoat 测试通知', '能看到这条，说明通知没问题', undefined, { who: 'Stoat', authorId: 'stoat', where: '测试通知' }); return }
+          const ok = await ensurePermission(); setPerm(ok); if (ok) show('Stoat 测试通知', '能看到这条，说明通知没问题'); else ding()
+        }}>发一条测试通知</button>
         {perm === false && <span className="text-[12.5px] text-rose-deep">系统没允许通知，去系统设置里打开 Stoat 的通知权限</span>}
       </div>
-      <p className="mt-6 text-[12.5px] leading-relaxed text-faint">正在看的频道不会弹通知；在频道列表里静音的频道也不会。</p>
+      <p className="mt-6 text-[12.5px] leading-relaxed text-faint">正在看的频道不会弹通知；在频道列表里静音的频道也不会；全屏玩游戏、演示的时候也不弹（只响提示音）。</p>
     </>
   )
 }

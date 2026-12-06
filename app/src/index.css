@@ -211,6 +211,9 @@ html.dark[data-accent] {
 
 /* 稍等一会儿再出现（比如「发送中…」：发得快就不闪一下） */
 @keyframes fadein { to { opacity: 1; } }
+/* 通知卡片底部的倒计时细线：从现在的宽度缩到 0（时长写在 style 里） */
+.toast-bar { animation: toastbar linear forwards; }
+@keyframes toastbar { to { width: 0; } }
 
 /* 放不下的名字来回滚（ui.tsx Marquee）：两头各停一会儿 */
 @keyframes marquee { 0%, 18% { transform: translateX(0); } 82%, 100% { transform: translateX(var(--mq)); } }

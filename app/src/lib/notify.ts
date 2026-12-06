@@ -5,16 +5,22 @@ import { isTauri } from './native'
 import { plain } from './markdown'
 import { explicitLevel } from './notifyPrefs'
 import { openMessageLink, type MsgLink } from './invite'
+import { dismissToast, onToastAction, showToast } from './toast'
 
 /*
   系统通知：私信、@ 我（含 @ 我所在的身份组）、可选的全部消息。
   正在看的那个频道、窗口在前台时不弹；静音的频道不弹；频道、服务器设成「不通知」的不弹（lib/notifyPrefs）。
-  桌面版走 Windows 系统通知并闪一下任务栏；浏览器里用网页通知。
-  点通知：把窗口叫出来，跳到那个频道的那条消息（Windows 上通知还在屏幕上时点才有效，收进通知中心后点不会回报）。
+  桌面版默认用客户端自己画的弹出通知（lib/toast.ts，带「已读」「打开」），设置里可以换回 Windows 系统通知；
+  两种都会闪一下任务栏。浏览器里用网页通知。
+  点通知：把窗口叫出来，跳到那个频道的那条消息（系统通知只有还在屏幕上时点才有效，收进通知中心后点不会回报）。
 */
 
 let activeChannel: string | null = null
-export const setActiveChannel = (id: string | null) => { activeChannel = id }
+export const setActiveChannel = (id: string | null) => {
+  activeChannel = id
+  // 打开了那个频道，它的通知卡片就没用了
+  if (id) dismissToast(id)
+}
 
 export async function ensurePermission(): Promise<boolean> {
   if (isTauri) {
@@ -49,7 +55,34 @@ function listenClicks() {
   }).catch((e) => console.error('[notify] 监听通知点击失败', e)))
 }
 
-export async function show(title: string, body: string, to?: MsgLink) {
+/** 自绘通知卡片上要的东西（只有消息通知有；测试通知之类只有标题和内容） */
+export type ToastInfo = { who: string; authorId: string; avatar?: string; where: string }
+
+/** 卡片 id（频道）对应跳到哪 */
+const links = new Map<string, MsgLink>()
+let actions: ((id: string, a: 'open' | 'read' | 'close') => void) | null = null
+/** 卡片上的「已读」要用客户端去标记，绑定通知时设进来 */
+export function setToastHandler(f: typeof actions) { actions = f }
+onToastAction((id, a) => {
+  const to = links.get(id)
+  links.delete(id)
+  if (a === 'open' && to) void openTarget(to)
+  actions?.(id, a)
+})
+
+export async function show(title: string, body: string, to?: MsgLink, card?: ToastInfo) {
+  if (isTauri && !getSettings().notifyNative) {
+    const id = to?.cid ?? 'test'
+    if (to) links.set(id, to)
+    const shown = await showToast({ id, who: card?.who ?? title, authorId: card?.authorId ?? id, avatar: card?.avatar, where: card?.where ?? '', text: body })
+      .catch((e) => { console.error('[notify] 弹通知失败', e); return false })
+    if (shown) {
+      const { getCurrentWindow, UserAttentionType } = await import('@tauri-apps/api/window')
+      getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {})
+    }
+    if (getSettings().notifySound) ding()
+    return
+  }
   if (!(await ensurePermission())) return
   if (isTauri) {
     const n = await import('@tauri-apps/plugin-notification')
@@ -71,6 +104,7 @@ export function ding() {
 
 export function bindNotifications(c: Client) {
   if (isTauri) void listenClicks()
+  setToastHandler((id, a) => { if (a === 'read') c.channels.get(id)?.ack().catch(() => {}) })
   const onMessage = (m: Message) => {
     const s = getSettings()
     const me = c.user?.id
@@ -92,7 +126,8 @@ export function bindNotifications(c: Client) {
     const who = m.username ?? '有人'
     const title = ch.type === 'DirectMessage' ? who : ch.type === 'Group' ? `${who} · ${ch.name}` : `${who} · #${ch.name}（${ch.server?.name ?? ''}）`
     const body = plain(m.content, c, ch.serverId || undefined) || (m.attachments?.length ? '[图片或文件]' : '')
-    show(title, body.slice(0, 180), { sid: dm ? undefined : ch.serverId || undefined, cid: ch.id, mid: m.id })
+    const where = ch.type === 'DirectMessage' ? '私信' : ch.type === 'Group' ? ch.name ?? '群聊' : `#${ch.name}${ch.server?.name ? ` · ${ch.server.name}` : ''}`
+    show(title, body.slice(0, 180), { sid: dm ? undefined : ch.serverId || undefined, cid: ch.id, mid: m.id }, { who, authorId: m.authorId ?? ch.id, avatar: m.avatarURL, where })
   }
   c.on('messageCreate', onMessage)
   return () => { c.off('messageCreate', onMessage) }

@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "toast",
+  "description": "自绘通知窗口：只能收主窗口推过来的通知卡片，报告自己准备好了、内容多高、卡片上点了什么；别的命令（钥匙串等）都调不了",
+  "windows": [
+    "toast"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-toast-ready",
+    "allow-toast-layout",
+    "allow-toast-action"
+  ]
+}
