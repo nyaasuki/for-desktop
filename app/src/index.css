@@ -166,6 +166,8 @@ button { cursor: default; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
 /* 登录页点阵字：每个亮点各自随机闪烁 */
+.caret-blink { animation: caretblink 1s steps(1) infinite; }
+@keyframes caretblink { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
 .twinkle { animation: twinkle var(--d, 2.4s) ease-in-out var(--o, 0s) infinite; }
 @keyframes twinkle { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 /* 8bit 徽章：上下跳一格，用 steps 保持像素感 */
