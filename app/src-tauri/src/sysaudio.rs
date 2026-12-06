@@ -59,6 +59,10 @@ pub enum Target {
     Only(u32),
 }
 
+/// 背景音乐那一路，和共享屏幕的系统声音各管各的
+#[derive(Default)]
+pub struct Bgm(pub SysAudio);
+
 #[cfg(windows)]
 mod imp {
     use super::*;
@@ -246,4 +250,96 @@ async fn start(state: &SysAudio, on_chunk: Channel<InvokeResponseBody>, target: 
 #[tauri::command]
 pub fn sysaudio_stop(state: tauri::State<'_, SysAudio>, id: Option<u64>) {
     state.stop(id);
+}
+
+/* ---------- 背景音乐：把一个程序的声音放进通话 ---------- */
+
+/// 正在出声（或者开着声音会话）的程序
+#[derive(serde::Serialize)]
+pub struct BgmSource {
+    pid: u32,
+    /// 可执行文件名，比如 cloudmusic.exe
+    exe: String,
+    path: String,
+    /// 这会儿真的有声音
+    playing: bool,
+}
+
+/// 列出开着声音会话的程序（所有播放设备上的），正在出声的排前面。不含 Stoat 自己和系统声音
+#[tauri::command]
+pub async fn bgm_sources() -> Result<Vec<BgmSource>, String> {
+    tauri::async_runtime::spawn_blocking(imp_bgm::sources).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn bgm_start(state: tauri::State<'_, Bgm>, pid: u32, on_chunk: Channel<InvokeResponseBody>) -> Result<u64, String> {
+    if pid == 0 || pid == std::process::id() {
+        return Err("不能选这个程序".into());
+    }
+    start(&state.0, on_chunk, Target::Only(pid)).await
+}
+
+#[tauri::command]
+pub fn bgm_stop(state: tauri::State<'_, Bgm>, id: Option<u64>) {
+    state.0.stop(id);
+}
+
+#[cfg(windows)]
+mod imp_bgm {
+    use super::BgmSource;
+    use std::collections::HashMap;
+    use wasapi::{DeviceEnumerator, Direction, SessionState};
+
+    /// 这些不算「音乐来源」：系统声音、WebView2（Stoat 自己的页面也是它）、音频服务
+    const SKIP: &[&str] = &["msedgewebview2.exe", "audiodg.exe", "svchost.exe", "explorer.exe", "shellexperiencehost.exe", "systemsettings.exe"];
+
+    pub fn sources() -> Result<Vec<BgmSource>, String> {
+        let _ = wasapi::initialize_mta().ok();
+        let me = std::process::id();
+        let devices = DeviceEnumerator::new().and_then(|e| e.get_device_collection(Direction::Render)).map_err(|e| e.to_string())?;
+        // 同一个程序可能有好几个会话（好几个设备、好几个进程）：按程序名合并，有声音的那个进程优先
+        let mut by_exe: HashMap<String, BgmSource> = HashMap::new();
+        let n = devices.get_nbr_devices().map_err(|e| e.to_string())?;
+        for i in 0..n {
+            let Ok(dev) = devices.get_device_at_index(i) else { continue };
+            let Ok(sessions) = dev.get_iaudiosessionmanager().and_then(|m| m.get_audiosessionenumerator()) else { continue };
+            let count = sessions.get_count().unwrap_or(0);
+            for j in 0..count {
+                let Ok(s) = sessions.get_session(j) else { continue };
+                let Ok(pid) = s.get_process_id() else { continue };
+                if pid == 0 || pid == me {
+                    continue;
+                }
+                if matches!(s.get_state(), Ok(SessionState::Expired) | Err(_)) {
+                    continue;
+                }
+                let Some(path) = crate::procs::full_path(pid) else { continue };
+                let exe = path.rsplit(['\\', '/']).next().unwrap_or(&path).to_owned();
+                let key = exe.to_lowercase();
+                if SKIP.contains(&key.as_str()) {
+                    continue;
+                }
+                let active = matches!(s.get_state(), Ok(SessionState::Active));
+                let peak = s.get_audiometerinformation().and_then(|m| m.get_peak_value()).unwrap_or(0.0);
+                let playing = active && peak > 0.0005;
+                match by_exe.get_mut(&key) {
+                    Some(old) if old.playing || !playing => {}
+                    _ => {
+                        by_exe.insert(key, BgmSource { pid, exe, path, playing });
+                    }
+                }
+            }
+        }
+        let mut out: Vec<BgmSource> = by_exe.into_values().collect();
+        out.sort_by(|a, b| b.playing.cmp(&a.playing).then_with(|| a.exe.to_lowercase().cmp(&b.exe.to_lowercase())));
+        Ok(out)
+    }
+}
+
+#[cfg(not(windows))]
+mod imp_bgm {
+    use super::BgmSource;
+    pub fn sources() -> Result<Vec<BgmSource>, String> {
+        Ok(Vec::new())
+    }
 }

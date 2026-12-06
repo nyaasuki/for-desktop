@@ -1,14 +1,16 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { HeadphoneOff, Headphones, Mic, MicOff, MonitorUp, MonitorX, PhoneOff, TriangleAlert, X } from 'lucide-react'
+import { useState } from 'react'
+import { Ellipsis, HeadphoneOff, Headphones, Mic, MicOff, Music2, PhoneOff, TriangleAlert, X } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
-import { clearVoiceError, leaveVoice, micAnalyser, toggleDeafen, toggleMute, toggleShare, useVoice } from '../../lib/voice/voice'
+import { clearVoiceError, leaveVoice, micAnalyser, toggleDeafen, toggleMute, useVoice } from '../../lib/voice/voice'
+import { bgmAnalyser, toggleBgm, useBgm } from '../../lib/voice/bgm'
 import { DotWave, Key, Marquee, Roll, clock, cx, soft, useNow } from '../../ui'
-import { CamKey } from './VoiceStage'
 import { MicPop, SpeakerPop } from './AudioPop'
+import { BgmPop, MorePop } from './MorePop'
 
-/* 左下角的通话卡：连接状态、降噪状态、自己的声音波形、频道名，下面一排静音 / 关闭声音 / 摄像头 / 共享 / 断开 */
+/* 左下角的通话卡：连接状态、降噪状态、自己的声音波形、频道名，下面一排静音 / 关闭声音 / 背景音乐 / 更多（摄像头、共享屏幕）/ 断开 */
 
 export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string) => void; openSettings?: () => void }) {
   const { client } = useClient()
@@ -16,6 +18,8 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
   const v = useVoice()
   const s = useSettings()
   const now = useNow()
+  const bgm = useBgm()
+  const [bgmOpen, setBgmOpen] = useState(false)
   const ch = useSnapshot(() => {
     const x = v.channelId ? c.channels.get(v.channelId) : undefined
     return x ? { name: x.type === 'DirectMessage' ? (x.recipient?.displayName ?? '私信') : x.name, server: x.type === 'DirectMessage' ? '私信通话' : x.type === 'Group' ? '群通话' : x.server?.name, count: x.voiceParticipants.size } : null
@@ -39,7 +43,7 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
                 <span className={cx('flex items-center gap-1.5', state.cls)}><span className={cx('size-1.5 animate-pulse rounded-full', state.dot)} />{state.text}{v.since && v.status === 'connected' ? ` · ${clock(now - v.since)}` : ''}</span>
                 <span className={cx(v.dfn === 'failed' ? 'text-rose-deep' : 'text-faint')}>{micText ?? nr}</span>
               </div>
-              <DotWave live={v.micLive} source={micAnalyser} />
+              <DotWave live={v.micLive} source={micAnalyser} under={bgm.on ? bgmAnalyser : undefined} />
               <div className="mt-2 flex items-baseline justify-between gap-2">
                 <Marquee className="text-[13px] font-semibold">{ch.name}{ch.server && <span className="font-normal text-faint"> · {ch.server}</span>}</Marquee>
                 <span className="shrink-0 font-mono text-[18px] leading-none font-bold text-rose"><Roll value={ch.count} /><span className="text-[11px]">人</span></span>
@@ -54,10 +58,13 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
                 <Key tip={false} label={v.deafened ? '开启声音' : '关闭声音'} on={v.deafened} led={v.deafened} onClick={toggleDeafen} size={36}>
                   {v.deafened ? <HeadphoneOff size={18} /> : <Headphones size={18} />}
                 </Key>} />
-              <CamKey size={36} icon={18} />
-              <Key label={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? '停止共享' : '共享屏幕'} on={v.sharing} led={v.sharing} onClick={toggleShare} size={36} disabled={!v.canVideo && !v.sharing} className="disabled:opacity-40">
-                {v.sharing ? <MonitorX size={18} /> : <MonitorUp size={18} />}
-              </Key>
+              <BgmPop open={bgmOpen} setOpen={setBgmOpen} trigger={
+                <Key tip={false} label={bgm.on ? '停止背景音乐' : '背景音乐'} on={bgm.on || bgm.starting} led={bgm.on} size={36}
+                  onClick={() => { void toggleBgm().then((done) => { if (!done) setBgmOpen(true) }) }}>
+                  <Music2 size={18} />
+                </Key>} />
+              <MorePop trigger={
+                <Key tip={false} label="更多" led={v.camera || v.sharing} size={36}><Ellipsis size={18} /></Key>} />
               <Key label="断开" tone="rose" onClick={leaveVoice} size={36}><PhoneOff size={18} /></Key>
             </div>
             {v.error && <div className="mt-2 flex items-start gap-1.5 px-1 text-[11.5px] text-rose-deep"><TriangleAlert size={13} className="mt-px shrink-0" /><span className="flex-1">{v.error}</span><button aria-label="知道了" onClick={clearVoiceError}><X size={13} /></button></div>}

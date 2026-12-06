@@ -1,16 +1,20 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { Select } from '../../components/Select'
 import { Dialog } from '@base-ui/react/dialog'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
 import { Check, Copy, Hash, Lock, Volume2 } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { useNav } from '../../lib/nav'
-import { cx } from '../../ui'
+import { Tip, cx } from '../../ui'
 import { moveChannel } from './channelDrag'
 import { RolePicker } from './RolePicker'
 import { categorySet, setPendingCat, zero, type OvSet } from './catperms'
 import { hasPerm, withPerm } from './perms'
 import { Switch } from '../../components/form'
+
+/** 「加入服务器」里的「自己创建」：暂不开放 */
+const CREATE_OPEN = false
 
 /* 服务器管理用到的小弹窗：确认、表单、建频道、建分类、邀请、创建或加入服务器 */
 
@@ -202,10 +206,8 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
       <Field label="频道名称"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} placeholder={type === 'Text' ? '闲聊' : '开黑语音'} className={input} /></Field>
       {cats.length > 0 && (
         <Field label="放在哪个分类">
-          <select value={cat} onChange={(e) => { setCat(e.target.value); setPicked(true) }} className={input}>
-            <option value="">不放进分类</option>
-            {cats.map((k) => <option key={k.id} value={k.id}>{k.title}</option>)}
-          </select>
+          <Select label="放在哪个分类" value={cat} onChange={(v) => { setCat(v); setPicked(true) }} className="w-full"
+            options={[{ value: '', label: '不放进分类' }, ...cats.map((k) => ({ value: k.id, label: k.title }))]} />
         </Field>
       )}
       {canPerms && <PrivateBox serverId={serverId} priv={priv} setPriv={setPriv} roles={roles} setRoles={setRoles} />}
@@ -331,12 +333,24 @@ export function AddServer({ open, setOpen }: { open: boolean; setOpen: (v: boole
       desc={mode === 'join' ? '输入别人给你的邀请码（贴整条邀请链接也认得）。' : '起个名字，之后可以在服务器设置里改图标和简介。'}
       disabled={mode === 'join' ? parseInvite(v).length < 4 : !v.trim()} onSubmit={submit}>
       <div className="well mb-3 inline-flex gap-1 rounded-[13px] p-1">
-        {(['join', 'create'] as const).map((m) => (
-          <button key={m} type="button" onClick={() => { setMode(m); setV('') }} aria-pressed={mode === m}
-            className={cx('h-8 rounded-[10px] px-3 text-[13px] font-semibold', mode === m ? 'raised text-rose-deep' : 'text-sub hover:text-ink')}>
-            {m === 'join' ? '用邀请码加入' : '自己创建'}
+        <button type="button" aria-pressed={mode === 'join'} onClick={() => { setMode('join'); setV('') }}
+          className={cx('h-8 rounded-[10px] px-3 text-[13px] font-semibold', mode === 'join' ? 'raised text-rose-deep' : 'text-sub hover:text-ink')}>
+          用邀请码加入
+        </button>
+        {/* 自己建服务器暂不开放：变灰、点不了；以后开放时把 CREATE_OPEN 改成 true */}
+        {CREATE_OPEN ? (
+          <button type="button" aria-pressed={mode === 'create'} onClick={() => { setMode('create'); setV('') }}
+            className={cx('h-8 rounded-[10px] px-3 text-[13px] font-semibold', mode === 'create' ? 'raised text-rose-deep' : 'text-sub hover:text-ink')}>
+            自己创建
           </button>
-        ))}
+        ) : (
+          <Tip label="暂未开放" side="bottom">
+            <button type="button" aria-disabled tabIndex={-1} onClick={(e) => e.preventDefault()}
+              className="flex h-8 cursor-not-allowed! items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-semibold text-faint/60">
+              <Lock size={12} />自己创建
+            </button>
+          </Tip>
+        )}
       </div>
       {mode === 'join' ? (
         <Field label="邀请码" hint={preview ? <span className="font-semibold text-mint">{preview.name} · {preview.members} 位成员 · 进入 #{preview.channel}</span> : undefined}>

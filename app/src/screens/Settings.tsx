@@ -20,7 +20,7 @@ import { Bots } from './Bots'
 import { BadgeSettings } from './BadgeSettings'
 import { UpdateBlock } from './Update'
 import { Avatar, Tip, cx, presenceColor, presenceText, spring, type Presence } from '../ui'
-import { cropImage } from '../components/Crop'
+import { cropImage, imageSize } from '../components/Crop'
 
 /*
   设置窗口：左边分组导航，右边内容（和原型同一个样子）。
@@ -115,6 +115,8 @@ function Account() {
       <div className="raised mb-6 overflow-hidden rounded-[22px]">
         <div className="group/bn relative h-[110px] bg-rose-pale bg-cover bg-center" style={banner ? { backgroundImage: `url("${banner}")` } : undefined}>
           {!banner && <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" />}
+          {banner && <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-shade/50 to-transparent" />}
+          <span className={cx('absolute right-4 bottom-2.5 left-[120px] truncate text-right font-mono text-[11px]', banner ? 'text-white/75' : 'text-rose-deep/70')}>资料背景 · 推荐 {imageSize('background')} · 6 MB 以内</span>
           <div className="absolute top-3 right-3 flex gap-2 opacity-0 transition-opacity group-hover/bn:opacity-100 focus-within:opacity-100">
             {banner && <button disabled={saving} onClick={dropBanner} className="h-8 rounded-[10px] bg-shade/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-shade/60">移除背景</button>}
             <button disabled={saving} onClick={() => bannerRef.current?.click()} className="flex h-8 items-center gap-1.5 rounded-[10px] bg-shade/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-shade/60">
@@ -133,7 +135,7 @@ function Account() {
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { pickAvatar(e.target.files?.[0]); e.target.value = '' }} />
           <div className="min-w-0 flex-1 pb-1">
             <div className="truncate text-[19px] font-bold text-rose-deep">{me.name}</div>
-            <div className="font-mono text-[12px] text-faint">{me.username}#{me.disc}</div>
+            <div className="truncate font-mono text-[12px] text-faint">{me.username}#{me.disc}<span className="ml-2 text-[11px] text-faint/80">· 头像推荐 {imageSize('avatar')}</span></div>
           </div>
           {me.avatar && <button disabled={saving} onClick={() => run(() => c.user!.edit({ remove: ['Avatar'] } as never), '已移除头像')} className={cx(btn, 'mb-1')}>移除头像</button>}
         </div>
@@ -223,18 +225,22 @@ function Notify() {
   return (
     <>
       <Block title="什么时候提醒我">
-        <Row title="私信和群聊" desc="收到私信或群聊消息时弹系统通知"><Switch label="私信通知" on={s.notifyDM} set={(v) => setSettings({ notifyDM: v })} /></Row>
+        <Row title="私信和群聊" desc="收到私信或群聊消息时弹通知"><Switch label="私信通知" on={s.notifyDM} set={(v) => setSettings({ notifyDM: v })} /></Row>
         <Row title="有人 @ 我" desc="包括 @ 我所在的身份组"><Switch label="提及通知" on={s.notifyMention} set={(v) => setSettings({ notifyMention: v })} /></Row>
         <Row title="服务器里的所有消息" desc="我不推荐你打开"><Switch label="全部消息通知" on={s.notifyAll} set={(v) => setSettings({ notifyAll: v })} /></Row>
       </Block>
-      <Block title="声音">
+      <Block title="样式和声音">
+        {isTauri && <Row title="用 Windows 系统通知" desc="默认是客户端自己画的弹出通知（右下角，带「已读」「打开」）；打开这个换回系统自带的"><Switch label="用系统通知" on={s.notifyNative} set={(v) => setSettings({ notifyNative: v })} /></Row>}
         <Row title="提示音" desc="弹通知时响一下"><Switch label="提示音" on={s.notifySound} set={(v) => setSettings({ notifySound: v })} /></Row>
       </Block>
       <div className="flex items-center gap-3">
-        <button className={btn} onClick={async () => { const ok = await ensurePermission(); setPerm(ok); if (ok) show('Stoat 测试通知', '能看到这条，说明通知没问题'); else ding() }}>发一条测试通知</button>
+        <button className={btn} onClick={async () => {
+          if (isTauri && !s.notifyNative) { show('Stoat 测试通知', '能看到这条，说明通知没问题', undefined, { who: 'Stoat', authorId: 'stoat', where: '测试通知' }); return }
+          const ok = await ensurePermission(); setPerm(ok); if (ok) show('Stoat 测试通知', '能看到这条，说明通知没问题'); else ding()
+        }}>发一条测试通知</button>
         {perm === false && <span className="text-[12.5px] text-rose-deep">系统没允许通知，去系统设置里打开 Stoat 的通知权限</span>}
       </div>
-      <p className="mt-6 text-[12.5px] leading-relaxed text-faint">正在看的频道不会弹通知；在频道列表里静音的频道也不会。</p>
+      <p className="mt-6 text-[12.5px] leading-relaxed text-faint">正在看的频道不会弹通知；在频道列表里静音的频道也不会；全屏玩游戏、演示的时候也不弹（只响提示音）。</p>
     </>
   )
 }

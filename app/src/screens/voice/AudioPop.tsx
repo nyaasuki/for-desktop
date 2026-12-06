@@ -34,17 +34,21 @@ export function SpeakerPop({ trigger, openSettings }: { trigger: ReactElement; o
   )
 }
 
-function Pop({ trigger, icon, title, value, children }: { trigger: ReactElement; icon: ReactNode; title: string; value: number; children: ReactNode }) {
+export function Pop({ trigger, icon, title, value, children, open, onOpenChange, width = 256 }: {
+  trigger: ReactElement; icon: ReactNode; title: string; value?: number; children: ReactNode
+  /** 想自己控制开关时传（比如点按键时要弹出来） */
+  open?: boolean; onOpenChange?: (v: boolean) => void; width?: number
+}) {
   return (
-    <Popover.Root>
+    <Popover.Root open={open} onOpenChange={onOpenChange ? (v) => onOpenChange(v) : undefined}>
       <Popover.Trigger openOnHover delay={140} closeDelay={220} render={trigger} />
       <Popover.Portal>
         <Popover.Positioner side="top" align="start" sideOffset={12} collisionPadding={10} className="z-50">
-          <Popover.Popup className="raised w-[256px] origin-[var(--transform-origin)] rounded-[18px] p-3 outline-none transition-[scale,opacity,translate] duration-200 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:translate-y-1.5 data-starting-style:scale-[.94] data-starting-style:opacity-0 data-ending-style:translate-y-1 data-ending-style:scale-[.97] data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-out">
+          <Popover.Popup style={{ width }} className="raised origin-[var(--transform-origin)] rounded-[18px] p-3 outline-none transition-[scale,opacity,translate] duration-200 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:translate-y-1.5 data-starting-style:scale-[.94] data-starting-style:opacity-0 data-ending-style:translate-y-1 data-ending-style:scale-[.97] data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-out">
             <div className="mb-2.5 flex items-center gap-2 px-0.5">
               <span className="grid size-6 place-items-center rounded-full bg-rose-soft text-rose-deep">{icon}</span>
               <span className="flex-1 text-[13.5px] font-semibold text-ink">{title}</span>
-              <span className="font-mono text-[12px] font-bold text-rose-deep tabular-nums">{Math.round(value * 100)}%</span>
+              {value !== undefined && <span className="font-mono text-[12px] font-bold text-rose-deep tabular-nums">{Math.round(value * 100)}%</span>}
             </div>
             {children}
           </Popover.Popup>

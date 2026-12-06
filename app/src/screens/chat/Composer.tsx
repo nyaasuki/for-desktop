@@ -343,7 +343,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
           {canUpload && (
             <>
               <input ref={fileInput} type="file" multiple hidden aria-hidden onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
-              <Key label="上传文件（也可以粘贴或拖进来）" size={36} onClick={() => fileInput.current?.click()}><Paperclip size={17} /></Key>
+              <Key label="上传文件（也可以粘贴或拖进来）" size={36} onClick={() => fileInput.current?.click()}><Paperclip size={18} /></Key>
             </>
           )}
           <label className="flex min-w-0 flex-1"><span className="sr-only">消息</span>

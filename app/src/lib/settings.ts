@@ -37,6 +37,11 @@ export type Settings = {
   notifyMention: boolean
   notifyAll: boolean
   notifySound: boolean
+  /** 用 Windows 系统通知，不用客户端自己画的弹出通知 */
+  notifyNative: boolean
+  /** 背景音乐：大家听到的音量（0–1），上次放的是哪个程序 */
+  bgmVolume: number
+  bgmExe: string
   /** 语音：设备 ID，空字符串是系统默认 */
   micId: string
   speakerId: string
@@ -84,7 +89,7 @@ export type Settings = {
 }
 
 const DEFAULTS: Settings = {
-  theme: 'system', accent: 'rose', fontSize: 14.5, reduceMotion: false, scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true,
+  theme: 'system', accent: 'rose', fontSize: 14.5, reduceMotion: false, scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true, notifyNative: false, bgmVolume: 0.3, bgmExe: '',
   micId: '', speakerId: '', camId: '', inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
   ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, userVolumes: {}, userMutes: {},
   gameDetect: true, customGames: [], hiddenGames: [],

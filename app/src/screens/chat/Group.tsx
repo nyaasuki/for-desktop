@@ -10,7 +10,7 @@ import { Confirm, Field, FormDialog, copyText, input } from '../server/dialogs'
 import { NotifyItems, menuItem, menuPopup } from '../server/NotifyMenu'
 import { useOnce } from '../../lib/lazy'
 import { openReport } from '../Report'
-import { cropImage } from '../../components/Crop'
+import { cropImage, imageSize } from '../../components/Crop'
 
 /*
   群聊管理：建群（从好友里挑人）、加人、群设置（名字、简介、图标）、退群。
@@ -118,7 +118,7 @@ export function GroupSettings({ channelId, open, setOpen }: { channelId: string;
             : <span className="grid size-full place-items-center bg-rose-soft text-[22px] font-bold text-rose-deep">{[...(name || g.name || '群')][0]}</span>}
           <span className="absolute inset-0 grid place-items-center bg-shade/35 text-white opacity-0 transition-opacity group-hover:opacity-100"><Camera size={18} /></span>
         </button>
-        <div className="text-[12.5px] leading-relaxed text-faint">点图标换一张图片<br />PNG、JPG、GIF</div>
+        <div className="text-[12.5px] leading-relaxed text-faint">点图标换一张图片<br />推荐 {imageSize('icon')} · PNG、JPG、GIF</div>
         <input ref={file} type="file" accept="image/*" hidden onChange={async (e) => { const pick = e.target.files?.[0]; e.target.value = ''; const f = pick && await cropImage(pick, 'icon'); if (f) setIcon(f) }} />
       </div>
       <Field label="群名称"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} className={input} /></Field>

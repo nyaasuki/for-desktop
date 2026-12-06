@@ -37,7 +37,7 @@ export function Inbox() {
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger onDoubleClick={(e) => e.stopPropagation()} aria-label={total ? `提到我的（${total} 条没看）` : '提到我的'}
         className={cx('well relative grid h-8 w-9 place-items-center rounded-[11px] outline-none', total ? 'text-rose-deep' : 'text-faint hover:text-sub')}>
-        <AtSign size={15} />
+        <AtSign size={16} />
         {total > 0 && <span className="absolute -top-1.5 -right-1.5 min-w-[18px] rounded-full bg-rose px-1 text-center font-mono text-[10.5px] leading-[18px] font-bold text-white"><Roll value={Math.min(total, 99)} /></span>}
       </Popover.Trigger>
       <Popover.Portal>

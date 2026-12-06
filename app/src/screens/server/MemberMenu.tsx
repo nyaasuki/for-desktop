@@ -13,7 +13,7 @@ import { errorText } from '../../lib/client'
 import { memberRoles, setMemberRole } from '../../lib/memberRoles'
 import { Avatar } from '../../ui'
 import { openReport } from '../Report'
-import { cropImage } from '../../components/Crop'
+import { cropImage, imageSize } from '../../components/Crop'
 
 /*
   服务器成员的右键菜单（右边成员栏）：发私信、复制 ID、改昵称、身份组、禁言、踢出、封禁。
@@ -141,7 +141,7 @@ export function MemberMenu({ serverId, userId, children }: { serverId: string; u
               <span className="absolute inset-0 grid place-items-center rounded-full bg-shade/45 text-white opacity-0 transition-opacity group-hover/av:opacity-100">{pct !== null ? <span className="font-mono text-[11px] font-bold">{pct}%</span> : <Camera size={17} />}</span>
             </button>
             <div className="min-w-0 flex-1 text-[12.5px] leading-relaxed text-sub">
-              服务器头像：只在这里用，换了不影响别的地方。
+              服务器头像：只在这里用，换了不影响别的地方。推荐 {imageSize('avatar')}。
               {p.avatar && <div><button type="button" onClick={() => { setAvatarErr(''); member().edit({ remove: ['Avatar'] }).catch((e) => setAvatarErr(errorText(e))) }} className="font-semibold text-faint hover:text-rose-deep">改回账号头像</button></div>}
               {avatarErr && <div className="font-semibold text-rose-deep">{avatarErr}</div>}
             </div>

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { Select } from '../components/Select'
 import { Gamepad2, Plus, X } from 'lucide-react'
 import { getSettings, setSettings, useSettings } from '../lib/settings'
 import { useGameDetect } from '../lib/games/detect'
@@ -101,10 +102,9 @@ export function GameSettings() {
         <Row title="添加" desc="自定义游戏状态">
         </Row>
         <div className="flex items-center gap-2 pb-3.5">
-          <select aria-label="正在运行的程序" value={exe} onChange={(e) => setExe(e.target.value)} className={field.replace('w-full', '') + ' min-w-0 flex-1'} disabled={!running.length}>
-            <option value="">{running.length ? '选一个正在运行的程序' : isTauri ? '读取中…' : '只有桌面版能用'}</option>
-            {running.map(([e, p]) => <option key={e} value={e} title={p}>{e}</option>)}
-          </select>
+          <Select label="正在运行的程序" value={exe} onChange={setExe} className="min-w-0 flex-1" disabled={!running.length}
+            placeholder={running.length ? '选一个正在运行的程序' : isTauri ? '读取中…' : '只有桌面版能用'}
+            options={running.map(([e]) => ({ value: e, label: e }))} />
           <input aria-label="游戏名字" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') add() }}
             placeholder="显示的名字" maxLength={128} className={field.replace('w-full', '') + ' w-[200px] shrink-0'} />
           <button className={btn + ' flex items-center gap-1'} disabled={!exe || !name.trim()} onClick={add}><Plus size={15} />添加</button>

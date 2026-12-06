@@ -10,6 +10,9 @@ if (label === 'sharebar' || (import.meta.env.DEV && location.hash === '#sharebar
   import('./screens/sharebar/ShareBarWindow').then(({ mountShareBar }) => mountShareBar(root))
 } else if (label === 'overlay' || (import.meta.env.DEV && location.hash === '#overlay')) {
   import('./screens/overlay/OverlayWindow').then(({ mountOverlay }) => mountOverlay(root))
+} else if (label === 'toast' || (import.meta.env.DEV && location.hash === '#toast')) {
+  // 自绘通知窗口（标签 toast）：同一份页面，只渲染通知卡片
+  import('./screens/toast/ToastWindow').then(({ mountToast }) => mountToast(root))
 } else {
   Promise.all([import('./App'), import('./lib/voice/sysaudio'), import('./lib/desktop'), import('./lib/update')]).then(([{ App }, { installSystemAudio }, { bindDesktop }, { bindUpdates }]) => {
     // 共享屏幕时用原生方式抓系统声音（只在桌面版生效）

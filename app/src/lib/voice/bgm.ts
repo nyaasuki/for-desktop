@@ -1,0 +1,175 @@
+import { useSyncExternalStore } from 'react'
+import { isTauri } from '../native'
+import { getSettings, setSettings } from '../settings'
+import { getRoom, getVoice, subscribeVoice } from './voice'
+import { nativeSystemAudioSupported } from './sysaudio'
+import workletUrl from './pcmWorklet.ts?worker&url'
+
+/*
+  背景音乐：把电脑上一个程序（网易云、QQ 音乐、Spotify…）的声音放进通话，大家都能听到。
+  Rust 用 WASAPI 进程回环只抓那个程序的声音（sysaudio.rs 的 bgm_*），这里变成一条音轨发到 LiveKit（名字 bgm）。
+  音量是「大家听到的」大小，默认 30%；自己照常从那个程序听，不经过这里。
+  开着「共享屏幕 + 系统声音」时，系统声音里已经有这首歌了，背景音乐自动静音，免得大家听到两遍。
+  离开语音就停。只有桌面版、Windows 10 20348 / Windows 11 以上能用。
+*/
+
+export type BgmSource = { pid: number; exe: string; path: string; playing: boolean }
+export type BgmSnap = { on: boolean; starting: boolean; exe: string; pid: number; held: boolean; error?: string }
+
+/** 开发时在浏览器里看界面用：window.__bgm = { sources: [...] }，window.__bgm.set({ on: true, exe }) */
+const dev = import.meta.env.DEV && typeof window !== 'undefined' ? ((window as unknown as { __bgm?: { sources?: BgmSource[] } }).__bgm ??= {}) : null
+
+const OFF: BgmSnap = { on: false, starting: false, exe: '', pid: 0, held: false }
+let snap: BgmSnap = OFF
+const subs = new Set<() => void>()
+const set = (p: Partial<BgmSnap>) => { snap = { ...snap, ...p }; subs.forEach((f) => f()) }
+
+export function useBgm() {
+  return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => snap)
+}
+
+/** 常见播放器的中文名，列表里好认；别的就显示程序名 */
+const NAMES: Record<string, string> = {
+  'cloudmusic.exe': '网易云音乐', 'qqmusic.exe': 'QQ音乐', 'kugou.exe': '酷狗音乐', 'kwmusic.exe': '酷我音乐', 'spotify.exe': 'Spotify',
+  'foobar2000.exe': 'foobar2000', 'roon.exe': 'Roon', 'raatserver.exe': 'Roon', 'potplayermini64.exe': 'PotPlayer', 'potplayermini.exe': 'PotPlayer', 'vlc.exe': 'VLC', 'music.ui.exe': '媒体播放器',
+  'applemusic.exe': 'Apple Music', 'itunes.exe': 'iTunes', 'chrome.exe': 'Chrome', 'msedge.exe': 'Edge', 'firefox.exe': 'Firefox', 'bilibili.exe': '哔哩哔哩',
+  'aimp.exe': 'AIMP', 'musicbee.exe': 'MusicBee', 'lx-music-desktop.exe': '洛雪音乐', 'yesplaymusic.exe': 'YesPlayMusic',
+}
+export const sourceName = (exe: string) => NAMES[exe.toLowerCase()] ?? exe.replace(/\.exe$/i, '')
+
+async function invoke<T>(cmd: string, args?: Record<string, unknown>) {
+  const { invoke } = await import('@tauri-apps/api/core')
+  return invoke<T>(cmd, args)
+}
+
+/** 这台电脑能不能用（和共享屏幕抓系统声音是同一个系统要求） */
+export const bgmSupported = () => (dev?.sources ? Promise.resolve(true) : nativeSystemAudioSupported())
+
+export async function listBgmSources(): Promise<BgmSource[]> {
+  if (dev?.sources) return dev.sources
+  if (!isTauri) return []
+  return invoke<BgmSource[]>('bgm_sources')
+}
+
+type Live = { id: number; ctx: AudioContext; gain: GainNode; track: MediaStreamTrack; room: object; analyser: AnalyserNode }
+let live: Live | null = null
+let busy: Promise<void> = Promise.resolve()
+
+/** 开始放某个程序的声音（已经在放别的就换过去） */
+export function startBgm(src: Pick<BgmSource, 'pid' | 'exe'>) {
+  return (busy = busy.then(() => start(src)))
+}
+
+export function stopBgm() {
+  return (busy = busy.then(stop))
+}
+
+/** 按键上点一下：在放就停；没在放就放上次选的那个程序（找不到就返回 false，让面板自己弹出来选） */
+export async function toggleBgm(): Promise<boolean> {
+  if (snap.on || snap.starting) { await stopBgm(); return true }
+  const last = getSettings().bgmExe
+  if (!last) return false
+  const list = await listBgmSources().catch(() => [])
+  const hit = list.find((s) => s.exe.toLowerCase() === last.toLowerCase())
+  if (!hit) return false
+  await startBgm(hit)
+  return true
+}
+
+/** 正在放的背景音乐（大家听到的大小），给通话卡的频谱用 */
+export const bgmAnalyser = () => live?.analyser
+
+export function setBgmVolume(v: number) {
+  const x = Math.max(0, Math.min(1, v))
+  setSettings({ bgmVolume: x })
+  applyGain()
+}
+
+function applyGain() {
+  if (!live) return
+  const v = snap.held ? 0 : getSettings().bgmVolume
+  live.gain.gain.setTargetAtTime(v, live.ctx.currentTime, 0.05)
+}
+
+async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
+  await stop()
+  const room = getRoom()
+  if (!room || getVoice().status !== 'connected') { set({ error: '先进语音频道' }); return }
+  // 服务端只给同时能说话和开视频的人放行背景音乐这条音轨
+  if (!getVoice().canSpeak || !getVoice().canVideo) { set({ error: '这里要有说话和视频权限才能放背景音乐' }); return }
+  set({ starting: true, error: undefined, exe: src.exe, pid: src.pid })
+  const ctx = new AudioContext({ sampleRate: 48000 })
+  let id: number | undefined
+  try {
+    await ctx.audioWorklet.addModule(workletUrl)
+    const node = new AudioWorkletNode(ctx, 'stoat-pcm-player', { numberOfInputs: 0, outputChannelCount: [2] })
+    const gain = ctx.createGain()
+    gain.gain.value = 0
+    const dest = ctx.createMediaStreamDestination()
+    node.connect(gain).connect(dest)
+    // 通话卡的点阵频谱里垫一层浅色的背景音乐（音量调过之后的，就是大家听到的大小）
+    const analyser = ctx.createAnalyser()
+    analyser.fftSize = 2048
+    analyser.smoothingTimeConstant = 0.6
+    gain.connect(analyser)
+    const { Channel } = await import('@tauri-apps/api/core')
+    const ch = new Channel<ArrayBuffer | number[]>()
+    ch.onmessage = (data) => {
+      const f = data instanceof ArrayBuffer ? new Float32Array(data) : new Float32Array(new Uint8Array(data).buffer)
+      node.port.postMessage(f, [f.buffer])
+    }
+    id = await invoke<number>('bgm_start', { pid: src.pid, onChunk: ch })
+    const track = dest.stream.getAudioTracks()[0]
+    // 进来的路上离开了语音
+    if (getRoom() !== room) throw new Error('left')
+    const LK = await import('livekit-client')
+    await room.localParticipant.publishTrack(track, {
+      name: 'bgm', source: LK.Track.Source.Unknown, audioPreset: LK.AudioPresets.musicHighQualityStereo, dtx: false, red: false, forceStereo: true,
+    })
+    live = { id, ctx, gain, track, room, analyser }
+    setSettings({ bgmExe: src.exe })
+    set({ on: true, starting: false, held: heldNow() })
+    applyGain()
+  } catch (e) {
+    if (id !== undefined) invoke('bgm_stop', { id }).catch(() => {})
+    ctx.close().catch(() => {})
+    const msg = (e as Error)?.message
+    // 服务端发的通话令牌里没放行这种音轨（stoatchat 要允许 unknown 来源）
+    const denied = /permission/i.test(String(msg ?? e))
+    set({ ...OFF, error: msg === 'left' ? undefined : denied ? '服务器还不支持背景音乐，要先更新服务端' : '放不了这个程序的声音' + (typeof e === 'string' ? `：${e}` : '') })
+  }
+}
+
+async function stop() {
+  const l = live
+  live = null
+  if (l) {
+    const room = getRoom()
+    if (room) await room.localParticipant.unpublishTrack(l.track).catch(() => {})
+    l.track.stop()
+    invoke('bgm_stop', { id: l.id }).catch(() => {})
+    l.ctx.close().catch(() => {})
+  }
+  if (snap.on || snap.starting) set({ on: false, starting: false })
+}
+
+/** 共享屏幕带系统声音时，系统声音里已经有音乐了 */
+const heldNow = () => getVoice().sharing && getSettings().shareAudio
+
+export function clearBgmError() { if (snap.error) set({ error: undefined }) }
+
+// 离开语音、换频道就停；共享屏幕（带系统声音）开关时暂停 / 恢复
+let lastChannel: string | undefined
+subscribeVoice(() => {
+  const v = getVoice()
+  if ((v.status === 'idle' || v.channelId !== lastChannel || !v.canSpeak || !v.canVideo) && (snap.on || snap.starting)) void stopBgm()
+  lastChannel = v.channelId
+  // 断线重连换了一个新的房间：音轨跟着旧房间没了，在新房间里重新放
+  if (snap.on && live && v.status === 'connected' && getRoom() && getRoom() !== live.room) void startBgm({ pid: snap.pid, exe: snap.exe })
+  if (snap.on) {
+    const held = heldNow()
+    if (held !== snap.held) { set({ held }); applyGain() }
+  }
+})
+
+if (dev) Object.assign(dev, { set })

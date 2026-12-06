@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Select } from '../../components/Select'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
 import { Popover } from '@base-ui/react/popover'
@@ -17,7 +18,7 @@ import { TriSwitch, type Tri } from './TriSwitch'
 import { ColourPicker } from './ColourPicker'
 import { SELF_SAFE, allowed, hasPerm, pages, permGroups, withPerm, type PermKey, type ServerPage } from './perms'
 import { OnboardingSettings } from './OnboardingSettings'
-import { cropImage } from '../../components/Crop'
+import { cropImage, imageSize } from '../../components/Crop'
 export type { ServerPage } from './perms'
 
 /*
@@ -93,10 +94,13 @@ function Overview({ serverId }: { serverId: string }) {
   return (
     <>
       <div className="mb-6 flex gap-5">
-        <button onClick={() => iconRef.current?.click()} aria-label="更换图标" className="group relative grid size-[104px] shrink-0 place-items-center overflow-hidden rounded-[30px] bg-rose-soft text-[36px] font-bold text-rose-deep ring-1 ring-black/5">
-          {s.icon ? <img src={s.icon} alt="" className="size-full object-cover" /> : [...s.name][0]}
-          <span className="absolute inset-0 grid place-items-center bg-shade/35 text-white opacity-0 transition-opacity group-hover:opacity-100"><Image size={18} /></span>
-        </button>
+        <div className="flex shrink-0 flex-col items-center gap-1.5">
+          <button onClick={() => iconRef.current?.click()} aria-label="更换图标" className="group relative grid size-[104px] shrink-0 place-items-center overflow-hidden rounded-[30px] bg-rose-soft text-[36px] font-bold text-rose-deep ring-1 ring-black/5">
+            {s.icon ? <img src={s.icon} alt="" className="size-full object-cover" /> : [...s.name][0]}
+            <span className="absolute inset-0 grid place-items-center bg-shade/35 text-white opacity-0 transition-opacity group-hover:opacity-100"><Image size={18} /></span>
+          </button>
+          <span className="font-mono text-[10.5px] text-faint">图标 · {imageSize('icon')}</span>
+        </div>
         <input ref={iconRef} type="file" accept="image/*" hidden onChange={upload('icons')} />
         <div className="flex-1">
           <Field label="服务器名称"><input value={name} onChange={(e) => setName(e.target.value)} maxLength={32} className={input} /></Field>
@@ -107,11 +111,16 @@ function Overview({ serverId }: { serverId: string }) {
       <div className="raised relative mb-6 h-[120px] overflow-hidden rounded-[20px]">
         {s.banner ? <img src={s.banner} alt="" className="absolute inset-0 size-full object-cover" />
           : <><div className="absolute inset-0 bg-gradient-to-r from-rose-soft to-rose-pale" /><div className="dots-rose fade-l absolute inset-0 opacity-60" /></>}
-        <div className="relative flex h-full items-end justify-between p-4">
-          <span className="rounded-md bg-paper/70 px-1.5 font-mono text-[11px] tracking-wider text-rose-deep">服务器横幅 · 可以用 GIF · 6 MB 以内</span>
-          <span className="flex gap-2">
-            {s.banner && <button onClick={() => run(() => server().edit({ remove: ['Banner'] }))} className="rounded-[10px] bg-paper/85 px-3 py-1.5 text-[12.5px] font-semibold text-sub">移除</button>}
-            <button onClick={() => bannerRef.current?.click()} className="rounded-[10px] bg-paper/85 px-3 py-1.5 text-[12.5px] font-semibold text-sub">更换</button>
+        {/* 有图时底部渐变压暗、白字直接写在图上；没图时粉色字 */}
+        {s.banner && <div className="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-shade/60 to-transparent" />}
+        <div className="relative flex h-full items-end justify-between gap-3 p-4">
+          <div className={cx('min-w-0', s.banner ? 'text-white' : 'text-rose-deep')}>
+            <div className="flex items-center gap-1.5 text-[13px] font-semibold"><Image size={14} className="shrink-0" />服务器横幅</div>
+            <div className={cx('mt-0.5 truncate font-mono text-[11px]', s.banner ? 'text-white/70' : 'text-rose-deep/70')}>推荐 {imageSize('banner')} · 可以用 GIF · 6 MB 以内</div>
+          </div>
+          <span className="flex shrink-0 gap-2">
+            {s.banner && <button onClick={() => run(() => server().edit({ remove: ['Banner'] }))} className="rounded-[10px] bg-shade/45 px-3 py-1.5 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-shade/60">移除</button>}
+            <button onClick={() => bannerRef.current?.click()} className={cx('rounded-[10px] px-3 py-1.5 text-[12.5px] font-semibold', s.banner ? 'bg-shade/45 text-white backdrop-blur hover:bg-shade/60' : 'bg-paper/85 text-sub hover:text-ink')}>{s.banner ? '更换' : '上传'}</button>
           </span>
         </div>
         <input ref={bannerRef} type="file" accept="image/*" hidden onChange={upload('banners')} />
@@ -119,10 +128,8 @@ function Overview({ serverId }: { serverId: string }) {
       <Block title="欢迎和系统消息">
         {SYS_EVENTS.map(([k, title, desc]) => (
           <Row key={k} title={title} desc={desc}>
-            <select value={sys[k]} onChange={(e) => setSys((cur) => ({ ...cur, [k]: e.target.value }))} aria-label={title} className="well h-10 w-[220px] shrink-0 rounded-[12px] px-3 text-[13.5px] outline-none">
-              <option value="">不发送</option>
-              {s.texts.map((ch) => <option key={ch.id} value={ch.id}># {ch.name}</option>)}
-            </select>
+            <Select label={title} value={sys[k]} onChange={(v) => setSys((cur) => ({ ...cur, [k]: v }))} className="w-[220px] shrink-0"
+              options={[{ value: '', label: '不发送' }, ...s.texts.map((ch) => ({ value: ch.id, label: ch.name, hash: true }))]} />
           </Row>
         ))}
         <div className="flex justify-end px-1 pt-1">

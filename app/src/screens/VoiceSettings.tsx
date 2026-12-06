@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { Select } from '../components/Select'
 import { setSettings, useSettings, type NoiseMode, type ShareQuality } from '../lib/settings'
 import { keyName, mouseCode, pausePtt } from '../lib/voice/ptt'
 import { camError, shareQualities, useVoice } from '../lib/voice/voice'
 import { DeepFilterNode } from '../lib/voice/deepfilter'
 import { isTauri } from '../lib/native'
 import { cx } from '../ui'
-import { Block, Row, Seg, Switch, btn, field } from '../components/form'
+import { Block, Row, Seg, Switch, btn } from '../components/form'
 import { useDevices } from '../lib/devices'
 
 /* 设置 → 语音和视频：设备、音量、降噪、按键说话、摄像头、屏幕共享 */
@@ -159,16 +160,12 @@ export function VoiceSettings() {
     <>
       <Block title="设备">
         <Row title="麦克风" desc={d.needPerm ? <>还没有麦克风权限，看不到设备名。<button className="text-link hover:underline" onClick={d.ask}>允许</button></> : undefined}>
-          <select aria-label="麦克风" value={s.micId} onChange={(e) => setSettings({ micId: e.target.value })} className={cx(field.replace('w-full', ''), 'w-[260px] shrink-0')}>
-            <option value="">系统默认</option>
-            {d.mics.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-          </select>
+          <Select label="麦克风" value={s.micId} onChange={(v) => setSettings({ micId: v })} className="w-[260px] shrink-0"
+            options={[{ value: '', label: '系统默认' }, ...d.mics.map((m) => ({ value: m.id, label: m.label }))]} />
         </Row>
         <Row title="扬声器 / 耳机">
-          <select aria-label="扬声器" value={s.speakerId} onChange={(e) => setSettings({ speakerId: e.target.value })} className={cx(field.replace('w-full', ''), 'w-[260px] shrink-0')}>
-            <option value="">系统默认</option>
-            {d.outs.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-          </select>
+          <Select label="扬声器" value={s.speakerId} onChange={(v) => setSettings({ speakerId: v })} className="w-[260px] shrink-0"
+            options={[{ value: '', label: '系统默认' }, ...d.outs.map((m) => ({ value: m.id, label: m.label }))]} />
         </Row>
         <Row title="输入音量" desc="别人听到你的声音有多大"><Slider label="输入音量" value={s.inputVolume} set={(x) => setSettings({ inputVolume: x })} /></Row>
         <Row title="输出音量" desc="你听到别人的声音有多大；单独调某个人在语音画面里右键他"><Slider label="输出音量" value={s.outputVolume} set={(x) => setSettings({ outputVolume: x })} /></Row>
@@ -202,10 +199,8 @@ export function VoiceSettings() {
 
       <Block title="摄像头">
         <Row title="摄像头" desc={d.needCamPerm ? <>还没有摄像头权限，看不到设备名。<button className="text-link hover:underline" onClick={d.askCam}>允许</button></> : '在语音频道和通话里点摄像头按钮打开，别人就能看到你'}>
-          <select aria-label="摄像头" value={s.camId} onChange={(e) => setSettings({ camId: e.target.value })} className={cx(field.replace('w-full', ''), 'w-[260px] shrink-0')}>
-            <option value="">系统默认</option>
-            {d.cams.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-          </select>
+          <Select label="摄像头" value={s.camId} onChange={(v) => setSettings({ camId: v })} className="w-[260px] shrink-0"
+            options={[{ value: '', label: '系统默认' }, ...d.cams.map((m) => ({ value: m.id, label: m.label }))]} />
         </Row>
         <CamTest />
       </Block>

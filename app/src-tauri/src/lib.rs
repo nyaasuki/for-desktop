@@ -11,6 +11,7 @@ mod procs;
 mod ptt;
 mod screencap;
 mod sysaudio;
+mod toast;
 mod update;
 
 /// 登录会话存在系统钥匙串里（Windows 是「凭据管理器」），不放 localStorage。
@@ -68,7 +69,7 @@ pub fn run() {
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
                 .skip_initial_state(desktop::MAIN)
                 // 覆盖层每次都贴着游戏窗口摆，不用记
-                .with_denylist(&[overlay::LABEL, sharebar::LABEL])
+                .with_denylist(&[overlay::LABEL, toast::LABEL, sharebar::LABEL])
                 .build(),
         )
         .plugin(tauri_plugin_autostart::Builder::new().arg(desktop::AUTOSTART_ARG).build())
@@ -76,8 +77,10 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .manage(download::Downloads::default())
         .manage(sysaudio::SysAudio::default())
+        .manage(sysaudio::Bgm::default())
         .manage(desktop::Desktop::default())
         .manage(overlay::Overlay::default())
+        .manage(toast::Toast::default())
         .manage(sharebar::ShareBar::default())
         .setup(|app| {
             // 主窗口在这里建（tauri.conf.json 里 create: false），为了能处理权限请求：
@@ -116,7 +119,9 @@ pub fn run() {
                 if let tauri::WindowEvent::Destroyed = e {
                     screencap::close_with_main();
                     handle.state::<sysaudio::SysAudio>().close_with_main();
+                    handle.state::<sysaudio::Bgm>().0.close_with_main();
                     overlay::close_with_main(&handle);
+                    toast::close_with_main(&handle);
                     sharebar::close_with_main(&handle);
                 }
             });
@@ -143,6 +148,11 @@ pub fn run() {
             overlay::overlay_show,
             overlay::overlay_hide,
             overlay::overlay_close,
+            toast::toast_can_show,
+            toast::toast_open,
+            toast::toast_ready,
+            toast::toast_layout,
+            toast::toast_action,
             sharebar::sharebar_open,
             sharebar::sharebar_close,
             sharebar::sharebar_ready,
@@ -154,6 +164,9 @@ pub fn run() {
             sysaudio::sysaudio_supported,
             sysaudio::sysaudio_start,
             sysaudio::sysaudio_stop,
+            sysaudio::bgm_sources,
+            sysaudio::bgm_start,
+            sysaudio::bgm_stop,
             screencap::share_sources,
             screencap::share_thumbs,
             screencap::share_start,
@@ -178,6 +191,7 @@ pub fn run() {
             if matches!(event, tauri::RunEvent::Exit) {
                 screencap::close_with_main();
                 app.state::<sysaudio::SysAudio>().close_with_main();
+                app.state::<sysaudio::Bgm>().0.close_with_main();
             }
         });
 }
