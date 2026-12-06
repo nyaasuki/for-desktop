@@ -34,13 +34,20 @@ export function SpeakerPop({ trigger, openSettings }: { trigger: ReactElement; o
   )
 }
 
-export function Pop({ trigger, icon, title, value, children, open, onOpenChange, width = 256 }: {
+export function Pop({ trigger, icon, title, value, children, open, onOpenChange, width = 256, pressOpens = false }: {
   trigger: ReactElement; icon: ReactNode; title: string; value?: number; children: ReactNode
   /** 想自己控制开关时传（比如点按键时要弹出来） */
   open?: boolean; onOpenChange?: (v: boolean) => void; width?: number
+  /** 按键自己没有动作（比如「⋯」）：点一下也能开关面板 */
+  pressOpens?: boolean
 }) {
   return (
-    <Popover.Root open={open} onOpenChange={onOpenChange ? (v) => onOpenChange(v) : undefined}>
+    <Popover.Root open={open} onOpenChange={(v, details) => {
+      // 按键本身有动作（静音、关闭声音、放背景音乐）时，点它不该开关面板：Base UI 会把「悬停还没弹出 /
+      // 正在弹出时点一下」当成点开，面板就钉住了，鼠标移开也不收。这时面板只跟着悬停走
+      if (!pressOpens && details.reason === 'trigger-press') { details.cancel(); return }
+      onOpenChange?.(v)
+    }}>
       <Popover.Trigger openOnHover delay={140} closeDelay={220} render={trigger} />
       <Popover.Portal>
         <Popover.Positioner side="top" align="start" sideOffset={12} collisionPadding={10} className="z-50">
