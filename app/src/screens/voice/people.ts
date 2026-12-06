@@ -3,11 +3,15 @@ import { useSnapshot } from '../../lib/solid'
 import type { Client } from '../../stoat'
 
 // 语音里有不认识的人（刚能看到这个频道、或陌生人刚加入）时拉一次资料，免得显示「未知用户」
-const asked = new Set<string>()
+// 按客户端分开记（切换账号后是新的客户端），拉完就删：之后又不认识了（比如重连后缓存清了）还能再拉
+const asked = new WeakMap<Client, Set<string>>()
 function ensureUser(c: Client, id: string) {
-  if (asked.has(id)) return
-  asked.add(id)
-  queueMicrotask(() => { c.users.fetch(id).catch(() => asked.delete(id)) })
+  let set = asked.get(c)
+  if (!set) asked.set(c, (set = new Set()))
+  if (set.has(id)) return
+  set.add(id)
+  const done = set
+  queueMicrotask(() => { c.users.fetch(id).catch(() => {}).finally(() => done.delete(id)) })
 }
 
 /** 语音频道里的人：名字、头像优先用服务器昵称；状态来自服务器（没加入的频道也能看到） */

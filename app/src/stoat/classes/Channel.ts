@@ -310,10 +310,9 @@ export class Channel {
     )
       return false;
 
-    const unread = this.#collection.client.channelUnreads.for(this);
     return (
       this.readMarker.localeCompare(this.lastMessageId) === -1 ||
-      unread.messageMentionIds.size > 0
+      (this.mentions?.size ?? 0) > 0
     );
   }
 
@@ -328,12 +327,21 @@ export class Channel {
     const acked =
       this.#collection.client.channelUnreads.get(this.id)?.lastMessageId ??
       "0";
-    if (!this.server || !this.isVoice) return acked;
+    // 自己点了「从这里标为未读」：照用户选的位置，不再被加入时间盖住
+    if (this.#manualAck && acked === this.#manualAck) return acked;
+    const floor = this.joinFloor;
+    return floor && floor.localeCompare(acked) === 1 ? floor : acked;
+  }
+
+  /**
+   * 服务器语音频道里「加入服务器那一刻」对应的消息 ID 下限；其它频道、或者还不知道加入时间时为 undefined。
+   * 同一毫秒里最小的 ULID：加入之后发的消息都比它大，之前的都比它小（同一毫秒内的先后分不出来，按之后算）。
+   */
+  get joinFloor(): string | undefined {
+    if (!this.server || !this.isVoice) return undefined;
     const joined = this.server.member?.joinedAt?.getTime();
-    if (!joined || !Number.isFinite(joined) || joined <= 0) return acked;
-    // 同一毫秒里最小的 ULID：加入之后发的消息都比它大，之前的都比它小
-    const floor = encodeTime(joined, 10) + "0".repeat(16);
-    return floor.localeCompare(acked) === 1 ? floor : acked;
+    if (!joined || !Number.isFinite(joined) || joined <= 0) return undefined;
+    return encodeTime(joined, 10) + "0".repeat(16);
   }
 
   /**
@@ -346,11 +354,15 @@ export class Channel {
   /**
    * Get mentions in this channel for user.
    */
-  get mentions(): ReactiveSet<string> | undefined {
+  get mentions(): ReadonlySet<string> | undefined {
     if (this.type === "SavedMessages") return undefined;
 
-    return this.#collection.client.channelUnreads.get(this.id)
+    const ids = this.#collection.client.channelUnreads.get(this.id)
       ?.messageMentionIds;
+    // 语音频道：加入服务器之前的 @（比如退出前没看的）不算
+    const floor = this.joinFloor;
+    if (!ids || !floor || !ids.size) return ids;
+    return new Set([...ids].filter((id) => id.localeCompare(floor) >= 0));
   }
 
   /**
@@ -440,13 +452,14 @@ export class Channel {
    * @returns An array of the channel's members.
    */
   async fetchMembers(): Promise<User[]> {
+    const requestedAt = performance.now();
     const members = await this.#collection.client.api.get(
       `/channels/${this.id as ""}/members`,
     );
 
     return batch(() =>
       members.map((user) =>
-        this.#collection.client.users.getOrCreate(user._id, user),
+        this.#collection.client.users.getOrCreate(user._id, user, requestedAt),
       ),
     );
   }
@@ -641,6 +654,7 @@ export class Channel {
     users: User[];
     members: ServerMember[] | undefined;
   }> {
+    const requestedAt = performance.now();
     const data = (await this.#collection.client.api.get(
       `/channels/${this.id as ""}/messages`,
       { ...params, include_users: true },
@@ -651,7 +665,7 @@ export class Channel {
         this.#collection.client.messages.getOrCreate(message._id, message),
       ),
       users: data.users.map((user) =>
-        this.#collection.client.users.getOrCreate(user._id, user),
+        this.#collection.client.users.getOrCreate(user._id, user, requestedAt),
       ),
       members: data.members?.map((member) =>
         this.#collection.client.serverMembers.getOrCreate(member._id, member),
@@ -693,6 +707,7 @@ export class Channel {
     users: User[];
     members: ServerMember[] | undefined;
   }> {
+    const requestedAt = performance.now();
     const data = (await this.#collection.client.api.post(
       `/channels/${this.id as ""}/search`,
       {
@@ -706,7 +721,7 @@ export class Channel {
         this.#collection.client.messages.getOrCreate(message._id, message),
       ),
       users: data.users.map((user) =>
-        this.#collection.client.users.getOrCreate(user._id, user),
+        this.#collection.client.users.getOrCreate(user._id, user, requestedAt),
       ),
       members: data.members?.map((member) =>
         this.#collection.client.serverMembers.getOrCreate(member._id, member),
@@ -744,6 +759,7 @@ export class Channel {
   #ackTimeout?: number;
   #ackLimit?: number;
   #manuallyMarked?: boolean;
+  #manualAck: string | undefined;
 
   /**
    * Clear pending timers and voice state held by this channel
@@ -790,6 +806,8 @@ export class Channel {
       (typeof message === "string" ? message : message?.id) ??
       this.lastMessageId ??
       ulid();
+    // 记下用户手动选的未读位置（readMarker 用），普通的标已读会把它换掉
+    this.#manualAck = skipNextMarking ? lastMessageId : undefined;
 
     const channelUnread = this.#collection.client.channelUnreads.for(this);
 

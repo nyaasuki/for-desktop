@@ -29,7 +29,14 @@ export function Members({ serverId, channelId }: { serverId?: string; channelId:
   const c = client!
 
   // 第一次打开这个服务器的成员栏时拉一次全部成员；之后靠 WebSocket 事件同步
-  useEffect(() => { if (serverId) c.servers.get(serverId)?.syncMembers().catch(() => {}) }, [c, serverId])
+  // 重连后（同步标记已被清掉）再拉一次，断线期间错过的状态、正在玩靠这份快照补回来
+  useEffect(() => {
+    if (!serverId) return
+    const sync = () => { c.servers.get(serverId)?.syncMembers().catch(() => {}) }
+    sync()
+    c.on('ready', sync)
+    return () => { c.off('ready', sync) }
+  }, [c, serverId])
 
   const groups = useSnapshot((): Group[] => {
     const toRow = (u: NonNullable<ReturnType<typeof c.users.get>>, nick?: string, avatar?: string, colour?: string | null): Row => ({

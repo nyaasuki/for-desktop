@@ -141,7 +141,7 @@ type ServerMessage =
       data: Partial<Member>;
       clear?: FieldsMember[];
     }
-  | { type: "ServerMemberJoin"; id: string; user: string }
+  | { type: "ServerMemberJoin"; id: string; user: string; member?: Member }
   | { type: "ServerMemberLeave"; id: string; user: string }
   | {
       type: "ServerRoleUpdate";
@@ -321,6 +321,8 @@ export async function handleEvent(
 
             if (u.relationship === "User") {
               client.user = u;
+              // 重连时服务端专门给自己的这份是准的（比如断线期间在别的设备上改了隐身）
+              client.users.refreshPresence(user._id, user, { self: true });
             }
           }
         }
@@ -762,28 +764,38 @@ export async function handleEvent(
       break;
     }
     case "ServerCreate": {
-      if (!client.servers.has(event.server._id)) {
-        batch(() => {
-          for (const channel of event.channels) {
-            client.channels.getOrCreate(channel._id, channel);
-          }
+      // 加入服务器时，邀请请求的返回可能比这个事件先到、先把服务器建好了；
+      // 所以不管服务器在不在都要处理（getOrCreate 本身不会重复建），不然语音名单就丢了
+      batch(() => {
+        for (const channel of event.channels) {
+          client.channels.getOrCreate(channel._id, channel);
+        }
 
-          client.servers.getOrCreate(event.server._id, event.server, true);
+        client.servers.getOrCreate(event.server._id, event.server, true);
 
-          // 刚加入服务器时，语音频道里已经有人：和 Ready 一样把名单填上，
-          // 否则要等他们退出重进语音、或者自己重开客户端才看得到
-          for (const state of event.voice_states ?? []) {
-            const channel = client.channels.get(state.id);
-            if (!channel) continue;
-            channel.voiceParticipants.clear();
-            for (const participant of state.participants) {
-              channel.voiceParticipants.set(
-                participant.id,
-                new VoiceParticipant(client, participant),
-              );
-            }
+        // 刚加入服务器时，语音频道里已经有人：和 Ready 一样把名单填上，
+        // 否则要等他们退出重进语音、或者自己重开客户端才看得到
+        for (const state of event.voice_states ?? []) {
+          const channel = client.channels.get(state.id);
+          if (!channel) continue;
+          channel.voiceParticipants.clear();
+          for (const participant of state.participants) {
+            channel.voiceParticipants.set(
+              participant.id,
+              new VoiceParticipant(client, participant),
+            );
           }
-        });
+        }
+      });
+
+      // 自己的成员记录（加入时间）不在这个事件里，发到服务器的 ServerMemberJoin
+      // 又往往早于我们订阅这个服务器；拉一次服务端的记录，语音频道的未读起点要用
+      const me = client.user?.id;
+      if (
+        me &&
+        !client.serverMembers.hasByKey({ server: event.server._id, user: me })
+      ) {
+        client.serverMembers.fetch(event.server._id, me).catch(() => {});
       }
       break;
     }
@@ -901,10 +913,14 @@ export async function handleEvent(
 
         client.emit(
           "serverMemberJoin",
-          client.serverMembers.getOrCreate(id, {
-            _id: id,
-            joined_at: new Date().toUTCString(),
-          }),
+          client.serverMembers.getOrCreate(
+            id,
+            // 服务端带了成员记录就用它（加入时间准确到毫秒），旧服务端才用本机时间
+            event.member ?? {
+              _id: id,
+              joined_at: new Date().toUTCString(),
+            },
+          ),
         );
       }
       break;
@@ -983,6 +999,7 @@ export async function handleEvent(
     case "UserUpdate": {
       const user = client.users.getOrPartial(event.id);
       if (user) {
+        client.users.markLive(event.id);
         const previousUser = {
           ...client.users.getUnderlyingObject(event.id),
         };

@@ -40,12 +40,13 @@ export function OverlayView({ s, height, className }: { s: OverlayState; height:
     shown = list.filter((p) => keep.has(p.id))
   }
   return (
-    <div className={'pointer-events-none absolute flex flex-col gap-1.5 p-1 ' + (className ?? '')}
+    <div className={'pointer-events-none absolute flex max-w-full flex-col gap-1.5 p-1 ' + (className ?? '')}
       style={{ opacity: s.opacity, ...(middle ? { top: 0, bottom: 0 } : { [bottom ? 'bottom' : 'top']: 0 }), [right ? 'right' : 'left']: 0, alignItems: right ? 'flex-end' : 'flex-start', justifyContent: middle ? 'center' : bottom ? 'flex-end' : 'flex-start' }}>
       {shown.map((p) => (
-        <div key={p.id} className="flex items-center gap-1.5">
+        <div key={p.id} className="flex min-w-0 max-w-full items-center gap-1.5">
           <Face p={p} size={30} accent={s.accent} />
-          <span className="flex h-6 max-w-[200px] items-center gap-1 rounded-full px-2.5 text-[13px] font-semibold"
+          {/* 游戏窗口很窄时整行跟着缩：名字先省略，头像和静音图标不缩 */}
+          <span className="flex h-6 min-w-0 max-w-[200px] items-center gap-1 rounded-full px-2.5 text-[13px] font-semibold"
             style={{ background: PILL, color: p.speaking ? '#fff' : 'rgba(255,255,255,0.82)' }}>
             <span className="truncate">{p.name}</span>
             {p.micOff && <MicOff size={12} className="shrink-0" style={{ color: RED }} />}

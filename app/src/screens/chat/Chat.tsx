@@ -180,7 +180,12 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
 
   // 打开频道那一刻的已读位置，用来画「新消息」分隔线
   // 语音频道里新成员没有已读记录时按加入服务器的时间算（加入前的历史不画分隔线）
-  const [lastRead] = useState(() => { const ch = c.channels.get(channelId); const r = ch ? ch.readMarker : c.channelUnreads.get(channelId)?.lastMessageId; return r && r !== '0' ? r : undefined })
+  const readNow = () => { const ch = c.channels.get(channelId); const r = ch ? ch.readMarker : c.channelUnreads.get(channelId)?.lastMessageId; return r && r !== '0' ? r : undefined }
+  const [lastRead, setLastRead] = useState(readNow)
+  // 刚加入服务器时自己的加入时间可能还没拿到：拿到后按它重算一次（只一次，之后分隔线固定）
+  const waitJoin = useRef((() => { const ch = c.channels.get(channelId); return !!ch?.server && ch.isVoice && !ch.joinFloor })())
+  const joinFloor = useSnapshot(() => c.channels.get(channelId)?.joinFloor, [channelId])
+  useEffect(() => { if (waitJoin.current && joinFloor) { waitJoin.current = false; setLastRead(readNow()) } }, [joinFloor]) // eslint-disable-line react-hooks/exhaustive-deps
   const meta = useSnapshot(() => ids.map((id) => {
     const m = c.messages.get(id)
     return { id, author: m?.authorId ?? m?.masquerade?.name ?? '', at: m?.createdAt ?? new Date(0), sys: !!m?.systemMessage, reply: !!m?.replyIds?.length, masq: m?.masquerade?.name }
