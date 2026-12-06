@@ -209,7 +209,7 @@ export function VoiceSettings() {
         <Row title="清晰度" desc="看文字、代码选「原画」；打游戏、看视频选 1080p">
           <Seg<ShareQuality> id="share" value={s.shareQuality} set={(x) => setSettings({ shareQuality: x })} options={shareQualities.map((q) => ({ v: q.id, label: q.label }))} />
         </Row>
-        <Row title="同时共享声音" desc="共享整个屏幕或标签页时把电脑的声音也发出去"><Switch label="共享声音" on={s.shareAudio} set={(x) => setSettings({ shareAudio: x })} /></Row>
+        <Row title="同时共享声音" desc="共享窗口时只发那个程序的声音，共享整个屏幕时发电脑上的所有声音（都不含语音里别人的声音）"><Switch label="共享声音" on={s.shareAudio} set={(x) => setSettings({ shareAudio: x })} /></Row>
       </Block>
 
       <Block title="提示音">

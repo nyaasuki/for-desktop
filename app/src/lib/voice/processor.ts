@@ -18,6 +18,9 @@ export class VoiceProcessor implements TrackProcessor<Track.Kind.Audio, AudioPro
   /** 自己的处理用 AudioContext（不接扬声器），见 processingContext */
   private own?: AudioContext
   private generation = 0
+  private destroyed = false
+  /** 原始麦克风轨道（处理前的）：看它有没有断 */
+  private input?: MediaStreamTrack
   private source?: MediaStreamAudioSourceNode
   private highpass?: BiquadFilterNode
   private dfn?: DeepFilterNode
@@ -32,7 +35,9 @@ export class VoiceProcessor implements TrackProcessor<Track.Kind.Audio, AudioPro
   async init(opts: AudioProcessorOptions) { return this.build(opts) }
   async restart(opts: AudioProcessorOptions) { return this.build(opts) }
   async destroy() {
+    this.destroyed = true
     this.ctx = undefined
+    this.input = undefined
     this.teardown()
     this.onState('off')
     const own = this.own
@@ -42,6 +47,22 @@ export class VoiceProcessor implements TrackProcessor<Track.Kind.Audio, AudioPro
 
   /** 输入音量（设置里拖动时实时生效） */
   setGain(v: number) { if (this.gain) this.gain.gain.value = v }
+
+  /**
+    处理链还能不能正常出声：
+    - input：原始麦克风断了（设备被拔、系统音频重置）或者一直没有数据（muted），要重新打开麦克风
+    - output：处理后的轨道停了（AudioContext 被关了），也要重新打开麦克风（会重建整条链路）
+    - suspended：AudioContext 被系统挂起了（睡眠唤醒、设备切换），叫醒就行
+  */
+  health(): 'ok' | 'input' | 'output' | 'suspended' {
+    if (!this.ctx || !this.input) return 'ok'
+    if (this.input.readyState === 'ended' || this.input.muted) return 'input'
+    if (this.ctx.state === 'closed' || this.processedTrack?.readyState === 'ended') return 'output'
+    if (this.ctx.state !== 'running') return 'suspended'
+    return 'ok'
+  }
+
+  async resume() { if (this.ctx && this.ctx.state !== 'running' && this.ctx.state !== 'closed') await this.ctx.resume().catch(() => {}) }
 
   /** 降噪模式改了：重新接一遍链路 */
   refresh() { if (this.ctx && this.source) void this.updateChain(this.ctx) }
@@ -92,12 +113,22 @@ export class VoiceProcessor implements TrackProcessor<Track.Kind.Audio, AudioPro
 
   private async build(opts: AudioProcessorOptions) {
     this.teardown()
-    this.own ??= processingContext()
+    this.destroyed = false
+    // 自己的 AudioContext 被关掉了（极少见）就换一个新的
+    if (!this.own || this.own.state === 'closed') {
+      this.own = processingContext()
+      // 被系统挂起（睡眠唤醒、音频设备重置）时自己叫醒，不然发出去的一直是静音
+      this.own?.addEventListener('statechange', () => {
+        const c = this.own
+        if (!this.destroyed && c && c === this.ctx && c.state !== 'running' && c.state !== 'closed') c.resume().catch(() => {})
+      })
+    }
     if (this.own) this.ctx = this.own
     else if (opts.audioContext) this.ctx = opts.audioContext
     const ctx = this.ctx
     if (ctx?.state === 'suspended') await ctx.resume().catch(() => {})
     if (!ctx) return
+    this.input = opts.track
     this.source = ctx.createMediaStreamSource(new MediaStream([opts.track]))
     this.gain = ctx.createGain()
     this.gain.gain.value = getSettings().inputVolume

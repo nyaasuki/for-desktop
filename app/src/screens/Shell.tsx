@@ -36,6 +36,7 @@ import { InviteJoin } from './chat/InviteCard'
 import { ReportHost } from './Report'
 import { CropHost } from '../components/Crop'
 import { ForwardHost } from './chat/Forward'
+import { SharePickerHost } from './voice/SharePicker'
 import { UpdateChip, UpdateHost } from './Update'
 import { MeCard } from './MeCard'
 import { bindShortcuts } from '../lib/shortcuts'
@@ -224,6 +225,7 @@ export function Shell() {
       <CropHost />
       <OnboardingHost serverId={server === HOME ? null : server} />
       <ForwardHost />
+      <SharePickerHost />
       <UpdateHost />
     </div>
     </NavContext.Provider>

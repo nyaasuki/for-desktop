@@ -24,17 +24,25 @@ use tauri::ipc::{Channel, InvokeResponseBody};
 pub struct SysAudio {
     running: Mutex<Option<(u64, Arc<AtomicBool>)>>,
     next: AtomicU64,
+    /// 主窗口没了：之后排队到的启动也不能再占着声卡
+    closed: AtomicBool,
 }
 
 impl SysAudio {
     /// id 是 None 就停掉现在的；否则只在现在的正好是它时才停
     pub fn stop(&self, id: Option<u64>) {
-        let mut cur = self.running.lock().unwrap();
+        let mut cur = self.running.lock().unwrap_or_else(|e| e.into_inner());
         if cur.as_ref().is_some_and(|(cid, _)| id.is_none_or(|i| i == *cid)) {
             if let Some((_, flag)) = cur.take() {
                 flag.store(false, Ordering::SeqCst);
             }
         }
+    }
+
+    /// 主窗口销毁时：停掉现在的，之后到的启动直接拒绝
+    pub fn close_with_main(&self) {
+        self.closed.store(true, Ordering::SeqCst);
+        self.stop(None);
     }
 }
 
@@ -45,9 +53,9 @@ pub fn supported() -> bool {
 /// 抓谁的声音
 #[derive(Clone, Copy)]
 pub enum Target {
-    /// 共享屏幕：整台电脑除了 Stoat 自己
+    /// 共享整个屏幕：整台电脑除了 Stoat 自己
     AllButSelf,
-    /// 背景音乐：只要这个进程（连同它的子进程）
+    /// 共享一个窗口 / 背景音乐：只要这个进程（连同它的子进程）
     Only(u32),
 }
 
@@ -93,6 +101,7 @@ mod imp {
             platform: 0,
             csd: [0; 128],
         };
+        // SAFETY: info 可写，size 已按 RtlGetVersion 的要求填好
         unsafe { RtlGetVersion(&mut info) };
         info.build
     }
@@ -142,6 +151,10 @@ mod imp {
             .map_err(|e| format!("could not initialise loopback client: {e}"))?;
         let event = client.set_get_eventhandle().map_err(|e| e.to_string())?;
         let capture = client.get_audiocaptureclient().map_err(|e| e.to_string())?;
+        // 启动期间已经被停掉（或者被新的一次顶掉）：不要再开声卡
+        if !running.load(Ordering::SeqCst) {
+            return Err("声音共享已停止".into());
+        }
         client.start_stream().map_err(|e| e.to_string())?;
         let _ = ready.send(Ok(()));
 
@@ -198,18 +211,30 @@ pub fn sysaudio_supported() -> bool {
 }
 
 #[tauri::command]
-pub async fn sysaudio_start(state: tauri::State<'_, SysAudio>, on_chunk: Channel<InvokeResponseBody>) -> Result<u64, String> {
-    start(&state, on_chunk, Target::AllButSelf).await
+pub async fn sysaudio_start(state: tauri::State<'_, SysAudio>, on_chunk: Channel<InvokeResponseBody>, pid: Option<u32>) -> Result<u64, String> {
+    // 共享一个窗口时只抓那个程序的声音；共享整个屏幕时抓除了自己以外的全部
+    let target = match pid {
+        Some(pid) if pid == 0 || pid == std::process::id() => return Err("不能抓这个程序的声音".into()),
+        Some(pid) => Target::Only(pid),
+        None => Target::AllButSelf,
+    };
+    start(&state, on_chunk, target).await
 }
 
 async fn start(state: &SysAudio, on_chunk: Channel<InvokeResponseBody>, target: Target) -> Result<u64, String> {
     // 启动要等声卡回应，放到阻塞线程里
-    let id = state.next.fetch_add(1, Ordering::SeqCst) + 1;
-    let running = {
-        state.stop(None);
+    // 停旧的、登记新的在同一把锁里做，两个同时到的启动不会互相漏停
+    let (id, running) = {
+        let mut cur = state.running.lock().unwrap_or_else(|e| e.into_inner());
+        if state.closed.load(Ordering::SeqCst) {
+            return Err("主窗口已关闭".into());
+        }
+        let id = state.next.fetch_add(1, Ordering::SeqCst) + 1;
         let flag = Arc::new(AtomicBool::new(true));
-        *state.running.lock().unwrap() = Some((id, flag.clone()));
-        flag
+        if let Some((_, old)) = cur.replace((id, flag.clone())) {
+            old.store(false, Ordering::SeqCst);
+        }
+        (id, flag)
     };
     let flag = running.clone();
     let r = tauri::async_runtime::spawn_blocking(move || imp::spawn(on_chunk, running, target)).await.map_err(|e| e.to_string()).and_then(|r| r);
