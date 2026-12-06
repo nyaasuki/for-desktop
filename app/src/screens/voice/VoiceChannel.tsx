@@ -73,19 +73,24 @@ export function VoiceChannel({ id, name, serverId, active }: { id: string; name:
   const shown = all ? ppl : ppl.slice(0, 5)
 
   return (
-    <div className={cx('relative mt-1', mine && 'pb-1.5')}>
+    <div className={cx('relative mt-1', (mine || (busy && open)) && 'pb-1.5')}>
       {mine && <motion.div layoutId="voice-card" transition={spring} className="raised absolute inset-0 rounded-[14px]" />}
-      {!mine && active && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-x-0 top-0 h-9 rounded-xl" />}
+      {/* 没加入时展开名单：和加入后同一张卡片的样子，只是底下多一个「加入」 */}
+      <AnimatePresence initial={false}>
+        {!mine && busy && open && <motion.div key="peek-card" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={soft} className="raised absolute inset-0 rounded-[14px]" />}
+      </AnimatePresence>
+      {!mine && active && !(busy && open) && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-x-0 top-0 h-9 rounded-xl" />}
       {/* 单击只展开/收起名单；双击加入并打开语音页；右键「加入语音」、浅框里的「加入」只进语音，留在原来的页面 */}
       <motion.button whileTap={{ scale: 0.98 }} onClick={!mine && busy ? () => setOpen((o) => !o) : undefined}
         onDoubleClick={enter} title={mine ? '双击打开语音页' : '双击加入并打开语音页'}
         className={cx('relative flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
-          mine || unread ? 'font-semibold text-ink' : busy ? 'text-ink hover:bg-paper/50' : 'text-sub hover:text-ink')}>
+          mine || unread ? 'font-semibold text-ink' : busy ? (open ? 'font-semibold text-ink' : 'text-ink hover:bg-paper/50') : 'text-sub hover:text-ink')}>
         <span className={mine || active ? 'text-rose' : 'text-faint'}><Volume2 size={16} /></span>
         <span className="min-w-0 flex-1 truncate text-left">{name}</span>
         {/* 自己在这个频道里时名字本来就加粗，有没看过的文字消息另加一个小点 */}
         {mine && unread && <span title="有未读消息" className="size-2 shrink-0 rounded-full bg-rose" />}
         {mine && <span className={cx('font-mono text-[10.5px] transition-colors', active ? 'text-rose-deep' : 'text-faint')}>{v.status === 'connecting' ? '连接中' : v.status === 'reconnecting' ? '重连中' : active ? '通话中' : '打开'}</span>}
+        {!mine && busy && open && <span className="font-mono text-[10.5px] text-faint">未加入</span>}
         <AnimatePresence initial={false}>
           {!mine && busy && !open && (
             <motion.span key="stack" initial={{ opacity: 0, x: 6 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 6 }} transition={soft}>
@@ -104,19 +109,17 @@ export function VoiceChannel({ id, name, serverId, active }: { id: string; name:
       )}
       <AnimatePresence initial={false}>
         {!mine && busy && open && (
-          <motion.div key="flat" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden">
-            <div className="mt-0.5 mb-1.5 ml-[22px] rounded-xl bg-paper/30 p-1 ring-1 ring-edge ring-inset">
-              <div className="px-2.5 pt-1 pb-0.5">{meta}</div>
-              <AnimatePresence initial={false}>
-                {shown.map((p) => <Row key={p.id} p={p} speaking={false} />)}
-              </AnimatePresence>
-              {!all && ppl.length > 5 && (
-                <button onClick={() => setAll(true)} className="flex h-7 w-full items-center rounded-lg px-2.5 font-mono text-[11.5px] text-rose-deep hover:bg-rose/[0.08]">+ 还有 {ppl.length - 5} 人</button>
-              )}
-              <div className="mt-1 flex">
-                <motion.button whileTap={{ scale: 0.97 }} onClick={join}
-                  className="flex h-7 flex-1 items-center justify-center rounded-[9px] bg-rose-soft text-[12px] font-semibold text-rose-deep hover:bg-rose-hover">加入</motion.button>
-              </div>
+          <motion.div key="flat" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="relative overflow-hidden px-1">
+            <div className="-mt-1.5 pb-1 pl-[38px]">{meta}</div>
+            <AnimatePresence initial={false}>
+              {shown.map((p) => <Row key={p.id} p={p} speaking={false} />)}
+            </AnimatePresence>
+            {!all && ppl.length > 5 && (
+              <button onClick={() => setAll(true)} className="flex h-7 w-full items-center rounded-lg px-2.5 font-mono text-[11.5px] text-rose-deep hover:bg-rose/[0.08]">+ 还有 {ppl.length - 5} 人</button>
+            )}
+            <div className="mt-1 flex px-1.5">
+              <motion.button whileTap={{ scale: 0.97 }} onClick={join}
+                className="flex h-8 flex-1 items-center justify-center rounded-[10px] bg-rose-soft text-[12.5px] font-semibold text-rose-deep hover:bg-rose-hover">加入</motion.button>
             </div>
           </motion.div>
         )}
