@@ -229,6 +229,10 @@ mod imp {
             let m = (MARGIN * scale) as i32;
             let cw = ((W * scale) as i32).min(r.right - r.left - 2 * m);
             let ch = ((H * scale) as i32).min(r.bottom - r.top - 2 * m);
+            // 扣掉边距后连一个头像（30）加上下内边距都放不下（高缩放下的小窗口）：不显示，免得只露半个头像
+            if (cw as f64) < 40.0 * scale || (ch as f64) < 40.0 * scale {
+                return None;
+            }
             let x = if right { r.right - m - cw } else { r.left + m };
             let y = if middle { r.top + (r.bottom - r.top - ch) / 2 } else if bottom { r.bottom - m - ch } else { r.top + m };
             Some((x, y, cw, ch))

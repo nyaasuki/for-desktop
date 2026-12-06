@@ -141,7 +141,7 @@ type ServerMessage =
       data: Partial<Member>;
       clear?: FieldsMember[];
     }
-  | { type: "ServerMemberJoin"; id: string; user: string }
+  | { type: "ServerMemberJoin"; id: string; user: string; member?: Member }
   | { type: "ServerMemberLeave"; id: string; user: string }
   | {
       type: "ServerRoleUpdate";
@@ -318,9 +318,13 @@ export async function handleEvent(
         if (event.users) {
           for (const user of event.users) {
             const u = client.users.getOrCreate(user._id, user);
+            // Ready 是这一刻的准数据：重连前发出、之后才回来的请求不能再盖掉它
+            client.users.markLive(user._id);
 
             if (u.relationship === "User") {
               client.user = u;
+              // 重连时服务端专门给自己的这份是准的（比如断线期间在别的设备上改了隐身）
+              client.users.refreshPresence(user._id, user, { self: true });
             }
           }
         }
@@ -344,6 +348,12 @@ export async function handleEvent(
         }
 
         if (event.voice_states) {
+          // Ready 是全部可见语音频道的准名单（空频道服务端直接省略）：都算用过了初始快照，
+          // 之后迟到的 ServerCreate 不能再往里补人
+          for (const channel of client.channels.values()) {
+            channel.voiceSnapshotApplied = true;
+          }
+
           // Ready (also after a reconnect) is the full picture: anyone not in it has left,
           // even if we missed their VoiceChannelLeave while disconnected
           const live = new Set(event.voice_states.map((state) => state.id));
@@ -356,6 +366,7 @@ export async function handleEvent(
           for (const state of event.voice_states) {
             const channel = client.channels.get(state.id);
             if (channel) {
+              channel.voiceSnapshotApplied = true;
               channel.voiceParticipants.clear();
 
               for (const participant of state.participants) {
@@ -762,28 +773,49 @@ export async function handleEvent(
       break;
     }
     case "ServerCreate": {
-      if (!client.servers.has(event.server._id)) {
-        batch(() => {
-          for (const channel of event.channels) {
-            client.channels.getOrCreate(channel._id, channel);
+      // 加入服务器时，邀请请求的返回可能比这个事件先到、先把服务器建好了；
+      // 所以不管服务器在不在都要处理（getOrCreate 本身不会重复建），不然语音名单就丢了
+      batch(() => {
+        for (const channel of event.channels) {
+          client.channels.getOrCreate(channel._id, channel);
+        }
+
+        client.servers.getOrCreate(event.server._id, event.server, true);
+
+        // 刚加入服务器时，语音频道里已经有人：和 Ready 一样把名单填上，
+        // 否则要等他们退出重进语音、或者自己重开客户端才看得到
+        // 每个频道只用一次初始名单：重放的旧事件不能把之后的进出（包括最后一个人离开）覆盖掉；
+        // 已经先收到的加入事件保留，名单里其他人补上
+        for (const state of event.voice_states ?? []) {
+          const channel = client.channels.get(state.id);
+          if (!channel || channel.voiceSnapshotApplied) continue;
+          channel.voiceSnapshotApplied = true;
+          for (const participant of state.participants) {
+            if (channel.voiceParticipants.has(participant.id)) continue;
+            channel.voiceParticipants.set(
+              participant.id,
+              new VoiceParticipant(client, participant),
+            );
           }
+        }
+      });
 
-          client.servers.getOrCreate(event.server._id, event.server, true);
-
-          // 刚加入服务器时，语音频道里已经有人：和 Ready 一样把名单填上，
-          // 否则要等他们退出重进语音、或者自己重开客户端才看得到
-          for (const state of event.voice_states ?? []) {
-            const channel = client.channels.get(state.id);
-            if (!channel) continue;
-            channel.voiceParticipants.clear();
-            for (const participant of state.participants) {
-              channel.voiceParticipants.set(
-                participant.id,
-                new VoiceParticipant(client, participant),
-              );
+      // 自己的成员记录（加入时间）不在这个事件里，发到服务器的 ServerMemberJoin
+      // 又往往早于我们订阅这个服务器；拉一次服务端的记录，语音频道的未读起点要用
+      const me = client.user?.id;
+      const serverId = event.server._id;
+      const joined = client.servers.get(serverId);
+      const gen = client.connectionGen;
+      if (me && !client.serverMembers.hasByKey({ server: serverId, user: me })) {
+        client.api
+          .get(`/servers/${serverId as ""}/members/${me as ""}`, { roles: false })
+          .then((data) => {
+            // 等回来的时候已经退出了服务器（或者退出又重新加入，换了一个服务器对象），就别把旧记录写回去
+            if (client.servers.get(serverId) === joined && client.connectionGen === gen) {
+              client.serverMembers.getOrCreate({ server: serverId, user: me }, data as Member);
             }
-          }
-        });
+          })
+          .catch(() => {});
       }
       break;
     }
@@ -901,10 +933,14 @@ export async function handleEvent(
 
         client.emit(
           "serverMemberJoin",
-          client.serverMembers.getOrCreate(id, {
-            _id: id,
-            joined_at: new Date().toUTCString(),
-          }),
+          client.serverMembers.getOrCreate(
+            id,
+            // 服务端带了成员记录就用它（加入时间准确到毫秒），旧服务端才用本机时间
+            event.member ?? {
+              _id: id,
+              joined_at: new Date().toUTCString(),
+            },
+          ),
         );
       }
       break;
@@ -983,6 +1019,14 @@ export async function handleEvent(
     case "UserUpdate": {
       const user = client.users.getOrPartial(event.id);
       if (user) {
+        // 只有改到在线 / 状态的才算“实时状态更新”；改头像、昵称的不该挡住快照里的状态
+        if (
+          event.data.online !== undefined ||
+          event.data.status !== undefined ||
+          event.clear?.some((f) => String(f).startsWith("Status"))
+        ) {
+          client.users.markLive(event.id);
+        }
         const previousUser = {
           ...client.users.getUnderlyingObject(event.id),
         };
@@ -1036,6 +1080,8 @@ export async function handleEvent(
       // Live UserUpdate events are dropped for unknown users (see UserUpdate
       // below), so make sure this user exists in the cache before delegating.
       client.users.getOrCreate(event.user._id, event.user);
+      // 这份用户对象按新关系算过在线和状态（比如拉黑后清空），之前发出的请求不能再写回旧的
+      client.users.markLive(event.user._id);
 
       handleEvent(
         client,

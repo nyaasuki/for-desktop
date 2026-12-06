@@ -26,8 +26,9 @@ function Root() {
   }, [])
   // 游戏窗口小的时候覆盖层也会变矮，按实际高度决定放几个人
   const [h, setH] = useState(window.innerHeight)
-  useEffect(() => { const f = () => setH(window.innerHeight); window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [])
-  return s ? <OverlayView s={s} height={h} /> : null
+  const [w, setW] = useState(window.innerWidth)
+  useEffect(() => { const f = () => { setH(window.innerHeight); setW(window.innerWidth) }; window.addEventListener('resize', f); return () => window.removeEventListener('resize', f) }, [])
+  return s ? <OverlayView s={s} height={h} width={w} /> : null
 }
 
 export function mountOverlay(el: HTMLElement) {

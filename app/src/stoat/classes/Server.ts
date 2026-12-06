@@ -469,6 +469,7 @@ export class Server {
     users: User[];
     members: ServerMember[];
   }> {
+    const requestedAt = performance.now();
     const logs = await this.#collection.client.api.get(
       `/servers/${this.id as ""}/audit_logs`,
       { ...params },
@@ -477,7 +478,7 @@ export class Server {
     return batch(() => ({
       audit_logs: logs.audit_logs,
       users: logs.users.map((user) =>
-        this.#collection.client.users.getOrCreate(user._id, user),
+        this.#collection.client.users.getOrCreate(user._id, user, requestedAt),
       ),
       members: logs.members.map((member) =>
         this.#collection.client.serverMembers.getOrCreate(member._id, member),
@@ -559,6 +560,12 @@ export class Server {
 
         for (const channel of this.channelIds) {
           this.#collection.client.channels.delete(channel);
+        }
+
+        // 成员记录也清掉：退出后再加入时，旧的加入时间不能留着（语音未读按它算）
+        const members = this.#collection.client.serverMembers;
+        for (const member of members.filter((m) => m.id.server === this.id)) {
+          members.delete(this.id + member.id.user);
         }
 
         this.#collection.delete(this.id);
@@ -760,6 +767,8 @@ export class Server {
 
   #synced: undefined | "partial" | "full";
   #syncing: Promise<void> | undefined;
+  /** 每次重连加一：重连前发出的成员请求回来以后，不能把“已同步”记到这一轮头上 */
+  #syncGen = 0;
 
   async syncMembers(excludeOffline?: boolean): Promise<void> {
     if (this.#synced && (this.#synced === "full" || excludeOffline)) return;
@@ -768,20 +777,27 @@ export class Server {
       await this.#syncing.catch(() => {});
       return this.syncMembers(excludeOffline);
     }
-    this.#syncing = this.#fetchMembers(excludeOffline);
+    const gen = this.#syncGen;
+    const run = this.#fetchMembers(gen, excludeOffline);
+    this.#syncing = run;
     try {
-      await this.#syncing;
-      this.#synced = excludeOffline ? "partial" : "full";
+      await run;
+      if (gen === this.#syncGen) {
+        this.#synced = excludeOffline ? "partial" : "full";
+      }
     } finally {
-      this.#syncing = undefined;
+      if (this.#syncing === run) this.#syncing = undefined;
     }
   }
 
-  async #fetchMembers(excludeOffline?: boolean): Promise<void> {
+  async #fetchMembers(gen: number, excludeOffline?: boolean): Promise<void> {
+    const requestedAt = performance.now();
     const data = await this.#collection.client.api.get(
       `/servers/${this.id as ""}/members`,
       { exclude_offline: excludeOffline },
     );
+    // 写缓存之前核对：重连过（新一轮自己会拉）、或者已经退出 / 退出又重进（换了服务器对象），都不写
+    if (gen !== this.#syncGen || this.#collection.get(this.id) !== this) return;
 
     const newUsers: HydratedUser[] = [];
     const newServerMembers: HydratedServerMember[] = [];
@@ -792,6 +808,7 @@ export class Server {
         const newUser = this.#collection.client.users.hydrateIfNotHas(
           user._id,
           user,
+          requestedAt,
         );
         if (newUser) {
           newUsers.push(newUser);
@@ -823,6 +840,9 @@ export class Server {
    */
   resetSyncStatus(): void {
     this.#synced = undefined;
+    this.#syncGen++;
+    // 重连前的请求不再等它，新的一轮重新拉
+    this.#syncing = undefined;
   }
 
   /**
@@ -830,6 +850,7 @@ export class Server {
    * @returns List of the server's members and their user objects
    */
   async fetchMembers(): Promise<{ members: ServerMember[]; users: User[] }> {
+    const requestedAt = performance.now();
     const data = (await this.#collection.client.api.get(
       // @ts-expect-error TODO weird typing issue
       `/servers/${this.id as ""}/members`,
@@ -840,7 +861,7 @@ export class Server {
         this.#collection.client.serverMembers.getOrCreate(member._id, member),
       ),
       users: data.users.map((user) =>
-        this.#collection.client.users.getOrCreate(user._id, user),
+        this.#collection.client.users.getOrCreate(user._id, user, requestedAt),
       ),
     }));
   }
@@ -853,6 +874,7 @@ export class Server {
   async queryMembersExperimental(
     query: string,
   ): Promise<{ members: ServerMember[]; users: User[] }> {
+    const requestedAt = performance.now();
     const data = (await this.#collection.client.api.get(
       `/servers/${
         this.id as ""
@@ -866,7 +888,7 @@ export class Server {
         this.#collection.client.serverMembers.getOrCreate(member._id, member),
       ),
       users: data.users.map((user) =>
-        this.#collection.client.users.getOrCreate(user._id, user),
+        this.#collection.client.users.getOrCreate(user._id, user, requestedAt),
       ),
     }));
   }

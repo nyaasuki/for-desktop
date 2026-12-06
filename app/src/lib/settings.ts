@@ -102,9 +102,11 @@ let state: Settings = (() => {
       if (saved.theme === 'light') { saved.theme = 'system'; localStorage.setItem(KEY, JSON.stringify(saved)) }
     }
     // 0.2.3 起覆盖层默认放左中。以前存下的「左上」基本都是旧默认值（改别的设置时一起存进去的），换成左中，只换这一次
+    // 旧版存设置是整份一起存的，分不出「左上」是自己选的还是旧默认值，所以统一换一次（更新说明里写了，想放回左上再选一次就行）。
+    // 先写设置再记标记：写设置失败（存储满了之类）下次还会再试，不会只记了标记却没换成
     if (!localStorage.getItem('stoat:overlay-ml')) {
-      localStorage.setItem('stoat:overlay-ml', '1')
       if (saved.overlayCorner === 'tl') { saved.overlayCorner = 'ml'; localStorage.setItem(KEY, JSON.stringify(saved)) }
+      localStorage.setItem('stoat:overlay-ml', '1')
     }
     return { ...DEFAULTS, ...saved }
   } catch { return DEFAULTS }

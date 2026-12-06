@@ -24,8 +24,12 @@ function Face({ p, size, accent }: { p: OverlayPerson; size: number; accent: str
   )
 }
 
-/** height 是能用的高度（像素），放不下的人收成「还有 N 人」；正在说话的人总是排得进来 */
-export function OverlayView({ s, height, className }: { s: OverlayState; height: number; className?: string }) {
+/** 窗口比这个还窄（像素）时只显示头像：名字连一两个字都放不下了 */
+const COMPACT_BELOW = 120
+
+/** height 是能用的高度（像素），放不下的人收成「还有 N 人」；正在说话的人总是排得进来。width 给了且很窄时只显示头像 */
+export function OverlayView({ s, height, width, className }: { s: OverlayState; height: number; width?: number; className?: string }) {
+  const compact = width !== undefined && width < COMPACT_BELOW
   const list = s.speakingOnly ? s.people.filter((p) => p.speaking) : s.people
   const right = s.corner.endsWith('r')
   const bottom = s.corner.startsWith('b')
@@ -40,21 +44,30 @@ export function OverlayView({ s, height, className }: { s: OverlayState; height:
     shown = list.filter((p) => keep.has(p.id))
   }
   return (
-    <div className={'pointer-events-none absolute flex flex-col gap-1.5 p-1 ' + (className ?? '')}
+    <div className={'pointer-events-none absolute flex max-w-full flex-col gap-1.5 p-1 ' + (className ?? '')}
       style={{ opacity: s.opacity, ...(middle ? { top: 0, bottom: 0 } : { [bottom ? 'bottom' : 'top']: 0 }), [right ? 'right' : 'left']: 0, alignItems: right ? 'flex-end' : 'flex-start', justifyContent: middle ? 'center' : bottom ? 'flex-end' : 'flex-start' }}>
       {shown.map((p) => (
-        <div key={p.id} className="flex items-center gap-1.5">
-          <Face p={p} size={30} accent={s.accent} />
-          <span className="flex h-6 max-w-[200px] items-center gap-1 rounded-full px-2.5 text-[13px] font-semibold"
+        <div key={p.id} className="flex min-w-0 max-w-full items-center gap-1.5">
+          <span className="relative flex shrink-0">
+            <Face p={p} size={30} accent={s.accent} />
+            {/* 只显示头像时，闭麦 / 关闭声音改成头像右下角的红色小标（14 的圆里放 10 的图标，差 4 居中不偏） */}
+            {compact && (p.micOff || p.deaf) && (
+              <span className="absolute bottom-0 right-0 grid size-3.5 place-items-center rounded-full" style={{ background: PILL }}>
+                {p.deaf ? <HeadphoneOff size={10} style={{ color: RED }} /> : <MicOff size={10} style={{ color: RED }} />}
+              </span>
+            )}
+          </span>
+          {/* 游戏窗口很窄时整行跟着缩：名字先省略，头像和静音图标不缩 */}
+          {!compact && <span className="flex h-6 min-w-0 max-w-[200px] items-center gap-1 rounded-full px-2.5 text-[13px] font-semibold"
             style={{ background: PILL, color: p.speaking ? '#fff' : 'rgba(255,255,255,0.82)' }}>
             <span className="truncate">{p.name}</span>
             {p.micOff && <MicOff size={12} className="shrink-0" style={{ color: RED }} />}
             {p.deaf && <HeadphoneOff size={12} className="shrink-0" style={{ color: RED }} />}
-          </span>
+          </span>}
         </div>
       ))}
       {list.length > shown.length && (
-        <span className="rounded-full px-2.5 py-0.5 font-mono text-[11.5px]" style={{ background: PILL, color: 'rgba(255,255,255,0.82)' }}>+ 还有 {list.length - shown.length} 人</span>
+        <span className="rounded-full px-2.5 py-0.5 font-mono text-[11.5px]" style={{ background: PILL, color: 'rgba(255,255,255,0.82)' }}>{compact ? `+${list.length - shown.length}` : `+ 还有 ${list.length - shown.length} 人`}</span>
       )}
     </div>
   )

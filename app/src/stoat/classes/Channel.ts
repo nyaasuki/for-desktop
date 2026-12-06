@@ -35,6 +35,52 @@ import type { User } from "./User.js";
 import { VoiceParticipant, VoiceStatus } from "./VoiceParticipant.js";
 
 /**
+ * 「从这里标为未读」选的位置，按频道记在本机（重启后还在）。
+ * 只用来让语音频道的「加入服务器时间」不盖住用户自己选的位置。
+ */
+const manualUnread = (() => {
+  const KEY = "stoat:manual-unread";
+  const load = (): Record<string, string> => {
+    try {
+      const raw: unknown = JSON.parse(
+        globalThis.localStorage?.getItem(KEY) ?? "{}",
+      );
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+      // 只认字符串值，存储被改坏了也不影响未读计算
+      // 只认「用户ID:频道ID」的键和字符串值（开发中短暂用过只按频道记的格式，没发布过，直接丢掉）
+      return Object.fromEntries(
+        Object.entries(raw).filter(
+          ([k, v]) => k.includes(":") && typeof v === "string",
+        ),
+      ) as Record<string, string>;
+    } catch {
+      return {};
+    }
+  };
+  let map = load();
+  const save = () => {
+    try {
+      globalThis.localStorage?.setItem(KEY, JSON.stringify(map));
+    } catch {
+      /* 存不下就只在这次运行里记 */
+    }
+  };
+  return {
+    get: (id: string) => map[id] as string | undefined,
+    set: (id: string, message: string) => {
+      map = { ...map, [id]: message };
+      save();
+    },
+    delete: (id: string) => {
+      if (!(id in map)) return;
+      const { [id]: _, ...rest } = map;
+      map = rest;
+      save();
+    },
+  };
+})();
+
+/**
  * Channel Class
  */
 export class Channel {
@@ -44,6 +90,8 @@ export class Channel {
   _typingTimers: Record<string, number> = {};
 
   voiceParticipants = new ReactiveMap<string, VoiceParticipant>();
+  /** 这个频道的初始语音名单（Ready 或加入服务器时的快照）已经用过了 */
+  voiceSnapshotApplied = false;
 
   readonly userSlowmode: Accessor<UserSlowmodes | undefined>;
   readonly #setUserSlowmode: Setter<UserSlowmodes | undefined>;
@@ -310,10 +358,9 @@ export class Channel {
     )
       return false;
 
-    const unread = this.#collection.client.channelUnreads.for(this);
     return (
       this.readMarker.localeCompare(this.lastMessageId) === -1 ||
-      unread.messageMentionIds.size > 0
+      (this.mentions?.size ?? 0) > 0
     );
   }
 
@@ -325,15 +372,42 @@ export class Channel {
    * 文字频道不这样算，加入前的历史照旧算未读，方便新成员去翻。
    */
   get readMarker(): string {
-    const acked =
+    return this.readMarkerFor(
       this.#collection.client.channelUnreads.get(this.id)?.lastMessageId ??
-      "0";
-    if (!this.server || !this.isVoice) return acked;
+        "0",
+    );
+  }
+
+  /**
+   * 给定服务器记的已读 ID，算出实际的已读位置（规则同 readMarker）。
+   * 聊天页用打开那一刻的已读 ID 算分隔线，不受之后自动标已读影响。
+   */
+  readMarkerFor(acked: string, manual = this.isManualUnread(acked)): string {
+    // 自己点了「从这里标为未读」：照用户选的位置，不再被加入时间盖住（重启后也记得）
+    if (manual) return acked;
+    const floor = this.joinFloor;
+    return floor && floor.localeCompare(acked) === 1 ? floor : acked;
+  }
+
+  /** 这个已读位置是不是自己用「从这里标为未读」选的 */
+  isManualUnread(acked: string): boolean {
+    return manualUnread.get(this.#manualKey) === acked;
+  }
+
+  /** 手动未读按「账号 + 频道」记，同一台电脑换号不会互相清掉 */
+  get #manualKey(): string {
+    return `${this.#collection.client.user?.id ?? ""}:${this.id}`;
+  }
+
+  /**
+   * 服务器语音频道里「加入服务器那一刻」对应的消息 ID 下限；其它频道、或者还不知道加入时间时为 undefined。
+   * 同一毫秒里最小的 ULID：加入之后发的消息都比它大，之前的都比它小（同一毫秒内的先后分不出来，按之后算）。
+   */
+  get joinFloor(): string | undefined {
+    if (!this.server || !this.isVoice) return undefined;
     const joined = this.server.member?.joinedAt?.getTime();
-    if (!joined || !Number.isFinite(joined) || joined <= 0) return acked;
-    // 同一毫秒里最小的 ULID：加入之后发的消息都比它大，之前的都比它小
-    const floor = encodeTime(joined, 10) + "0".repeat(16);
-    return floor.localeCompare(acked) === 1 ? floor : acked;
+    if (!joined || !Number.isFinite(joined) || joined <= 0) return undefined;
+    return encodeTime(joined, 10) + "0".repeat(16);
   }
 
   /**
@@ -346,11 +420,15 @@ export class Channel {
   /**
    * Get mentions in this channel for user.
    */
-  get mentions(): ReactiveSet<string> | undefined {
+  get mentions(): ReadonlySet<string> | undefined {
     if (this.type === "SavedMessages") return undefined;
 
-    return this.#collection.client.channelUnreads.get(this.id)
+    const ids = this.#collection.client.channelUnreads.get(this.id)
       ?.messageMentionIds;
+    // 语音频道：加入服务器之前的 @（比如退出前没看的）不算
+    const floor = this.joinFloor;
+    if (!ids || !floor || !ids.size) return ids;
+    return new Set([...ids].filter((id) => id.localeCompare(floor) >= 0));
   }
 
   /**
@@ -440,13 +518,14 @@ export class Channel {
    * @returns An array of the channel's members.
    */
   async fetchMembers(): Promise<User[]> {
+    const requestedAt = performance.now();
     const members = await this.#collection.client.api.get(
       `/channels/${this.id as ""}/members`,
     );
 
     return batch(() =>
       members.map((user) =>
-        this.#collection.client.users.getOrCreate(user._id, user),
+        this.#collection.client.users.getOrCreate(user._id, user, requestedAt),
       ),
     );
   }
@@ -641,6 +720,8 @@ export class Channel {
     users: User[];
     members: ServerMember[] | undefined;
   }> {
+    const requestedAt = performance.now();
+    const gen = this.#collection.client.connectionGen;
     const data = (await this.#collection.client.api.get(
       `/channels/${this.id as ""}/messages`,
       { ...params, include_users: true },
@@ -651,11 +732,19 @@ export class Channel {
         this.#collection.client.messages.getOrCreate(message._id, message),
       ),
       users: data.users.map((user) =>
-        this.#collection.client.users.getOrCreate(user._id, user),
+        this.#collection.client.users.getOrCreate(user._id, user, requestedAt),
       ),
-      members: data.members?.map((member) =>
-        this.#collection.client.serverMembers.getOrCreate(member._id, member),
-      ),
+      // 请求回来时已经不在这个频道所在的服务器了、或者中间重连过（期间可能有人退出）：成员记录不写回
+      members:
+        this.#collection.get(this.id) === this &&
+        this.#collection.client.connectionGen === gen
+          ? data.members?.map((member) =>
+              this.#collection.client.serverMembers.getOrCreate(
+                member._id,
+                member,
+              ),
+            )
+          : undefined,
     }));
   }
 
@@ -693,6 +782,8 @@ export class Channel {
     users: User[];
     members: ServerMember[] | undefined;
   }> {
+    const requestedAt = performance.now();
+    const gen = this.#collection.client.connectionGen;
     const data = (await this.#collection.client.api.post(
       `/channels/${this.id as ""}/search`,
       {
@@ -706,11 +797,19 @@ export class Channel {
         this.#collection.client.messages.getOrCreate(message._id, message),
       ),
       users: data.users.map((user) =>
-        this.#collection.client.users.getOrCreate(user._id, user),
+        this.#collection.client.users.getOrCreate(user._id, user, requestedAt),
       ),
-      members: data.members?.map((member) =>
-        this.#collection.client.serverMembers.getOrCreate(member._id, member),
-      ),
+      // 请求回来时已经不在这个频道所在的服务器了、或者中间重连过（期间可能有人退出）：成员记录不写回
+      members:
+        this.#collection.get(this.id) === this &&
+        this.#collection.client.connectionGen === gen
+          ? data.members?.map((member) =>
+              this.#collection.client.serverMembers.getOrCreate(
+                member._id,
+                member,
+              ),
+            )
+          : undefined,
     }));
   }
 
@@ -790,6 +889,9 @@ export class Channel {
       (typeof message === "string" ? message : message?.id) ??
       this.lastMessageId ??
       ulid();
+    // 记下用户手动选的未读位置（readMarker 用），普通的标已读会把它换掉
+    if (skipNextMarking) manualUnread.set(this.#manualKey, lastMessageId);
+    else manualUnread.delete(this.#manualKey);
 
     const channelUnread = this.#collection.client.channelUnreads.for(this);
 

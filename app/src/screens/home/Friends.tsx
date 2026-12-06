@@ -183,8 +183,9 @@ function AddFriend() {
     if (!valid || state.busy) return
     setState({ busy: true })
     try {
+      const requestedAt = performance.now()
       const u = await c.api.post('/users/friend', { username: name })
-      c.users.getOrCreate(u._id, u)
+      c.users.getOrCreate(u._id, u, requestedAt)
       setState({ ok: u.relationship === 'Friend' ? `你和 ${name} 已经是好友了` : `已发送给 ${name}` })
       setV('')
     } catch (e) { setState({ err: errorText(e) }) }
