@@ -31,7 +31,7 @@ export function useBgm() {
 /** 常见播放器的中文名，列表里好认；别的就显示程序名 */
 const NAMES: Record<string, string> = {
   'cloudmusic.exe': '网易云音乐', 'qqmusic.exe': 'QQ音乐', 'kugou.exe': '酷狗音乐', 'kwmusic.exe': '酷我音乐', 'spotify.exe': 'Spotify',
-  'foobar2000.exe': 'foobar2000', 'potplayermini64.exe': 'PotPlayer', 'potplayermini.exe': 'PotPlayer', 'vlc.exe': 'VLC', 'music.ui.exe': '媒体播放器',
+  'foobar2000.exe': 'foobar2000', 'roon.exe': 'Roon', 'raatserver.exe': 'Roon', 'potplayermini64.exe': 'PotPlayer', 'potplayermini.exe': 'PotPlayer', 'vlc.exe': 'VLC', 'music.ui.exe': '媒体播放器',
   'applemusic.exe': 'Apple Music', 'itunes.exe': 'iTunes', 'chrome.exe': 'Chrome', 'msedge.exe': 'Edge', 'firefox.exe': 'Firefox', 'bilibili.exe': '哔哩哔哩',
   'aimp.exe': 'AIMP', 'musicbee.exe': 'MusicBee', 'lx-music-desktop.exe': '洛雪音乐', 'yesplaymusic.exe': 'YesPlayMusic',
 }
