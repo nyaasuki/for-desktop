@@ -35,6 +35,8 @@ type Ctx = {
   abandon: () => Promise<void>
   login: (email: string, password: string) => Promise<MfaChallenge | null>
   answerMfa: (c: MfaChallenge, a: MfaAnswer) => Promise<void>
+  /** 用服务器发的已授权票据直接登录（注册验证码验证成功后返回的那张） */
+  loginWithTicket: (ticket: string) => Promise<MfaChallenge | null>
   completeOnboarding: (username: string) => Promise<void>
   logout: () => Promise<void>
 }
@@ -65,7 +67,8 @@ export function errorText(e: unknown): string {
   const map: Record<string, string> = {
     InvalidCredentials: '邮箱或密码不对',
     InvalidToken: '验证码不对，再试一次',
-    UnverifiedAccount: '这个账号还没验证邮箱，先去邮箱点验证链接',
+    InvalidVerificationCode: '验证码已经作废或过期了，点「重新发送」拿个新的',
+    UnverifiedAccount: '这个账号还没验证邮箱，先去验证一下',
     DisabledAccount: '这个账号已被停用',
     LockedOut: '尝试次数太多，账号暂时锁定了，过一会儿再试',
     InvalidSession: '登录已过期，请重新登录',
@@ -312,6 +315,15 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       const g = gen.current
       const api = new API({ baseURL: apiUrl(inst) })
       const res = await api.post('/auth/session/login', { email, password, friendly_name: deviceName() })
+      return handleLogin(res, inst, g)
+    },
+    loginWithTicket: async (ticket) => {
+      setError(null)
+      const inst = instance
+      if (!inst) throw { type: 'NoServer' }
+      const g = gen.current
+      const api = new API({ baseURL: apiUrl(inst) })
+      const res = await api.post('/auth/session/login', { mfa_ticket: ticket, friendly_name: deviceName() })
       return handleLogin(res, inst, g)
     },
     answerMfa: async (c, a) => {
