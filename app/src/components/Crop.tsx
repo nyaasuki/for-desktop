@@ -4,6 +4,8 @@ import { ImagePlay, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react'
 import { cx } from '../ui'
 
 /*
+  每种图片有一个推荐分辨率，比例按它在界面上显示的地方定。框选出来的部分比推荐分辨率大就缩到推荐分辨率，
+  比它小就按原图像素出（不放大）。
   上传图片前的裁剪窗口：头像、服务器图标、服务器横幅、个人资料背景都用这一个，按各自的比例裁。
   哪里都能 await cropImage(file, 'avatar')：裁好了给新文件，取消了给 null。窗口只在 Shell 里挂一个（CropHost）。
   拖动挪位置，滑块或滚轮缩放。输出 WebP（透明背景保留），按用处给到合适的尺寸。
@@ -17,8 +19,8 @@ const KINDS: Record<CropKind, { title: string; aspect: number; ratio: string; ou
   icon: { title: '裁剪图标', aspect: 1, ratio: '1:1', out: 512, round: false, frame: 280 },
   // 服务器横幅：按频道列表顶上那张横幅卡片（228×124）的比例裁，裁出来就是那里看到的样子；别处的宽条居中铺满
   banner: { title: '裁剪服务器横幅', aspect: 228 / 124, ratio: '横幅卡片比例', out: 1200, round: false, frame: 440 },
-  // 个人资料背景：资料卡顶上那一条，大约 3:1
-  background: { title: '裁剪资料背景', aspect: 3, ratio: '3:1', out: 1200, round: false, frame: 460 },
+  // 个人资料背景：资料卡（320×92）和自己的卡片（300×86）顶上那一条，约 3.5:1
+  background: { title: '裁剪资料背景', aspect: 320 / 92, ratio: '资料卡比例', out: 1200, round: false, frame: 460 },
 }
 
 type Job = { file: File; kind: CropKind; done: (f: File | null) => void }
@@ -159,7 +161,7 @@ function Cropper({ job: j }: { job: Job }) {
     <div style={{ width: Math.max(fw + 48, 340) }}>
       <div className="flex items-center">
         <Dialog.Title className="flex-1 text-[17px] font-bold">{k.title}</Dialog.Title>
-        <span className="font-mono text-[11px] text-faint">{k.ratio} · 拖动调整位置</span>
+        <span className="font-mono text-[11px] text-faint">{k.ratio} · 推荐 {k.out}×{Math.round(k.out / k.aspect)} · 拖动调整位置</span>
       </div>
       <div className="well relative mx-auto mt-4 grid place-items-center overflow-hidden rounded-[18px]" style={{ height: fh + 48 }}
         onWheel={(e) => setZoomTo(zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08))}>
