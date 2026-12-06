@@ -12,7 +12,7 @@ export function MorePop({ trigger }: { trigger: ReactElement }) {
   const v = useVoice()
   const s = useSettings()
   return (
-    <Pop trigger={trigger} icon={<Ellipsis size={14} />} title="更多">
+    <Pop trigger={trigger} icon={<Ellipsis size={14} />} title="更多" pressOpens>
       <Row icon={v.camera ? <Video size={16} /> : <VideoOff size={16} />} on={v.camera} title="摄像头"
         desc={!v.canVideo ? '这里不能开摄像头' : v.camera ? '开着，别人能看到你' : '关着'} disabled={!v.canVideo && !v.camera} onClick={() => void toggleCamera()} />
       <Row icon={<MonitorUp size={16} />} on={v.sharing} title="共享屏幕"
