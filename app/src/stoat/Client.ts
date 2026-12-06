@@ -203,6 +203,8 @@ export class Client extends AsyncEventEmitter<Events> {
   #configLock?: Promise<void>;
   #session: Session | undefined;
   user: User | undefined;
+  /** 每次连上（含重连）加一：连上之前发出的请求回来时，用它判断是不是上一轮的 */
+  connectionGen = 0;
 
   readonly ready: Accessor<boolean>;
   #ready: Accessor<boolean>;
@@ -326,6 +328,7 @@ export class Client extends AsyncEventEmitter<Events> {
     this.events.on("state", (state) => {
       switch (state) {
         case ConnectionState.Connected:
+          this.connectionGen++;
           batch(() => {
             this.servers.forEach((server) => server.resetSyncStatus());
             this.#setConnectionFailureCount(0);

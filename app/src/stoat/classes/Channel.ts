@@ -47,8 +47,11 @@ const manualUnread = (() => {
       );
       if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
       // 只认字符串值，存储被改坏了也不影响未读计算
+      // 只认「用户ID:频道ID」的键和字符串值（开发中短暂用过只按频道记的格式，没发布过，直接丢掉）
       return Object.fromEntries(
-        Object.entries(raw).filter(([, v]) => typeof v === "string"),
+        Object.entries(raw).filter(
+          ([k, v]) => k.includes(":") && typeof v === "string",
+        ),
       ) as Record<string, string>;
     } catch {
       return {};
@@ -718,6 +721,7 @@ export class Channel {
     members: ServerMember[] | undefined;
   }> {
     const requestedAt = performance.now();
+    const gen = this.#collection.client.connectionGen;
     const data = (await this.#collection.client.api.get(
       `/channels/${this.id as ""}/messages`,
       { ...params, include_users: true },
@@ -730,9 +734,10 @@ export class Channel {
       users: data.users.map((user) =>
         this.#collection.client.users.getOrCreate(user._id, user, requestedAt),
       ),
-      // 请求回来时已经不在这个频道所在的服务器了：成员记录不写回
+      // 请求回来时已经不在这个频道所在的服务器了、或者中间重连过（期间可能有人退出）：成员记录不写回
       members:
-        this.#collection.get(this.id) === this
+        this.#collection.get(this.id) === this &&
+        this.#collection.client.connectionGen === gen
           ? data.members?.map((member) =>
               this.#collection.client.serverMembers.getOrCreate(
                 member._id,
@@ -778,6 +783,7 @@ export class Channel {
     members: ServerMember[] | undefined;
   }> {
     const requestedAt = performance.now();
+    const gen = this.#collection.client.connectionGen;
     const data = (await this.#collection.client.api.post(
       `/channels/${this.id as ""}/search`,
       {
@@ -793,9 +799,10 @@ export class Channel {
       users: data.users.map((user) =>
         this.#collection.client.users.getOrCreate(user._id, user, requestedAt),
       ),
-      // 请求回来时已经不在这个频道所在的服务器了：成员记录不写回
+      // 请求回来时已经不在这个频道所在的服务器了、或者中间重连过（期间可能有人退出）：成员记录不写回
       members:
-        this.#collection.get(this.id) === this
+        this.#collection.get(this.id) === this &&
+        this.#collection.client.connectionGen === gen
           ? data.members?.map((member) =>
               this.#collection.client.serverMembers.getOrCreate(
                 member._id,

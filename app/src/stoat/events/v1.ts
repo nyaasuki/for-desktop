@@ -348,6 +348,12 @@ export async function handleEvent(
         }
 
         if (event.voice_states) {
+          // Ready 是全部可见语音频道的准名单（空频道服务端直接省略）：都算用过了初始快照，
+          // 之后迟到的 ServerCreate 不能再往里补人
+          for (const channel of client.channels.values()) {
+            channel.voiceSnapshotApplied = true;
+          }
+
           // Ready (also after a reconnect) is the full picture: anyone not in it has left,
           // even if we missed their VoiceChannelLeave while disconnected
           const live = new Set(event.voice_states.map((state) => state.id));
@@ -799,12 +805,13 @@ export async function handleEvent(
       const me = client.user?.id;
       const serverId = event.server._id;
       const joined = client.servers.get(serverId);
+      const gen = client.connectionGen;
       if (me && !client.serverMembers.hasByKey({ server: serverId, user: me })) {
         client.api
           .get(`/servers/${serverId as ""}/members/${me as ""}`, { roles: false })
           .then((data) => {
             // 等回来的时候已经退出了服务器（或者退出又重新加入，换了一个服务器对象），就别把旧记录写回去
-            if (client.servers.get(serverId) === joined) {
+            if (client.servers.get(serverId) === joined && client.connectionGen === gen) {
               client.serverMembers.getOrCreate({ server: serverId, user: me }, data as Member);
             }
           })
