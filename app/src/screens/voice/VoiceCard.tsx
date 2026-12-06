@@ -5,7 +5,7 @@ import { useClient } from '../../lib/client'
 import { useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
 import { clearVoiceError, leaveVoice, micAnalyser, toggleDeafen, toggleMute, useVoice } from '../../lib/voice/voice'
-import { toggleBgm, useBgm } from '../../lib/voice/bgm'
+import { bgmAnalyser, toggleBgm, useBgm } from '../../lib/voice/bgm'
 import { DotWave, Key, Marquee, Roll, clock, cx, soft, useNow } from '../../ui'
 import { MicPop, SpeakerPop } from './AudioPop'
 import { BgmPop, MorePop } from './MorePop'
@@ -43,7 +43,7 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
                 <span className={cx('flex items-center gap-1.5', state.cls)}><span className={cx('size-1.5 animate-pulse rounded-full', state.dot)} />{state.text}{v.since && v.status === 'connected' ? ` · ${clock(now - v.since)}` : ''}</span>
                 <span className={cx(v.dfn === 'failed' ? 'text-rose-deep' : 'text-faint')}>{micText ?? nr}</span>
               </div>
-              <DotWave live={v.micLive} source={micAnalyser} />
+              <DotWave live={v.micLive} source={micAnalyser} under={bgm.on ? bgmAnalyser : undefined} />
               <div className="mt-2 flex items-baseline justify-between gap-2">
                 <Marquee className="text-[13px] font-semibold">{ch.name}{ch.server && <span className="font-normal text-faint"> · {ch.server}</span>}</Marquee>
                 <span className="shrink-0 font-mono text-[18px] leading-none font-bold text-rose"><Roll value={ch.count} /><span className="text-[11px]">人</span></span>

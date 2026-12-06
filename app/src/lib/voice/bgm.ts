@@ -51,7 +51,7 @@ export async function listBgmSources(): Promise<BgmSource[]> {
   return invoke<BgmSource[]>('bgm_sources')
 }
 
-type Live = { id: number; ctx: AudioContext; gain: GainNode; track: MediaStreamTrack; room: object }
+type Live = { id: number; ctx: AudioContext; gain: GainNode; track: MediaStreamTrack; room: object; analyser: AnalyserNode }
 let live: Live | null = null
 let busy: Promise<void> = Promise.resolve()
 
@@ -75,6 +75,9 @@ export async function toggleBgm(): Promise<boolean> {
   await startBgm(hit)
   return true
 }
+
+/** 正在放的背景音乐（大家听到的大小），给通话卡的频谱用 */
+export const bgmAnalyser = () => live?.analyser
 
 export function setBgmVolume(v: number) {
   const x = Math.max(0, Math.min(1, v))
@@ -103,6 +106,11 @@ async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
     gain.gain.value = 0
     const dest = ctx.createMediaStreamDestination()
     node.connect(gain).connect(dest)
+    // 通话卡的点阵频谱里垫一层浅色的背景音乐（音量调过之后的，就是大家听到的大小）
+    const analyser = ctx.createAnalyser()
+    analyser.fftSize = 2048
+    analyser.smoothingTimeConstant = 0.6
+    gain.connect(analyser)
     const { Channel } = await import('@tauri-apps/api/core')
     const ch = new Channel<ArrayBuffer | number[]>()
     ch.onmessage = (data) => {
@@ -117,7 +125,7 @@ async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
     await room.localParticipant.publishTrack(track, {
       name: 'bgm', source: LK.Track.Source.Unknown, audioPreset: LK.AudioPresets.musicHighQualityStereo, dtx: false, red: false, forceStereo: true,
     })
-    live = { id, ctx, gain, track, room }
+    live = { id, ctx, gain, track, room, analyser }
     setSettings({ bgmExe: src.exe })
     set({ on: true, starting: false, held: heldNow() })
     applyGain()

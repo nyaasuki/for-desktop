@@ -100,60 +100,74 @@ export function Label({ children, right }: { children: ReactNode; right?: ReactN
   )
 }
 
-/** 点阵频谱：`source` 给出真实声音（自己的麦克风）的频谱，每列一段频率，从低到高 */
-export function DotWave({ live, cols = 26, source }: { live: boolean; cols?: number; source?: () => AnalyserNode | undefined }) {
+/** 点阵频谱：`source` 给出真实声音（自己的麦克风）的频谱，每列一段频率，从低到高。
+ *  `under`：再垫一层更浅的（通话里放的背景音乐），自己的声音叠在它上面，一眼看出两边谁大谁小 */
+export function DotWave({ live, cols = 26, source, under }: { live: boolean; cols?: number; source?: () => AnalyserNode | undefined; under?: () => AnalyserNode | undefined }) {
   const box = useRef<HTMLDivElement>(null)
   const src = useRef(source)
   src.current = source
+  const bg = useRef(under)
+  bg.current = under
+  const hasUnder = !!under
   useEffect(() => {
     const dots = box.current ? [...box.current.querySelectorAll<HTMLElement>('[data-lit]')] : []
+    const pale = box.current ? [...box.current.querySelectorAll<HTMLElement>('[data-under]')] : []
     const level = new Float32Array(cols)
+    const levelBg = new Float32Array(cols)
     // 每一列一段频率，按对数分：90 Hz 到 7 kHz（人声主要在这里）
     const edge = (c: number) => 90 * (7000 / 90) ** (c / cols)
     let buf: Float32Array<ArrayBuffer> | null = null
+    const read = (an: AnalyserNode | undefined, target: Float32Array) => {
+      if (!an) return
+      if (!buf || buf.length !== an.frequencyBinCount) buf = new Float32Array(an.frequencyBinCount)
+      an.getFloatFrequencyData(buf)
+      const hz = an.context.sampleRate / an.fftSize
+      for (let c = 0; c < cols; c++) {
+        const lo = Math.floor(edge(c) / hz)
+        const hi = Math.max(lo, Math.ceil(edge(c + 1) / hz))
+        let db = -Infinity
+        for (let b = lo; b <= hi && b < buf.length; b++) db = Math.max(db, buf[b])
+        // 高频本来就弱，每升一个八度补 4.5 dB，不然右边永远是暗的
+        db += 4.5 * Math.log2(Math.sqrt(edge(c) * edge(c + 1)) / 500)
+        target[c] = Math.max(0, Math.min(1, (db + 86) / 50)) * DOT_ROWS
+      }
+    }
     let raf = 0
     let last = performance.now()
     const tick = (t: number) => {
       const dt = Math.min(0.1, (t - last) / 1000)
       last = t
-      const an = live ? src.current?.() : undefined
       const target = new Float32Array(cols)
-      if (an) {
-        if (!buf || buf.length !== an.frequencyBinCount) buf = new Float32Array(an.frequencyBinCount)
-        an.getFloatFrequencyData(buf)
-        const hz = an.context.sampleRate / an.fftSize
-        for (let c = 0; c < cols; c++) {
-          const lo = Math.floor(edge(c) / hz)
-          const hi = Math.max(lo, Math.ceil(edge(c + 1) / hz))
-          let db = -Infinity
-          for (let b = lo; b <= hi && b < buf.length; b++) db = Math.max(db, buf[b])
-          // 高频本来就弱，每升一个八度补 4.5 dB，不然右边永远是暗的
-          db += 4.5 * Math.log2(Math.sqrt(edge(c) * edge(c + 1)) / 500)
-          target[c] = Math.max(0, Math.min(1, (db + 86) / 50)) * DOT_ROWS
-        }
-      }
+      const targetBg = new Float32Array(cols)
+      read(live ? src.current?.() : undefined, target)
+      const bgAn = bg.current?.()
+      read(bgAn, targetBg)
       // 上升快一点、落下慢一点，看起来是「懒懒地」跟着声音走
       const up = 1 - Math.exp(-dt * 10)
       const down = 1 - Math.exp(-dt * 3)
       let moving = false
       for (let c = 0; c < cols; c++) {
         level[c] += (target[c] - level[c]) * (target[c] > level[c] ? up : down)
-        if (level[c] > 0.01) moving = true
+        levelBg[c] += (targetBg[c] - levelBg[c]) * (targetBg[c] > levelBg[c] ? up : down)
+        if (level[c] > 0.01 || levelBg[c] > 0.01) moving = true
         for (let r = 0; r < DOT_ROWS; r++) {
-          const fill = Math.max(0, Math.min(1, level[c] - (DOT_ROWS - 1 - r)))
+          const row = DOT_ROWS - 1 - r
           const dot = dots[r * cols + c]
-          if (dot) dot.style.opacity = fill.toFixed(2)
+          if (dot) dot.style.opacity = Math.max(0, Math.min(1, level[c] - row)).toFixed(2)
+          const p = pale[r * cols + c]
+          if (p) p.style.opacity = Math.max(0, Math.min(1, levelBg[c] - row)).toFixed(2)
         }
       }
-      raf = live || moving ? requestAnimationFrame(tick) : 0
+      raf = live || !!bgAn || moving ? requestAnimationFrame(tick) : 0
     }
     raf = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(raf)
-  }, [live, cols])
+  }, [live, cols, hasUnder])
   return (
     <div ref={box} className="grid gap-[2px]" style={{ gridTemplateColumns: `repeat(${cols}, 3px)` }} aria-hidden="true">
       {Array.from({ length: DOT_ROWS }).flatMap((_, r) => Array.from({ length: cols }, (_, c) => (
         <i key={r + '-' + c} className="relative block size-[3px] rounded-full bg-[color-mix(in_srgb,var(--color-ink)_10%,transparent)]">
+          {hasUnder && <b data-under className="absolute inset-0 rounded-full opacity-0" style={{ background: 'color-mix(in srgb, var(--color-rose) 42%, transparent)' }} />}
           <b data-lit className="absolute inset-0 rounded-full opacity-0" style={{ background: r < 2 ? 'var(--color-rose)' : 'color-mix(in srgb, var(--color-rose) 65%, transparent)' }} />
         </i>
       )))}
