@@ -21,7 +21,8 @@ export function nativeSystemAudioSupported() {
   return supported
 }
 
-async function nativeTrack(): Promise<MediaStreamTrack> {
+/** 原生抓的系统声音。pid：只抓这个程序（和它的子进程）的声音；不给就是整台电脑（都不含 Stoat 自己） */
+export async function nativeTrack(pid?: number): Promise<MediaStreamTrack> {
   const ctx = new AudioContext({ sampleRate: 48000 })
   let id: number | undefined
   try {
@@ -36,7 +37,7 @@ async function nativeTrack(): Promise<MediaStreamTrack> {
       node.port.postMessage(f, [f.buffer])
     }
     // 每次抓取有自己的编号，停的时候只停自己这一次
-    id = await invoke<number>('sysaudio_start', { onChunk: ch })
+    id = await invoke<number>('sysaudio_start', { onChunk: ch, pid: pid ?? null })
     // 前面等了好几步，AudioContext 可能还没跑起来（没跑起来发出去的就是静音）
     if (ctx.state !== 'running') await ctx.resume().catch(() => {})
     return wrap(dest.stream.getAudioTracks()[0], ctx, id)
@@ -68,6 +69,10 @@ export function installSystemAudio() {
   if (!isTauri || !md?.getDisplayMedia) return
   const original = md.getDisplayMedia.bind(md)
   md.getDisplayMedia = async (options?: DisplayMediaStreamOptions) => {
+    // 在我们自己的选择窗里选好了：不弹 WebView2 的窗口，用原生抓的画面和声音
+    const { takeChoice, captureStream } = await import('./nativeShare')
+    const chosen = takeChoice()
+    if (chosen) return captureStream(chosen)
     const stream = await original(options)
     if (!options?.audio || !(await nativeSystemAudioSupported())) return stream
     // 只共享一个窗口：不加整机声音（WebView2 给了这个窗口的声音就用它的）

@@ -6,7 +6,8 @@ import type {
 import { VoiceParticipant, type Client } from '../../stoat'
 import { errorText } from '../client'
 import { isTauri } from '../native'
-import { getSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
+import { getSettings, setSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
+import { chooseShare, nativeShareAvailable, onShareStop, setChoice } from './nativeShare'
 import { VoiceProcessor, type DfnState } from './processor'
 import { setCueContext, sounds } from './sounds'
 
@@ -768,6 +769,13 @@ export async function toggleShare() {
     return
   }
   if (!snap.canVideo) { set({ error: '这里没有共享屏幕的权限' }); return }
+  // 桌面版：先弹我们自己的选择窗，选好的来源由 getDisplayMedia（sysaudio.ts 里替换过的）接走
+  if (await nativeShareAvailable()) {
+    const c = await chooseShare()
+    if (!c || room !== r || snap.status !== 'connected' || r.localParticipant.isScreenShareEnabled) return
+    setSettings({ shareQuality: c.quality, shareAudio: c.audio })
+    setChoice(c)
+  }
   const s = getSettings()
   const q = quality(s.shareQuality)
   try {
@@ -782,9 +790,20 @@ export async function toggleShare() {
   } catch (e) {
     // 在选择窗口里点了取消
     if ((e as Error)?.name !== 'NotAllowedError' && (e as Error)?.name !== 'AbortError') set({ error: '共享屏幕失败：' + ((e as Error)?.message ?? '') })
+  } finally {
+    setChoice(null)
   }
   recompute()
 }
+
+/** 停止共享（顶部小条上点「停止」、被共享的窗口关掉了） */
+export async function stopShare() {
+  const r = room
+  if (!r || !r.localParticipant.isScreenShareEnabled) return
+  await r.localParticipant.setScreenShareEnabled(false).catch(() => {})
+  if (room === r) { recompute(); healSoon(800) }
+}
+onShareStop(() => void stopShare())
 
 /* ---------- 摄像头 ---------- */
 

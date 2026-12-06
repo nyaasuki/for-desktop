@@ -1,0 +1,250 @@
+import { isTauri } from '../native'
+import type { ShareChoice, ShareSource } from '../../screens/voice/SharePicker'
+
+/*
+  我们自己的屏幕共享（只在 Windows 桌面版）：
+  1. 共享按钮 → chooseShare() 弹自己的选择窗（SharePicker），列表和缩略图由 Rust 给（share_sources / share_thumbs）；
+  2. 选好后 voice.ts 照常调 LiveKit 的 setScreenShareEnabled，它会去调 getDisplayMedia ——
+     sysaudio.ts 替换过的 getDisplayMedia 看到有选好的来源（takeChoice），就不弹 WebView2 的窗口，改用 captureStream()；
+  3. captureStream：Rust 用 Windows Graphics Capture 抓画面，写进和页面共用的内存（WebView2 共享缓冲区，3 块轮着用），
+     每写好一帧发一个小通知；这里把那块内存包成 VideoFrame 塞进 MediaStreamTrackGenerator，得到普通的视频轨道交给 LiveKit。
+     声音：共享窗口只抓那个程序的声音，共享屏幕抓整台电脑的（都排除 Stoat 自己）。
+  4. 共享期间屏幕顶部出现小条（sharebar），点「停止」或者被共享的窗口关掉，都走 voice.ts 的 stopShare()。
+*/
+
+type NativeSource = ShareSource & { pid?: number; x?: number; y?: number }
+type Frame = { slot: number; gen: number; seq: number; width: number; height: number; stride: number; ts_us: number }
+
+type WebViewBridge = {
+  addEventListener(type: 'sharedbufferreceived', f: (e: { getBuffer(): ArrayBuffer; additionalData: unknown }) => void): void
+  releaseBuffer(b: ArrayBuffer): void
+}
+const bridge = () => (window as unknown as { chrome?: { webview?: WebViewBridge } }).chrome?.webview
+type Generator = MediaStreamTrack & { writable: WritableStream<VideoFrame> }
+const Gen = (window as unknown as { MediaStreamTrackGenerator?: new (o: { kind: 'video' }) => Generator }).MediaStreamTrackGenerator
+
+async function invoke<T>(cmd: string, args?: Record<string, unknown>) {
+  const { invoke } = await import('@tauri-apps/api/core')
+  return invoke<T>(cmd, args)
+}
+
+let available: Promise<boolean> | undefined
+/** 能不能走自己的共享：桌面版、有共享内存和 MediaStreamTrackGenerator、Rust 那边有 share_sources 命令 */
+export function nativeShareAvailable() {
+  available ??= !isTauri || !Gen || !bridge() ? Promise.resolve(false)
+    : invoke<unknown[]>('share_sources').then(() => true, (e) => { console.warn('[share] 用不了自己的共享，改用系统的', e); return false })
+  return available
+}
+
+export function listSources() {
+  return invoke<NativeSource[]>('share_sources')
+}
+
+/** 一张一张收缩略图；返回取消函数（窗口关了以后到的就不要了） */
+export function loadThumbs(ids: string[], onThumb: (id: string, data: string) => void) {
+  let dead = false
+  void (async () => {
+    const { Channel } = await import('@tauri-apps/api/core')
+    const ch = new Channel<{ id: string; data: string }>()
+    ch.onmessage = (t) => { if (!dead) onThumb(t.id, t.data) }
+    await invoke('share_thumbs', { ids, maxW: 320, onThumb: ch })
+  })().catch((e) => console.warn('[share] 缩略图', e))
+  return () => { dead = true }
+}
+
+/* ---------- 选择窗：界面挂在 Shell 里的 SharePickerHost，这里只管打开和拿结果 ---------- */
+
+type Ask = { resolve: (c: ShareChoice | null) => void }
+let ask: Ask | null = null
+const listeners = new Set<() => void>()
+export const pickerOpen = () => ask !== null
+export function subscribePicker(f: () => void) { listeners.add(f); return () => { listeners.delete(f) } }
+const notify = () => listeners.forEach((f) => f())
+
+export function chooseShare(): Promise<ShareChoice | null> {
+  ask?.resolve(null)
+  return new Promise((resolve) => { ask = { resolve }; notify() })
+}
+export function answerPicker(c: ShareChoice | null) {
+  const a = ask
+  ask = null
+  notify()
+  a?.resolve(c)
+}
+
+/* ---------- 选好的来源交给 getDisplayMedia ---------- */
+
+let chosen: ShareChoice | null = null
+export const setChoice = (c: ShareChoice | null) => { chosen = c }
+export function takeChoice() { const c = chosen; chosen = null; return c }
+
+/** 共享停了（界面上点停止、顶部小条点停止、被共享的窗口关了）时调的，由 voice.ts 注册 */
+let stopper: () => void = () => {}
+export const onShareStop = (f: () => void) => { stopper = f }
+
+/* ---------- 共享内存 ---------- */
+
+// session → gen → slot → buffer。Rust 可能在 share_start 返回之前就把缓冲区发过来了，所以收到就先存着
+const buffers = new Map<number, Map<number, ArrayBuffer[]>>()
+// 已经停掉的共享：再收到它的缓冲区直接还掉
+const dead = new Set<number>()
+let listening = false
+function listenBuffers() {
+  if (listening) return
+  listening = true
+  bridge()!.addEventListener('sharedbufferreceived', (e) => {
+    const d = e.additionalData as { stoatShare?: number; slot?: number; gen?: number } | null
+    const buf = e.getBuffer()
+    if (typeof d?.stoatShare !== 'number' || typeof d.slot !== 'number' || typeof d.gen !== 'number' || dead.has(d.stoatShare)) { bridge()!.releaseBuffer(buf); return }
+    let s = buffers.get(d.stoatShare)
+    if (!s) { s = new Map(); buffers.set(d.stoatShare, s) }
+    let g = s.get(d.gen)
+    if (!g) {
+      // 新一代（画面尺寸变了）：旧的都还掉
+      for (const [k, old] of s) if (k < d.gen) { old.forEach((b) => b && bridge()!.releaseBuffer(b)); s.delete(k) }
+      g = []
+      s.set(d.gen, g)
+    }
+    g[d.slot] = buf
+  })
+}
+function dropSession(session: number) {
+  dead.add(session)
+  const s = buffers.get(session)
+  buffers.delete(session)
+  s?.forEach((g) => g.forEach((b) => b && bridge()!.releaseBuffer(b)))
+}
+
+const FPS = { low: 30, high: 30, text: 5 } as const
+const SIZE = { low: [1280, 720], high: [1920, 1080], text: [3840, 2160] } as const
+
+/** 按选好的来源开始抓，返回给 getDisplayMedia 的流（第一帧到了才返回，LiveKit 发布前要知道画面大小） */
+export async function captureStream(c: ShareChoice): Promise<MediaStream> {
+  listenBuffers()
+  const src = c.source as NativeSource
+  const gen = new Gen!({ kind: 'video' })
+  const writer = gen.writable.getWriter()
+  const { Channel } = await import('@tauri-apps/api/core')
+  const ch = new Channel<Frame>()
+  let session = -1
+  let ended = false
+  let first: (() => void) | undefined
+  const firstFrame = new Promise<void>((r) => { first = r })
+  const pending: Frame[] = []
+  // 最新一帧（不管有没有送出去）和最后一次真送出去的时间：画面不动时 Windows 不出新帧，靠它定时重发
+  let latest: { f: Frame; at: number } | null = null
+  let sentAt = 0
+  let lastTs = -1
+  const push = (f: Frame, ts = f.ts_us) => {
+    if (ended) return
+    const buf = buffers.get(session)?.get(f.gen)?.[f.slot]
+    // 还在写上一帧（编码器跟不上）就丢掉这帧，不越积越多
+    if (!buf || (writer.desiredSize ?? 1) <= 0) return
+    // 时间戳必须一直往前走（重发的帧在原时间上往后推）
+    ts = Math.max(ts, lastTs + 1)
+    try {
+      const frame = new VideoFrame(new Uint8Array(buf, 0, f.stride * f.height), {
+        format: 'BGRX', codedWidth: f.width, codedHeight: f.height, timestamp: ts, layout: [{ offset: 0, stride: f.stride }],
+      })
+      writer.write(frame).catch(() => frame.close())
+      lastTs = ts
+      sentAt = performance.now()
+      first?.(); first = undefined
+    } catch (e) {
+      console.warn('[share] 帧', e)
+    }
+  }
+  const receive = (f: Frame) => { latest = { f, at: performance.now() }; push(f) }
+  /*
+    保底帧：共享一个不动的窗口时，Windows 只在画面变化时才给新帧，2 秒都可能一帧没有，
+    预览是空白，后进来的人也可能一直黑屏（编码器要有帧才能出关键帧）。
+    超过 1 秒没送出帧就把最新那帧再送一次（它还在共享内存里，Rust 只在有新帧时才覆盖）；
+    第一帧到得比共享内存早、当时没送出去的，也靠这里补上
+  */
+  const keep = setInterval(() => {
+    if (ended || !latest) return
+    const idle = performance.now() - sentAt
+    if (sentAt === 0 || idle >= 1000) push(latest.f, latest.f.ts_us + Math.round((performance.now() - latest.at) * 1000))
+  }, 250)
+  ch.onmessage = (f) => { if (session < 0) pending.push(f); else receive(f) }
+
+  let unlisten: (() => void) | undefined
+  const stop = () => {
+    if (ended) return
+    ended = true
+    clearInterval(keep)
+    unlisten?.()
+    if (session >= 0) { invoke('share_stop', { session }).catch(() => {}); dropSession(session) }
+    writer.close().catch(() => {})
+    closeBar()
+  }
+
+  try {
+    const [fw, fh] = SIZE[c.quality]
+    session = await invoke<number>('share_start', { id: src.id, fps: FPS[c.quality], maxW: fw, maxH: fh, cursor: true, onFrame: ch })
+    pending.splice(0).forEach((f) => receive(f))
+    const { listen } = await import('@tauri-apps/api/event')
+    const un = await listen<{ session: number; reason: string }>('share-ended', (e) => { if (e.payload.session === session) { stop(); stopper() } })
+    if (ended) un(); else unlisten = un
+    const ok = await Promise.race([firstFrame.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 4000))])
+    if (!ok) throw new Error('抓不到画面')
+  } catch (e) {
+    stop()
+    throw e
+  }
+
+  // LiveKit 停止共享时会调 track.stop()：顺便停掉原生抓取和小条
+  const original = gen.stop.bind(gen)
+  gen.stop = () => { stop(); original() }
+  const stream = new MediaStream([gen])
+
+  if (c.audio) {
+    try {
+      const { nativeTrack } = await import('./sysaudio')
+      const a = await nativeTrack(src.kind === 'window' ? src.pid : undefined)
+      stream.addTrack(a)
+    } catch (e) {
+      console.error('[share] 抓声音失败，只共享画面', e)
+    }
+  }
+  openBar(c)
+  return stream
+}
+
+/* ---------- 顶部小条 ---------- */
+
+type BarState = { name: string; kind: 'window' | 'screen'; audio: boolean; since: number }
+let bar: BarState | null = null
+let barUn: (() => void)[] = []
+
+async function pushBar() {
+  if (!bar) return
+  const { emitTo } = await import('@tauri-apps/api/event')
+  await emitTo('sharebar', 'sharebar-state', bar).catch(() => {})
+}
+
+async function openBar(c: ShareChoice) {
+  const src = c.source as NativeSource
+  bar = { name: src.kind === 'window' ? (src.app || src.title) : src.title, kind: src.kind, audio: c.audio, since: Date.now() }
+  try {
+    const { listen } = await import('@tauri-apps/api/event')
+    barUn.forEach((f) => f())
+    barUn = [
+      await listen('sharebar-ready', () => void pushBar()),
+      await listen<string>('sharebar-action', (e) => { if (e.payload === 'stop') stopper() }),
+    ]
+    if (!bar) { closeBar(); return }
+    await invoke('sharebar_open', src.kind === 'window' ? { hwnd: Number(src.id.split(':')[1]) } : { x: (src.x ?? 0) + 1, y: (src.y ?? 0) + 1 })
+    void pushBar()
+  } catch (e) {
+    console.warn('[share] 小条', e)
+  }
+}
+
+function closeBar() {
+  if (!bar) return
+  bar = null
+  barUn.forEach((f) => f())
+  barUn = []
+  invoke('sharebar_close').catch(() => {})
+}

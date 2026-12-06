@@ -1,12 +1,15 @@
 use tauri::webview::{PermissionKind, PermissionResponse};
+use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
 
 mod desktop;
 mod download;
 mod overlay;
 mod privacy;
+mod sharebar;
 mod procs;
 mod ptt;
+mod screencap;
 mod sysaudio;
 mod update;
 
@@ -65,7 +68,7 @@ pub fn run() {
                 .with_state_flags(StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED)
                 .skip_initial_state(desktop::MAIN)
                 // 覆盖层每次都贴着游戏窗口摆，不用记
-                .with_denylist(&[overlay::LABEL])
+                .with_denylist(&[overlay::LABEL, sharebar::LABEL])
                 .build(),
         )
         .plugin(tauri_plugin_autostart::Builder::new().arg(desktop::AUTOSTART_ARG).build())
@@ -75,6 +78,7 @@ pub fn run() {
         .manage(sysaudio::SysAudio::default())
         .manage(desktop::Desktop::default())
         .manage(overlay::Overlay::default())
+        .manage(sharebar::ShareBar::default())
         .setup(|app| {
             // 主窗口在这里建（tauri.conf.json 里 create: false），为了能处理权限请求：
             // 页面只有我们自己的界面，麦克风、摄像头、通知、自动播放直接允许，不弹 WebView2 的询问框。
@@ -108,8 +112,12 @@ pub fn run() {
             // 主窗口没了（不是缩到托盘）就把覆盖层也关掉，程序才能退出
             let handle = app.handle().clone();
             window.on_window_event(move |e| {
+                // 只认销毁：点叉缩到托盘时也会先来 CloseRequested（页面再拦下来藏窗口），那时还在共享，不能停
                 if let tauri::WindowEvent::Destroyed = e {
+                    screencap::close_with_main();
+                    handle.state::<sysaudio::SysAudio>().close_with_main();
                     overlay::close_with_main(&handle);
+                    sharebar::close_with_main(&handle);
                 }
             });
             let autostarted = std::env::args().any(|a| a == desktop::AUTOSTART_ARG);
@@ -135,12 +143,21 @@ pub fn run() {
             overlay::overlay_show,
             overlay::overlay_hide,
             overlay::overlay_close,
+            sharebar::sharebar_open,
+            sharebar::sharebar_close,
+            sharebar::sharebar_ready,
+            sharebar::sharebar_resize,
+            sharebar::sharebar_action,
             ptt::ptt_watch,
             ptt::ptt_stop,
             privacy::mic_privacy,
             sysaudio::sysaudio_supported,
             sysaudio::sysaudio_start,
             sysaudio::sysaudio_stop,
+            screencap::share_sources,
+            screencap::share_thumbs,
+            screencap::share_start,
+            screencap::share_stop,
             desktop::launched_by_autostart,
             desktop::show_window,
             desktop::quit_app,
@@ -155,6 +172,12 @@ pub fn run() {
             update::commands::update_apply,
             update::commands::update_unavailable
         ])
-        .run(tauri::generate_context!())
-        .expect("启动 Stoat 失败");
+        .build(tauri::generate_context!())
+        .expect("启动 Stoat 失败")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                screencap::close_with_main();
+                app.state::<sysaudio::SysAudio>().close_with_main();
+            }
+        });
 }
