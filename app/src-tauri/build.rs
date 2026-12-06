@@ -85,6 +85,7 @@ fn main() {
         "sharebar_action",
         "ptt_watch",
         "ptt_stop",
+        "mic_privacy",
         "sysaudio_supported",
         "sysaudio_start",
         "sysaudio_stop",

@@ -5,6 +5,7 @@ use tauri_plugin_window_state::StateFlags;
 mod desktop;
 mod download;
 mod overlay;
+mod privacy;
 mod sharebar;
 mod procs;
 mod ptt;
@@ -149,6 +150,7 @@ pub fn run() {
             sharebar::sharebar_action,
             ptt::ptt_watch,
             ptt::ptt_stop,
+            privacy::mic_privacy,
             sysaudio::sysaudio_supported,
             sysaudio::sysaudio_start,
             sysaudio::sysaudio_stop,
