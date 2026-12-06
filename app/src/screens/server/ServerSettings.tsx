@@ -185,11 +185,12 @@ function Roles({ serverId }: { serverId: string }) {
 
   return (
     <div className="flex gap-5">
-      <div className="w-[200px] shrink-0">
+      {/* 身份组多的时候名单自己滚动、停在顶上，右边的权限往下翻时名单不跟着翻走 */}
+      <div className="sticky top-0 max-h-[calc(min(700px,90vh)-110px)] w-[200px] shrink-0 self-start overflow-y-auto">
         {data.canRole && <button onClick={create} className="mb-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-[11px] bg-rose text-[13px] font-semibold text-white"><Plus size={15} />新建身份组</button>}
         <LayoutGroup id="roles">
           {[...data.roles, { id: 'default', name: '@所有人', colour: '#8a847e' }].map((r) => (
-            <button key={r.id} onClick={() => { setSel(r.id); setErr(''); perms.setErr('') }} className={cx('relative flex h-10 w-full items-center gap-2.5 rounded-[12px] px-3 text-[13.5px]', sel === r.id ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+            <button key={r.id} onClick={() => { setSel(r.id); setErr(''); perms.setErr('') }} className={cx('relative flex h-10 w-full shrink-0 items-center gap-2.5 rounded-[12px] px-3 text-[13.5px]', sel === r.id ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
               {sel === r.id && <motion.span layoutId="role-pill" transition={spring} className="raised absolute inset-0 rounded-[12px]" />}
               <span className="relative size-2.5 shrink-0 rounded-full" style={{ background: r.colour ?? '#b5b0aa' }} />
               <span className="relative min-w-0 flex-1 truncate text-left">{r.name}</span>

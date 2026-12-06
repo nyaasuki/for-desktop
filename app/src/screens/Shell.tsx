@@ -43,6 +43,7 @@ import { useNavHistory } from '../lib/history'
 import { onMessageLink } from '../lib/invite'
 import { allServerFlags, bindNotifyPrefs, channelMutedOnly, serverFlag, serverMuted, setServerFlag } from '../lib/notifyPrefs'
 import { bindUnreadCounts, unreadCount } from '../lib/unreadCount'
+import { warmSounds } from '../lib/sounds'
 import { mentionCount, resolveMentionReasons } from '../lib/mentionCount'
 import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
 import { DropLine, useChannelDrag } from './server/channelDrag'
@@ -97,6 +98,8 @@ export function Shell() {
   useEffect(() => bindOnboarded(c), [c])
   useEffect(() => bindNotifications(c), [c])
   useEffect(() => bindUnreadCounts(c), [c])
+  // 提示音先解码、输出先打开稳住，第一次响的时候不卡、不断续
+  useEffect(() => { warmSounds() }, [])
   useEffect(() => { applySettings(); return bindZoomKeys() }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsPage, setSettingsPage] = useState<string>()

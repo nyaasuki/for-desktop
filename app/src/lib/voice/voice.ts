@@ -452,17 +452,24 @@ function syncMic() {
 
 export function toggleMute() {
   // 关闭声音时点麦克风：等于同时打开声音和麦克风
-  if (snap.deafened) { set({ deafened: false, muted: false }); applyVolumes(); sounds.undeafen(); return syncMic() }
+  if (snap.deafened) { set({ deafened: false, muted: false }); applyVolumes(); return afterMic(sounds.undeafen) }
   set({ muted: !snap.muted })
-  ;(snap.muted ? sounds.mute : sounds.unmute)()
-  return syncMic()
+  return afterMic(snap.muted ? sounds.mute : sounds.unmute)
 }
 
 export function toggleDeafen() {
   set({ deafened: !snap.deafened })
-  ;(snap.deafened ? sounds.deafen : sounds.undeafen)()
   applyVolumes()
-  return syncMic()
+  return afterMic(snap.deafened ? sounds.deafen : sounds.undeafen)
+}
+
+/** 提示音等麦克风开关做完再放（和加入音一样）：开关麦克风的那一下（打开设备、蓝牙耳机切通话模式、
+    降噪链路重接）会让同时在放的声音卡顿。只是静音 / 取消静音时几乎没有等待 */
+function afterMic(cue: () => void) {
+  const done = syncMic()
+  // 设备很慢（第一次打开、蓝牙切换）时最多等 0.8 秒，不然按了半天没反应
+  void Promise.race([done.catch(() => {}), new Promise((r) => setTimeout(r, 800))]).then(cue)
+  return done
 }
 
 let releaseTimer: ReturnType<typeof setTimeout> | undefined
