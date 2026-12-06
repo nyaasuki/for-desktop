@@ -1,11 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
-import { Check, Copy, Hash, Link2, Lock, Volume2 } from 'lucide-react'
+import { Check, Copy, Hash, Lock, Volume2 } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { useNav } from '../../lib/nav'
-import { getInstance } from '../../lib/session'
 import { cx } from '../../ui'
 import { moveChannel } from './channelDrag'
 import { RolePicker } from './RolePicker'
@@ -242,7 +241,6 @@ export function CreateCategory({ serverId, open, setOpen }: { serverId: string; 
 
 /* ---------- 邀请 ---------- */
 
-export const inviteLink = (code: string) => `${getInstance()}/invite/${code}`
 
 export function copyText(t: string) {
   return navigator.clipboard?.writeText(t).catch(() => {})
@@ -263,23 +261,21 @@ export function InviteDialog({ serverId, open, setOpen }: { serverId: string; op
     if (!ch) { setErr('你没有邀请别人的权限'); return }
     ch.createInvite().then((i) => setCode(i._id)).catch((e) => setErr(errorText(e)))
   }, [open, c, serverId])
-  const link = code ? inviteLink(code) : ''
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Backdrop className={backdrop} />
-        <Dialog.Popup className={cx(popup, 'w-[460px]')}>
+        <Dialog.Popup className={cx(popup, 'w-[420px]')}>
           <Dialog.Title className="text-[17px] font-bold">邀请好友</Dialog.Title>
-          <Dialog.Description className="mt-1 text-[13px] text-sub">把链接或邀请码发给对方。新邀请永不过期、不限次数，可以在 服务器设置 → 邀请码 里删掉。</Dialog.Description>
-          <div className="lcd mt-4 flex items-center gap-3 rounded-[16px] p-3">
-            <Link2 size={17} className="shrink-0 text-faint" />
-            <div className="min-w-0 flex-1 leading-tight">
-              <div className="truncate font-mono text-[13px] text-sub">{err || link || '正在生成…'}</div>
-              {code && <div className="mt-0.5 font-mono text-[15px] font-bold tracking-[0.15em] text-rose-deep">{code}</div>}
-            </div>
-            <button disabled={!code} onClick={() => { void copyText(link); setCopied(true); setTimeout(() => setCopied(false), 1400) }}
-              className="flex h-9 shrink-0 items-center gap-1.5 rounded-[11px] bg-rose px-3.5 text-[13px] font-semibold text-white disabled:opacity-50">
-              {copied ? <><Check size={15} />已复制</> : <><Copy size={15} />复制链接</>}
+          <Dialog.Description className="mt-1 text-[13px] text-sub">把邀请码发给对方，对方在「加入服务器」里输入就能进来。新邀请码永不过期、不限次数，可以在 服务器设置 → 邀请码 里删掉。</Dialog.Description>
+          <div className="lcd mt-4 flex flex-col items-center gap-3 rounded-[18px] px-4 pt-5 pb-4">
+            <div className="font-mono text-[10.5px] tracking-wider text-faint">邀请码</div>
+            {code
+              ? <div className="font-mono text-[30px] leading-none font-bold tracking-[0.22em] text-rose-deep select-all">{code}</div>
+              : <div className="font-mono text-[13px] text-sub">{err || '正在生成…'}</div>}
+            <button disabled={!code} onClick={() => { void copyText(code); setCopied(true); setTimeout(() => setCopied(false), 1400) }}
+              className="mt-1 flex h-9 items-center gap-1.5 rounded-[11px] bg-rose px-4 text-[13px] font-semibold text-white disabled:opacity-50">
+              {copied ? <><Check size={15} />已复制</> : <><Copy size={15} />复制邀请码</>}
             </button>
           </div>
           <div className="mt-4 flex justify-end"><Dialog.Close className={cancel}>完成</Dialog.Close></div>
@@ -332,7 +328,7 @@ export function AddServer({ open, setOpen }: { open: boolean; setOpen: (v: boole
   }
   return (
     <FormDialog open={open} setOpen={setOpen} title={mode === 'join' ? '加入服务器' : '创建服务器'} action={mode === 'join' ? '加入' : '创建'}
-      desc={mode === 'join' ? '输入别人给你的邀请链接或邀请码。' : '起个名字，之后可以在服务器设置里改图标和简介。'}
+      desc={mode === 'join' ? '输入别人给你的邀请码（贴整条邀请链接也认得）。' : '起个名字，之后可以在服务器设置里改图标和简介。'}
       disabled={mode === 'join' ? parseInvite(v).length < 4 : !v.trim()} onSubmit={submit}>
       <div className="well mb-3 inline-flex gap-1 rounded-[13px] p-1">
         {(['join', 'create'] as const).map((m) => (
@@ -343,8 +339,8 @@ export function AddServer({ open, setOpen }: { open: boolean; setOpen: (v: boole
         ))}
       </div>
       {mode === 'join' ? (
-        <Field label="邀请链接或邀请码" hint={preview ? <span className="font-semibold text-mint">{preview.name} · {preview.members} 位成员 · 进入 #{preview.channel}</span> : undefined}>
-          <input autoFocus value={v} onChange={(e) => setV(e.target.value)} placeholder={inviteLink('K7Q2WN8D')} className={cx(input, 'font-mono')} />
+        <Field label="邀请码" hint={preview ? <span className="font-semibold text-mint">{preview.name} · {preview.members} 位成员 · 进入 #{preview.channel}</span> : undefined}>
+          <input autoFocus value={v} onChange={(e) => setV(e.target.value)} placeholder="例如 K7Q2WN8D" spellCheck={false} className={cx(input, 'font-mono tracking-[0.12em]')} />
         </Field>
       ) : (
         <Field label="服务器名称"><input autoFocus value={v} onChange={(e) => setV(e.target.value)} maxLength={32} placeholder="岛风的小窝" className={input} /></Field>
