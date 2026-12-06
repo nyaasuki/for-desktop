@@ -110,7 +110,7 @@ export function HoverBar({ id, perms, onDelete }: { id: string; perms: Perms; on
       open ? 'opacity-100' : 'pointer-events-none translate-y-1 opacity-0 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100')}>
       {perms.canReact && (
         <Popover.Root open={open} onOpenChange={setOpen}>
-          <Popover.Trigger render={<Key label="添加回应" size={28}><SmilePlus size={15} /></Key>} />
+          <Popover.Trigger render={<Key label="添加回应" size={28}><SmilePlus size={16} /></Key>} />
           <Popover.Portal>
             <Popover.Positioner side="left" align="start" sideOffset={8} className="z-50">
               <Popover.Popup className="raised origin-[var(--transform-origin)] rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
@@ -120,11 +120,11 @@ export function HoverBar({ id, perms, onDelete }: { id: string; perms: Perms; on
           </Popover.Portal>
         </Popover.Root>
       )}
-      {perms.canReply && <Key label="回复" size={28} onClick={a.reply}><Reply size={15} /></Key>}
-      {perms.mine && <Key label="编辑" size={28} onClick={a.edit}><Pencil size={15} /></Key>}
+      {perms.canReply && <Key label="回复" size={28} onClick={a.reply}><Reply size={16} /></Key>}
+      {perms.mine && <Key label="编辑" size={28} onClick={a.edit}><Pencil size={16} /></Key>}
       {perms.canDelete && (
         <span onClickCapture={(e) => { e.stopPropagation(); onDelete(e.shiftKey) }}>
-          <Key label="删除（按住 Shift 不用确认）" size={28} className="hover:!bg-rose-soft hover:!text-rose-deep"><Trash2 size={15} /></Key>
+          <Key label="删除（按住 Shift 不用确认）" size={28} className="hover:!bg-rose-soft hover:!text-rose-deep"><Trash2 size={16} /></Key>
         </span>
       )}
     </div>

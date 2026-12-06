@@ -321,7 +321,7 @@ function FileLine({ a }: { a: Att }) {
   const ui = useDownloadUi(a)
   return (
     <div className="flex items-center gap-3">
-      <span className="grid size-10 shrink-0 place-items-center rounded-[11px] bg-rose-soft text-rose"><FileText size={19} /></span>
+      <span className="grid size-10 shrink-0 place-items-center rounded-[11px] bg-rose-soft text-rose"><FileText size={20} /></span>
       <div className="min-w-0 flex-1 leading-tight">
         <div className="truncate text-[13.5px] font-semibold" title={a.name}>{a.name}</div>
         <div className="truncate font-mono text-[11px] text-faint">{ui.sub}</div>

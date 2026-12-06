@@ -44,7 +44,7 @@ export function useDownloadUi(f: DlFile) {
         <Key label="在文件夹中显示" size={32} onClick={() => revealDownload(f.id, d.path)}><FolderOpen size={16} /></Key>
       </span>
     )
-    : d?.state === 'error' ? <Key label="重新下载" size={32} onClick={() => { clearDownload(f.id); startDownload(f.id, f.url, f.name) }}><RotateCw size={15} /></Key>
+    : d?.state === 'error' ? <Key label="重新下载" size={32} onClick={() => { clearDownload(f.id); startDownload(f.id, f.url, f.name) }}><RotateCw size={16} /></Key>
     : <Key label="下载" size={32} onClick={() => startDownload(f.id, f.url, f.name)}><Download size={16} /></Key>
   return { sub, buttons, busy: !!d }
 }
@@ -172,7 +172,7 @@ export function ImageViewer({ f, open, setOpen, w, h, mid }: { f: DlFile; open: 
               <div className="font-mono text-[11px] text-faint">{gallery.length > 1 && <span className="mr-2 text-sub">{idx + 1} / {gallery.length}</span>}{z.s > 1 && <span className="mr-2 text-rose-deep">{Math.round(z.s * 100)}%</span>}{ui.sub}</div>
             </div>
             {z.s > 1 && <Key label="还原（0）" size={32} onClick={() => setZ({ s: 1, x: 0, y: 0 })}><Minimize2 size={15} /></Key>}
-            <Key label={copied === 'ok' ? '已复制' : copied === 'fail' ? '复制失败' : '复制图片'} size={32} onClick={copy}>{copied === 'ok' ? <Check size={15} className="text-mint" /> : <Copy size={15} />}</Key>
+            <Key label={copied === 'ok' ? '已复制' : copied === 'fail' ? '复制失败' : '复制图片'} size={32} onClick={copy}>{copied === 'ok' ? <Check size={16} className="text-mint" /> : <Copy size={16} />}</Key>
             {ui.buttons}
             {!isTauri ? null : <Key label="用浏览器打开" size={32} onClick={() => openExternal(cur.url)}><ExternalLink size={15} /></Key>}
             <Dialog.Close render={<Key label="关闭（Esc）" size={32}><X size={16} /></Key>} />

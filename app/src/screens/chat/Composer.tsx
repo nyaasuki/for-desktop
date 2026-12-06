@@ -381,9 +381,9 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
           {text.length > maxLen && canUpload && (
             <button onClick={asFile} title="消息超过字数上限，改成一个 .txt 文件发出去" className="self-center rounded-[9px] bg-rose-soft px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-rose-deep hover:brightness-95">改成文件发送</button>
           )}
-          <Key label="提及" size={36} onClick={() => { const el = ref.current; const a = el?.selectionStart ?? text.length; insertAt(a, el?.selectionEnd ?? a, (a && !/\s$/.test(text.slice(0, a)) ? ' ' : '') + '@') }}><AtSign size={17} /></Key>
+          <Key label="提及" size={36} onClick={() => { const el = ref.current; const a = el?.selectionStart ?? text.length; insertAt(a, el?.selectionEnd ?? a, (a && !/\s$/.test(text.slice(0, a)) ? ' ' : '') + '@') }}><AtSign size={18} /></Key>
           <Popover.Root open={emojiOpen} onOpenChange={setEmojiOpen}>
-            <Popover.Trigger render={<Key label="表情" size={36} on={emojiOpen}><Smile size={17} /></Key>} />
+            <Popover.Trigger render={<Key label="表情" size={36} on={emojiOpen}><Smile size={18} /></Key>} />
             <Popover.Portal>
               <Popover.Positioner side="top" align="end" sideOffset={14}>
                 <Popover.Popup className="raised origin-[var(--transform-origin)] rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0"

@@ -128,7 +128,7 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
               <input ref={inputRef} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose() } }}
                 placeholder="搜这个频道的消息，回车搜" maxLength={64} aria-label="搜索消息" className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-faint" />
             </div>
-            <button type="button" aria-label="关闭搜索" onClick={onClose} className="grid size-9 shrink-0 place-items-center rounded-[11px] text-sub hover:bg-black/[0.05]"><X size={17} /></button>
+            <button type="button" aria-label="关闭搜索" onClick={onClose} className="grid size-9 shrink-0 place-items-center rounded-[11px] text-sub hover:bg-black/[0.05]"><X size={18} /></button>
           </form>
           <div className="flex shrink-0 gap-1 px-3 pb-2">
             {([['Relevance', '最相关'], ['Latest', '最新'], ['Oldest', '最早']] as const).map(([v, label]) => (

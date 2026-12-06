@@ -134,7 +134,7 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
                   {x.avatarId && (round || x.kind === 'server' || x.kind === 'group')
                     ? (round ? <Avatar id={x.avatarId} name={x.name} src={x.avatar} size={26} />
                       : <span className="grid size-[26px] shrink-0 place-items-center overflow-hidden rounded-[8px] bg-line text-[12px] font-bold text-sub">{x.avatar ? <img src={x.avatar} alt="" className="size-full object-cover" /> : [...x.name][0]}</span>)
-                    : <span className="grid size-[26px] shrink-0 place-items-center text-faint"><Icon size={17} /></span>}
+                    : <span className="grid size-[26px] shrink-0 place-items-center text-faint"><Icon size={18} /></span>}
                   <span className={cx('min-w-0 truncate text-[14px]', x.unread ? 'font-bold text-ink' : 'font-semibold')}>{x.name}</span>
                   {x.sub && <span className="min-w-0 truncate text-[12px] text-faint">{x.sub}</span>}
                   <span className="flex-1" />

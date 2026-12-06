@@ -189,7 +189,7 @@ function Editor({ badge, defs, base, people, done }: { badge?: ServerBadge; defs
               ))}
               <span className="mx-0.5 h-5 w-px bg-line" />
               <Tip label="橡皮擦"><button aria-label="橡皮擦" onClick={() => setErase(!erase)} className={cx('grid size-7 place-items-center rounded-[8px]', erase ? 'bg-rose-soft text-rose-deep' : 'text-sub hover:bg-black/[0.05]')}><Eraser size={15} /></button></Tip>
-              <Tip label="清空"><button aria-label="清空" onClick={() => setRows(blank())} className="grid size-7 place-items-center rounded-[8px] text-sub hover:bg-black/[0.05]"><RotateCcw size={15} /></button></Tip>
+              <Tip label="清空"><button aria-label="清空" onClick={() => setRows(blank())} className="grid size-7 place-items-center rounded-[8px] text-sub hover:bg-black/[0.05]"><RotateCcw size={16} /></button></Tip>
             </div>
             <div className="mt-2 text-[11.5px] text-faint">12×12 像素，按住拖动可以连续涂</div>
           </div>
@@ -270,7 +270,7 @@ function Grant({ badgeId, badgeName, people }: { badgeId: string; badgeName: str
             <span key={h.id} className="well flex h-8 items-center gap-1.5 rounded-full pr-1 pl-1">
               <Avatar id={h.id} name={h.name} src={h.avatar} size={22} />
               <span className="text-[12.5px] font-semibold">{h.name}</span>
-              <Tip label="收回"><button aria-label={`从 ${h.name} 身上收回`} disabled={busy === h.id} onClick={() => act(h.id, h.name, false)} className="grid size-6 place-items-center rounded-full text-faint hover:bg-rose-soft hover:text-rose-deep"><X size={13} /></button></Tip>
+              <Tip label="收回"><button aria-label={`从 ${h.name} 身上收回`} disabled={busy === h.id} onClick={() => act(h.id, h.name, false)} className="grid size-6 place-items-center rounded-full text-faint hover:bg-rose-soft hover:text-rose-deep"><X size={14} /></button></Tip>
             </span>
           ))}
         </div>

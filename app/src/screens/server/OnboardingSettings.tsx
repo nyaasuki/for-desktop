@@ -120,9 +120,9 @@ export function OnboardingSettings({ serverId, goRoles }: { serverId: string; go
               <span className="font-mono text-[11px] font-semibold text-faint">Q{i + 1}</span>
               <input value={q.title} onChange={(e) => setQ(i, (x) => { x.title = e.target.value })} maxLength={100} placeholder="比如：你平时玩什么游戏？" aria-label="问题标题"
                 className="h-9 min-w-0 flex-1 rounded-[11px] bg-paper px-3 text-[14px] font-semibold outline-none focus:shadow-[0_0_0_2px_var(--color-rose-line)]" />
-              <button disabled={i === 0} onClick={() => move(i, -1)} aria-label="上移" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] disabled:opacity-30"><ArrowUp size={15} /></button>
-              <button disabled={i === draft.questions.length - 1} onClick={() => move(i, 1)} aria-label="下移" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] disabled:opacity-30"><ArrowDown size={15} /></button>
-              <button onClick={() => set((d) => { d.questions.splice(i, 1) })} aria-label="删除问题" className="grid size-8 place-items-center rounded-[10px] text-rose-deep hover:bg-rose-soft"><Trash2 size={15} /></button>
+              <button disabled={i === 0} onClick={() => move(i, -1)} aria-label="上移" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] disabled:opacity-30"><ArrowUp size={16} /></button>
+              <button disabled={i === draft.questions.length - 1} onClick={() => move(i, 1)} aria-label="下移" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] disabled:opacity-30"><ArrowDown size={16} /></button>
+              <button onClick={() => set((d) => { d.questions.splice(i, 1) })} aria-label="删除问题" className="grid size-8 place-items-center rounded-[10px] text-rose-deep hover:bg-rose-soft"><Trash2 size={16} /></button>
             </div>
             <div className="mt-2 flex gap-5 pl-7 text-[13px] text-sub">
               <span className="flex items-center gap-2"><Switch on={!!q.multiple} set={(v) => setQ(i, (x) => { x.multiple = v })} label="可以多选" />可以多选</span>
@@ -138,7 +138,7 @@ export function OnboardingSettings({ serverId, goRoles }: { serverId: string; go
                       className="well h-9 w-[150px] shrink-0 rounded-[10px] px-2.5 text-[13.5px] font-semibold outline-none" />
                     <input value={o.description ?? ''} onChange={(e) => setQ(i, (x) => { x.options[j].description = e.target.value })} maxLength={100} placeholder="一句话说明（可以不填）" aria-label="选项说明"
                       className="well h-9 min-w-0 flex-1 rounded-[10px] px-2.5 text-[13px] outline-none" />
-                    <button onClick={() => setQ(i, (x) => { x.options.splice(j, 1) })} aria-label="删除选项" className="grid size-8 shrink-0 place-items-center rounded-[10px] text-faint hover:bg-rose-soft hover:text-rose-deep"><X size={15} /></button>
+                    <button onClick={() => setQ(i, (x) => { x.options.splice(j, 1) })} aria-label="删除选项" className="grid size-8 shrink-0 place-items-center rounded-[10px] text-faint hover:bg-rose-soft hover:text-rose-deep"><X size={16} /></button>
                   </div>
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-[52px]">
                     <span className="text-[12px] text-faint">给身份组</span>
@@ -146,7 +146,7 @@ export function OnboardingSettings({ serverId, goRoles }: { serverId: string; go
                       <span key={r} className={cx('flex h-7 items-center gap-1 rounded-full pr-1 pl-2.5 text-[12px] font-semibold', selfIds.has(r) ? 'bg-rose-soft text-rose-deep' : 'bg-warn-soft text-warn')}
                         title={selfIds.has(r) ? undefined : '这个身份组现在不能自己领取，保存时会去掉'}>
                         {s.roleNames[r] ?? '已删除的身份组'}{!selfIds.has(r) && ' · 不可自领'}
-                        <button onClick={() => setQ(i, (x) => { x.options[j].roles = (x.options[j].roles ?? []).filter((y) => y !== r) })} aria-label="去掉" className="grid size-5 place-items-center rounded-full hover:bg-black/[0.06]"><X size={11} /></button>
+                        <button onClick={() => setQ(i, (x) => { x.options[j].roles = (x.options[j].roles ?? []).filter((y) => y !== r) })} aria-label="去掉" className="grid size-5 place-items-center rounded-full hover:bg-black/[0.06]"><X size={12} /></button>
                       </span>
                     ))}
                     {s.self.length > 0 && (o.roles ?? []).length < MAX_ROLES && (

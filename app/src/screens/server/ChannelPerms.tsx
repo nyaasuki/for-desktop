@@ -182,7 +182,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                   className={cx('relative flex h-9 w-full shrink-0 items-center gap-2.5 rounded-xl px-3 text-[13.5px]', sel === r.id ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
                   {sel === r.id && <motion.span layoutId="ch-role-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
                   <span className="relative size-2.5 shrink-0 rounded-full" style={{ background: r.colour ?? '#b5b0aa' }} />
-                  <span className="relative min-w-0 flex-1 truncate text-left">{r.name}</span>
+                  <span className="relative min-w-0 flex-1 truncate text-left" title={r.name}>{r.name}</span>
                   {changed(r.id) && <span className="relative size-1.5 rounded-full bg-rose" title={isCat ? '这个分类里改过' : '这个频道里改过'} />}
                 </button>
               ))}
@@ -196,7 +196,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                 {isCat && <div className="mt-0.5 text-[12px] text-faint">{inCat.length ? `改动会同步到里面 ${followers.length} 个已同步的频道` : '分类里还没有频道'}</div>}
               </div>
               <div className="flex-1" />
-              <Dialog.Close aria-label="关闭权限设置" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]"><X size={17} /></Dialog.Close>
+              <Dialog.Close aria-label="关闭权限设置" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]"><X size={18} /></Dialog.Close>
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
               {/* 和分类的同步状态 */}
@@ -228,7 +228,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
               {/* 谁能看到 */}
               <div className="raised mb-5 rounded-[20px] p-4">
                 <div className="flex items-center gap-3">
-                  <span className={cx('grid size-9 shrink-0 place-items-center rounded-[11px]', priv ? 'bg-rose-soft text-rose' : 'bg-black/[0.04] text-faint')}>{priv ? <Lock size={17} /> : <Users size={17} />}</span>
+                  <span className={cx('grid size-9 shrink-0 place-items-center rounded-[11px]', priv ? 'bg-rose-soft text-rose' : 'bg-black/[0.04] text-faint')}>{priv ? <Lock size={18} /> : <Users size={18} />}</span>
                   <span className="min-w-0 flex-1 leading-tight">
                     <span className="block text-[14px] font-semibold">{priv ? '私密：只有选中的身份组能看到' : '所有人都能看到'}</span>
                     <span className="mt-0.5 block text-[12px] text-faint">{priv ? (visible.length ? `${data.roles.filter((r) => visible.includes(r.id)).map((r) => r.name).join('、')} 能看到，服主始终能看到` : '现在只有服主能看到，下面选身份组') : '打开「私密」后可以选哪些身份组能看到'}</span>

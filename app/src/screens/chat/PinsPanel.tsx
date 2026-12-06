@@ -65,7 +65,7 @@ export function PinsPanel({ onClose }: { onClose: () => void }) {
             <span className="text-[15px] font-bold">置顶消息</span>
             {ids && <span className="font-mono text-[11px] text-faint">{list.length} 条</span>}
             <span className="flex-1" />
-            <button aria-label="关闭置顶消息" onClick={onClose} className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]"><X size={17} /></button>
+            <button aria-label="关闭置顶消息" onClick={onClose} className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]"><X size={18} /></button>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
             {err && <div className="mx-2 rounded-xl bg-rose-soft px-3 py-2 text-[12.5px] text-rose-deep">{err}</div>}

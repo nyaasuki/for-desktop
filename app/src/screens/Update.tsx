@@ -45,7 +45,7 @@ export function UpdateHost() {
           <Dialog.Backdrop className={backdrop} />
           <Dialog.Popup className={cx(popup, 'flex max-h-[min(560px,80vh)] w-[480px] flex-col')}>
             <div className="flex items-center gap-3">
-              <span className="grid size-10 place-items-center rounded-[13px] bg-rose-pale text-rose"><Sparkles size={19} /></span>
+              <span className="grid size-10 place-items-center rounded-[13px] bg-rose-pale text-rose"><Sparkles size={20} /></span>
               <div>
                 <Dialog.Title className="text-[17px] font-bold">已经更新到 v{news?.version}</Dialog.Title>
                 <div className="text-[12.5px] text-faint">从 v{news?.from} 升上来的。这次更新了这些：</div>
