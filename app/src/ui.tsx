@@ -101,7 +101,7 @@ export function Label({ children, right }: { children: ReactNode; right?: ReactN
 }
 
 /** 点阵频谱：`source` 给出真实声音（自己的麦克风）的频谱，每列一段频率，从低到高。
- *  `under`：再垫一层更浅的（通话里放的背景音乐），自己的声音叠在它上面，一眼看出两边谁大谁小 */
+ *  `under`：再垫一层别的颜色（通话里放的背景音乐，--color-music），自己的声音叠在它上面，一眼看出两边谁大谁小 */
 export function DotWave({ live, cols = 26, source, under }: { live: boolean; cols?: number; source?: () => AnalyserNode | undefined; under?: () => AnalyserNode | undefined }) {
   const box = useRef<HTMLDivElement>(null)
   const src = useRef(source)
@@ -167,7 +167,7 @@ export function DotWave({ live, cols = 26, source, under }: { live: boolean; col
     <div ref={box} className="grid gap-[2px]" style={{ gridTemplateColumns: `repeat(${cols}, 3px)` }} aria-hidden="true">
       {Array.from({ length: DOT_ROWS }).flatMap((_, r) => Array.from({ length: cols }, (_, c) => (
         <i key={r + '-' + c} className="relative block size-[3px] rounded-full bg-[color-mix(in_srgb,var(--color-ink)_10%,transparent)]">
-          {hasUnder && <b data-under className="absolute inset-0 rounded-full opacity-0" style={{ background: 'color-mix(in srgb, var(--color-rose) 42%, transparent)' }} />}
+          {hasUnder && <b data-under className="absolute inset-0 rounded-full opacity-0" style={{ background: r < 2 ? 'var(--color-music)' : 'color-mix(in srgb, var(--color-music) 65%, transparent)' }} />}
           <b data-lit className="absolute inset-0 rounded-full opacity-0" style={{ background: r < 2 ? 'var(--color-rose)' : 'color-mix(in srgb, var(--color-rose) 65%, transparent)' }} />
         </i>
       )))}

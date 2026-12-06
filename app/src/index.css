@@ -201,6 +201,17 @@ html.dark[data-accent] {
   --color-rose-pale: color-mix(in srgb, var(--accent) 38%, #1f1d1c);
 }
 
+/*
+  背景音乐在通话卡频谱里的颜色：跟强调色错开色相，一眼分得清哪层是音乐、哪层是自己的声音。
+  暖色强调（樱粉、珊瑚、琥珀）配青色；薄荷本身是青绿，配紫；冷色（天蓝、紫藤）配金色。深色模式下亮一点
+*/
+:root { --color-music: #2f9fb3; }
+html.dark { --color-music: #4cc3d6; }
+html[data-accent="mint"] { --color-music: #8a6ad4; }
+html.dark[data-accent="mint"] { --color-music: #a68cf0; }
+html[data-accent="sky"], html[data-accent="violet"] { --color-music: #c9921f; }
+html.dark[data-accent="sky"], html.dark[data-accent="violet"] { --color-music: #e6b04a; }
+
 /* 关掉动效：切换、弹出不过渡（加载中的点阵动画保留，不然看不出在加载） */
 [data-reduce-motion] *, [data-reduce-motion] *::before, [data-reduce-motion] *::after { transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
 
