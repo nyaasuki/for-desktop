@@ -75,7 +75,8 @@ export function Shell() {
       badge: seen.filter((ch) => !ch.muted).reduce((n, ch) => n + (mentionCount(c, ch) || (ch.unread ? 1 : 0)), 0),
     }
   }))
-  const dmMentions = useSnapshot(() => c.channels.filter((ch) => (ch.type === 'DirectMessage' || ch.type === 'Group') && ch.unread && !ch.muted).length)
+  // 和私信列表一样只算打开着的私信（关掉的私信列表里看不到，来了新消息服务器会重新打开）
+  const dmMentions = useSnapshot(() => c.channels.filter((ch) => ((ch.type === 'DirectMessage' && ch.active) || ch.type === 'Group') && ch.unread && !ch.muted).length)
 
   // 选中的服务器被删了 / 被踢了就回主页
   useEffect(() => { if (server !== HOME && servers.length && !servers.some((s) => s.id === server)) setServer(HOME) }, [servers, server])

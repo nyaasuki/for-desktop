@@ -7,6 +7,9 @@ import type { Client } from '../stoat'
   别的设备改了会推 userSettingsUpdate，时间戳比本地新才用。
 */
 
+/** 拉设置失败后隔多久再拉（毫秒），都失败就算拉完了 */
+export const FETCH_RETRY = [2000, 5000, 15000]
+
 export function syncedKey<T>(key: string, empty: () => T, clean: (input: unknown) => T) {
   const [get, set] = createSignal<T>(empty())
   // 第一次从服务器拉完了没有（拉失败也算完）。要根据它决定弹不弹窗的地方先看这个
@@ -14,6 +17,7 @@ export function syncedKey<T>(key: string, empty: () => T, clean: (input: unknown
   let ts = 0
   let client: Client | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
+  let retry: ReturnType<typeof setTimeout> | undefined
   // 本地改了还没发出去时，不接受服务器推来的（可能是旧的）值
   let dirty = false
 
@@ -54,19 +58,27 @@ export function syncedKey<T>(key: string, empty: () => T, clean: (input: unknown
     /** 连上以后拉一次，之后听别的设备改动 */
     bind(c: Client) {
       client = c
-      void (c.api.post('/sync/settings/fetch' as never, { keys: [key] } as never) as Promise<Record<string, [number, string]>>)
-        // 退出登录以后才回来的结果不要了（不然会写进下一个账号）
-        .then((r) => { if (client === c && r?.[key]) apply(r[key][0], r[key][1]) })
-        .catch(() => {})
-        .finally(() => { if (client === c) setLoaded(true) })
+      clearTimeout(retry)
+      // 刚连上时好几处一起拉，服务器偶尔回 429；没拉到就过一会儿再拉，不然这次一直用空的设置
+      const pull = (tries: number) => {
+        void (c.api.post('/sync/settings/fetch' as never, { keys: [key] } as never) as Promise<Record<string, [number, string]>>)
+          // 退出登录以后才回来的结果不要了（不然会写进下一个账号）
+          .then((r) => { if (client !== c) return; if (r?.[key]) apply(r[key][0], r[key][1]); setLoaded(true) })
+          .catch(() => {
+            if (client !== c) return
+            if (tries < FETCH_RETRY.length) retry = setTimeout(() => { if (client === c) pull(tries + 1) }, FETCH_RETRY[tries])
+            else setLoaded(true)
+          })
+      }
+      pull(0)
       const onUpdate = (_id: string, u: Record<string, [number, string]>) => { if (u[key]) apply(u[key][0], u[key][1]) }
       c.on('userSettingsUpdate', onUpdate)
-      return () => { c.off('userSettingsUpdate', onUpdate); if (client === c) client = null }
+      return () => { c.off('userSettingsUpdate', onUpdate); if (client === c) { client = null; clearTimeout(retry) } }
     },
     /** 退出登录时清掉，免得下个账号看到 */
     reset() {
       // 还没存的改动先发出去（用的还是这个账号的连接），再清
-      clearTimeout(timer)
+      clearTimeout(timer); clearTimeout(retry)
       if (dirty) void save()
       dirty = false; client = null; set(() => empty()); ts = 0; setLoaded(false)
     },
