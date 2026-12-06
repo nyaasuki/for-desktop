@@ -20,7 +20,7 @@ const [bound, setBound] = createSignal<Client | null>(null)
 let client: Client | null = null
 
 const after = (a: string, b: string) => a.localeCompare(b) > 0
-// 加入服务器之前的消息不算（见 Channel.readMarker）
+// 语音频道里加入服务器之前的消息不算（见 Channel.readMarker）
 const readMarker = (_c: Client, ch: Channel) => ch.readMarker
 
 /** 频道列表里显示的数字；还没数好时是 0 */

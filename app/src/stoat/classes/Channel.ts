@@ -320,14 +320,16 @@ export class Channel {
   /**
    * 读到哪条（未读判断、未读条数、「新消息」分隔线都按它算）。
    * 服务器只记「看过的最后一条」；新成员从没打开过的频道没有记录，
-   * 不处理的话加入前的全部历史都算未读。所以服务器频道里，
-   * 已读位置至少是自己加入服务器的那一刻：加入之前的消息一律当作看过。
+   * 不处理的话加入前的全部历史都算未读。所以服务器里的语音频道，
+   * 已读位置至少是自己加入服务器的那一刻：加入之前的消息（包括通话提示）一律当作看过。
+   * 文字频道不这样算，加入前的历史照旧算未读，方便新成员去翻。
    */
   get readMarker(): string {
     const acked =
       this.#collection.client.channelUnreads.get(this.id)?.lastMessageId ??
       "0";
-    const joined = this.server?.member?.joinedAt?.getTime();
+    if (!this.server || !this.isVoice) return acked;
+    const joined = this.server.member?.joinedAt?.getTime();
     if (!joined || !Number.isFinite(joined) || joined <= 0) return acked;
     // 同一毫秒里最小的 ULID：加入之后发的消息都比它大，之前的都比它小
     const floor = encodeTime(joined, 10) + "0".repeat(16);
