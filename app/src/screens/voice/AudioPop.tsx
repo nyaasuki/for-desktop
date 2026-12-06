@@ -1,0 +1,136 @@
+import { Popover } from '@base-ui/react/popover'
+import { useEffect, useRef, type ReactElement, type ReactNode } from 'react'
+import { Check, Headphones, Mic, Settings2 } from 'lucide-react'
+import { useDevices, type Dev } from '../../lib/devices'
+import { setSettings, useSettings } from '../../lib/settings'
+import { micAnalyser } from '../../lib/voice/voice'
+import { cx } from '../../ui'
+
+/* 通话卡上麦克风 / 耳机按键的悬停面板：选设备、调音量（0–200%），麦克风还有实时电平。
+   点按键本身还是静音 / 关闭声音，面板只在鼠标停留时弹出。 */
+
+export function MicPop({ trigger, openSettings }: { trigger: ReactElement; openSettings?: () => void }) {
+  const s = useSettings()
+  const d = useDevices()
+  return (
+    <Pop trigger={trigger} icon={<Mic size={15} />} title="麦克风" value={s.inputVolume}>
+      <Volume label="输入音量" value={s.inputVolume} set={(x) => setSettings({ inputVolume: x })} />
+      <Level />
+      <Devices list={d.mics} value={s.micId} set={(id) => setSettings({ micId: id })} needPerm={d.needPerm} ask={d.ask} />
+      {openSettings && <More onClick={openSettings} />}
+    </Pop>
+  )
+}
+
+export function SpeakerPop({ trigger, openSettings }: { trigger: ReactElement; openSettings?: () => void }) {
+  const s = useSettings()
+  const d = useDevices()
+  return (
+    <Pop trigger={trigger} icon={<Headphones size={15} />} title="扬声器" value={s.outputVolume}>
+      <Volume label="输出音量" value={s.outputVolume} set={(x) => setSettings({ outputVolume: x })} />
+      <Devices list={d.outs} value={s.speakerId} set={(id) => setSettings({ speakerId: id })} />
+      {openSettings && <More onClick={openSettings} />}
+    </Pop>
+  )
+}
+
+function Pop({ trigger, icon, title, value, children }: { trigger: ReactElement; icon: ReactNode; title: string; value: number; children: ReactNode }) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger openOnHover delay={140} closeDelay={220} render={trigger} />
+      <Popover.Portal>
+        <Popover.Positioner side="top" align="start" sideOffset={12} collisionPadding={10} className="z-50">
+          <Popover.Popup className="raised w-[256px] origin-[var(--transform-origin)] rounded-[18px] p-3 outline-none transition-[scale,opacity,translate] duration-200 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:translate-y-1.5 data-starting-style:scale-[.94] data-starting-style:opacity-0 data-ending-style:translate-y-1 data-ending-style:scale-[.97] data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-out">
+            <div className="mb-2.5 flex items-center gap-2 px-0.5">
+              <span className="grid size-6 place-items-center rounded-full bg-rose-soft text-rose-deep">{icon}</span>
+              <span className="flex-1 text-[13.5px] font-semibold text-ink">{title}</span>
+              <span className="font-mono text-[12px] font-bold text-rose-deep tabular-nums">{Math.round(value * 100)}%</span>
+            </div>
+            {children}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+/** 粉色音量条：已填部分实心，100% 处有个小刻度；双击回到 100% */
+function Volume({ label, value, set }: { label: string; value: number; set: (v: number) => void }) {
+  const pct = (value / 2) * 100
+  return (
+    <div className="relative px-0.5 py-1.5">
+      <input type="range" aria-label={label} min={0} max={2} step={0.01} value={value}
+        onChange={(e) => set(+e.target.value)} onDoubleClick={() => set(1)}
+        className="crop-range relative z-[1] h-1.5 w-full cursor-pointer"
+        style={{ background: `linear-gradient(to right, var(--color-rose) ${pct}%, var(--color-rose-pale) ${pct}%)` }} />
+      <i className="pointer-events-none absolute top-[3px] left-1/2 h-3 w-px -translate-x-1/2 bg-dim" />
+      <div className="mt-1 flex justify-between font-mono text-[10px] text-faint"><span>0</span><span>100%</span><span>200%</span></div>
+    </div>
+  )
+}
+
+/** 麦克风实时电平：一排小格，跟着说话亮起来（经过输入音量之后的声音） */
+function Level({ cells = 24 }: { cells?: number }) {
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const dots = box.current ? [...box.current.children] as HTMLElement[] : []
+    let buf: Float32Array<ArrayBuffer> | null = null
+    let shown = 0
+    let raf = 0
+    const tick = () => {
+      const a = micAnalyser()
+      let level = 0
+      if (a) {
+        if (!buf || buf.length !== a.fftSize) buf = new Float32Array(a.fftSize)
+        a.getFloatTimeDomainData(buf)
+        let sum = 0
+        for (const x of buf) sum += x * x
+        const db = 20 * Math.log10(Math.sqrt(sum / buf.length) || 1e-8)
+        level = Math.max(0, Math.min(1, (db + 60) / 50))
+      }
+      // 上升快、回落慢，看着不抖
+      shown = level > shown ? level : shown * 0.9 + level * 0.1
+      const lit = Math.round(shown * cells)
+      dots.forEach((el, i) => { el.dataset.on = i < lit ? (i >= cells * 0.85 ? 'hot' : 'on') : '' })
+      raf = requestAnimationFrame(tick)
+    }
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [cells])
+  return (
+    <div className="mt-1 mb-3 px-0.5">
+      <div ref={box} className="flex gap-[3px]">
+        {Array.from({ length: cells }, (_, i) => (
+          <i key={i} className="h-2 flex-1 rounded-full bg-dim/60 transition-colors duration-75 data-[on=hot]:bg-rose-deep data-[on=on]:bg-mint" />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function Devices({ list, value, set, needPerm, ask }: { list: Dev[]; value: string; set: (id: string) => void; needPerm?: boolean; ask?: () => void }) {
+  const all = [{ id: '', label: '系统默认' }, ...list]
+  return (
+    <div className="border-t border-edge pt-2">
+      <div className="mb-1 px-1 text-[11px] font-semibold tracking-wide text-faint">设备</div>
+      <div className="max-h-[156px] overflow-y-auto">
+        {all.map((m) => (
+          <button key={m.id || 'default'} onClick={() => set(m.id)}
+            className={cx('flex w-full items-center gap-2 rounded-[10px] px-2 py-1.5 text-left text-[12.5px] outline-none transition-colors hover:bg-black/[0.05]', value === m.id ? 'font-semibold text-ink' : 'text-sub')}>
+            <span className="min-w-0 flex-1 truncate">{m.label}</span>
+            {value === m.id && <Check size={14} className="shrink-0 text-rose" />}
+          </button>
+        ))}
+      </div>
+      {needPerm && ask && <button onClick={ask} className="mt-1 px-2 text-[11.5px] text-link hover:underline">允许麦克风权限以显示设备名</button>}
+    </div>
+  )
+}
+
+function More({ onClick }: { onClick: () => void }) {
+  return (
+    <button onClick={onClick} className="mt-1.5 flex w-full items-center gap-2 rounded-[10px] px-2 py-1.5 text-[12.5px] text-faint outline-none transition-colors hover:bg-black/[0.05] hover:text-ink">
+      <Settings2 size={14} />语音设置
+    </button>
+  )
+}

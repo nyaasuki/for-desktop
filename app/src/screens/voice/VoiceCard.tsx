@@ -6,10 +6,11 @@ import { useSnapshot } from '../../lib/solid'
 import { clearVoiceError, leaveVoice, micAnalyser, toggleDeafen, toggleMute, toggleShare, useVoice } from '../../lib/voice/voice'
 import { DotWave, Key, Marquee, Roll, clock, cx, soft, useNow } from '../../ui'
 import { CamKey } from './VoiceStage'
+import { MicPop, SpeakerPop } from './AudioPop'
 
 /* 左下角的通话卡：连接状态、降噪状态、自己的声音波形、频道名，下面一排静音 / 关闭声音 / 摄像头 / 共享 / 断开 */
 
-export function VoiceCard({ onOpen }: { onOpen: (channelId: string) => void }) {
+export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string) => void; openSettings?: () => void }) {
   const { client } = useClient()
   const c = client!
   const v = useVoice()
@@ -45,12 +46,14 @@ export function VoiceCard({ onOpen }: { onOpen: (channelId: string) => void }) {
               </div>
             </button>
             <div className="mt-2.5 flex justify-between gap-1.5">
-              <Key label={v.muted || v.deafened ? '取消静音' : '静音'} on={v.muted || v.deafened} led={v.muted || v.deafened} onClick={toggleMute} size={36}>
-                {v.muted || v.deafened ? <MicOff size={17} /> : <Mic size={17} />}
-              </Key>
-              <Key label={v.deafened ? '开启声音' : '关闭声音'} on={v.deafened} led={v.deafened} onClick={toggleDeafen} size={36}>
-                {v.deafened ? <HeadphoneOff size={17} /> : <Headphones size={17} />}
-              </Key>
+              <MicPop openSettings={openSettings} trigger={
+                <Key tip={false} label={v.muted || v.deafened ? '取消静音' : '静音'} on={v.muted || v.deafened} led={v.muted || v.deafened} onClick={toggleMute} size={36}>
+                  {v.muted || v.deafened ? <MicOff size={17} /> : <Mic size={17} />}
+                </Key>} />
+              <SpeakerPop openSettings={openSettings} trigger={
+                <Key tip={false} label={v.deafened ? '开启声音' : '关闭声音'} on={v.deafened} led={v.deafened} onClick={toggleDeafen} size={36}>
+                  {v.deafened ? <HeadphoneOff size={17} /> : <Headphones size={17} />}
+                </Key>} />
               <CamKey size={36} icon={17} />
               <Key label={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? '停止共享' : '共享屏幕'} on={v.sharing} led={v.sharing} onClick={toggleShare} size={36} disabled={!v.canVideo && !v.sharing} className="disabled:opacity-40">
                 {v.sharing ? <MonitorX size={17} /> : <MonitorUp size={17} />}
