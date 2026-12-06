@@ -1,4 +1,5 @@
 use tauri::webview::{PermissionKind, PermissionResponse};
+use tauri::Manager;
 use tauri_plugin_window_state::StateFlags;
 
 mod desktop;
@@ -7,6 +8,7 @@ mod overlay;
 mod sharebar;
 mod procs;
 mod ptt;
+mod screencap;
 mod sysaudio;
 mod update;
 
@@ -109,7 +111,10 @@ pub fn run() {
             // 主窗口没了（不是缩到托盘）就把覆盖层也关掉，程序才能退出
             let handle = app.handle().clone();
             window.on_window_event(move |e| {
+                // 只认销毁：点叉缩到托盘时也会先来 CloseRequested（页面再拦下来藏窗口），那时还在共享，不能停
                 if let tauri::WindowEvent::Destroyed = e {
+                    screencap::close_with_main();
+                    handle.state::<sysaudio::SysAudio>().close_with_main();
                     overlay::close_with_main(&handle);
                     sharebar::close_with_main(&handle);
                 }
@@ -147,6 +152,10 @@ pub fn run() {
             sysaudio::sysaudio_supported,
             sysaudio::sysaudio_start,
             sysaudio::sysaudio_stop,
+            screencap::share_sources,
+            screencap::share_thumbs,
+            screencap::share_start,
+            screencap::share_stop,
             desktop::launched_by_autostart,
             desktop::show_window,
             desktop::quit_app,
@@ -161,6 +170,12 @@ pub fn run() {
             update::commands::update_apply,
             update::commands::update_unavailable
         ])
-        .run(tauri::generate_context!())
-        .expect("启动 Stoat 失败");
+        .build(tauri::generate_context!())
+        .expect("启动 Stoat 失败")
+        .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                screencap::close_with_main();
+                app.state::<sysaudio::SysAudio>().close_with_main();
+            }
+        });
 }
