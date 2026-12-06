@@ -5,9 +5,7 @@ import './index.css'
 const root = document.getElementById('root')!
 // 游戏内语音覆盖层是同一份页面开在第二个窗口里（标签 overlay），只渲染覆盖层，不登录、不连服务器
 const label = (window as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } }).__TAURI_INTERNALS__?.metadata?.currentWindow?.label
-if (import.meta.env.DEV && location.hash.startsWith('#share-design')) {
-  import('./dev/ShareDesign').then(({ mountShareDesign }) => mountShareDesign(root))
-} else if (label === 'sharebar' || (import.meta.env.DEV && location.hash === '#sharebar')) {
+if (label === 'sharebar' || (import.meta.env.DEV && location.hash === '#sharebar')) {
   // 共享屏幕时顶部的小条，也是同一份页面开在另一个窗口里
   import('./screens/sharebar/ShareBarWindow').then(({ mountShareBar }) => mountShareBar(root))
 } else if (label === 'overlay' || (import.meta.env.DEV && location.hash === '#overlay')) {
