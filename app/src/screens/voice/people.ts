@@ -1,5 +1,14 @@
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
+import type { Client } from '../../stoat'
+
+// 语音里有不认识的人（刚能看到这个频道、或陌生人刚加入）时拉一次资料，免得显示「未知用户」
+const asked = new Set<string>()
+function ensureUser(c: Client, id: string) {
+  if (asked.has(id)) return
+  asked.add(id)
+  queueMicrotask(() => { c.users.fetch(id).catch(() => asked.delete(id)) })
+}
 
 /** 语音频道里的人：名字、头像优先用服务器昵称；状态来自服务器（没加入的频道也能看到） */
 export type VoicePerson = { id: string; name: string; avatar?: string; colour?: string; micOff: boolean; deaf: boolean; live: boolean; cam?: boolean; joinedAt: number }
@@ -12,6 +21,7 @@ export function useVoicePeople(channelId: string, serverId?: string): VoicePerso
     if (!ch) return []
     return [...ch.voiceParticipants.values()].map((v) => {
       const u = c.users.get(v.userId)
+      if (!u) ensureUser(c, v.userId)
       const m = serverId ? c.serverMembers.getByKey({ server: serverId, user: v.userId }) : undefined
       return {
         id: v.userId,

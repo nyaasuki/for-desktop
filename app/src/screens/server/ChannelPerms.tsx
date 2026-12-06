@@ -64,7 +64,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
       self: ch ? pack(ch) : null,
       cat: cat ? { id: cat.id, title: cat.title } : null,
       inCat: (cat?.channels ?? []).filter(Boolean).map(pack),
-      roles: s.orderedRoles.map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined })),
+      roles: s.orderedRoles.filter((r) => r.id).map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined })),
     }
   }, [target.type, target.id])
   const [sel, setSel] = useState('default')
@@ -169,7 +169,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim/55 backdrop-blur-[6px] transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
         <Dialog.Popup className="fixed top-1/2 left-1/2 z-40 flex h-[min(680px,90vh)] w-[min(880px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[30px] bg-shell shadow-[0_30px_80px_-24px_rgb(60_50_40/.5)] ring-1 ring-black/5 outline-none transition-[scale,opacity] duration-250 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <nav className="flex w-[220px] shrink-0 flex-col gap-1 overflow-y-auto p-4">
-            <Dialog.Title className="mb-3 px-2 pt-1 leading-tight">
+            <Dialog.Title className="mb-3 shrink-0 px-2 pt-1 leading-tight">
               <span className="flex items-center gap-1.5 truncate text-[14px] font-bold">
                 {isCat ? <Folder size={14} className="shrink-0 text-faint" /> : voice ? <Volume2 size={14} className="shrink-0 text-faint" /> : <Hash size={14} className="shrink-0 text-faint" />}
                 <span className="truncate">{data.title}</span>
@@ -179,7 +179,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
             <LayoutGroup id="ch-roles">
               {[{ id: 'default', name: '@所有人', colour: '#8a847e' }, ...data.roles].map((r) => (
                 <button key={r.id} onClick={() => { setSel(r.id); q.setErr('') }} aria-current={sel === r.id}
-                  className={cx('relative flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[13.5px]', sel === r.id ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+                  className={cx('relative flex h-9 w-full shrink-0 items-center gap-2.5 rounded-xl px-3 text-[13.5px]', sel === r.id ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
                   {sel === r.id && <motion.span layoutId="ch-role-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
                   <span className="relative size-2.5 shrink-0 rounded-full" style={{ background: r.colour ?? '#b5b0aa' }} />
                   <span className="relative min-w-0 flex-1 truncate text-left">{r.name}</span>
@@ -187,7 +187,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                 </button>
               ))}
             </LayoutGroup>
-            <div className="mt-3 px-2 text-[11.5px] leading-relaxed text-faint">有红点的是在{isCat ? '这个分类' : '这个频道'}里单独改过的。</div>
+            <div className="mt-3 shrink-0 px-2 text-[11.5px] leading-relaxed text-faint">有红点的是在{isCat ? '这个分类' : '这个频道'}里单独改过的。</div>
           </nav>
           <div className="raised m-2 ml-0 flex min-w-0 flex-1 flex-col rounded-[24px]">
             <header className="flex h-16 shrink-0 items-center gap-3 px-7">

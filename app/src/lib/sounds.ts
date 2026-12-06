@@ -61,10 +61,10 @@ export function play(name: SoundName, volume = 1, on?: AudioContext): () => void
       const buffer = await load(name)
       if (!buffer || stopped) return
       const out = on && on.state !== 'closed' ? on : (ctx ??= newContext())
-      if (out.state === 'suspended') await out.resume().catch(() => {})
-      // 借用通话那一路时，它可能刚建好、扬声器那边还没真正开始出声，开头会被吞掉：
-      // 等它的时钟稳稳走过一段（说明在持续往扬声器送声音）再放
-      if (on) await warmedUp(out)
+      // 刚建好、刚从挂起恢复的输出，扬声器那边还没真正开始出声，这时放会被吞掉开头、断断续续：
+      // 等它的时钟稳稳走过一段（说明在持续往扬声器送声音）再放。通话那一路、普通提示音那一路都一样
+      if (out.state === 'suspended') { await out.resume().catch(() => {}); warm.delete(out) }
+      await warmedUp(out)
       if (stopped) return
       source = out.createBufferSource()
       source.buffer = buffer
@@ -96,7 +96,8 @@ export function loop(name: SoundName, gap = 900, max = 30_000): () => void {
   return () => { done = true; clearTimeout(timer); stopCurrent() }
 }
 
-/** 提前解码几个常用的，第一次响的时候不卡 */
-export function warmSounds(names: SoundName[] = ['message_sound', 'user_join_voice', 'user_leave_voice', 'mute', 'unmute']) {
+/** 提前解码几个常用的，第一次响的时候不卡；顺便把普通提示音那一路输出打开、等它稳下来 */
+export function warmSounds(names: SoundName[] = ['message_sound', 'user_join_voice', 'user_leave_voice', 'mute', 'unmute', 'deafen', 'undeafen', 'stream_start', 'stream_end']) {
   names.forEach((n) => void load(n))
+  void warmedUp(ctx ??= newContext())
 }

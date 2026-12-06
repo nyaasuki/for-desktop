@@ -15,6 +15,8 @@ export class VoiceProcessor implements TrackProcessor<Track.Kind.Audio, AudioPro
   processedTrack?: MediaStreamTrack
 
   private ctx?: AudioContext
+  /** 自己的处理用 AudioContext（不接扬声器），见 processingContext */
+  private own?: AudioContext
   private generation = 0
   private source?: MediaStreamAudioSourceNode
   private highpass?: BiquadFilterNode
@@ -29,7 +31,14 @@ export class VoiceProcessor implements TrackProcessor<Track.Kind.Audio, AudioPro
 
   async init(opts: AudioProcessorOptions) { return this.build(opts) }
   async restart(opts: AudioProcessorOptions) { return this.build(opts) }
-  async destroy() { this.ctx = undefined; this.teardown(); this.onState('off') }
+  async destroy() {
+    this.ctx = undefined
+    this.teardown()
+    this.onState('off')
+    const own = this.own
+    this.own = undefined
+    own?.close().catch(() => {})
+  }
 
   /** 输入音量（设置里拖动时实时生效） */
   setGain(v: number) { if (this.gain) this.gain.gain.value = v }
@@ -83,8 +92,11 @@ export class VoiceProcessor implements TrackProcessor<Track.Kind.Audio, AudioPro
 
   private async build(opts: AudioProcessorOptions) {
     this.teardown()
-    if (opts.audioContext) this.ctx = opts.audioContext
+    this.own ??= processingContext()
+    if (this.own) this.ctx = this.own
+    else if (opts.audioContext) this.ctx = opts.audioContext
     const ctx = this.ctx
+    if (ctx?.state === 'suspended') await ctx.resume().catch(() => {})
     if (!ctx) return
     this.source = ctx.createMediaStreamSource(new MediaStream([opts.track]))
     this.gain = ctx.createGain()
@@ -106,4 +118,22 @@ export class VoiceProcessor implements TrackProcessor<Track.Kind.Audio, AudioPro
     for (const n of [this.source, this.highpass, this.dfn, this.compressor, this.gain, this.dest, this.analyser]) n?.disconnect()
     this.source = this.highpass = this.dfn = this.compressor = this.gain = this.dest = this.analyser = undefined
   }
+}
+
+/*
+  麦克风处理（DeepFilterNet）放在一个不接任何输出设备的 AudioContext 里（sinkId: none）。
+  以前它和别人的声音、提示音共用通话那一路输出：开着回声消除时，Chromium 会把这个程序的所有输出
+  混成一路给回声消除当参考，DeepFilterNet 在那一路音频线程里一忙（按静音、开关共享的那一下），
+  整条输出都跟着卡，提示音的尾音就会拖、卡。分开以后，降噪再忙也只影响发出去的声音的计算，不碰扬声器。
+  不支持 sinkId 的环境退回原来的做法（用 LiveKit 给的通话 AudioContext）。
+*/
+function processingContext(): AudioContext | undefined {
+  // 不认识 sinkId 的环境会直接忽略这个选项、照样接到扬声器上，那还不如用原来的
+  if (!('sinkId' in AudioContext.prototype)) return undefined
+  try {
+    const c = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive', sinkId: { type: 'none' } } as AudioContextOptions)
+    if ((c as AudioContext & { sinkId?: unknown }).sinkId && typeof (c as AudioContext & { sinkId?: unknown }).sinkId === 'object') return c
+    void c.close()
+  } catch { /* 退回原来的做法 */ }
+  return undefined
 }

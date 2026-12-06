@@ -66,11 +66,12 @@ export function Tip({ label, side = 'top', children }: { label: string; side?: '
  *  其余属性和 ref 直接给里面的 <button>，所以可以当 Base UI 的 Trigger 用：<Popover.Trigger render={<Key …/>} /> */
 type KeyProps = {
   label: string; on?: boolean; led?: boolean; tone?: 'rose'; size?: number; side?: 'top' | 'bottom' | 'right' | 'left'; children: ReactNode; className?: string
+  /** false：不显示悬停提示（按键自己会弹出面板时用，免得提示和面板叠在一起） */
+  tip?: boolean
   ref?: Ref<HTMLButtonElement>
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'className' | 'style' | 'onDrag' | 'onDragStart' | 'onDragEnd' | 'onAnimationStart'>
-export function Key({ label, on, led, tone, size = 34, side, children, className, ...rest }: KeyProps) {
-  return (
-    <Tip label={label} side={side}>
+export function Key({ label, on, led, tone, size = 34, side, tip = true, children, className, ...rest }: KeyProps) {
+  const button = (
       <motion.button
         {...rest}
         aria-label={label}
@@ -84,8 +85,8 @@ export function Key({ label, on, led, tone, size = 34, side, children, className
         {children}
         {led && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-rose" />}
       </motion.button>
-    </Tip>
   )
+  return tip ? <Tip label={label} side={side}>{button}</Tip> : button
 }
 
 /** 刻字式分组标题：文字 + 细线 */

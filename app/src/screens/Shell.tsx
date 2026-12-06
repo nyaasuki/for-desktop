@@ -42,6 +42,8 @@ import { bindShortcuts } from '../lib/shortcuts'
 import { useNavHistory } from '../lib/history'
 import { onMessageLink } from '../lib/invite'
 import { allServerFlags, bindNotifyPrefs, channelMutedOnly, serverFlag, serverMuted, setServerFlag } from '../lib/notifyPrefs'
+import { bindUnreadCounts, unreadCount } from '../lib/unreadCount'
+import { warmSounds } from '../lib/sounds'
 import { mentionCount, resolveMentionReasons } from '../lib/mentionCount'
 import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
 import { DropLine, useChannelDrag } from './server/channelDrag'
@@ -95,6 +97,9 @@ export function Shell() {
   useEffect(() => bindOrdering(c), [c])
   useEffect(() => bindOnboarded(c), [c])
   useEffect(() => bindNotifications(c), [c])
+  useEffect(() => bindUnreadCounts(c), [c])
+  // 提示音先解码、输出先打开稳住，第一次响的时候不卡、不断续
+  useEffect(() => { warmSounds() }, [])
   useEffect(() => { applySettings(); return bindZoomKeys() }, [])
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [settingsPage, setSettingsPage] = useState<string>()
@@ -199,7 +204,7 @@ export function Shell() {
             {server === HOME ? <DmList active={channel[HOME]} setActive={(id) => setChannel((m) => ({ ...m, [HOME]: id }))} />
               : <ChannelList key={server} serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} />}
             <OverlayFeed />
-            <VoiceCard onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} />
+            <VoiceCard onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} openSettings={() => { setSettingsPage('voice'); setSettingsOpen(true) }} />
             <UserCard openSettings={(page) => { setSettingsPage(page); setSettingsOpen(true) }} />
           </aside>
           {server === HOME && (!current || current === FRIENDS || !currentExists) ? (
@@ -240,7 +245,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
       cats: s.orderedChannels.map((cat) => ({
         id: cat.id, title: cat.title,
         channels: cat.channels.filter(Boolean).map((ch) => ({
-          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: mentionCount(c, ch), inVoice: ch.voiceParticipants.size, voiceUsers: ch.isVoice ? [...ch.voiceParticipants.keys()] : [],
+          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: mentionCount(c, ch), count: ch.unread && !ch.muted ? unreadCount(ch) : 0, inVoice: ch.voiceParticipants.size, voiceUsers: ch.isVoice ? [...ch.voiceParticipants.keys()] : [],
         })),
       })),
     }
@@ -319,12 +324,19 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
                           className={cx('relative mt-1 flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
                             on || ch.unread ? 'font-semibold text-ink' : ch.muted ? 'text-faint/80 hover:text-sub' : 'text-sub hover:text-ink')}>
                           {on && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+                          {/* 有没看过的消息：左边一道粉色竖条，整行淡粉底 */}
+                          <AnimatePresence>
+                            {ch.unread && !on && <motion.i key="bar" initial={{ scaleY: 0, opacity: 0 }} animate={{ scaleY: 1, opacity: 1 }} exit={{ scaleY: 0, opacity: 0 }} transition={spring}
+                              className="absolute top-1/2 -left-0.5 h-4 w-[4px] -translate-y-1/2 rounded-full bg-rose" />}
+                          </AnimatePresence>
+                          {ch.unread && !on && <i className="absolute inset-0 rounded-xl bg-rose/[0.07]" />}
                           {ch.icon ? <img src={ch.icon} alt="" className="relative size-[18px] shrink-0 rounded-[6px] object-cover" />
                             : <span className={cx('relative', on ? 'text-rose' : 'text-faint')}>{ch.voice ? <Volume2 size={16} /> : <Hash size={16} />}</span>}
                           <span className="relative min-w-0 flex-1 truncate text-left">{ch.name}</span>
                           {ch.inVoice > 0 && <span className="relative font-mono text-[11px] text-mint">{ch.inVoice} 人</span>}
                           {ch.ownMute && <BellOff size={13} className="relative text-faint" aria-label="已静音" />}
-                          {ch.mentions > 0 && <span className="relative rounded-md bg-rose-soft px-1.5 font-mono text-[11px] font-bold text-rose-deep"><Roll value={ch.mentions} /></span>}
+                          {ch.mentions > 0 ? <span title={`${ch.mentions} 条提到你`} className="relative flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose px-1.5 font-mono text-[11px] font-bold text-white">@<Roll value={Math.min(ch.mentions, 99)} />{ch.mentions > 99 && '+'}</span>
+                            : ch.count > 0 && <span title={`${ch.count >= 100 ? '99+' : ch.count} 条未读`} className="relative flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-soft px-1.5 font-mono text-[11px] font-bold text-rose-deep"><Roll value={Math.min(ch.count, 99)} />{ch.count > 99 && '+'}</span>}
                         </motion.button>
                         </ChannelMenu>
                       )

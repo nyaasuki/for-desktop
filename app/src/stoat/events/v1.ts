@@ -342,6 +342,15 @@ export async function handleEvent(
         }
 
         if (event.voice_states) {
+          // Ready (also after a reconnect) is the full picture: anyone not in it has left,
+          // even if we missed their VoiceChannelLeave while disconnected
+          const live = new Set(event.voice_states.map((state) => state.id));
+          for (const channel of client.channels.values()) {
+            if (!live.has(channel.id) && channel.voiceParticipants.size) {
+              channel.voiceParticipants.clear();
+            }
+          }
+
           for (const state of event.voice_states) {
             const channel = client.channels.get(state.id);
             if (channel) {
@@ -596,7 +605,10 @@ export async function handleEvent(
     }
     case "ChannelCreate": {
       if (!client.channels.has(event._id)) {
-        client.channels.getOrCreate(event._id, event, true);
+        const channel = client.channels.getOrCreate(event._id, event, true);
+        // A channel that comes back into view (e.g. after a role change) gets no
+        // ServerUpdate, and ChannelDelete took it out of the server's list
+        if ("server" in event && event.server) channel.server?.channelIds.add(event._id);
       }
       break;
     }

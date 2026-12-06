@@ -3,7 +3,7 @@ import { createComputed, createRoot, untrack } from 'solid-js'
 import type {
   Room, LocalTrackPublication, RemoteAudioTrack, RemoteParticipant, RemoteTrackPublication, ScreenShareCaptureOptions, VideoEncoding,
 } from 'livekit-client'
-import type { Client } from '../../stoat'
+import { VoiceParticipant, type Client } from '../../stoat'
 import { errorText } from '../client'
 import { getSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
 import { VoiceProcessor, type DfnState } from './processor'
@@ -69,6 +69,7 @@ const subs = new Set<() => void>()
 let room: Room | null = null
 let processor: VoiceProcessor | null = null
 let myId = ''
+let cli: Client | null = null
 /** 每次 join 加一，旧的 join 还在等网络时用来判断自己是不是过期了 */
 let attempt = 0
 const audioBox = typeof document !== 'undefined' ? Object.assign(document.createElement('div'), { hidden: true }) : null
@@ -133,6 +134,7 @@ export async function joinVoice(c: Client, channelId: string) {
   disconnect(false)
   const mine = ++attempt
   myId = c.user?.id ?? ''
+  cli = c
   set({ ...IDLE, muted: snap.muted, deafened: snap.deafened, status: 'connecting', channelId, ...permsOf(c, channelId) })
   watchPerms(c, channelId)
 
@@ -163,6 +165,7 @@ export async function joinVoice(c: Client, channelId: string) {
     // 提示音从现在起走通话那一路；它刚开始出声，先让它稳一会儿（开麦克风的这段时间正好）
     setCueContext(callAudioContext())
     for (const p of r.remoteParticipants.values()) subscribeAudio(p)
+    fillFromRoom(r)
     recompute()
     await syncMic()
     // 提示音等麦克风和降噪都开好再放：开麦克风那一下（打开设备、加载 DeepFilterNet、
@@ -225,6 +228,7 @@ function applyPerms(p: Perms) {
 
 function disconnect(withSound: boolean) {
   attempt++
+  filled.clear()
   unwatchPerms?.()
   unwatchPerms = null
   clearTimeout(releaseTimer)
@@ -249,6 +253,29 @@ function disconnect(withSound: boolean) {
 
 /* ---------- 房间事件 ---------- */
 
+/*
+  频道列表、语音页的名单来自服务器推送。万一漏了人（断线时漏收事件之类），进了通话以后
+  按 LiveKit 房间里实际在的人补上；补上的人离开房间时也由这里去掉（服务器的离开事件可能同样漏了）
+*/
+const filled = new Set<string>()
+function fillFromRoom(r: Room) {
+  const ch = cli && snap.channelId ? cli.channels.get(snap.channelId) : undefined
+  if (!ch || !cli) return
+  for (const p of r.remoteParticipants.values()) {
+    if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(p.identity) || ch.voiceParticipants.has(p.identity)) continue
+    filled.add(p.identity)
+    ch.voiceParticipants.set(p.identity, new VoiceParticipant(cli, {
+      id: p.identity, joined_at: (p.joinedAt ?? new Date()).getTime(),
+      is_receiving: true, is_publishing: p.isMicrophoneEnabled, screensharing: p.isScreenShareEnabled, camera: p.isCameraEnabled,
+    }))
+  }
+}
+function dropFilled(id: string) {
+  if (!filled.delete(id)) return
+  const ch = cli && snap.channelId ? cli.channels.get(snap.channelId) : undefined
+  ch?.voiceParticipants.delete(id)
+}
+
 function bindRoom(r: Room) {
   const live = () => room === r
   r.on(LK.RoomEvent.Reconnecting, () => live() && set({ status: 'reconnecting' }))
@@ -265,8 +292,8 @@ function bindRoom(r: Room) {
     disconnect(true)
     if (why) set({ error: why })
   })
-  r.on(LK.RoomEvent.ParticipantConnected, (p) => { if (!live()) return; subscribeAudio(p); recompute(); sounds.someoneJoined() })
-  r.on(LK.RoomEvent.ParticipantDisconnected, () => { if (!live()) return; recompute(); sounds.someoneLeft() })
+  r.on(LK.RoomEvent.ParticipantConnected, (p) => { if (!live()) return; subscribeAudio(p); recompute(); sounds.someoneJoined(); setTimeout(() => live() && fillFromRoom(r), 3000) })
+  r.on(LK.RoomEvent.ParticipantDisconnected, (p) => { if (!live()) return; dropFilled(p.identity); recompute(); sounds.someoneLeft() })
   r.on(LK.RoomEvent.TrackPublished, (pub, p) => {
     if (!live()) return
     if (pub.kind === LK.Track.Kind.Audio) pub.setSubscribed(snap.canListen)
@@ -425,17 +452,24 @@ function syncMic() {
 
 export function toggleMute() {
   // 关闭声音时点麦克风：等于同时打开声音和麦克风
-  if (snap.deafened) { set({ deafened: false, muted: false }); applyVolumes(); sounds.undeafen(); return syncMic() }
+  if (snap.deafened) { set({ deafened: false, muted: false }); applyVolumes(); return afterMic(sounds.undeafen) }
   set({ muted: !snap.muted })
-  ;(snap.muted ? sounds.mute : sounds.unmute)()
-  return syncMic()
+  return afterMic(snap.muted ? sounds.mute : sounds.unmute)
 }
 
 export function toggleDeafen() {
   set({ deafened: !snap.deafened })
-  ;(snap.deafened ? sounds.deafen : sounds.undeafen)()
   applyVolumes()
-  return syncMic()
+  return afterMic(snap.deafened ? sounds.deafen : sounds.undeafen)
+}
+
+/** 提示音等麦克风开关做完再放（和加入音一样）：开关麦克风的那一下（打开设备、蓝牙耳机切通话模式、
+    降噪链路重接）会让同时在放的声音卡顿。只是静音 / 取消静音时几乎没有等待 */
+function afterMic(cue: () => void) {
+  const done = syncMic()
+  // 设备很慢（第一次打开、蓝牙切换）时最多等 0.8 秒，不然按了半天没反应
+  void Promise.race([done.catch(() => {}), new Promise((r) => setTimeout(r, 800))]).then(cue)
+  return done
 }
 
 let releaseTimer: ReturnType<typeof setTimeout> | undefined

@@ -11,7 +11,7 @@ import { useSnapshot } from '../../lib/solid'
 import { uploadFile } from '../../lib/upload'
 import { Avatar, cx, spring } from '../../ui'
 import { Block, Row, Switch } from '../../components/form'
-import { Confirm, Field, copyText, input, inviteLink, useAction } from './dialogs'
+import { Confirm, Field, copyText, input, useAction } from './dialogs'
 import { useSaveQueue } from './savequeue'
 import { TriSwitch, type Tri } from './TriSwitch'
 import { ColourPicker } from './ColourPicker'
@@ -185,11 +185,12 @@ function Roles({ serverId }: { serverId: string }) {
 
   return (
     <div className="flex gap-5">
-      <div className="w-[200px] shrink-0">
+      {/* 身份组多的时候名单自己滚动、停在顶上，右边的权限往下翻时名单不跟着翻走 */}
+      <div className="sticky top-0 max-h-[calc(min(700px,90vh)-110px)] w-[200px] shrink-0 self-start overflow-y-auto">
         {data.canRole && <button onClick={create} className="mb-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-[11px] bg-rose text-[13px] font-semibold text-white"><Plus size={15} />新建身份组</button>}
         <LayoutGroup id="roles">
           {[...data.roles, { id: 'default', name: '@所有人', colour: '#8a847e' }].map((r) => (
-            <button key={r.id} onClick={() => { setSel(r.id); setErr(''); perms.setErr('') }} className={cx('relative flex h-10 w-full items-center gap-2.5 rounded-[12px] px-3 text-[13.5px]', sel === r.id ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+            <button key={r.id} onClick={() => { setSel(r.id); setErr(''); perms.setErr('') }} className={cx('relative flex h-10 w-full shrink-0 items-center gap-2.5 rounded-[12px] px-3 text-[13.5px]', sel === r.id ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
               {sel === r.id && <motion.span layoutId="role-pill" transition={spring} className="raised absolute inset-0 rounded-[12px]" />}
               <span className="relative size-2.5 shrink-0 rounded-full" style={{ background: r.colour ?? '#b5b0aa' }} />
               <span className="relative min-w-0 flex-1 truncate text-left">{r.name}</span>
@@ -552,8 +553,8 @@ function Invites({ serverId }: { serverId: string }) {
     <>
       <div className="lcd mb-6 flex items-center gap-4 rounded-[20px] p-4">
         <div className="min-w-0 flex-1">
-          <div className="font-mono text-[10.5px] tracking-wider text-faint">邀请链接：{inviteLink('邀请码')}</div>
-          <div className="mt-1 text-[14px] font-semibold">新邀请码永不过期、不限次数</div>
+          <div className="text-[14px] font-semibold">新邀请码永不过期、不限次数</div>
+          <div className="mt-0.5 text-[12px] text-faint">把邀请码发给对方，在「加入服务器」里输入就能进来</div>
         </div>
         <motion.button whileTap={{ scale: 0.96 }} onClick={create} className="flex h-10 items-center gap-1.5 rounded-[12px] bg-rose px-4 text-[13px] font-semibold text-white"><Plus size={15} />创建邀请</motion.button>
       </div>
@@ -567,7 +568,7 @@ function Invites({ serverId }: { serverId: string }) {
             <span className="flex min-w-0 items-center gap-2 text-[13px]"><Avatar id={i.by} name={i.byName} src={i.byAvatar} size={22} /><span className="truncate">{i.byName}</span></span>
             <span className="truncate text-[12.5px] text-sub"># {i.channel}</span>
             <span className="flex justify-end gap-1">
-              <button aria-label="复制链接" onClick={() => { void copyText(inviteLink(i.code)); setCopied(i.code); setTimeout(() => setCopied(''), 1400) }} className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]">
+              <button aria-label="复制邀请码" title="复制邀请码" onClick={() => { void copyText(i.code); setCopied(i.code); setTimeout(() => setCopied(''), 1400) }} className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]">
                 {copied === i.code ? <Check size={15} className="text-mint" /> : <Copy size={15} />}
               </button>
               <button aria-label="删除" onClick={() => run(async () => { await c.api.delete(`/invites/${i.code as ''}`); setList((l) => l!.filter((x) => x.code !== i.code)) })} className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-rose-soft hover:text-rose-deep"><Trash2 size={15} /></button>

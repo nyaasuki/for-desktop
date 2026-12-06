@@ -161,6 +161,7 @@ button { cursor: default; }
 @keyframes msgflash { 0%, 30% { background: color-mix(in srgb, var(--color-rose) 16%, transparent); } 100% { background: transparent; } }
 [data-flash] { animation: msgflash 1.8s ease-out; border-radius: 14px; }
 @keyframes ripple { from { transform: scale(1); opacity: .7; } to { transform: scale(1.55); opacity: 0; } }
+@keyframes stage-ping { 0% { transform: scale(1); opacity: .65; } 70%, 100% { transform: scale(1.35, 1.6); opacity: 0; } }
 .engrave { color: var(--engrave); text-shadow: 0 1px 0 var(--engrave-shadow); }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }

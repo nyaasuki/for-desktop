@@ -1,6 +1,6 @@
 [package]
 name = "stoat-setup"
-version = "0.2.1"
+version = "0.2.2"
 description = "Stoat 安装程序：一个程序带着客户端，自己画窗口，负责安装、更新和卸载"
 edition = "2021"
 publish = false
