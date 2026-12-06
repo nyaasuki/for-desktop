@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Select } from '../../components/Select'
 import { Popover } from '@base-ui/react/popover'
 import { ArrowDown, ArrowUp, Check, Eye, Plus, Shield, Trash2, X } from 'lucide-react'
 import { ulid } from 'ulid'
@@ -96,10 +97,8 @@ export function OnboardingSettings({ serverId, goRoles }: { serverId: string; go
           </Field>
         </div>
         <Row title="规则频道" desc="引导里提醒新成员去看，完成后直接跳过去">
-          <select value={draft.rules} onChange={(e) => set((d) => { d.rules = e.target.value })} aria-label="规则频道" className="well h-10 w-[220px] shrink-0 rounded-[12px] px-3 text-[13.5px] outline-none">
-            <option value="">不设</option>
-            {s.texts.map((ch) => <option key={ch.id} value={ch.id}># {ch.name}</option>)}
-          </select>
+          <Select label="规则频道" value={draft.rules} onChange={(v) => set((d) => { d.rules = v })} className="w-[220px] shrink-0"
+            options={[{ value: '', label: '不设' }, ...s.texts.map((ch) => ({ value: ch.id, label: ch.name, hash: true }))]} />
         </Row>
       </Block>
 

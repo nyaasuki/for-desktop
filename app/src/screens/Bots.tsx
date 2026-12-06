@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Select } from '../components/Select'
 import { AnimatePresence, motion } from 'motion/react'
 import { Bot as BotIcon, Camera, ChevronDown, Copy, Eye, EyeOff, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { Block, Row, Switch, btn, field } from '../components/form'
@@ -149,9 +150,8 @@ function BotDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
       <Block title="加到服务器">
         {servers.length === 0 ? <div className="py-3 text-[13px] text-faint">你还没有能管理的服务器（要有「管理服务器」权限）。</div> : (
           <div className="flex items-center gap-2 py-3">
-            <select aria-label="选择服务器" value={target} onChange={(e) => setTarget(e.target.value)} className={cx(field, 'flex-1')}>
-              {servers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-            </select>
+            <Select label="选择服务器" value={target} onChange={setTarget} className="flex-1" placeholder="选一个服务器"
+              options={servers.map((s) => ({ value: s.id, label: s.name }))} />
             <button disabled={busy || !target} onClick={() => run(() => c.api.post(`/bots/${id as ''}/invite` as never, { server: target } as never), '已加到服务器')} className={cx(btn, 'flex items-center gap-1.5')}><BotIcon size={14} />加进去</button>
           </div>
         )}

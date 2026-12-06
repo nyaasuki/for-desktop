@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Select } from '../../components/Select'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
 import { Popover } from '@base-ui/react/popover'
@@ -119,10 +120,8 @@ function Overview({ serverId }: { serverId: string }) {
       <Block title="欢迎和系统消息">
         {SYS_EVENTS.map(([k, title, desc]) => (
           <Row key={k} title={title} desc={desc}>
-            <select value={sys[k]} onChange={(e) => setSys((cur) => ({ ...cur, [k]: e.target.value }))} aria-label={title} className="well h-10 w-[220px] shrink-0 rounded-[12px] px-3 text-[13.5px] outline-none">
-              <option value="">不发送</option>
-              {s.texts.map((ch) => <option key={ch.id} value={ch.id}># {ch.name}</option>)}
-            </select>
+            <Select label={title} value={sys[k]} onChange={(v) => setSys((cur) => ({ ...cur, [k]: v }))} className="w-[220px] shrink-0"
+              options={[{ value: '', label: '不发送' }, ...s.texts.map((ch) => ({ value: ch.id, label: ch.name, hash: true }))]} />
           </Row>
         ))}
         <div className="flex justify-end px-1 pt-1">
