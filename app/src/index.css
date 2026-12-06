@@ -214,6 +214,9 @@ html.dark[data-accent] {
 /* 通知卡片底部的倒计时细线：从现在的宽度缩到 0（时长写在 style 里） */
 .toast-bar { animation: toastbar linear forwards; }
 @keyframes toastbar { to { width: 0; } }
+/* 背景音乐来源「正在出声」的小竖条 */
+.bgm-bar { height: 5px; animation: bgmbar .7s ease-in-out infinite alternate; }
+@keyframes bgmbar { to { height: 12px; } }
 
 /* 放不下的名字来回滚（ui.tsx Marquee）：两头各停一会儿 */
 @keyframes marquee { 0%, 18% { transform: translateX(0); } 82%, 100% { transform: translateX(var(--mq)); } }

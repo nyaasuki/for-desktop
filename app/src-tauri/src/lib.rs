@@ -73,6 +73,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .manage(download::Downloads::default())
         .manage(sysaudio::SysAudio::default())
+        .manage(sysaudio::Bgm::default())
         .manage(desktop::Desktop::default())
         .manage(overlay::Overlay::default())
         .manage(toast::Toast::default())
@@ -147,6 +148,9 @@ pub fn run() {
             sysaudio::sysaudio_supported,
             sysaudio::sysaudio_start,
             sysaudio::sysaudio_stop,
+            sysaudio::bgm_sources,
+            sysaudio::bgm_start,
+            sysaudio::bgm_stop,
             desktop::launched_by_autostart,
             desktop::show_window,
             desktop::quit_app,
