@@ -414,8 +414,7 @@ export async function handleEvent(
 
           // Capture the ack position and last message before they are updated
           const previousLastId = channel.lastMessageId;
-          const previousAckId =
-            client.channelUnreads.for(channel).lastMessageId;
+          const previousAckId = channel.readMarker;
 
           client.channels.updateUnderlyingObject(
             channel.id,
