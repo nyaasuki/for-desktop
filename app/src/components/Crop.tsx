@@ -183,7 +183,7 @@ function Cropper({ job: j }: { job: Job }) {
         <button onClick={() => setZoomTo(zoom / 1.2)} aria-label="缩小" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]"><ZoomOut size={16} /></button>
         <input type="range" min={1} max={4} step={0.01} value={zoom} onChange={(e) => setZoomTo(Number(e.target.value))} aria-label="缩放" className="crop-range h-1.5 flex-1 cursor-pointer" />
         <button onClick={() => setZoomTo(zoom * 1.2)} aria-label="放大" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]"><ZoomIn size={16} /></button>
-        <button onClick={() => { setZoom(1); setPos({ x: 0, y: 0 }) }} aria-label="重置" title="重置" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]"><RotateCcw size={15} /></button>
+        <button onClick={() => { setZoom(1); setPos({ x: 0, y: 0 }) }} aria-label="重置" title="重置" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]"><RotateCcw size={16} /></button>
       </div>
       <div className="mt-4 flex justify-end gap-2">
         <Dialog.Close className="h-9 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05]">取消</Dialog.Close>

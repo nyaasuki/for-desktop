@@ -48,17 +48,17 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
             <div className="mt-2.5 flex justify-between gap-1.5">
               <MicPop openSettings={openSettings} trigger={
                 <Key tip={false} label={v.muted || v.deafened ? '取消静音' : '静音'} on={v.muted || v.deafened} led={v.muted || v.deafened} onClick={toggleMute} size={36}>
-                  {v.muted || v.deafened ? <MicOff size={17} /> : <Mic size={17} />}
+                  {v.muted || v.deafened ? <MicOff size={18} /> : <Mic size={18} />}
                 </Key>} />
               <SpeakerPop openSettings={openSettings} trigger={
                 <Key tip={false} label={v.deafened ? '开启声音' : '关闭声音'} on={v.deafened} led={v.deafened} onClick={toggleDeafen} size={36}>
-                  {v.deafened ? <HeadphoneOff size={17} /> : <Headphones size={17} />}
+                  {v.deafened ? <HeadphoneOff size={18} /> : <Headphones size={18} />}
                 </Key>} />
-              <CamKey size={36} icon={17} />
+              <CamKey size={36} icon={18} />
               <Key label={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? '停止共享' : '共享屏幕'} on={v.sharing} led={v.sharing} onClick={toggleShare} size={36} disabled={!v.canVideo && !v.sharing} className="disabled:opacity-40">
-                {v.sharing ? <MonitorX size={17} /> : <MonitorUp size={17} />}
+                {v.sharing ? <MonitorX size={18} /> : <MonitorUp size={18} />}
               </Key>
-              <Key label="断开" tone="rose" onClick={leaveVoice} size={36}><PhoneOff size={17} /></Key>
+              <Key label="断开" tone="rose" onClick={leaveVoice} size={36}><PhoneOff size={18} /></Key>
             </div>
             {v.error && <div className="mt-2 flex items-start gap-1.5 px-1 text-[11.5px] text-rose-deep"><TriangleAlert size={13} className="mt-px shrink-0" /><span className="flex-1">{v.error}</span><button aria-label="知道了" onClick={clearVoiceError}><X size={13} /></button></div>}
           </div>

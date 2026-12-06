@@ -180,7 +180,7 @@ function EnableTotp({ secret, onClose }: { secret: string | null; onClose: () =>
         <div className="font-mono text-[10.5px] tracking-wider text-faint">密钥 · 账号 {name}</div>
         <div className="mt-1.5 flex items-center gap-2">
           <span className="min-w-0 flex-1 font-mono text-[15px] font-bold tracking-[0.12em] break-all text-ink">{secret?.match(/.{1,4}/g)?.join(' ')}</span>
-          <button aria-label="复制密钥" onClick={() => { void navigator.clipboard?.writeText(secret ?? ''); setCopied(true); setTimeout(() => setCopied(false), 1400) }} className="grid size-8 shrink-0 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]">{copied ? <Check size={15} /> : <Copy size={15} />}</button>
+          <button aria-label="复制密钥" onClick={() => { void navigator.clipboard?.writeText(secret ?? ''); setCopied(true); setTimeout(() => setCopied(false), 1400) }} className="grid size-8 shrink-0 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]">{copied ? <Check size={16} /> : <Copy size={16} />}</button>
         </div>
         <button onClick={() => void navigator.clipboard?.writeText(uri)} className="mt-2 text-[12px] font-semibold text-rose-deep hover:underline">复制 otpauth 链接（有的 App 可以直接粘贴）</button>
       </div>

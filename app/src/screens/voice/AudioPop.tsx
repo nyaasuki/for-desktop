@@ -13,7 +13,7 @@ export function MicPop({ trigger, openSettings }: { trigger: ReactElement; openS
   const s = useSettings()
   const d = useDevices()
   return (
-    <Pop trigger={trigger} icon={<Mic size={15} />} title="麦克风" value={s.inputVolume}>
+    <Pop trigger={trigger} icon={<Mic size={14} />} title="麦克风" value={s.inputVolume}>
       <Volume label="输入音量" value={s.inputVolume} set={(x) => setSettings({ inputVolume: x })} />
       <Level />
       <Devices list={d.mics} value={s.micId} set={(id) => setSettings({ micId: id })} needPerm={d.needPerm} ask={d.ask} />
@@ -26,7 +26,7 @@ export function SpeakerPop({ trigger, openSettings }: { trigger: ReactElement; o
   const s = useSettings()
   const d = useDevices()
   return (
-    <Pop trigger={trigger} icon={<Headphones size={15} />} title="扬声器" value={s.outputVolume}>
+    <Pop trigger={trigger} icon={<Headphones size={14} />} title="扬声器" value={s.outputVolume}>
       <Volume label="输出音量" value={s.outputVolume} set={(x) => setSettings({ outputVolume: x })} />
       <Devices list={d.outs} value={s.speakerId} set={(id) => setSettings({ speakerId: id })} />
       {openSettings && <More onClick={openSettings} />}
@@ -113,9 +113,9 @@ function Devices({ list, value, set, needPerm, ask }: { list: Dev[]; value: stri
   return (
     <div className="border-t border-edge pt-2">
       <div className="mb-1 px-1 text-[11px] font-semibold tracking-wide text-faint">设备</div>
-      <div className="max-h-[156px] overflow-y-auto">
+      <div className="max-h-[min(188px,30vh)] overflow-y-auto">
         {all.map((m) => (
-          <button key={m.id || 'default'} onClick={() => set(m.id)}
+          <button key={m.id || 'default'} onClick={() => set(m.id)} title={m.label}
             className={cx('flex w-full items-center gap-2 rounded-[10px] px-2 py-1.5 text-left text-[12.5px] outline-none transition-colors hover:bg-black/[0.05]', value === m.id ? 'font-semibold text-ink' : 'text-sub')}>
             <span className="min-w-0 flex-1 truncate">{m.label}</span>
             {value === m.id && <Check size={14} className="shrink-0 text-rose" />}

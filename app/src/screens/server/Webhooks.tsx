@@ -92,7 +92,7 @@ export function Webhooks({ channelId, open, setOpen }: { channelId: string; open
                     <div className="truncate px-1 font-mono text-[11px] text-faint">{w.token ? url(w.id, '•••') : w.id}</div>
                   </div>
                   {w.token && <button type="button" onClick={() => copy(w.id, w.token)} className={cx(btn, 'flex items-center gap-1.5')}><Copy size={14} />{copied === w.id ? '已复制' : '复制地址'}</button>}
-                  <button type="button" aria-label={`删除 ${w.name}`} onClick={() => setDel(w.id)} className="grid size-9 place-items-center rounded-[11px] text-faint hover:bg-rose-soft hover:text-rose-deep"><Trash2 size={15} /></button>
+                  <button type="button" aria-label={`删除 ${w.name}`} onClick={() => setDel(w.id)} className="grid size-9 place-items-center rounded-[11px] text-faint hover:bg-rose-soft hover:text-rose-deep"><Trash2 size={16} /></button>
                 </div>
               ))}
           </div>

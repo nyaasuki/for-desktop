@@ -95,7 +95,7 @@ export function Members({ serverId, channelId }: { serverId?: string; channelId:
         {group && (group.invite || group.manage) && (
           <div className="mb-3 flex gap-1.5">
             {group.invite && <button onClick={() => setDlg('add')} className="raised flex h-9 flex-1 items-center justify-center gap-1.5 rounded-[12px] text-[12.5px] font-semibold text-rose-deep"><UserPlus size={15} />添加成员</button>}
-            {group.manage && <button onClick={() => setDlg('settings')} aria-label="群设置" title="群设置" className="raised grid size-9 shrink-0 place-items-center rounded-[12px] text-sub hover:text-ink"><Settings2 size={15} /></button>}
+            {group.manage && <button onClick={() => setDlg('settings')} aria-label="群设置" title="群设置" className="raised grid size-9 shrink-0 place-items-center rounded-[12px] text-sub hover:text-ink"><Settings2 size={16} /></button>}
           </div>
         )}
         {groups.map((g) => (

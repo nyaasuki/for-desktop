@@ -179,8 +179,8 @@ export function Shell() {
       <TitleBar right={<Ping />}>
         <div className="flex items-center gap-3">
           <div className="flex items-center" onDoubleClick={(e) => e.stopPropagation()}>
-            <Tip side="bottom" label="后退（Alt ←）"><button onClick={hist.back} disabled={!hist.canBack} aria-label="后退" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronLeft size={17} /></button></Tip>
-            <Tip side="bottom" label="前进（Alt →）"><button onClick={hist.forward} disabled={!hist.canForward} aria-label="前进" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronRight size={17} /></button></Tip>
+            <Tip side="bottom" label="后退（Alt ←）"><button onClick={hist.back} disabled={!hist.canBack} aria-label="后退" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronLeft size={18} /></button></Tip>
+            <Tip side="bottom" label="前进（Alt →）"><button onClick={hist.forward} disabled={!hist.canForward} aria-label="前进" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronRight size={18} /></button></Tip>
           </div>
           <button onClick={() => setSwitchOpen(true)} onDoubleClick={(e) => e.stopPropagation()} className="well flex h-8 w-[min(420px,40vw)] items-center gap-2 rounded-[11px] px-3 text-[12.5px] text-faint hover:text-sub">
             <Search size={14} />跳到频道、私信、服务器…<span className="ml-auto rounded-md bg-black/[0.05] px-1.5 font-mono text-[10.5px]">Ctrl K</span>
@@ -437,7 +437,7 @@ function UserCard({ openSettings }: { openSettings: (page?: string) => void }) {
   return (
     <div className="flex shrink-0 items-center gap-1">
       <MeCard openSettings={openSettings} />
-      <Key label="设置" size={34} onClick={() => openSettings()}><Gear size={17} /></Key>
+      <Key label="设置" size={34} onClick={() => openSettings()}><Gear size={18} /></Key>
     </div>
   )
 }

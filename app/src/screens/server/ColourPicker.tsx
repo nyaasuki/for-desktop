@@ -117,7 +117,7 @@ export function ColourPicker({ value, onChange, disabled, name }: { value?: stri
         <Popover.Trigger disabled={disabled} aria-label="自定义颜色" title="自定义颜色"
           className={cx('grid size-7 place-items-center rounded-full transition-transform hover:scale-110 disabled:opacity-60', custom ? 'ring-2 ring-offset-2 ring-offset-paper' : 'ring-1 ring-edge')}
           style={custom ? { background: value, ['--tw-ring-color' as string]: value } : { background: 'conic-gradient(from 90deg, #f87171, #fbbf24, #4ade80, #38bdf8, #a78bfa, #f472b6, #f87171)' }}>
-          {custom ? <Check size={14} className="text-white" strokeWidth={3} /> : <span className="grid size-4 place-items-center rounded-full bg-paper"><Plus size={11} className="text-sub" strokeWidth={2.6} /></span>}
+          {custom ? <Check size={14} className="text-white" strokeWidth={3} /> : <span className="grid size-4 place-items-center rounded-full bg-paper"><Plus size={12} className="text-sub" strokeWidth={2.6} /></span>}
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Positioner side="bottom" align="end" sideOffset={8} className="z-[70]">

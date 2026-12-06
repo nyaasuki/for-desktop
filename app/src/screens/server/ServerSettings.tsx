@@ -281,8 +281,8 @@ function RoleHead({ serverId, role, canEdit, onDelete, onMove, first, last }: {
         )}
         <span className="flex-1" />
         {canEdit && <>
-          <button disabled={first} onClick={() => onMove(-1)} aria-label="上移" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] disabled:opacity-30"><ArrowUp size={15} /></button>
-          <button disabled={last} onClick={() => onMove(1)} aria-label="下移" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] disabled:opacity-30"><ArrowDown size={15} /></button>
+          <button disabled={first} onClick={() => onMove(-1)} aria-label="上移" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] disabled:opacity-30"><ArrowUp size={16} /></button>
+          <button disabled={last} onClick={() => onMove(1)} aria-label="下移" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] disabled:opacity-30"><ArrowDown size={16} /></button>
           <button onClick={onDelete} className="flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 whitespace-nowrap text-[12.5px] font-semibold text-rose-deep hover:bg-rose-soft"><Trash2 size={14} />删除</button>
         </>}
       </div>
@@ -514,7 +514,7 @@ function Emojis({ serverId }: { serverId: string }) {
                   className="w-full rounded-md bg-transparent px-1 font-mono text-[13px] font-semibold outline-none focus:bg-paper focus:shadow-[0_0_0_1.5px_var(--color-rose)]" />
                 <div className="truncate px-1 text-[11px] text-faint">{e.by ? `${e.by} 上传` : ''}{e.animated ? ' · 动图' : ''}</div>
               </div>
-              <button aria-label={`删除 ${e.name}`} onClick={() => setDel({ id: e.id, name: e.name })} className="grid size-8 shrink-0 place-items-center rounded-[10px] text-faint opacity-0 group-hover:opacity-100 hover:bg-rose-soft hover:text-rose-deep focus:opacity-100"><Trash2 size={15} /></button>
+              <button aria-label={`删除 ${e.name}`} onClick={() => setDel({ id: e.id, name: e.name })} className="grid size-8 shrink-0 place-items-center rounded-[10px] text-faint opacity-0 group-hover:opacity-100 hover:bg-rose-soft hover:text-rose-deep focus:opacity-100"><Trash2 size={16} /></button>
             </motion.div>
           ))}
         </AnimatePresence>
@@ -569,9 +569,9 @@ function Invites({ serverId }: { serverId: string }) {
             <span className="truncate text-[12.5px] text-sub"># {i.channel}</span>
             <span className="flex justify-end gap-1">
               <button aria-label="复制邀请码" title="复制邀请码" onClick={() => { void copyText(i.code); setCopied(i.code); setTimeout(() => setCopied(''), 1400) }} className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]">
-                {copied === i.code ? <Check size={15} className="text-mint" /> : <Copy size={15} />}
+                {copied === i.code ? <Check size={16} className="text-mint" /> : <Copy size={16} />}
               </button>
-              <button aria-label="删除" onClick={() => run(async () => { await c.api.delete(`/invites/${i.code as ''}`); setList((l) => l!.filter((x) => x.code !== i.code)) })} className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-rose-soft hover:text-rose-deep"><Trash2 size={15} /></button>
+              <button aria-label="删除" onClick={() => run(async () => { await c.api.delete(`/invites/${i.code as ''}`); setList((l) => l!.filter((x) => x.code !== i.code)) })} className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-rose-soft hover:text-rose-deep"><Trash2 size={16} /></button>
             </span>
           </motion.div>
         ))}
