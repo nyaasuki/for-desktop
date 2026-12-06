@@ -209,7 +209,9 @@ mod imp {
     fn layout(game: RECT, corner: &str) -> Option<(i32, i32, i32, i32)> {
         let right = corner.ends_with('r');
         let bottom = corner.starts_with('b');
-        let pt = POINT { x: if right { game.right - 1 } else { game.left }, y: if bottom { game.bottom - 1 } else { game.top } };
+        let middle = corner.starts_with('m'); // 左中 / 右中
+        let py = if middle { game.top + (game.bottom - game.top) / 2 } else if bottom { game.bottom - 1 } else { game.top };
+        let pt = POINT { x: if right { game.right - 1 } else { game.left }, y: py };
         unsafe {
             let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
             let mut mi: MONITORINFO = std::mem::zeroed();
@@ -228,7 +230,7 @@ mod imp {
             let cw = ((W * scale) as i32).min(r.right - r.left - 2 * m);
             let ch = ((H * scale) as i32).min(r.bottom - r.top - 2 * m);
             let x = if right { r.right - m - cw } else { r.left + m };
-            let y = if bottom { r.bottom - m - ch } else { r.top + m };
+            let y = if middle { r.top + (r.bottom - r.top - ch) / 2 } else if bottom { r.bottom - m - ch } else { r.top + m };
             Some((x, y, cw, ch))
         }
     }
