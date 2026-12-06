@@ -414,15 +414,27 @@ export async function handleEvent(
             event._id,
           );
 
+          // 这条消息来之前频道是不是已经读完了（语音频道重连后 lastMessageId 可能是空的，也算读完）
+          const caughtUp =
+            !previousLastId ||
+            (previousAckId ?? "0").localeCompare(previousLastId) >= 0;
+
+          // 服务器频道里的「发起了通话」系统消息：有人进语音就会发一条，不算未读
+          // （私信、群聊里的照旧算，那是未接来电）
+          const isCallNotice =
+            event.system?.type === "call_started" &&
+            channel.type === "TextChannel";
+
           if (isOwn) {
-            // Only advance the ack locally if nothing else was unread (the ack
-            // was at the channel's last message), otherwise we would mark
-            // others' messages as read.
-            if (
-              client.options.syncUnreads &&
-              previousAckId &&
-              previousAckId === previousLastId
-            ) {
+            // Only advance the ack if nothing else was unread, otherwise we
+            // would mark others' messages as read. The server does not mark
+            // the author's own messages as read, so send the ack too; with a
+            // local-only ack the channel came back unread after a restart.
+            if (client.options.syncUnreads && caughtUp) {
+              void channel.ack(event._id, false, false);
+            }
+          } else if (isCallNotice) {
+            if (client.options.syncUnreads && caughtUp) {
               void channel.ack(event._id, false, true);
             }
           } else if (

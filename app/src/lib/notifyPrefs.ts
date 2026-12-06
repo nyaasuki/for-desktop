@@ -1,5 +1,6 @@
 import { createSignal } from 'solid-js'
 import type { Channel, Client } from '../stoat'
+import { FETCH_RETRY } from './synced'
 
 /*
   静音和通知级别：跟网页端存在同一个地方（服务器上同步的设置 notifications），两边改了互相看得到。
@@ -148,21 +149,28 @@ function apply(remoteTs: number, json: string) {
   try { ts = remoteTs; setPrefs(clean(JSON.parse(json))) } catch { /* 坏数据不管 */ }
 }
 
+let fetchRetry: ReturnType<typeof setTimeout> | undefined
+
 /** 连上以后拉一次，之后听别的设备改动 */
 export function bindNotifyPrefs(c: Client) {
   client = c
-  void (c.api.post('/sync/settings/fetch' as never, { keys: [KEY, KEY2] } as never) as Promise<Record<string, [number, string]>>)
-    .then((r) => { if (client !== c) return; if (r?.[KEY]) apply(r[KEY][0], r[KEY][1]); if (r?.[KEY2]) apply2(r[KEY2][0], r[KEY2][1]) })
-    .catch(() => {})
+  clearTimeout(fetchRetry)
+  // 没拉到（刚连上时偶尔 429）就过一会儿再拉，不然静音设置这次都不生效，静音的频道也算进未读
+  const pull = (tries: number) => {
+    void (c.api.post('/sync/settings/fetch' as never, { keys: [KEY, KEY2] } as never) as Promise<Record<string, [number, string]>>)
+      .then((r) => { if (client !== c) return; if (r?.[KEY]) apply(r[KEY][0], r[KEY][1]); if (r?.[KEY2]) apply2(r[KEY2][0], r[KEY2][1]) })
+      .catch(() => { if (client === c && tries < FETCH_RETRY.length) fetchRetry = setTimeout(() => { if (client === c) pull(tries + 1) }, FETCH_RETRY[tries]) })
+  }
+  pull(0)
   const onUpdate = (_id: string, u: Record<string, [number, string]>) => { if (u[KEY]) apply(u[KEY][0], u[KEY][1]); if (u[KEY2]) apply2(u[KEY2][0], u[KEY2][1]) }
   c.on('userSettingsUpdate', onUpdate)
   const tick = setInterval(() => setNow(Date.now()), 30_000)
-  return () => { c.off('userSettingsUpdate', onUpdate); clearInterval(tick); if (client === c) client = null }
+  return () => { c.off('userSettingsUpdate', onUpdate); clearInterval(tick); if (client === c) { client = null; clearTimeout(fetchRetry) } }
 }
 
 /** 退出登录时清掉，免得下个账号看到 */
 export function resetNotifyPrefs() {
-  clearTimeout(saveTimer); clearTimeout(saveTimer2); dirty = false; dirty2 = false; client = null
+  clearTimeout(saveTimer); clearTimeout(saveTimer2); clearTimeout(fetchRetry); dirty = false; dirty2 = false; client = null
   setPrefs(empty()); ts = 0; setSuppressSig({}); ts2 = 0
 }
 
