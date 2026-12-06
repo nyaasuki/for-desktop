@@ -70,7 +70,7 @@ export type Settings = {
   hiddenGames: string[]
   /** 游戏内语音覆盖层：在语音里、前台是游戏时，在游戏画面一角显示频道里的人 */
   overlay: boolean
-  overlayCorner: 'tl' | 'tr' | 'bl' | 'br'
+  overlayCorner: 'tl' | 'tr' | 'ml' | 'mr' | 'bl' | 'br'
   /** 覆盖层整体不透明度 0.3..1 */
   overlayOpacity: number
   /** 只显示正在说话的人 */
@@ -88,7 +88,7 @@ const DEFAULTS: Settings = {
   micId: '', speakerId: '', camId: '', inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
   ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, userVolumes: {}, userMutes: {},
   gameDetect: true, customGames: [], hiddenGames: [],
-  overlay: true, overlayCorner: 'tl', overlayOpacity: 0.9, overlaySpeakingOnly: false,
+  overlay: true, overlayCorner: 'ml', overlayOpacity: 0.9, overlaySpeakingOnly: false,
   closeToTray: true, startHidden: true, taskbarBadge: true,
 }
 const KEY = 'stoat:settings'
@@ -100,6 +100,11 @@ let state: Settings = (() => {
     if (!localStorage.getItem('stoat:theme-system')) {
       localStorage.setItem('stoat:theme-system', '1')
       if (saved.theme === 'light') { saved.theme = 'system'; localStorage.setItem(KEY, JSON.stringify(saved)) }
+    }
+    // 0.2.3 起覆盖层默认放左中。以前存下的「左上」基本都是旧默认值（改别的设置时一起存进去的），换成左中，只换这一次
+    if (!localStorage.getItem('stoat:overlay-ml')) {
+      localStorage.setItem('stoat:overlay-ml', '1')
+      if (saved.overlayCorner === 'tl') { saved.overlayCorner = 'ml'; localStorage.setItem(KEY, JSON.stringify(saved)) }
     }
     return { ...DEFAULTS, ...saved }
   } catch { return DEFAULTS }

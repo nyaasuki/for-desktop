@@ -24,7 +24,7 @@ function OverlaySettings() {
   const demo: OverlayState = { people: DEMO, corner: s.overlayCorner, opacity: s.overlayOpacity, speakingOnly: s.overlaySpeakingOnly, accent: ACCENTS.find((a) => a.id === s.accent)?.hex ?? ACCENTS[0].hex }
   return (
     <Block title="游戏内覆盖层">
-      <Row title="显示覆盖层" desc={isTauri ? '在语音里玩游戏时，游戏画面角落显示谁在说话' : '只有桌面版有'}>
+      <Row title="显示覆盖层" desc={isTauri ? '在语音里玩游戏时，游戏画面上显示谁在说话' : '只有桌面版有'}>
         <Switch on={s.overlay} set={(v) => setSettings({ overlay: v })} label="显示覆盖层" />
       </Row>
       {s.overlay && (

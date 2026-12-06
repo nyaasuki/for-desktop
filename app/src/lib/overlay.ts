@@ -11,9 +11,10 @@ import { matchGame } from './games'
   只在 Windows 桌面版上有；独占全屏的游戏看不到（不注入游戏），无边框窗口化可以。
 */
 
-export type Corner = 'tl' | 'tr' | 'bl' | 'br'
+/** 第一个字母上中下（t / m / b），第二个左右（l / r） */
+export type Corner = 'tl' | 'tr' | 'ml' | 'mr' | 'bl' | 'br'
 export const CORNERS: { id: Corner; name: string }[] = [
-  { id: 'tl', name: '左上' }, { id: 'tr', name: '右上' }, { id: 'bl', name: '左下' }, { id: 'br', name: '右下' },
+  { id: 'tl', name: '左上' }, { id: 'tr', name: '右上' }, { id: 'ml', name: '左中' }, { id: 'mr', name: '右中' }, { id: 'bl', name: '左下' }, { id: 'br', name: '右下' },
 ]
 
 export type OverlayPerson = { id: string; name: string; avatar?: string; speaking: boolean; micOff: boolean; deaf: boolean }
