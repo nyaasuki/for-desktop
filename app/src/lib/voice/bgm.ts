@@ -95,7 +95,8 @@ async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
   await stop()
   const room = getRoom()
   if (!room || getVoice().status !== 'connected') { set({ error: '先进语音频道' }); return }
-  if (!getVoice().canSpeak) { set({ error: '这里没有说话的权限' }); return }
+  // 服务端只给同时能说话和开视频的人放行背景音乐这条音轨
+  if (!getVoice().canSpeak || !getVoice().canVideo) { set({ error: '这里要有说话和视频权限才能放背景音乐' }); return }
   set({ starting: true, error: undefined, exe: src.exe, pid: src.pid })
   const ctx = new AudioContext({ sampleRate: 48000 })
   let id: number | undefined
@@ -161,7 +162,7 @@ export function clearBgmError() { if (snap.error) set({ error: undefined }) }
 let lastChannel: string | undefined
 subscribeVoice(() => {
   const v = getVoice()
-  if ((v.status === 'idle' || v.channelId !== lastChannel) && (snap.on || snap.starting)) void stopBgm()
+  if ((v.status === 'idle' || v.channelId !== lastChannel || !v.canSpeak || !v.canVideo) && (snap.on || snap.starting)) void stopBgm()
   lastChannel = v.channelId
   // 断线重连换了一个新的房间：音轨跟着旧房间没了，在新房间里重新放
   if (snap.on && live && v.status === 'connected' && getRoom() && getRoom() !== live.room) void startBgm({ pid: snap.pid, exe: snap.exe })
