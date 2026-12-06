@@ -13,7 +13,7 @@ import type { ShareChoice, ShareSource } from '../../screens/voice/SharePicker'
 */
 
 type NativeSource = ShareSource & { pid?: number; x?: number; y?: number }
-type Frame = { slot: number; gen: number; seq: number; width: number; height: number; stride: number; tsUs: number }
+type Frame = { slot: number; gen: number; seq: number; width: number; height: number; stride: number; ts_us: number }
 
 type WebViewBridge = {
   addEventListener(type: 'sharedbufferreceived', f: (e: { getBuffer(): ArrayBuffer; additionalData: unknown }) => void): void
@@ -138,7 +138,7 @@ export async function captureStream(c: ShareChoice): Promise<MediaStream> {
     if (!buf || (writer.desiredSize ?? 1) <= 0) return
     try {
       const frame = new VideoFrame(new Uint8Array(buf, 0, f.stride * f.height), {
-        format: 'BGRX', codedWidth: f.width, codedHeight: f.height, timestamp: f.tsUs, layout: [{ offset: 0, stride: f.stride }],
+        format: 'BGRX', codedWidth: f.width, codedHeight: f.height, timestamp: f.ts_us, layout: [{ offset: 0, stride: f.stride }],
       })
       writer.write(frame).catch(() => frame.close())
       first?.(); first = undefined
