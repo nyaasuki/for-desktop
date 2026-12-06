@@ -265,7 +265,7 @@ function fillFromRoom(r: Room) {
     if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(p.identity) || ch.voiceParticipants.has(p.identity)) continue
     filled.add(p.identity)
     ch.voiceParticipants.set(p.identity, new VoiceParticipant(cli, {
-      id: p.identity, joined_at: (p.joinedAt ?? new Date()).toISOString(),
+      id: p.identity, joined_at: (p.joinedAt ?? new Date()).getTime(),
       is_receiving: true, is_publishing: p.isMicrophoneEnabled, screensharing: p.isScreenShareEnabled, camera: p.isCameraEnabled,
     }))
   }
