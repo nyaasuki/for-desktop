@@ -29,10 +29,9 @@ export function ShareBarView({ s, now, onStop, onToggle }: { s: ShareBarState; n
     <div className="raised flex h-9 max-w-[380px] items-center gap-2 rounded-full pr-1 pl-2.5 text-ink">
       {dot}
       <span className="shrink-0 text-[12.5px] font-bold">正在共享</span>
-      <span className="flex min-w-0 items-center gap-1 text-[12.5px] text-sub">
-        <span className="min-w-0 truncate">{s.name}</span>
-        {s.audio && <Volume2 size={12} className="shrink-0 text-faint" aria-label="含声音" />}
-      </span>
+      {/* 名字太长先省略；声音图标单独一格，名字再窄也不会挤到时长上 */}
+      <span className="min-w-0 truncate text-[12.5px] text-sub">{s.name}</span>
+      {s.audio && <Volume2 size={12} className="-ml-1 shrink-0 text-faint" aria-label="含声音" />}
       <span className="shrink-0 font-mono text-[11.5px] font-semibold text-faint tabular-nums">{time}</span>
       <button type="button" onClick={onStop} className="h-7 shrink-0 rounded-full bg-rose px-3 text-[12px] font-bold text-white hover:brightness-105">停止</button>
       <button type="button" onClick={onToggle} aria-label="收起" title="收起"

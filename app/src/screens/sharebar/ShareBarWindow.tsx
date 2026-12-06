@@ -66,8 +66,9 @@ function Root() {
   if (!s) return null
   const stop = () => import('@tauri-apps/api/core').then(({ invoke }) => invoke('sharebar_action', { action: 'stop' })).catch(() => {})
   return (
-    // 留白给阴影：左右 10，上 4，下 16。窗口就是这个框的大小，不多占屏幕
-    <div ref={box} className="inline-block px-[10px] pt-[4px] pb-[16px]" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
+    // 留白给阴影：左右 10，上 4，下 16。窗口就是这个框的大小，不多占屏幕。
+    // w-max：按内容的完整宽度量，不受当前窗口宽度限制（收起时窗口很窄，展开那一刻不能按窄窗口去挤名字）
+    <div ref={box} className="w-max px-[10px] pt-[4px] pb-[16px]" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
       <ShareBarView s={{ ...s, collapsed }} now={now} onStop={stop} onToggle={() => setCollapsed((c) => !c)} />
     </div>
   )
