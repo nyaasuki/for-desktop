@@ -37,6 +37,8 @@
     "allow-overlay-show",
     "allow-overlay-hide",
     "allow-overlay-close",
+    "allow-sharebar-open",
+    "allow-sharebar-close",
     "allow-ptt-watch",
     "allow-ptt-stop",
     "allow-sysaudio-supported",
