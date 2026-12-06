@@ -131,27 +131,48 @@ export async function captureStream(c: ShareChoice): Promise<MediaStream> {
   let first: (() => void) | undefined
   const firstFrame = new Promise<void>((r) => { first = r })
   const pending: Frame[] = []
-  const push = (f: Frame) => {
+  // 最新一帧（不管有没有送出去）和最后一次真送出去的时间：画面不动时 Windows 不出新帧，靠它定时重发
+  let latest: { f: Frame; at: number } | null = null
+  let sentAt = 0
+  let lastTs = -1
+  const push = (f: Frame, ts = f.ts_us) => {
     if (ended) return
     const buf = buffers.get(session)?.get(f.gen)?.[f.slot]
     // 还在写上一帧（编码器跟不上）就丢掉这帧，不越积越多
     if (!buf || (writer.desiredSize ?? 1) <= 0) return
+    // 时间戳必须一直往前走（重发的帧在原时间上往后推）
+    ts = Math.max(ts, lastTs + 1)
     try {
       const frame = new VideoFrame(new Uint8Array(buf, 0, f.stride * f.height), {
-        format: 'BGRX', codedWidth: f.width, codedHeight: f.height, timestamp: f.ts_us, layout: [{ offset: 0, stride: f.stride }],
+        format: 'BGRX', codedWidth: f.width, codedHeight: f.height, timestamp: ts, layout: [{ offset: 0, stride: f.stride }],
       })
       writer.write(frame).catch(() => frame.close())
+      lastTs = ts
+      sentAt = performance.now()
       first?.(); first = undefined
     } catch (e) {
       console.warn('[share] 帧', e)
     }
   }
-  ch.onmessage = (f) => { if (session < 0) pending.push(f); else push(f) }
+  const receive = (f: Frame) => { latest = { f, at: performance.now() }; push(f) }
+  /*
+    保底帧：共享一个不动的窗口时，Windows 只在画面变化时才给新帧，2 秒都可能一帧没有，
+    预览是空白，后进来的人也可能一直黑屏（编码器要有帧才能出关键帧）。
+    超过 1 秒没送出帧就把最新那帧再送一次（它还在共享内存里，Rust 只在有新帧时才覆盖）；
+    第一帧到得比共享内存早、当时没送出去的，也靠这里补上
+  */
+  const keep = setInterval(() => {
+    if (ended || !latest) return
+    const idle = performance.now() - sentAt
+    if (sentAt === 0 || idle >= 1000) push(latest.f, latest.f.ts_us + Math.round((performance.now() - latest.at) * 1000))
+  }, 250)
+  ch.onmessage = (f) => { if (session < 0) pending.push(f); else receive(f) }
 
   let unlisten: (() => void) | undefined
   const stop = () => {
     if (ended) return
     ended = true
+    clearInterval(keep)
     unlisten?.()
     if (session >= 0) { invoke('share_stop', { session }).catch(() => {}); dropSession(session) }
     writer.close().catch(() => {})
@@ -161,7 +182,7 @@ export async function captureStream(c: ShareChoice): Promise<MediaStream> {
   try {
     const [fw, fh] = SIZE[c.quality]
     session = await invoke<number>('share_start', { id: src.id, fps: FPS[c.quality], maxW: fw, maxH: fh, cursor: true, onFrame: ch })
-    pending.splice(0).forEach(push)
+    pending.splice(0).forEach((f) => receive(f))
     const { listen } = await import('@tauri-apps/api/event')
     const un = await listen<{ session: number; reason: string }>('share-ended', (e) => { if (e.payload.session === session) { stop(); stopper() } })
     if (ended) un(); else unlisten = un
