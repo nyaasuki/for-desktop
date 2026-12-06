@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, KeyRound, MailCheck, Server, ShieldCheck } from 'lucide-react'
 import { API } from 'stoat-api'
@@ -10,7 +10,7 @@ import { apiUrl, normalizeInstance } from '../lib/session'
 /*
   登录页：左边点阵屏 STOAT（每个亮点各自随机闪烁），右边表单。
   步骤：邮箱密码 →（需要的话）两步验证 →（新账号）起用户名。
-  旁边两条路：用邀请码注册（→ 去邮箱验证，可以把邮件里的链接贴进来直接验证）、忘记密码（发邮件 → 贴链接设新密码）。
+  旁边两条路：用邀请码注册（→ 填邮件里的 6 位验证码，验证完直接登录）、忘记密码（发邮件 → 贴链接设新密码）。
 */
 
 type Step = 'password' | 'register' | 'verify' | 'forgot'
@@ -220,7 +220,7 @@ function PasswordStep({ onMfa, go, email, setEmail, note }: { onMfa: (c: MfaChal
       <div className="mt-2 text-right"><button type="button" onClick={() => go('forgot')} className="text-[12.5px] font-semibold text-rose-deep hover:underline">忘记密码？</button></div>
       <Note text={note} />
       <ErrorLine text={err} />
-      {unverified && <button type="button" onClick={() => go('verify')} className="mt-2 text-[12.5px] font-semibold text-rose-deep hover:underline">去验证邮箱 / 重发验证邮件</button>}
+      {unverified && <button type="button" onClick={() => go('verify')} className="mt-2 text-[12.5px] font-semibold text-rose-deep hover:underline">去验证邮箱</button>}
       <Submit busy={busy} disabled={!instance || !email || !pw}>登录<ArrowRight size={17} /></Submit>
       <div className="mt-4 text-center text-[13px] text-sub">还没有账号？<button type="button" onClick={() => go('register')} className="font-semibold text-rose-deep hover:underline">用邀请码注册</button></div>
     </form>
@@ -263,52 +263,168 @@ function RegisterStep({ go, email, setEmail, done }: { go: (s: Step) => void; em
       )}
       <ErrorLine text={err ?? bad} />
       {!captcha && <Submit busy={busy} disabled={!instance || !email || !pw || !pw2 || !!bad || (needInvite && !invite.trim())}>注册<ArrowRight size={17} /></Submit>}
-      {f?.email !== false && !captcha && <div className="mt-4 text-center text-[12.5px] text-faint">注册后会收到一封验证邮件，验证好才能登录</div>}
+      {f?.email !== false && !captcha && <div className="mt-4 text-center text-[12.5px] text-faint">注册后会收到一封带 6 位验证码的邮件</div>}
     </form>
   )
 }
 
-function VerifyStep({ go, email, setEmail, verified }: { go: (s: Step) => void; email: string; setEmail: (v: string) => void; verified: () => void }) {
-  const { instance } = useClient()
-  const [link, setLink] = useState('')
+/** 注册验证码：6 位数字 */
+const CODE_LEN = 6
+/** 两次发验证码至少隔多久（和服务器一致） */
+const RESEND_SECS = 60
+
+/** 秒数倒计时，到 0 停 */
+function useCountdown(initial: number) {
+  const [left, setLeft] = useState(initial)
+  useEffect(() => {
+    if (left <= 0) return
+    const t = setTimeout(() => setLeft((v) => v - 1), 1000)
+    return () => clearTimeout(t)
+  }, [left])
+  return [left, setLeft] as const
+}
+
+/**
+ * 6 个格子的验证码输入：实际上是一个透明 input 盖在格子上，粘贴、删除、输入法都靠它；格子只负责显示。
+ * 中间第 3、4 位之间有一道短横线，和邮件里一样三位一组好对照。
+ */
+function CodeBoxes({ value, set, state, disabled, inputRef }: { value: string; set: (v: string) => void; state: 'idle' | 'error' | 'ok'; disabled?: boolean; inputRef: RefObject<HTMLInputElement | null> }) {
+  const [focused, setFocused] = useState(false)
+  const at = Math.min(value.length, CODE_LEN - 1)
+  return (
+    <motion.div className="relative w-fit" animate={state === 'error' ? { x: [0, -7, 6, -4, 3, 0] } : { x: 0 }} transition={{ duration: 0.36 }}>
+      <div className="flex items-center gap-2" aria-hidden>
+        {Array.from({ length: CODE_LEN }, (_, i) => {
+          const ch = value[i] ?? ''
+          const active = focused && state === 'idle' && i === at && !disabled
+          return (
+            <div key={i} className="contents">
+              {i === 3 && <span className="h-0.5 w-2.5 rounded-full bg-dim" />}
+              <div className={cx('relative grid h-[60px] w-[52px] place-items-center rounded-[14px] font-mono text-[26px] font-bold transition-[background,box-shadow,color] duration-150',
+                state === 'error' ? 'bg-rose-soft text-rose-deep shadow-[0_0_0_1.5px_var(--color-rose)]'
+                  : state === 'ok' ? 'bg-mint-soft text-mint shadow-[0_0_0_1.5px_var(--color-mint)]'
+                    : active ? 'bg-paper text-ink shadow-[0_0_0_2px_var(--color-rose),0_0_0_5px_var(--color-rose-soft)]'
+                      : ch ? 'bg-paper text-ink shadow-[0_0_0_1px_var(--color-edge)]' : 'well text-ink')}>
+                {ch}
+                {active && !ch && <span className="caret-blink absolute h-[26px] w-0.5 rounded-full bg-rose" />}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+      <input ref={inputRef} aria-label="验证码" autoFocus inputMode="numeric" autoComplete="one-time-code" disabled={disabled}
+        value={value} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        onChange={(e) => set(e.target.value.replace(/\D/g, '').slice(0, CODE_LEN))}
+        className="absolute inset-0 cursor-text bg-transparent text-transparent caret-transparent outline-none selection:bg-transparent" />
+    </motion.div>
+  )
+}
+
+function VerifyStep({ go, email, setEmail, justSent, onMfa, onLoginFailed }: { go: (s: Step) => void; email: string; setEmail: (v: string) => void; justSent: boolean; onMfa: (c: MfaChallenge) => void; onLoginFailed: () => void }) {
+  const { instance, loginWithTicket } = useClient()
+  const [code, setCode] = useState('')
+  const [state, setState] = useState<'idle' | 'error' | 'ok'>('idle')
   const [busy, setBusy] = useState<'' | 'verify' | 'resend'>('')
   const [err, setErr] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
-  const verify = async () => {
+  const [editEmail, setEditEmail] = useState(!email)
+  const [wait, setWait] = useCountdown(justSent ? RESEND_SECS : 0)
+  /** 服务器太旧、没有验证码接口时退回贴链接 */
+  const [linkMode, setLinkMode] = useState(false)
+  const [link, setLink] = useState('')
+  const ref = useRef<HTMLInputElement>(null)
+
+  const verify = async (c = code) => {
+    if (busy || !instance || c.length !== CODE_LEN || !email.trim()) return
+    setBusy('verify'); setErr(null); setNote(null)
+    let res: Response
+    try {
+      // 新接口 stoat-api 的类型里没有，直接 fetch（stoat-api 遇到不认识的路径不会带请求体）
+      res = await fetch(apiUrl(instance) + '/auth/account/verify_code', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), code: c }) })
+    } catch { setBusy(''); setErr('连不上服务器，检查一下网络'); return }
+    const body = await res.json().catch(() => null) as { type?: string; attempts_left?: number; ticket?: { token: string } } | null
+    if (res.ok && body?.ticket) {
+      setState('ok')
+      try {
+        const mfa = await loginWithTicket(body.ticket.token)
+        if (mfa) onMfa(mfa)
+      } catch { onLoginFailed() }
+      return
+    }
+    setBusy('')
+    if (res.status === 404 || res.status === 405) { setLinkMode(true); setErr('这个服务器还不支持验证码，把邮件里的验证链接贴进来'); return }
+    setState('error')
+    // 选中整串：直接重新输入就覆盖，不用一个个删
+    requestAnimationFrame(() => ref.current?.select())
+    if (body?.type === 'InvalidVerificationCode') {
+      const left = body.attempts_left ?? 0
+      setErr(left > 0 ? `验证码不对，还可以再试 ${left} 次` : errorText(body))
+    } else setErr(errorText(body ?? 'error'))
+  }
+  const change = (v: string) => {
+    setCode(v)
+    if (state === 'error') { setState('idle'); setErr(null) }
+    if (v.length === CODE_LEN && v !== code) void verify(v)
+  }
+  const resend = async () => {
+    if (busy || wait > 0 || !email.trim() || !instance) return
+    setBusy('resend'); setErr(null); setNote(null)
+    try {
+      await api(instance).post('/auth/account/reverify', { email: email.trim() })
+      setNote(`新的验证码发到了 ${email.trim()}`); setWait(RESEND_SECS); setCode(''); setState('idle'); setEditEmail(false)
+      ref.current?.focus()
+    } catch (e) { setErr(errorText(e)) } finally { setBusy('') }
+  }
+  const verifyLink = async () => {
     const t = tokenOf(link)
     if (busy || !t || !instance) return
     const wrong = wrongHost(link, instance)
     if (wrong) { setErr(wrong); return }
     setBusy('verify'); setErr(null); setNote(null)
-    try { await api(instance).post(`/auth/account/verify/${t}` as '/auth/account/verify/{code}'); verified() }
+    try { await api(instance).post(`/auth/account/verify/${t}` as '/auth/account/verify/{code}'); go('password') }
     catch (e) { const s = errorText(e); setErr(s === errorText({ type: 'InvalidToken' }) ? '链接不对或者已经过期了，点下面重发一封' : s) } finally { setBusy('') }
   }
-  const resend = async () => {
-    if (busy || !email || !instance) return
-    setBusy('resend'); setErr(null); setNote(null)
-    try { await api(instance).post('/auth/account/reverify', { email: email.trim() }); setNote(`又发了一封到 ${email.trim()}`) }
-    catch (e) { setErr(errorText(e)) } finally { setBusy('') }
-  }
+
   return (
-    <form onSubmit={(e) => { e.preventDefault(); verify() }}>
-      <Back onClick={() => go('password')} />
+    <form onSubmit={(e) => { e.preventDefault(); if (linkMode) verifyLink(); else verify() }}>
+      <Back onClick={() => go('password')} label="返回登录" />
       <div className="flex items-center gap-2.5">
         <span className="grid size-9 place-items-center rounded-[11px] bg-rose-soft text-rose"><MailCheck size={18} /></span>
         <div className="text-[22px] font-bold">验证邮箱</div>
       </div>
       {!instance && <InstanceChip />}
-      <div className="mt-2 text-[13.5px] leading-relaxed text-sub">
-        验证邮件发到了 <b className="text-ink">{email || '你的邮箱'}</b>。在浏览器里点邮件里的链接就行；也可以把链接复制过来贴在下面，直接在这里验证。
-      </div>
-      <div className="mt-5 space-y-4">
-        <Field label="邮件里的链接"><input autoFocus value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…/login/verify/…" className={cx(input, 'font-mono text-[12.5px]')} /></Field>
-      </div>
-      <Note text={note} />
+      {editEmail ? (
+        <div className="mt-4 flex items-center gap-2">
+          <input type="email" aria-label="邮箱" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} placeholder="注册用的邮箱" className={cx(input, 'flex-1')} />
+          <button type="button" onClick={resend} disabled={!!busy || wait > 0 || !email.trim() || !instance} className="h-11 shrink-0 rounded-[13px] bg-rose-soft px-4 text-[13px] font-semibold text-rose-deep hover:bg-rose-hover disabled:opacity-50">
+            {busy === 'resend' ? '发送中…' : wait > 0 ? `${wait} 秒` : '发验证码'}
+          </button>
+        </div>
+      ) : (
+        <div className="mt-2 text-[13.5px] leading-relaxed text-sub">
+          {justSent || note ? '验证码发到了' : '验证码会发到'} <b className="text-ink">{email}</b>，{CODE_LEN} 位数字，15 分钟内有效。
+        </div>
+      )}
+      {linkMode ? (
+        <div className="mt-5"><Field label="邮件里的链接"><input autoFocus value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…/login/verify/…" className={cx(input, 'font-mono text-[12.5px]')} /></Field></div>
+      ) : (
+        <>
+          <div className="mb-2 mt-5 text-[13px] font-semibold text-sub">验证码</div>
+          <CodeBoxes value={code} set={change} state={state} disabled={state === 'ok'} inputRef={ref} />
+          {state === 'idle' && !err && !note && <div className="mt-2.5 text-[12px] text-faint">可以直接 Ctrl+V 粘贴，填满 {CODE_LEN} 位自动提交</div>}
+        </>
+      )}
+      <Note text={state === 'ok' ? '邮箱验证好了，正在登录…' : note} />
       <ErrorLine text={err} />
-      <Submit busy={busy === 'verify'} disabled={!instance || !tokenOf(link)}>验证<ArrowRight size={17} /></Submit>
-      <div className="mt-5 flex items-center gap-2">
-        <input type="email" aria-label="邮箱" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="邮箱" className={cx(input, 'h-9 flex-1 text-[13px]')} />
-        <button type="button" onClick={resend} disabled={!!busy || !email || !instance} className="h-9 shrink-0 rounded-[11px] px-3 text-[12.5px] font-semibold text-rose-deep hover:bg-rose-soft disabled:opacity-50">{busy === 'resend' ? '发送中…' : '没收到？重发'}</button>
+      {linkMode
+        ? <Submit busy={busy === 'verify'} disabled={!instance || !tokenOf(link)}>验证<ArrowRight size={17} /></Submit>
+        : <Submit busy={busy === 'verify' || state === 'ok'} disabled={!instance || code.length !== CODE_LEN || !email.trim()}>验证并登录<ArrowRight size={17} /></Submit>}
+      <div className="mt-4 flex items-center justify-between text-[12.5px]">
+        {editEmail ? <span className="text-faint">没收到？看看垃圾邮件</span>
+          : <button type="button" onClick={() => { setEditEmail(true); setCode(''); setState('idle'); setErr(null) }} className="font-semibold text-rose-deep hover:underline">换个邮箱</button>}
+        {!editEmail && (wait > 0
+          ? <span className="font-mono text-faint">{wait} 秒后可重发</span>
+          : <button type="button" onClick={resend} disabled={!!busy || !email.trim() || !instance} className="font-semibold text-rose-deep hover:underline disabled:opacity-50">{busy === 'resend' ? '发送中…' : justSent || note ? '重新发送' : '发送验证码'}</button>)}
       </div>
     </form>
   )
@@ -447,7 +563,9 @@ export function Login() {
   const [side, setSide] = useState<Step>('password')
   const [email, setEmail] = useState('')
   const [note, setNote] = useState<string | null>(null)
-  const go = (s: Step) => { setNote(null); setSide(s) }
+  /** 刚注册完，验证码已经发出去了（进验证页就开始 60 秒倒计时） */
+  const [justSent, setJustSent] = useState(false)
+  const go = (s: Step) => { setNote(null); if (s !== 'verify') setJustSent(false); setSide(s) }
   const step = phase === 'onboard' ? 'onboard' : mfa ? 'mfa' : side
   return (
     <div className="flex h-full flex-col bg-body" onContextMenu={(e) => e.preventDefault()}>
@@ -468,10 +586,11 @@ export function Login() {
               <motion.div key={step} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.18 }}>
                 {step === 'password' && <PasswordStep onMfa={setMfa} go={go} email={email} setEmail={setEmail} note={note} />}
                 {step === 'register' && <RegisterStep go={go} email={email} setEmail={setEmail} done={(verify, pw) => {
-                  if (verify) go('verify')
+                  if (verify) { setJustSent(true); go('verify') }
                   else void login(email.trim(), pw).then((m) => m && setMfa(m)).catch(() => { go('password'); setNote('注册好了，登录一下') })
                 }} />}
-                {step === 'verify' && <VerifyStep go={go} email={email} setEmail={setEmail} verified={() => { go('password'); setNote('邮箱验证好了，现在可以登录了') }} />}
+                {step === 'verify' && <VerifyStep go={go} email={email} setEmail={setEmail} justSent={justSent} onMfa={setMfa}
+                  onLoginFailed={() => { go('password'); setNote('邮箱验证好了，现在可以登录了') }} />}
                 {step === 'forgot' && <ForgotStep go={go} email={email} setEmail={setEmail} reset={() => { go('password'); setNote('新密码设好了，用新密码登录') }} />}
                 {step === 'mfa' && mfa && <MfaStep challenge={mfa} back={() => setMfa(null)} />}
                 {step === 'onboard' && <OnboardStep />}
