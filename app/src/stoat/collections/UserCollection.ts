@@ -45,6 +45,7 @@ export class UserCollection extends ClassCollection<User, HydratedUser> {
    */
   getOrCreate(id: string, data: APIUser): User {
     if (this.has(id) && !this.isPartial(id)) {
+      this.refreshPresence(id, data);
       return this.get(id)!;
     } else {
       const instance = new User(this, id);
@@ -81,6 +82,7 @@ export class UserCollection extends ClassCollection<User, HydratedUser> {
    */
   hydrateIfNotHas(id: string, data: APIUser): HydratedUser | undefined {
     if (this.has(id) && !this.isPartial(id)) {
+      this.refreshPresence(id, data);
       return;
     } else {
       return this.hydrate("user", this.client, data);
@@ -96,5 +98,30 @@ export class UserCollection extends ClassCollection<User, HydratedUser> {
     const instance = new User(this, user.id);
     this.add(user.id, instance, user);
     return instance;
+  }
+
+  /**
+   * 已经缓存的用户又拿到一份完整快照（Ready、成员列表、消息带回的作者、按需拉取）时，
+   * 把在线状态和 status（自定义状态、正在玩）同步过去。
+   * 原来这里直接返回旧对象，错过的 UserUpdate 就再也补不回来。
+   * @param id Id
+   * @param data 服务端返回的用户对象
+   */
+  refreshPresence(id: string, data: APIUser): void {
+    // 只有带 online 的才是“从我这边看到的完整用户”，其余的不碰
+    if (typeof data.online !== "boolean") return;
+    // 自己的状态由本机设置和自己的 UserUpdate 维护；有些接口按 online=false 返回自己
+    if (id === this.client.user?.id) return;
+
+    const prev = this.getUnderlyingObject(id);
+    const status = data.status ?? undefined;
+    if (
+      prev.online === data.online &&
+      JSON.stringify(prev.status ?? null) === JSON.stringify(status ?? null)
+    ) {
+      return;
+    }
+
+    this.updateUnderlyingObject(id, { online: data.online, status });
   }
 }
