@@ -20,7 +20,8 @@ const [bound, setBound] = createSignal<Client | null>(null)
 let client: Client | null = null
 
 const after = (a: string, b: string) => a.localeCompare(b) > 0
-const readMarker = (c: Client, ch: Channel) => c.channelUnreads.get(ch.id)?.lastMessageId ?? '0'
+// 语音频道里加入服务器之前的消息不算（见 Channel.readMarker）
+const readMarker = (_c: Client, ch: Channel) => ch.readMarker
 
 /** 频道列表里显示的数字；还没数好时是 0 */
 export function unreadCount(ch: Channel): number {
@@ -90,7 +91,7 @@ if (import.meta.env.DEV && typeof window !== 'undefined') {
   (window as unknown as { __unread: unknown }).__unread = {
     set: (m: Record<string, number>) => setTallies((all) => {
       const next = { ...all }
-      for (const [id, n] of Object.entries(m)) next[id] = { from: client?.channelUnreads.get(id)?.lastMessageId ?? '0', upTo: '~', n }
+      for (const [id, n] of Object.entries(m)) next[id] = { from: client?.channels.get(id)?.readMarker ?? '0', upTo: '~', n }
       return next
     }),
   }
