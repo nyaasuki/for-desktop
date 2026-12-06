@@ -64,7 +64,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
       self: ch ? pack(ch) : null,
       cat: cat ? { id: cat.id, title: cat.title } : null,
       inCat: (cat?.channels ?? []).filter(Boolean).map(pack),
-      roles: s.orderedRoles.map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined })),
+      roles: s.orderedRoles.filter((r) => r.id).map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined })),
     }
   }, [target.type, target.id])
   const [sel, setSel] = useState('default')
