@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
-import { AudioLines, HeadphoneOff, Headphones, Maximize2, MessageCircle, Mic, MicOff, MonitorUp, MonitorX, PhoneOff, Video, VideoOff, Volume2, VolumeX } from 'lucide-react'
+import { AudioLines, HeadphoneOff, Headphones, Maximize2, Mic, MicOff, MonitorUp, MonitorX, PhoneOff, Video, VideoOff, Volume2, VolumeX } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { setSettings, useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
@@ -10,6 +10,7 @@ import { DotTwinkle } from '../../components/DotTwinkle'
 import { Avatar, DotWave, Key, Live, Roll, clock, cx, soft, spring, useNow } from '../../ui'
 import { useVoicePeople, type VoicePerson } from './people'
 import { PersonMenu } from './PersonMenu'
+import { StageChat } from './StageChat'
 
 /*
   语音频道的主画面：
@@ -126,7 +127,7 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
             <div className="font-mono text-[11.5px] text-faint tabular-nums"><Roll value={ppl.length} /> 人{ppl.length ? ` · ${clock(now - start)}` : ''}</div>
           </div>
           <div className="flex-1" />
-          <Key label="文字聊天" side="bottom" onClick={onChat}><MessageCircle size={16} /></Key>
+          <StageChat channelId={channelId} onChat={onChat} />
         </header>
 
         {!joined ? (
