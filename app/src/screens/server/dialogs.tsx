@@ -346,7 +346,7 @@ export function AddServer({ open, setOpen }: { open: boolean; setOpen: (v: boole
         ) : (
           <Tip label="暂未开放" side="bottom">
             <button type="button" aria-disabled tabIndex={-1} onClick={(e) => e.preventDefault()}
-              className="flex h-8 cursor-not-allowed items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-semibold text-faint/60">
+              className="flex h-8 cursor-not-allowed! items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-semibold text-faint/60">
               <Lock size={12} />自己创建
             </button>
           </Tip>

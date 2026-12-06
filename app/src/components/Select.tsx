@@ -23,7 +23,7 @@ export function Select({ value, onChange, options, label, className, disabled, p
         className={cx('well flex h-10 min-w-0 items-center gap-2 rounded-[12px] px-3 text-left text-[13.5px] outline-none transition-shadow',
           'focus-visible:shadow-[0_0_0_1.5px_var(--color-rose),0_0_0_5px_color-mix(in_srgb,var(--color-rose)_12%,transparent)]',
           'data-popup-open:shadow-[0_0_0_1.5px_var(--color-rose),0_0_0_5px_color-mix(in_srgb,var(--color-rose)_12%,transparent)]',
-          'disabled:cursor-not-allowed disabled:opacity-50', className)}>
+          'disabled:cursor-not-allowed! disabled:opacity-50', className)}>
         {cur?.hash && <span className="shrink-0 text-faint">#</span>}
         <span className={cx('min-w-0 flex-1 truncate', !cur && 'text-faint')}>{cur ? cur.label : placeholder ?? ''}</span>
         <S.Icon className="grid size-4 shrink-0 place-items-center text-faint transition-transform duration-150 in-data-popup-open:rotate-180 in-data-popup-open:text-rose">

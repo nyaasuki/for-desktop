@@ -24,7 +24,7 @@ export function MorePop({ trigger }: { trigger: ReactElement }) {
 function Row({ icon, on, title, desc, disabled, onClick }: { icon: ReactNode; on: boolean; title: string; desc: string; disabled?: boolean; onClick: () => void }) {
   return (
     <button type="button" role="switch" aria-checked={on} disabled={disabled} onClick={onClick}
-      className={cx('flex w-full items-center gap-2.5 rounded-[12px] px-2 py-2 text-left outline-none transition-colors hover:bg-black/[0.05] focus-visible:bg-black/[0.05] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent', on && 'bg-black/[0.05]')}>
+      className={cx('flex w-full items-center gap-2.5 rounded-[12px] px-2 py-2 text-left outline-none transition-colors hover:bg-black/[0.05] focus-visible:bg-black/[0.05] disabled:cursor-not-allowed! disabled:opacity-50 disabled:hover:bg-transparent', on && 'bg-black/[0.05]')}>
       <span className={cx('grid size-8 shrink-0 place-items-center rounded-[10px]', on ? 'bg-rose-soft text-rose-deep' : 'bg-black/[0.05] text-sub')}>{icon}</span>
       <span className="min-w-0 flex-1">
         <span className="block text-[13px] font-semibold text-ink">{title}</span>

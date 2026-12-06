@@ -133,7 +133,9 @@ async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
     if (id !== undefined) invoke('bgm_stop', { id }).catch(() => {})
     ctx.close().catch(() => {})
     const msg = (e as Error)?.message
-    set({ ...OFF, error: msg === 'left' ? undefined : '放不了这个程序的声音' + (typeof e === 'string' ? `：${e}` : '') })
+    // 服务端发的通话令牌里没放行这种音轨（stoatchat 要允许 unknown 来源）
+    const denied = /permission/i.test(String(msg ?? e))
+    set({ ...OFF, error: msg === 'left' ? undefined : denied ? '服务器还不支持背景音乐，要先更新服务端' : '放不了这个程序的声音' + (typeof e === 'string' ? `：${e}` : '') })
   }
 }
 
