@@ -4,6 +4,8 @@ import { ImagePlay, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react'
 import { cx } from '../ui'
 
 /*
+  每种图片有一个推荐分辨率，比例按它在界面上显示的地方定。框选出来的部分比推荐分辨率大就缩到推荐分辨率，
+  比它小就按原图像素出（不放大）。
   上传图片前的裁剪窗口：头像、服务器图标、服务器横幅、个人资料背景都用这一个，按各自的比例裁。
   哪里都能 await cropImage(file, 'avatar')：裁好了给新文件，取消了给 null。窗口只在 Shell 里挂一个（CropHost）。
   拖动挪位置，滑块或滚轮缩放。输出 WebP（透明背景保留），按用处给到合适的尺寸。
@@ -12,14 +14,13 @@ import { cx } from '../ui'
 
 export type CropKind = 'avatar' | 'icon' | 'banner' | 'background'
 
-const KINDS: Record<CropKind, { title: string; aspect: number; out: number; round: boolean; frame: number; free?: boolean }> = {
-  avatar: { title: '裁剪头像', aspect: 1, out: 512, round: true, frame: 280 },
-  icon: { title: '裁剪图标', aspect: 1, out: 512, round: false, frame: 280 },
-  // 服务器横幅：各处显示的比例都不一样（频道列表顶上的卡片约 16:9，设置和引导里是宽条），显示时都会居中铺满，
-  // 所以默认按原图的比例，不裁掉东西；想专门对齐频道列表的卡片可以切到 16:9
-  banner: { title: '调整服务器横幅', aspect: 16 / 9, out: 1600, round: false, frame: 440, free: true },
-  // 个人资料背景：资料卡顶上那一条，大约 3:1
-  background: { title: '裁剪资料背景', aspect: 3, out: 1200, round: false, frame: 460 },
+const KINDS: Record<CropKind, { title: string; aspect: number; ratio: string; out: number; round: boolean; frame: number }> = {
+  avatar: { title: '裁剪头像', aspect: 1, ratio: '1:1', out: 512, round: true, frame: 280 },
+  icon: { title: '裁剪图标', aspect: 1, ratio: '1:1', out: 512, round: false, frame: 280 },
+  // 服务器横幅：按频道列表顶上那张横幅卡片（228×124）的比例裁，裁出来就是那里看到的样子；别处的宽条居中铺满
+  banner: { title: '裁剪服务器横幅', aspect: 228 / 124, ratio: '横幅卡片比例', out: 1200, round: false, frame: 440 },
+  // 个人资料背景：资料卡（320×92）和自己的卡片（300×86）顶上那一条，约 3.5:1
+  background: { title: '裁剪资料背景', aspect: 320 / 92, ratio: '资料卡比例', out: 1200, round: false, frame: 460 },
 }
 
 type Job = { file: File; kind: CropKind; done: (f: File | null) => void }
@@ -62,10 +63,8 @@ export function CropHost() {
 function Cropper({ job: j }: { job: Job }) {
   const k = KINDS[j.kind]
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
-  const [whole, setWhole] = useState(!!k.free)
-  // 按原图比例时，太窄太高的图还是要裁一点（横幅总不能是竖的）
-  const aspect = whole && size ? Math.min(5, Math.max(1, size.w / size.h)) : k.aspect
-  const fw = Math.round(Math.min(k.frame, 260 * aspect))
+  const aspect = k.aspect
+  const fw = k.frame
   const fh = Math.round(fw / aspect)
   const tooBig = j.file.size > MAX_BYTES
   // 在 effect 里建、在它的清理里收（开发模式会把 effect 跑两遍，建在 state 里的会被提前收掉）
@@ -162,14 +161,7 @@ function Cropper({ job: j }: { job: Job }) {
     <div style={{ width: Math.max(fw + 48, 340) }}>
       <div className="flex items-center">
         <Dialog.Title className="flex-1 text-[17px] font-bold">{k.title}</Dialog.Title>
-        {k.free
-          ? <span className="well flex rounded-[10px] p-0.5 text-[12px] font-semibold">
-              {([[true, '原图比例'], [false, '16:9']] as const).map(([v, label]) => (
-                <button key={label} onClick={() => { setWhole(v); setZoom(1); setPos({ x: 0, y: 0 }) }} aria-pressed={whole === v}
-                  className={cx('h-7 rounded-[8px] px-2.5', whole === v ? 'raised text-ink' : 'text-faint hover:text-sub')}>{label}</button>
-              ))}
-            </span>
-          : <span className="font-mono text-[11px] text-faint">{k.aspect === 1 ? '1:1' : k.aspect > 2 ? '3:1' : '16:9'} · 拖动调整位置</span>}
+        <span className="font-mono text-[11px] text-faint">{k.ratio} · 推荐 {k.out}×{Math.round(k.out / k.aspect)} · 拖动调整位置</span>
       </div>
       <div className="well relative mx-auto mt-4 grid place-items-center overflow-hidden rounded-[18px]" style={{ height: fh + 48 }}
         onWheel={(e) => setZoomTo(zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08))}>
