@@ -42,7 +42,14 @@ const manualUnread = (() => {
   const KEY = "stoat:manual-unread";
   const load = (): Record<string, string> => {
     try {
-      return JSON.parse(globalThis.localStorage?.getItem(KEY) ?? "{}");
+      const raw: unknown = JSON.parse(
+        globalThis.localStorage?.getItem(KEY) ?? "{}",
+      );
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+      // 只认字符串值，存储被改坏了也不影响未读计算
+      return Object.fromEntries(
+        Object.entries(raw).filter(([, v]) => typeof v === "string"),
+      ) as Record<string, string>;
     } catch {
       return {};
     }
@@ -80,6 +87,8 @@ export class Channel {
   _typingTimers: Record<string, number> = {};
 
   voiceParticipants = new ReactiveMap<string, VoiceParticipant>();
+  /** 这个频道的初始语音名单（Ready 或加入服务器时的快照）已经用过了 */
+  voiceSnapshotApplied = false;
 
   readonly userSlowmode: Accessor<UserSlowmodes | undefined>;
   readonly #setUserSlowmode: Setter<UserSlowmodes | undefined>;
@@ -370,11 +379,21 @@ export class Channel {
    * 给定服务器记的已读 ID，算出实际的已读位置（规则同 readMarker）。
    * 聊天页用打开那一刻的已读 ID 算分隔线，不受之后自动标已读影响。
    */
-  readMarkerFor(acked: string): string {
+  readMarkerFor(acked: string, manual = this.isManualUnread(acked)): string {
     // 自己点了「从这里标为未读」：照用户选的位置，不再被加入时间盖住（重启后也记得）
-    if (manualUnread.get(this.id) === acked) return acked;
+    if (manual) return acked;
     const floor = this.joinFloor;
     return floor && floor.localeCompare(acked) === 1 ? floor : acked;
+  }
+
+  /** 这个已读位置是不是自己用「从这里标为未读」选的 */
+  isManualUnread(acked: string): boolean {
+    return manualUnread.get(this.#manualKey) === acked;
+  }
+
+  /** 手动未读按「账号 + 频道」记，同一台电脑换号不会互相清掉 */
+  get #manualKey(): string {
+    return `${this.#collection.client.user?.id ?? ""}:${this.id}`;
   }
 
   /**
@@ -711,9 +730,16 @@ export class Channel {
       users: data.users.map((user) =>
         this.#collection.client.users.getOrCreate(user._id, user, requestedAt),
       ),
-      members: data.members?.map((member) =>
-        this.#collection.client.serverMembers.getOrCreate(member._id, member),
-      ),
+      // 请求回来时已经不在这个频道所在的服务器了：成员记录不写回
+      members:
+        this.#collection.get(this.id) === this
+          ? data.members?.map((member) =>
+              this.#collection.client.serverMembers.getOrCreate(
+                member._id,
+                member,
+              ),
+            )
+          : undefined,
     }));
   }
 
@@ -767,9 +793,16 @@ export class Channel {
       users: data.users.map((user) =>
         this.#collection.client.users.getOrCreate(user._id, user, requestedAt),
       ),
-      members: data.members?.map((member) =>
-        this.#collection.client.serverMembers.getOrCreate(member._id, member),
-      ),
+      // 请求回来时已经不在这个频道所在的服务器了：成员记录不写回
+      members:
+        this.#collection.get(this.id) === this
+          ? data.members?.map((member) =>
+              this.#collection.client.serverMembers.getOrCreate(
+                member._id,
+                member,
+              ),
+            )
+          : undefined,
     }));
   }
 
@@ -850,8 +883,8 @@ export class Channel {
       this.lastMessageId ??
       ulid();
     // 记下用户手动选的未读位置（readMarker 用），普通的标已读会把它换掉
-    if (skipNextMarking) manualUnread.set(this.id, lastMessageId);
-    else manualUnread.delete(this.id);
+    if (skipNextMarking) manualUnread.set(this.#manualKey, lastMessageId);
+    else manualUnread.delete(this.#manualKey);
 
     const channelUnread = this.#collection.client.channelUnreads.for(this);
 

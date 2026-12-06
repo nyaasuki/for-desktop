@@ -360,6 +360,7 @@ export async function handleEvent(
           for (const state of event.voice_states) {
             const channel = client.channels.get(state.id);
             if (channel) {
+              channel.voiceSnapshotApplied = true;
               channel.voiceParticipants.clear();
 
               for (const participant of state.participants) {
@@ -777,11 +778,14 @@ export async function handleEvent(
 
         // 刚加入服务器时，语音频道里已经有人：和 Ready 一样把名单填上，
         // 否则要等他们退出重进语音、或者自己重开客户端才看得到
-        // 只在名单还是空的时候填：重放的旧事件不能把之后的进出覆盖掉
+        // 每个频道只用一次初始名单：重放的旧事件不能把之后的进出（包括最后一个人离开）覆盖掉；
+        // 已经先收到的加入事件保留，名单里其他人补上
         for (const state of event.voice_states ?? []) {
           const channel = client.channels.get(state.id);
-          if (!channel || channel.voiceParticipants.size) continue;
+          if (!channel || channel.voiceSnapshotApplied) continue;
+          channel.voiceSnapshotApplied = true;
           for (const participant of state.participants) {
+            if (channel.voiceParticipants.has(participant.id)) continue;
             channel.voiceParticipants.set(
               participant.id,
               new VoiceParticipant(client, participant),
@@ -794,12 +798,13 @@ export async function handleEvent(
       // 又往往早于我们订阅这个服务器；拉一次服务端的记录，语音频道的未读起点要用
       const me = client.user?.id;
       const serverId = event.server._id;
+      const joined = client.servers.get(serverId);
       if (me && !client.serverMembers.hasByKey({ server: serverId, user: me })) {
         client.api
           .get(`/servers/${serverId as ""}/members/${me as ""}`, { roles: false })
           .then((data) => {
-            // 等回来的时候已经退出了服务器，就别把旧记录写回去
-            if (client.servers.has(serverId)) {
+            // 等回来的时候已经退出了服务器（或者退出又重新加入，换了一个服务器对象），就别把旧记录写回去
+            if (client.servers.get(serverId) === joined) {
               client.serverMembers.getOrCreate({ server: serverId, user: me }, data as Member);
             }
           })
@@ -1068,6 +1073,8 @@ export async function handleEvent(
       // Live UserUpdate events are dropped for unknown users (see UserUpdate
       // below), so make sure this user exists in the cache before delegating.
       client.users.getOrCreate(event.user._id, event.user);
+      // 这份用户对象按新关系算过在线和状态（比如拉黑后清空），之前发出的请求不能再写回旧的
+      client.users.markLive(event.user._id);
 
       handleEvent(
         client,

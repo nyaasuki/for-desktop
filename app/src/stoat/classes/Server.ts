@@ -778,7 +778,7 @@ export class Server {
       return this.syncMembers(excludeOffline);
     }
     const gen = this.#syncGen;
-    const run = this.#fetchMembers(excludeOffline);
+    const run = this.#fetchMembers(gen, excludeOffline);
     this.#syncing = run;
     try {
       await run;
@@ -790,14 +790,14 @@ export class Server {
     }
   }
 
-  async #fetchMembers(excludeOffline?: boolean): Promise<void> {
+  async #fetchMembers(gen: number, excludeOffline?: boolean): Promise<void> {
     const requestedAt = performance.now();
     const data = await this.#collection.client.api.get(
       `/servers/${this.id as ""}/members`,
       { exclude_offline: excludeOffline },
     );
-    // 等回来的时候已经退出了这个服务器：不把旧成员写回去
-    if (!this.#collection.has(this.id)) return;
+    // 写缓存之前核对：重连过（新一轮自己会拉）、或者已经退出 / 退出又重进（换了服务器对象），都不写
+    if (gen !== this.#syncGen || this.#collection.get(this.id) !== this) return;
 
     const newUsers: HydratedUser[] = [];
     const newServerMembers: HydratedServerMember[] = [];
