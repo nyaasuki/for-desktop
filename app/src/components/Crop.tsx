@@ -12,11 +12,12 @@ import { cx } from '../ui'
 
 export type CropKind = 'avatar' | 'icon' | 'banner' | 'background'
 
-const KINDS: Record<CropKind, { title: string; aspect: number; out: number; round: boolean; frame: number }> = {
+const KINDS: Record<CropKind, { title: string; aspect: number; out: number; round: boolean; frame: number; free?: boolean }> = {
   avatar: { title: '裁剪头像', aspect: 1, out: 512, round: true, frame: 280 },
   icon: { title: '裁剪图标', aspect: 1, out: 512, round: false, frame: 280 },
-  // 服务器横幅：频道列表顶上那张卡片差不多是 16:9
-  banner: { title: '裁剪服务器横幅', aspect: 16 / 9, out: 960, round: false, frame: 440 },
+  // 服务器横幅：各处显示的比例都不一样（频道列表顶上的卡片约 16:9，设置和引导里是宽条），显示时都会居中铺满，
+  // 所以默认按原图的比例，不裁掉东西；想专门对齐频道列表的卡片可以切到 16:9
+  banner: { title: '调整服务器横幅', aspect: 16 / 9, out: 1600, round: false, frame: 440, free: true },
   // 个人资料背景：资料卡顶上那一条，大约 3:1
   background: { title: '裁剪资料背景', aspect: 3, out: 1200, round: false, frame: 460 },
 }
@@ -60,8 +61,12 @@ export function CropHost() {
 
 function Cropper({ job: j }: { job: Job }) {
   const k = KINDS[j.kind]
-  const fw = k.frame
-  const fh = Math.round(fw / k.aspect)
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null)
+  const [whole, setWhole] = useState(!!k.free)
+  // 按原图比例时，太窄太高的图还是要裁一点（横幅总不能是竖的）
+  const aspect = whole && size ? Math.min(5, Math.max(1, size.w / size.h)) : k.aspect
+  const fw = Math.round(Math.min(k.frame, 260 * aspect))
+  const fh = Math.round(fw / aspect)
   const tooBig = j.file.size > MAX_BYTES
   // 在 effect 里建、在它的清理里收（开发模式会把 effect 跑两遍，建在 state 里的会被提前收掉）
   const [url, setUrl] = useState<string>()
@@ -72,7 +77,6 @@ function Cropper({ job: j }: { job: Job }) {
     return () => URL.revokeObjectURL(u)
   }, [j.file, tooBig])
   const img = useRef<HTMLImageElement | null>(null)
-  const [size, setSize] = useState<{ w: number; h: number } | null>(null)
   const [bad, setBad] = useState<string | null>(tooBig ? '图片太大了（超过 40 MB），换一张小一点的' : null)
   const [gifAsk, setGifAsk] = useState(isGif(j.file) && !tooBig)
   const [zoom, setZoom] = useState(1)
@@ -125,7 +129,7 @@ function Cropper({ job: j }: { job: Job }) {
     const sy = size.h / 2 - pos.y / scale - sh / 2
     // 不放大：原图比目标小就按原图的像素出
     const ow = Math.max(16, Math.round(Math.min(k.out, sw)))
-    const oh = Math.max(16, Math.round(ow / k.aspect))
+    const oh = Math.max(16, Math.round(ow / aspect))
     const canvas = document.createElement('canvas')
     canvas.width = ow; canvas.height = oh
     const ctx = canvas.getContext('2d')
@@ -158,7 +162,14 @@ function Cropper({ job: j }: { job: Job }) {
     <div style={{ width: Math.max(fw + 48, 340) }}>
       <div className="flex items-center">
         <Dialog.Title className="flex-1 text-[17px] font-bold">{k.title}</Dialog.Title>
-        <span className="font-mono text-[11px] text-faint">{k.aspect === 1 ? '1:1' : k.aspect > 2 ? '3:1' : '16:9'} · 拖动调整位置</span>
+        {k.free
+          ? <span className="well flex rounded-[10px] p-0.5 text-[12px] font-semibold">
+              {([[true, '原图比例'], [false, '16:9']] as const).map(([v, label]) => (
+                <button key={label} onClick={() => { setWhole(v); setZoom(1); setPos({ x: 0, y: 0 }) }} aria-pressed={whole === v}
+                  className={cx('h-7 rounded-[8px] px-2.5', whole === v ? 'raised text-ink' : 'text-faint hover:text-sub')}>{label}</button>
+              ))}
+            </span>
+          : <span className="font-mono text-[11px] text-faint">{k.aspect === 1 ? '1:1' : k.aspect > 2 ? '3:1' : '16:9'} · 拖动调整位置</span>}
       </div>
       <div className="well relative mx-auto mt-4 grid place-items-center overflow-hidden rounded-[18px]" style={{ height: fh + 48 }}
         onWheel={(e) => setZoomTo(zoom * (e.deltaY < 0 ? 1.08 : 1 / 1.08))}>
