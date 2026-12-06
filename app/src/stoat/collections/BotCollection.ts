@@ -20,8 +20,9 @@ export class BotCollection extends ClassCollection<Bot, HydratedBot> {
   async fetch(id: string): Promise<Bot> {
     const bot = this.get(id);
     if (bot) return bot;
+    const requestedAt = performance.now();
     const data = await this.client.api.get(`/bots/${id as ""}`);
-    this.client.users.getOrCreate(data.user._id, data.user);
+    this.client.users.getOrCreate(data.user._id, data.user, requestedAt);
     return this.getOrCreate(data.bot._id, data.bot);
   }
 
@@ -30,10 +31,11 @@ export class BotCollection extends ClassCollection<Bot, HydratedBot> {
    * @returns List of bots
    */
   async fetchOwned(): Promise<Bot[]> {
+    const requestedAt = performance.now();
     const data = (await this.client.api.get("/bots/@me")) as OwnedBotsResponse;
     return batch(() => {
       data.users.forEach((user) =>
-        this.client.users.getOrCreate(user._id, user),
+        this.client.users.getOrCreate(user._id, user, requestedAt),
       );
       return data.bots.map((bot) => this.getOrCreate(bot._id, bot));
     });
@@ -71,11 +73,12 @@ export class BotCollection extends ClassCollection<Bot, HydratedBot> {
    * @returns The newly-created bot
    */
   async createBot(name: string): Promise<Bot> {
+    const requestedAt = performance.now();
     const { user, ...bot } = await this.client.api.post(`/bots/create`, {
       name,
     });
 
-    this.client.users.getOrCreate(user._id, user);
+    this.client.users.getOrCreate(user._id, user, requestedAt);
     return this.getOrCreate(bot._id, bot);
   }
 }

@@ -35,6 +35,42 @@ import type { User } from "./User.js";
 import { VoiceParticipant, VoiceStatus } from "./VoiceParticipant.js";
 
 /**
+ * 「从这里标为未读」选的位置，按频道记在本机（重启后还在）。
+ * 只用来让语音频道的「加入服务器时间」不盖住用户自己选的位置。
+ */
+const manualUnread = (() => {
+  const KEY = "stoat:manual-unread";
+  const load = (): Record<string, string> => {
+    try {
+      return JSON.parse(globalThis.localStorage?.getItem(KEY) ?? "{}");
+    } catch {
+      return {};
+    }
+  };
+  let map = load();
+  const save = () => {
+    try {
+      globalThis.localStorage?.setItem(KEY, JSON.stringify(map));
+    } catch {
+      /* 存不下就只在这次运行里记 */
+    }
+  };
+  return {
+    get: (id: string) => map[id] as string | undefined,
+    set: (id: string, message: string) => {
+      map = { ...map, [id]: message };
+      save();
+    },
+    delete: (id: string) => {
+      if (!(id in map)) return;
+      const { [id]: _, ...rest } = map;
+      map = rest;
+      save();
+    },
+  };
+})();
+
+/**
  * Channel Class
  */
 export class Channel {
@@ -324,11 +360,19 @@ export class Channel {
    * 文字频道不这样算，加入前的历史照旧算未读，方便新成员去翻。
    */
   get readMarker(): string {
-    const acked =
+    return this.readMarkerFor(
       this.#collection.client.channelUnreads.get(this.id)?.lastMessageId ??
-      "0";
-    // 自己点了「从这里标为未读」：照用户选的位置，不再被加入时间盖住
-    if (this.#manualAck && acked === this.#manualAck) return acked;
+        "0",
+    );
+  }
+
+  /**
+   * 给定服务器记的已读 ID，算出实际的已读位置（规则同 readMarker）。
+   * 聊天页用打开那一刻的已读 ID 算分隔线，不受之后自动标已读影响。
+   */
+  readMarkerFor(acked: string): string {
+    // 自己点了「从这里标为未读」：照用户选的位置，不再被加入时间盖住（重启后也记得）
+    if (manualUnread.get(this.id) === acked) return acked;
     const floor = this.joinFloor;
     return floor && floor.localeCompare(acked) === 1 ? floor : acked;
   }
@@ -759,7 +803,6 @@ export class Channel {
   #ackTimeout?: number;
   #ackLimit?: number;
   #manuallyMarked?: boolean;
-  #manualAck: string | undefined;
 
   /**
    * Clear pending timers and voice state held by this channel
@@ -807,7 +850,8 @@ export class Channel {
       this.lastMessageId ??
       ulid();
     // 记下用户手动选的未读位置（readMarker 用），普通的标已读会把它换掉
-    this.#manualAck = skipNextMarking ? lastMessageId : undefined;
+    if (skipNextMarking) manualUnread.set(this.id, lastMessageId);
+    else manualUnread.delete(this.id);
 
     const channelUnread = this.#collection.client.channelUnreads.for(this);
 

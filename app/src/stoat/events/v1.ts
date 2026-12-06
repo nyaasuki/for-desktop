@@ -318,6 +318,8 @@ export async function handleEvent(
         if (event.users) {
           for (const user of event.users) {
             const u = client.users.getOrCreate(user._id, user);
+            // Ready 是这一刻的准数据：重连前发出、之后才回来的请求不能再盖掉它
+            client.users.markLive(user._id);
 
             if (u.relationship === "User") {
               client.user = u;
@@ -775,10 +777,10 @@ export async function handleEvent(
 
         // 刚加入服务器时，语音频道里已经有人：和 Ready 一样把名单填上，
         // 否则要等他们退出重进语音、或者自己重开客户端才看得到
+        // 只在名单还是空的时候填：重放的旧事件不能把之后的进出覆盖掉
         for (const state of event.voice_states ?? []) {
           const channel = client.channels.get(state.id);
-          if (!channel) continue;
-          channel.voiceParticipants.clear();
+          if (!channel || channel.voiceParticipants.size) continue;
           for (const participant of state.participants) {
             channel.voiceParticipants.set(
               participant.id,
@@ -791,11 +793,17 @@ export async function handleEvent(
       // 自己的成员记录（加入时间）不在这个事件里，发到服务器的 ServerMemberJoin
       // 又往往早于我们订阅这个服务器；拉一次服务端的记录，语音频道的未读起点要用
       const me = client.user?.id;
-      if (
-        me &&
-        !client.serverMembers.hasByKey({ server: event.server._id, user: me })
-      ) {
-        client.serverMembers.fetch(event.server._id, me).catch(() => {});
+      const serverId = event.server._id;
+      if (me && !client.serverMembers.hasByKey({ server: serverId, user: me })) {
+        client.api
+          .get(`/servers/${serverId as ""}/members/${me as ""}`, { roles: false })
+          .then((data) => {
+            // 等回来的时候已经退出了服务器，就别把旧记录写回去
+            if (client.servers.has(serverId)) {
+              client.serverMembers.getOrCreate({ server: serverId, user: me }, data as Member);
+            }
+          })
+          .catch(() => {});
       }
       break;
     }
@@ -999,7 +1007,14 @@ export async function handleEvent(
     case "UserUpdate": {
       const user = client.users.getOrPartial(event.id);
       if (user) {
-        client.users.markLive(event.id);
+        // 只有改到在线 / 状态的才算“实时状态更新”；改头像、昵称的不该挡住快照里的状态
+        if (
+          event.data.online !== undefined ||
+          event.data.status !== undefined ||
+          event.clear?.some((f) => String(f).startsWith("Status"))
+        ) {
+          client.users.markLive(event.id);
+        }
         const previousUser = {
           ...client.users.getUnderlyingObject(event.id),
         };

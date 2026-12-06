@@ -767,6 +767,8 @@ export class Server {
 
   #synced: undefined | "partial" | "full";
   #syncing: Promise<void> | undefined;
+  /** 每次重连加一：重连前发出的成员请求回来以后，不能把“已同步”记到这一轮头上 */
+  #syncGen = 0;
 
   async syncMembers(excludeOffline?: boolean): Promise<void> {
     if (this.#synced && (this.#synced === "full" || excludeOffline)) return;
@@ -775,12 +777,16 @@ export class Server {
       await this.#syncing.catch(() => {});
       return this.syncMembers(excludeOffline);
     }
-    this.#syncing = this.#fetchMembers(excludeOffline);
+    const gen = this.#syncGen;
+    const run = this.#fetchMembers(excludeOffline);
+    this.#syncing = run;
     try {
-      await this.#syncing;
-      this.#synced = excludeOffline ? "partial" : "full";
+      await run;
+      if (gen === this.#syncGen) {
+        this.#synced = excludeOffline ? "partial" : "full";
+      }
     } finally {
-      this.#syncing = undefined;
+      if (this.#syncing === run) this.#syncing = undefined;
     }
   }
 
@@ -790,6 +796,8 @@ export class Server {
       `/servers/${this.id as ""}/members`,
       { exclude_offline: excludeOffline },
     );
+    // 等回来的时候已经退出了这个服务器：不把旧成员写回去
+    if (!this.#collection.has(this.id)) return;
 
     const newUsers: HydratedUser[] = [];
     const newServerMembers: HydratedServerMember[] = [];
@@ -832,6 +840,9 @@ export class Server {
    */
   resetSyncStatus(): void {
     this.#synced = undefined;
+    this.#syncGen++;
+    // 重连前的请求不再等它，新的一轮重新拉
+    this.#syncing = undefined;
   }
 
   /**
