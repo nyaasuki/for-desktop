@@ -179,7 +179,8 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   const me = c.user?.id
 
   // 打开频道那一刻的已读位置，用来画「新消息」分隔线
-  const [lastRead] = useState(() => c.channelUnreads.get(channelId)?.lastMessageId)
+  // 新成员没有已读记录时按加入服务器的时间算（加入前的历史不画分隔线）
+  const [lastRead] = useState(() => { const ch = c.channels.get(channelId); const r = ch ? ch.readMarker : c.channelUnreads.get(channelId)?.lastMessageId; return r && r !== '0' ? r : undefined })
   const meta = useSnapshot(() => ids.map((id) => {
     const m = c.messages.get(id)
     return { id, author: m?.authorId ?? m?.masquerade?.name ?? '', at: m?.createdAt ?? new Date(0), sys: !!m?.systemMessage, reply: !!m?.replyIds?.length, masq: m?.masquerade?.name }
