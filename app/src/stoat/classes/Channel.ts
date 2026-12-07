@@ -33,6 +33,7 @@ import type { Server } from "./Server.js";
 import type { ServerMember } from "./ServerMember.js";
 import type { User } from "./User.js";
 import { VoiceParticipant, VoiceStatus } from "./VoiceParticipant.js";
+import { rawRequest } from "../lib/rawRequest.js";
 
 /**
  * 「从这里标为未读」选的位置，按频道记在本机（重启后还在）。
@@ -307,6 +308,13 @@ export class Channel {
    */
   get rolePermissions(): Record<string, { a: bigint; d: bigint }> | undefined {
     return this.#collection.getUnderlyingObject(this.id).rolePermissions;
+  }
+
+  /**
+   * 按成员的权限覆盖（本站自加）
+   */
+  get userPermissions(): Record<string, { a: bigint; d: bigint }> | undefined {
+    return this.#collection.getUnderlyingObject(this.id).userPermissions;
   }
 
   /**
@@ -947,6 +955,35 @@ export class Channel {
     return await this.#collection.client.api.put(
       `/channels/${this.id as ""}/permissions/${role_id as ""}`,
       { permissions: permissions as never },
+    );
+  }
+
+  /**
+   * 设置某个成员在这个频道的权限（本站自加）
+   * @param userId 成员的用户 id
+   * @param permissions allow / deny
+   */
+  async setUserPermissions(
+    userId: string,
+    permissions: { allow: number; deny: number },
+  ): Promise<APIChannel> {
+    return await rawRequest<APIChannel>(
+      this.#collection.client.api,
+      "PUT",
+      `/channels/${this.id}/permissions/users/${userId}`,
+      { permissions },
+    );
+  }
+
+  /**
+   * 去掉某个成员在这个频道的权限覆盖（本站自加）
+   * @param userId 成员的用户 id
+   */
+  async removeUserPermissions(userId: string): Promise<APIChannel> {
+    return await rawRequest<APIChannel>(
+      this.#collection.client.api,
+      "DELETE",
+      `/channels/${this.id}/permissions/users/${userId}`,
     );
   }
 

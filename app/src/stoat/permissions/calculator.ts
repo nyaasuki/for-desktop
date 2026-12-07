@@ -159,6 +159,12 @@ export function calculatePermission(
             }
           }
 
+          // 7b. 本站：按成员的覆盖，排在身份组之后
+          const own = target.userPermissions?.[user.id];
+          if (own) {
+            perm = (perm | BigInt(own.a)) & ~BigInt(own.d);
+          }
+
           // 8. Revoke permissions if ServerMember is timed out.
           if (member.timeout && member.timeout > new Date()) {
             perm = perm & BigInt(ALLOW_IN_TIMEOUT);

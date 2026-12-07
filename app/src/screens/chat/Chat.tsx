@@ -20,6 +20,8 @@ import { MessageItem, dayLabel, sameDay } from './Message'
 import { Members } from './Members'
 import { Composer } from './Composer'
 import { discard, restore, retry, useOutbox } from './outbox'
+import { EphemeralItem } from './Ephemeral'
+import { useEphemeral } from '../../lib/ephemeral'
 import { ChatContext, useChat, type ChatCtx } from './context'
 
 /*
@@ -174,6 +176,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   const { client } = useClient()
   const c = client!
   const list = useMessages(c, channelId)
+  const ephemeral = useEphemeral(c, channelId)
   const { ids, loading, atStart, loadingOlder, loadOlder } = list
   setSelectOrder(ids)
   const me = c.user?.id
@@ -328,15 +331,19 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
                 const prev = meta[i - 1]
                 const newDay = !prev || !sameDay(prev.at, x.at)
                 const divider = x.id === unreadFrom
-                const grouped = !!prev && !newDay && !divider && !x.sys && !prev.sys && !x.reply && prev.author === x.author && prev.masq === x.masq && x.at.getTime() - prev.at.getTime() < GROUP_GAP
+                // 「仅你可见」的按时间插在消息之间
+                const before = ephemeral.filter((e) => e.sort < x.id && (!prev || e.sort > prev.id))
+                const grouped = !!prev && !before.length && !newDay && !divider && !x.sys && !prev.sys && !x.reply && prev.author === x.author && prev.masq === x.masq && x.at.getTime() - prev.at.getTime() < GROUP_GAP
                 return (
                   <Fragment key={x.id}>
+                    {before.map((e) => <EphemeralItem key={e.id} e={e} />)}
                     {newDay && <DayLine label={dayLabel(x.at)} />}
                     {divider && <UnreadLine />}
                     <MessageItem id={x.id} grouped={grouped} fresh={!initial.current && !knownIds.current.has(x.id)} />
                   </Fragment>
                 )
               })}
+              {ephemeral.filter((e) => !meta.length || e.sort > meta[meta.length - 1].id).map((e) => <EphemeralItem key={e.id} e={e} />)}
               <Outbox channelId={channelId} />
             </>
           )}
