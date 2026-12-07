@@ -30,6 +30,7 @@ import { ServerMenu } from './server/ServerMenu'
 import { ServerRail } from './ServerRail'
 import { bindOrdering } from '../lib/ordering'
 import { bindOnboarded } from '../lib/onboarded'
+import { bindPresenceExpiry } from '../lib/presence'
 import { OnboardingHost } from './server/Onboarding'
 import { CreateGroup, DmMenu } from './chat/Group'
 import { InviteJoin } from './chat/InviteCard'
@@ -122,6 +123,7 @@ export function Shell() {
   }, [c, flagKey])
   useEffect(() => bindOrdering(c), [c])
   useEffect(() => bindOnboarded(c), [c])
+  useEffect(() => bindPresenceExpiry(c), [c])
   useEffect(() => bindNotifications(c), [c])
   useEffect(() => bindUnreadCounts(c), [c])
   // 提示音先解码、输出先打开稳住，第一次响的时候不卡、不断续

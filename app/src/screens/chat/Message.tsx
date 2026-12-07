@@ -24,7 +24,7 @@ import { toggleSelect, useIsSelected, useSelecting } from './select'
 
 type Att = { id: string; name: string; url: string; preview: string; kind: 'image' | 'video' | 'audio' | 'text' | 'file'; w?: number; h?: number; size: string; bytes?: number; spoiler: boolean }
 /** ext：媒体在别人的服务器上（实例没开 January 代理），打开频道时先不加载，点了才请求 */
-type Embed =
+export type Embed =
   | { t: 'image'; url: string; w: number; h: number; ext: boolean }
   | { t: 'video'; url: string; w: number; h: number; ext: boolean }
   | { t: 'site'; url?: string; site?: string; title?: string; desc?: string; icon?: string; colour?: string; image?: { url: string; w: number; h: number; ext: boolean }; large: boolean }
@@ -345,7 +345,7 @@ function Deferred({ url, style, className, onLoad }: { url: string; style: CSSPr
   )
 }
 
-function EmbedView({ e }: { e: Embed }) {
+export function EmbedView({ e }: { e: Embed }) {
   // 点过「加载」的是哪个地址：消息改了、换成别的外部地址，要重新点
   const [allowed, setLoad] = useState<string | null>(null)
   const show = (m: { ext: boolean; url: string }) => !m.ext || allowed === m.url

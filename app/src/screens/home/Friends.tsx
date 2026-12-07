@@ -31,7 +31,7 @@ export function useRelations(): FriendRowData[] {
     .filter((u) => ['Friend', 'Incoming', 'Outgoing', 'Blocked'].includes(u.relationship))
     .map((u) => ({
       id: u.id, name: u.displayName, username: u.username, disc: u.discriminator, avatar: u.avatar ? u.avatarURL : undefined,
-      presence: (u.online ? u.presence : 'Invisible') as Presence, status: u.statusMessage() ?? undefined,
+      presence: (u.online ? u.presence : 'Invisible') as Presence, status: u.statusMessage(() => '') || undefined,
       activity: activityOf(u), badges: u.customBadges, rel: u.relationship as Rel,
     }))
     .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN')))

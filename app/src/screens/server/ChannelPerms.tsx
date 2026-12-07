@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { Folder, Hash, Lock, RefreshCw, Users, Volume2, X } from 'lucide-react'
+import { Folder, Hash, Lock, Plus, RefreshCw, Users, Volume2, X } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
-import { cx, soft, spring } from '../../ui'
+import { Avatar, cx, soft, spring } from '../../ui'
+import { MemberPicker, useServerMembers } from './MemberPicker'
 import { RolePicker } from './RolePicker'
 import { Block, Row, Switch } from '../../components/form'
 import { createSaveStore, useSaveQueue } from './savequeue'
@@ -16,6 +17,7 @@ import { catSetOf, chSet, isZero, pendingCat, rememberCat, sameOv, setKey, setPe
   频道 / 分类权限：给某个身份组（或「@所有人」）单独允许 / 拒绝某些权限，其余跟服务器设置走（继承）。
   - 上面一张「谁能看到」的简单卡片：打开「私密」= @所有人 拒绝查看频道，再选哪些身份组允许。
   - 下面按身份组逐项设置。
+  - 频道（不是分类）还可以按成员单独设置（本站服务端自加，排在身份组之后），私密频道可以直接点名哪些人能看到。
   - 分类没有自己的权限（后端不支持），按 catperms.ts 的规则：分类的权限就是里面已同步频道的那一套，改分类 = 一起改这些频道。
   每次点都排队提交（savequeue.ts），按钮先在本地变。
 */
@@ -65,29 +67,42 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
       cat: cat ? { id: cat.id, title: cat.title } : null,
       inCat: (cat?.channels ?? []).filter(Boolean).map(pack),
       roles: s.orderedRoles.filter((r) => r.id).map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined })),
+      serverId: s.id,
+      /** 按成员的覆盖：'u:用户 id' → 覆盖 */
+      users: Object.fromEntries(Object.entries(ch?.userPermissions ?? {}).map(([k, v]) => ['u:' + k, { a: Number(v.a), d: Number(v.d) }])) as OvSet,
     }
   }, [target.type, target.id])
   const [sel, setSel] = useState('default')
+  // 这次打开时新加进来、还没设置的成员（关掉就没了）
+  const [added, setAdded] = useState<string[]>([])
+  const members = useServerMembers(data?.serverId ?? '', open && target.type === 'channel' && !!data)
   const [pending, setPending] = useState<OvSet>(() => (target.type === 'category' ? pendingCat(target.id) : {}))
 
   // 队列的 key 是「频道|身份组」，分类一次改好几个频道也是一条条排队
   const roleIds = useMemo(() => ['default', ...(data?.roles.map((r) => r.id) ?? [])], [data])
+  const userKeys = useMemo(() => (data?.self ? [...new Set([...Object.keys(data.users), ...added.map((id) => 'u:' + id)])] : []), [data, added])
   const server = useMemo(() => {
     const m: Record<string, Ov> = {}
     if (!data) return m
     for (const x of [...data.inCat, ...(data.self ? [data.self] : [])]) for (const r of roleIds) m[`${x.id}|${r}`] = x.set[r] ?? zero
+    if (data.self) for (const k of userKeys) m[`${data.self.id}|${k}`] = data.users[k] ?? zero
     return m
-  }, [data, roleIds])
+  }, [data, roleIds, userKeys])
   const q = useSaveQueue<Ov>(server, (key, next) => {
     const [ch, role] = key.split('|')
-    return c.channels.get(ch)!.setPermissions(role, { allow: next.a, deny: next.d } as never)
+    const channel = c.channels.get(ch)!
+    if (role.startsWith('u:')) {
+      const uid = role.slice(2)
+      return isZero(next) ? channel.removeUserPermissions(uid) : channel.setUserPermissions(uid, { allow: next.a, deny: next.d })
+    }
+    return channel.setPermissions(role, { allow: next.a, deny: next.d } as never)
   }, sameOv, store)
   // 同步会把私密频道变公开时，按钮要再点一次确认
   // 确认只对当时看到的那一批改动有效：频道或分类权限变了就要重新确认
   const [confirmKey, setConfirmKey] = useState('')
   useEffect(() => {
     if (!open) return
-    q.setErr(''); setSel('default'); setConfirmKey('')
+    q.setErr(''); setSel('default'); setConfirmKey(''); setAdded([])
     if (target.type === 'category') setPending(pendingCat(target.id))
     // 打开时把现在的分类权限记下来，之后在这里改频道也不会把「分类」认成改过的那套
     if (data?.cat && data.inCat.length) { const cs = catSetOf(data.cat.id, data.inCat.map((x) => x.set)); if (cs) rememberCat(data.cat.id, cs) }
@@ -139,7 +154,11 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
     }
   }
 
-  const ovOf = (r: string) => cur[r] ?? zero
+  // 成员的覆盖（只有频道有）
+  const users: OvSet = {}
+  if (self) for (const k of userKeys) { const v = q.local[`${self.id}|${k}`] ?? data.users[k]; if (v) users[k] = v }
+  const who = (k: string) => { const id = k.slice(2); return members.find((m) => m.id === id) ?? { id, name: c.users.get(id)?.displayName ?? '未知成员', username: '', avatar: undefined, bot: false } }
+  const ovOf = (r: string) => (r.startsWith('u:') ? users[r] : cur[r]) ?? zero
   const o = ovOf(sel)
   const state = (k: PermKey): Tri => (hasPerm(o.d, k) ? 'deny' : hasPerm(o.a, k) ? 'allow' : 'inherit') // 两位都开时服务器按拒绝算
   const set = (k: PermKey, v: Tri) => apply(sel, { a: withPerm(o.a, k, v === 'allow'), d: withPerm(o.d, k, v === 'deny') })
@@ -154,14 +173,20 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
     ...permGroups.filter((g) => g.title === '文字' || (voice && g.title === '语音')),
     { title: '管理', perms: extra },
   ]
-  const changed = (id: string) => !isZero(cur[id])
+  const changed = (id: string) => !isZero(id.startsWith('u:') ? users[id] : cur[id])
 
   // 「谁能看到」
   const priv = hasPerm(ovOf('default').d, 'ViewChannel')
   const visible = data.roles.filter((r) => hasPerm(ovOf(r.id).a, 'ViewChannel')).map((r) => r.id)
   const setPriv = (v: boolean) => { const d = ovOf('default'); apply('default', { a: withPerm(d.a, 'ViewChannel', false), d: withPerm(d.d, 'ViewChannel', v) }) }
   const setVisible = (id: string, on: boolean) => { const x = ovOf(id); apply(id, { a: withPerm(x.a, 'ViewChannel', on), d: withPerm(x.d, 'ViewChannel', false) }) }
-  const selName = sel === 'default' ? '@所有人' : data.roles.find((r) => r.id === sel)?.name
+  const visibleUsers = userKeys.filter((k) => hasPerm(ovOf(k).a, 'ViewChannel'))
+  const addMember = (id: string, view: boolean) => {
+    setAdded((xs) => (xs.includes(id) ? xs : [...xs, id]))
+    if (view) setVisible('u:' + id, true)
+    else { setSel('u:' + id); q.setErr('') }
+  }
+  const selName = sel === 'default' ? '@所有人' : sel.startsWith('u:') ? who(sel).name : data.roles.find((r) => r.id === sel)?.name
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
@@ -186,6 +211,22 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                   {changed(r.id) && <span className="relative size-1.5 rounded-full bg-rose" title={isCat ? '这个分类里改过' : '这个频道里改过'} />}
                 </button>
               ))}
+              {self && (
+                <>
+                  <div className="mt-3 flex h-7 shrink-0 items-center px-3 font-mono text-[10.5px] font-semibold tracking-wider text-faint">成员</div>
+                  {userKeys.map((k) => { const m = who(k); return (
+                    <button key={k} onClick={() => { setSel(k); q.setErr('') }} aria-current={sel === k}
+                      className={cx('relative flex h-9 w-full shrink-0 items-center gap-2.5 rounded-xl px-3 text-[13.5px]', sel === k ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+                      {sel === k && <motion.span layoutId="ch-role-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+                      <span className="relative"><Avatar id={m.id} name={m.name} src={m.avatar} size={20} /></span>
+                      <span className="relative min-w-0 flex-1 truncate text-left" title={m.name}>{m.name}</span>
+                      {changed(k) && <span className="relative size-1.5 rounded-full bg-rose" title="这个频道里单独设置过" />}
+                    </button>
+                  ) })}
+                  <MemberPicker serverId={data.serverId} exclude={userKeys.map((k) => k.slice(2))} onPick={(id) => addMember(id, false)}
+                    trigger={<button className="flex h-9 w-full shrink-0 items-center gap-2.5 rounded-xl px-3 text-[13px] text-faint hover:bg-black/[0.04] hover:text-ink"><span className="grid size-5 place-items-center rounded-full ring-1 ring-edge ring-inset"><Plus size={12} /></span>添加成员</button>} />
+                </>
+              )}
             </LayoutGroup>
             <div className="mt-3 shrink-0 px-2 text-[11.5px] leading-relaxed text-faint">有红点的是在{isCat ? '这个分类' : '这个频道'}里单独改过的。</div>
           </nav>
@@ -230,30 +271,43 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                 <div className="flex items-center gap-3">
                   <span className={cx('grid size-9 shrink-0 place-items-center rounded-[11px]', priv ? 'bg-rose-soft text-rose' : 'bg-black/[0.04] text-faint')}>{priv ? <Lock size={18} /> : <Users size={18} />}</span>
                   <span className="min-w-0 flex-1 leading-tight">
-                    <span className="block text-[14px] font-semibold">{priv ? '私密：只有选中的身份组能看到' : '所有人都能看到'}</span>
-                    <span className="mt-0.5 block text-[12px] text-faint">{priv ? (visible.length ? `${data.roles.filter((r) => visible.includes(r.id)).map((r) => r.name).join('、')} 能看到，服主始终能看到` : '现在只有服主能看到，下面选身份组') : '打开「私密」后可以选哪些身份组能看到'}</span>
+                    <span className="block text-[14px] font-semibold">{priv ? `私密：只有选中的身份组${self ? '和成员' : ''}能看到` : '所有人都能看到'}</span>
+                    <span className="mt-0.5 block text-[12px] text-faint">{priv ? (visible.length || visibleUsers.length ? `${[...data.roles.filter((r) => visible.includes(r.id)).map((r) => r.name), ...visibleUsers.map((k) => who(k).name)].join('、')} 能看到，服主始终能看到` : `现在只有服主能看到，下面选身份组${self ? '或成员' : ''}`) : `打开「私密」后可以选哪些身份组${self ? '、哪些成员' : ''}能看到`}</span>
                   </span>
                   <Switch on={priv} set={setPriv} label="私密" />
                 </div>
                 <AnimatePresence initial={false}>
                   {priv && (
-                    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden">
+                    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="-mx-1 -mb-1 overflow-hidden px-1 pb-1">
+                      {/* 外扩 4px 再裁：选中的身份组、成员卡片的 2px 描边画在外侧，不会被裁掉 */}
                       <div className="pt-3.5"><RolePicker roles={data.roles} value={visible} toggle={setVisible} /></div>
+                      {self && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-2.5">
+                          {visibleUsers.map((k) => { const m = who(k); return (
+                            <span key={k} className="flex h-8 max-w-[220px] items-center gap-1.5 rounded-[10px] bg-paper pr-1 pl-1.5 text-[12.5px] font-semibold text-ink ring-2 ring-rose-line">
+                              <Avatar id={m.id} name={m.name} src={m.avatar} size={20} />
+                              <span className="min-w-0 truncate">{m.name}</span>
+                              <button aria-label={`不再让 ${m.name} 看到`} onClick={() => setVisible(k, false)} className="grid size-6 shrink-0 place-items-center rounded-md text-faint hover:bg-black/[0.05] hover:text-ink"><X size={14} /></button>
+                            </span>
+                          ) })}
+                          <MemberPicker serverId={data.serverId} exclude={visibleUsers.map((k) => k.slice(2))} onPick={(id) => addMember(id, true)}
+                            trigger={<button className="flex h-8 items-center gap-1 rounded-[10px] px-2.5 text-[12.5px] font-semibold text-sub ring-1 ring-edge ring-inset hover:bg-black/[0.04] hover:text-ink"><Plus size={14} />成员</button>} />
+                        </div>
+                      )}
                     </motion.div>
                   )}
                 </AnimatePresence>
               </div>
 
               <div className="mb-3 flex items-center gap-3">
-                <div className="font-mono text-[11px] font-semibold tracking-wider text-faint">高级 · {selName} 逐项设置</div>
-                <div className="flex-1" />
-                <button onClick={() => bulk('deny')} title={`${COMMON_LABEL}全部拒绝，做隐藏频道用`} className="h-8 rounded-[10px] px-3 text-[12.5px] font-semibold text-rose-deep hover:bg-rose-soft">一键关闭常用权限</button>
-                <button onClick={() => bulk('allow')} title={`${COMMON_LABEL}全部允许`} className="h-8 rounded-[10px] px-3 text-[12.5px] font-semibold text-mint hover:bg-mint-soft">一键开启常用权限</button>
-                {changed(sel) && <button onClick={() => apply(sel, zero)} className="h-8 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">全部改回继承</button>}
+                <div className="min-w-0 flex-1 truncate font-mono text-[11px] font-semibold tracking-wider text-faint">高级 · {selName} 逐项设置</div>
+                <button onClick={() => bulk('deny')} title={`${COMMON_LABEL}全部拒绝，做隐藏频道用`} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-rose-deep hover:bg-rose-soft">一键关闭常用权限</button>
+                <button onClick={() => bulk('allow')} title={`${COMMON_LABEL}全部允许`} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-mint hover:bg-mint-soft">一键开启常用权限</button>
+                {changed(sel) && <button onClick={() => apply(sel, zero)} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">{sel.startsWith('u:') ? '去掉单独设置' : '全部改回继承'}</button>}
               </div>
               <div className="lcd mb-5 flex items-center gap-3 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">
                 <span className="flex shrink-0 gap-2 font-mono text-[11px]"><span className="text-rose-deep">✕ 拒绝</span><span>／ 继承</span><span className="text-mint">✓ 允许</span></span>
-                <span>「继承」就是照服务器里身份组的设置。拒绝和允许只在{isCat ? '这个分类的频道里' : '这个频道'}生效。</span>
+                <span>{sel.startsWith('u:') ? '成员的设置排在身份组之后：这里拒绝或允许的，比这个人所有身份组的设置都优先。只在这个频道生效。' : <>「继承」就是照服务器里身份组的设置。拒绝和允许只在{isCat ? '这个分类的频道里' : '这个频道'}生效。</>}</span>
               </div>
               {q.err && <div className="mb-3 text-[12.5px] font-semibold text-rose-deep">没保存上，已经弹回去了：{q.err}</div>}
               <AnimatePresence mode="wait">

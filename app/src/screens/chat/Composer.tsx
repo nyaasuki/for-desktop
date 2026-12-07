@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
-import { ArrowUp, AtSign, FileText, Hash, Paperclip, Reply, Shield, Smile, X } from 'lucide-react'
+import { ArrowUp, AtSign, FileText, Hash, Paperclip, Reply, Shield, Smile, SquareSlash, X } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { humanSize, uploadFile } from '../../lib/upload'
@@ -15,6 +15,9 @@ import { nameStyle } from './Message'
 import { enqueue, onRestore } from './outbox'
 import { usePhone, useTouch } from '../../lib/layout'
 import { Sheet } from '../../components/Sheet'
+import { channelCommands, commandError, forgetCommands, runCommand, type ChannelCommand } from '../../lib/commands'
+import { addPending, attachInteraction, dismiss } from '../../lib/ephemeral'
+import { parseCommand, resolveOptions, segAt, TYPE_ZH, type Parsed } from './commandText'
 
 /*
   输入框：
@@ -31,7 +34,11 @@ type Up = { key: string; file: File; preview?: string; pct: number; id?: string;
     编辑时跟着挪，改到它里面就作废；同名的两个人各是各的 */
 type Mark = { start: number; display: string; token: string }
 type Draft = { text: string; files: Up[]; replies: { id: string; mention: boolean }[]; marks: Mark[] }
-type Suggest = { key: string; label: string; sub?: string; icon: React.ReactNode; insert: string; token?: [string, string] }
+type Suggest = { key: string; label: string; sub?: string; icon: React.ReactNode; insert: string; token?: [string, string]
+  /** 第二行说明（斜杠命令用） */
+  desc?: string
+  /** 自己决定插入什么（斜杠命令用），不走 insert */
+  apply?: () => void }
 
 /** 没发出去的草稿：按频道存，重启后还在（存在本机，不同步） */
 const K_DRAFTS = 'stoat:drafts'
@@ -161,8 +168,36 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   }, [text, caret, dismissed])
   useEffect(() => { if (trigger?.kind === ':' && !emojiData) loadEmoji().then(setEmojiData) }, [trigger, emojiData])
 
+  /* ---------- 斜杠命令：文字以 / 开头时，选命令、填参数，回车运行（不往频道发消息） ---------- */
+  // ok=false：这次没拿到列表（限流、网关报错、断网），过几秒自动再拿
+  const [cmds, setCmds] = useState({ list: [] as ChannelCommand[], ok: true, loading: false })
+  const commands = cmds.list
+  const [cmdRetry, setCmdRetry] = useState(0)
+  const [picked, setPicked] = useState<ChannelCommand | null>(null)
+  /** 列表还没回来时按了回车：回来后再决定是运行命令还是普通发送 */
+  const [enterQueued, setEnterQueued] = useState(false)
+  const slash = text.startsWith('/')
+  useEffect(() => { setCmds({ list: [], ok: true, loading: false }); setPicked(null); setEnterQueued(false) }, [channelId])
+  useEffect(() => {
+    if (!slash) return
+    let alive = true
+    setCmds((x) => ({ ...x, loading: true }))
+    void channelCommands(c, channelId).then((r) => { if (alive) setCmds({ ...r, loading: false }) })
+    return () => { alive = false }
+  }, [slash, c, channelId, cmdRetry])
+  useEffect(() => {
+    if (!slash || cmds.ok || cmds.loading) return
+    const t = setTimeout(() => setCmdRetry((n) => n + 1), 5_000)
+    return () => clearTimeout(t)
+  }, [slash, cmds.ok, cmds.loading])
+  const parsed = useMemo(() => (slash ? parseCommand(text, commands, picked) : null), [slash, text, commands, picked])
+  const seg = parsed ? segAt(parsed, caret) : undefined
+  // 还在打命令名：`/xx`，光标在最后
+  const pickerQ = slash && !parsed?.segs.length && /^\/\S*$/u.test(text) && caret === text.length && dismissed !== '/' ? text.slice(1).toLowerCase() : null
+
+  const needPeople = trigger?.kind === '@' || seg?.opt.type === 'user'
   const people = useSnapshot(() => {
-    if (!trigger || trigger.kind !== '@') return []
+    if (!needPeople) return []
     if (serverId) {
       return c.serverMembers.filter((m) => m.id.server === serverId).flatMap((m) => {
         const u = m.user
@@ -170,10 +205,10 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
       })
     }
     return (c.channels.get(channelId)?.recipients ?? []).map((u) => ({ id: u.id, name: u.displayName, username: u.username, avatar: u.avatar ? u.avatarURL : undefined, colour: undefined, online: u.online }))
-  }, [trigger?.kind, serverId, channelId])
-  useEffect(() => { if (trigger?.kind === '@' && serverId) c.servers.get(serverId)?.syncMembers().catch(() => {}) }, [trigger?.kind, serverId, c])
+  }, [needPeople, serverId, channelId])
+  useEffect(() => { if (needPeople && serverId) c.servers.get(serverId)?.syncMembers().catch(() => {}) }, [needPeople, serverId, c])
 
-  const suggestions = useMemo((): Suggest[] => {
+  const baseSuggestions = useMemo((): Suggest[] => {
     if (!trigger) return []
     const q = trigger.q.toLowerCase()
     if (trigger.kind === '@') {
@@ -204,7 +239,83 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
     const uni = emojiData ? searchEmoji(emojiData, q, 8 - customs.length).map((e): Suggest => ({ key: e.u, label: e.label, icon: <span className="grid size-[26px] place-items-center text-[20px]">{e.u}</span>, insert: e.u })) : []
     return [...customs, ...uni]
   }, [trigger, people, c, serverId, emojiData])
-  useEffect(() => setSel(0), [trigger?.kind, trigger?.q])
+
+  const pickCommand = (x: ChannelCommand) => {
+    setPicked(x)
+    const first = x.options?.find((o) => o.required)
+    const next = `/${x.name} ` + (first ? `${first.name}:` : '')
+    setText(next)
+    pendingCaret.current = next.length
+  }
+  /** 把某个参数的值换成 display（补全插入的提及按 token 发出去）；在最后填完时顺手接上下一个必填参数 */
+  const fillSeg = (p: Parsed, sg: NonNullable<typeof seg>, display: string, token?: string) => {
+    const atEnd = sg.valueEnd === text.length
+    const filled = new Set(p.segs.filter((x) => x !== sg && x.value).map((x) => x.opt.name)).add(sg.opt.name)
+    const nextOpt = atEnd ? p.cmd.options?.find((o) => o.required && !filled.has(o.name)) : undefined
+    const s = display + ' ' + (nextOpt ? `${nextOpt.name}:` : '')
+    if (token) pendingMarks.current.push({ start: sg.valueStart, display, token })
+    insertAt(sg.valueStart, sg.valueEnd, s)
+  }
+  const listingOpts = !!parsed && caret === text.length && /\s$/.test(text) && (!seg || !!seg.value)
+  const cmdSuggestions = useMemo((): Suggest[] | null => {
+    if (pickerQ !== null) {
+      return commands
+        .filter((x) => x.name.toLowerCase().includes(pickerQ) || x.description.toLowerCase().includes(pickerQ))
+        .sort((a, b) => Number(b.name.startsWith(pickerQ)) - Number(a.name.startsWith(pickerQ)))
+        .slice(0, 8)
+        .map((x): Suggest => {
+          const u = c.users.get(x.bot)
+          const opts = (x.options ?? []).map((o) => (o.required ? o.name : `[${o.name}]`)).join(' ')
+          return { key: x.bot + '/' + x.name, label: '/' + x.name + (opts ? ' ' + opts : ''), sub: u?.displayName ?? '机器人', desc: x.description,
+            icon: <Avatar id={x.bot} name={u?.displayName ?? '机器人'} src={u?.avatar ? u.avatarURL : undefined} size={26} />, insert: '', apply: () => pickCommand(x) }
+        })
+    }
+    if (!parsed || dismissed === `/${caret}`) return null
+    const p = parsed
+    // 光标在最后、前面是空格、上一个参数已经填了：列出还没填的参数
+    if (listingOpts) {
+      const filled = new Set(p.segs.filter((x) => x.value).map((x) => x.opt.name))
+      const rest = (p.cmd.options ?? []).filter((o) => !filled.has(o.name))
+      return rest.map((o): Suggest => ({ key: 'opt:' + o.name, label: o.name, sub: o.required ? '必填' : TYPE_ZH[o.type], desc: o.description,
+        icon: <span className="grid size-[26px] place-items-center rounded-lg bg-black/[0.05] font-mono text-[12px] font-bold text-sub">{o.name.slice(0, 1)}</span>,
+        insert: '', apply: () => insertAt(caret, caret, `${o.name}:`) }))
+    }
+    if (!seg) return null
+    const q = text.slice(seg.valueStart, caret).trim().replace(/^[@#]/, '').toLowerCase()
+    const o = seg.opt
+    if (o.choices?.length) {
+      return o.choices.filter((x) => !q || x.name.toLowerCase().includes(q) || String(x.value).toLowerCase().includes(q)).slice(0, 25)
+        .map((x): Suggest => ({ key: 'choice:' + x.name, label: x.name, sub: String(x.value) === x.name ? undefined : String(x.value), icon: <span className="grid size-[26px] place-items-center rounded-lg bg-rose-soft text-rose"><SquareSlash size={14} /></span>, insert: '', apply: () => fillSeg(p, seg, x.name) }))
+    }
+    if (o.type === 'boolean') {
+      return (['是', '否'] as const).map((x): Suggest => ({ key: 'bool:' + x, label: x, icon: <span className="grid size-[26px] place-items-center rounded-lg bg-rose-soft text-[12px] font-bold text-rose">{x}</span>, insert: '', apply: () => fillSeg(p, seg, x) }))
+    }
+    if (o.type === 'user') {
+      const me = c.user?.id
+      // 自己排最后：给命令选人时多半是选别人
+      return people.filter((x) => !q || x.name.toLowerCase().includes(q) || x.username.toLowerCase().includes(q))
+        .sort((a, b) => Number(a.id === me) - Number(b.id === me) || Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)) || Number(b.online) - Number(a.online))
+        .slice(0, 8)
+        .map((x): Suggest => ({ key: x.id, label: x.name, sub: '@' + x.username, icon: <Avatar id={x.id} name={x.name} src={x.avatar} size={26} />, insert: '', apply: () => fillSeg(p, seg, `@${x.name}`, `<@${x.id}>`) }))
+    }
+    if (o.type === 'channel') {
+      if (!serverId) return []
+      return (c.servers.get(serverId)?.channels ?? []).filter((x) => x && x.name.toLowerCase().includes(q)).slice(0, 8)
+        .map((x): Suggest => ({ key: x.id, label: x.name, icon: <span className="grid size-[26px] place-items-center rounded-lg bg-rose-soft text-rose"><Hash size={14} /></span>, insert: '', apply: () => fillSeg(p, seg, `#${x.name}`, `<#${x.id}>`) }))
+    }
+    if (o.type === 'role') {
+      if (!serverId) return []
+      return (c.servers.get(serverId)?.orderedRoles ?? []).filter((r) => r.name.toLowerCase().includes(q)).slice(0, 8)
+        .map((r): Suggest => ({ key: r.id, label: r.name, sub: '身份组', icon: <span className="grid size-[26px] place-items-center rounded-full bg-black/[0.05]" style={nameStyle(r.colour)}><Shield size={14} /></span>, insert: '', apply: () => fillSeg(p, seg, `@${r.name}`, `<%${r.id}>`) }))
+    }
+    // 文字、整数：没有补全（文字里照常可以 @ 人）
+    return null
+  }, [pickerQ, commands, parsed, seg, caret, text, people, c, serverId, dismissed, listingOpts]) // eslint-disable-line react-hooks/exhaustive-deps
+  const suggestions = cmdSuggestions ?? baseSuggestions
+  const panelTitle = pickerQ !== null ? '命令' : cmdSuggestions && listingOpts ? '还可以填' : cmdSuggestions && seg ? seg.opt.name :  trigger?.kind === '@' ? '提及' : trigger?.kind === '#' ? '频道' : '表情'
+  // 「还可以填」不默认选中：参数都是可选的，回车直接运行；要填再按 Tab、方向键或点一下
+  const optsList = !!cmdSuggestions && listingOpts
+  useEffect(() => setSel(optsList ? -1 : 0), [trigger?.kind, trigger?.q, pickerQ, seg?.opt.name, cmdSuggestions?.length, optsList])
 
   const insertAt = (start: number, end: number, s: string) => {
     const next = text.slice(0, start) + s + text.slice(end)
@@ -231,6 +342,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
     if (addFiles([new File([text], '消息.txt', { type: 'text/plain' })])) setText('')
   }
   const choose = (s: Suggest) => {
+    if (s.apply) { s.apply(); return }
     if (!trigger) return
     if (s.token) pendingMarks.current.push({ start: trigger.start, display: s.token[0], token: s.token[1] })
     insertAt(trigger.start, caret, s.insert)
@@ -287,6 +399,65 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
     window.dispatchEvent(new CustomEvent('stoat:sent', { detail: channelId }))
     ref.current?.focus()
   }
+  /** 回车 / 发送键：认出是命令就运行；以 / 开头但命令列表还没回来，先等；列表拿不到就不发，免得命令被当成普通消息公开 */
+  const submit = () => {
+    if (parsed) { runParsed(); return }
+    if (slash && /^\/\S/u.test(text)) {
+      if (cmds.loading) { setEnterQueued(true); return }
+      if (!cmds.ok) { setErr('没拿到命令列表，这条没有发出去。过几秒再按回车；要当普通消息发，在 / 前面加个空格'); return }
+    }
+    send()
+  }
+  useEffect(() => { if (enterQueued && !cmds.loading) { setEnterQueued(false); submit() } }, [enterQueued, cmds.loading]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** 名字换成 id（没从补全里选、直接打名字的时候） */
+  const lookup = {
+    user: (q: string) => {
+      const l = q.toLowerCase()
+      const list = serverId
+        ? c.serverMembers.filter((m) => m.id.server === serverId).flatMap((m) => (m.user ? [{ id: m.user.id, names: [m.nickname, m.user.displayName, m.user.username] }] : []))
+        : (c.channels.get(channelId)?.recipients ?? []).map((u) => ({ id: u.id, names: [u.displayName, u.username] }))
+      const hit = list.filter((x) => x.names.some((n) => n?.toLowerCase() === l))
+      return hit.length === 1 ? hit[0].id : undefined
+    },
+    channel: (q: string) => {
+      const hit = serverId ? (c.servers.get(serverId)?.channels ?? []).filter((x) => x?.name.toLowerCase() === q.toLowerCase()) : []
+      return hit.length === 1 ? hit[0].id : undefined
+    },
+    role: (q: string) => {
+      const hit = serverId ? (c.servers.get(serverId)?.orderedRoles ?? []).filter((r) => r.name.toLowerCase() === q.toLowerCase()) : []
+      return hit.length === 1 ? hit[0].id : undefined
+    },
+  }
+  /** 运行斜杠命令：频道里不发消息，先显示「正在等机器人」，机器人私密回复到了替换掉 */
+  const runParsed = () => {
+    if (!parsed) return
+    let raw = text
+    for (const m of [...marks.current].sort((x, y) => y.start - x.start)) {
+      if (raw.slice(m.start, m.start + m.display.length) === m.display) raw = raw.slice(0, m.start) + m.token + raw.slice(m.start + m.display.length)
+    }
+    const p = parseCommand(raw, commands, parsed.cmd)
+    if (!p) return
+    const r = resolveOptions(p, lookup)
+    if ('error' in r) { setErr(r.error); return }
+    const pid = addPending(c, channelId, p.cmd.bot, p.cmd.name)
+    const saved = { text, marks: [...marks.current] }
+    setErr(null)
+    setText(''); marks.current = []; pendingMarks.current = []; setPicked(null)
+    window.dispatchEvent(new CustomEvent('stoat:sent', { detail: channelId }))
+    runCommand(c, channelId, p.cmd.bot, p.cmd.name, r.options)
+      .then((id) => attachInteraction(pid, id))
+      .catch((e) => {
+        dismiss(pid)
+        // 命令可能刚被机器人改掉：下次打 / 重新拿列表
+        forgetCommands(c, channelId)
+        setErr(commandError(e))
+        // 没运行成功：输入框还空着就把命令放回去，改一改再试
+        if (!prevText.current) { pendingMarks.current.push(...saved.marks); setText(saved.text); pendingCaret.current = saved.text.length }
+      })
+    ref.current?.focus()
+  }
+
   // 发送失败的消息「放回输入框」：文字接在现在打的前面，附件、回复加回来
   useEffect(() => onRestore(channelId, (d) => {
     const x = d as Draft
@@ -314,16 +485,21 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
       <AnimatePresence>
         {suggestions.length > 0 && (
           <motion.div key="suggest" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.14 }}
-            className={cx('raised absolute bottom-full z-20 mb-2 rounded-[18px] p-1.5', phone ? 'inset-x-2' : 'left-4 w-[340px]')} role="listbox">
-            <div className="px-2.5 pt-1 pb-1.5 font-mono text-[10.5px] tracking-wider text-faint">
-              {trigger?.kind === '@' ? '提及' : trigger?.kind === '#' ? '频道' : '表情'}{touch ? ' · 点一下选择' : ' · ↑↓ 选择 · Tab 或回车确认 · Esc 关闭'}
+            className={cx('raised absolute bottom-full z-20 mb-2 max-h-[min(420px,60vh)] overflow-y-auto rounded-[18px] p-1.5', phone ? 'inset-x-2' : cmdSuggestions ? 'left-4 w-[min(420px,calc(100%-32px))]' : 'left-4 w-[340px]')} role="listbox">
+            <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[10.5px] tracking-wider text-faint">
+              {panelTitle}{touch ? ' · 点一下选择' : optsList ? ' · Tab 或 ↑↓ 选 · 回车直接运行 · Esc 关闭' : ' · ↑↓ 选择 · Tab 或回车确认 · Esc 关闭'}
             </div>
             {suggestions.map((s, i) => (
               <button key={s.key} role="option" aria-selected={i === sel} onMouseDown={(e) => { e.preventDefault(); choose(s) }} onMouseEnter={() => setSel(i)}
-                className={cx('flex w-full items-center gap-2.5 rounded-[12px] px-2.5 text-left', phone ? 'h-11 text-[15px]' : 'h-10 text-[13.5px]', i === sel ? 'bg-rose-soft text-rose-deep' : 'text-ink')}>
+                className={cx('flex w-full items-center gap-2.5 rounded-[12px] px-2.5 text-left', phone ? 'text-[15px]' : 'text-[13.5px]', s.desc ? 'h-12' : phone ? 'h-11' : 'h-10', i === sel ? 'bg-rose-soft text-rose-deep' : 'text-ink')}>
                 {s.icon}
-                <span className="min-w-0 flex-1 truncate font-semibold">{s.label}</span>
-                {s.sub && <span className="max-w-[45%] min-w-0 shrink truncate font-mono text-[11px] text-faint">{s.sub}</span>}
+                {s.desc ? (
+                  <span className="min-w-0 flex-1 leading-tight">
+                    <span className="block truncate font-semibold">{s.label}</span>
+                    <span className={cx('block truncate text-[12px]', i === sel ? 'text-rose-deep/75' : 'text-faint')}>{s.desc}</span>
+                  </span>
+                ) : <span className="min-w-0 flex-1 truncate font-semibold">{s.label}</span>}
+                {s.sub && <span className="max-w-[35%] shrink-0 truncate font-mono text-[11px] text-faint">{s.sub}</span>}
               </button>
             ))}
           </motion.div>
@@ -336,6 +512,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
             onToggle={() => chat.setReplies((rs) => rs.map((x) => (x.id === r.id ? { ...x, mention: !x.mention } : x)))}
             onClose={() => chat.setReplies((rs) => rs.filter((x) => x.id !== r.id))} />)}
         </AnimatePresence>
+        {parsed && <CommandBar p={parsed} seg={seg} />}
         <AnimatePresence initial={false}>
           {files.length > 0 && (
             <motion.div key="files" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft}>
@@ -354,7 +531,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
           )}
           <label className="flex min-w-0 flex-1"><span className="sr-only">消息</span>
             <textarea data-composer ref={ref} rows={1} value={text} placeholder={phone ? '发消息' : `给 ${title} 发消息`}
-              onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(null); if (e.target.value) c.channels.get(channelId)?.startTyping() }}
+              onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(null); setEnterQueued(false); if (e.target.value.startsWith('/')) setErr(null); if (e.target.value && !e.target.value.startsWith('/')) c.channels.get(channelId)?.startTyping() }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               onPaste={(e) => {
                 const fs = [...e.clipboardData.files]
@@ -368,12 +545,22 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
                 // 补全菜单只管不带修饰键的方向键：Alt+↑↓ 留给切换频道
                 if (suggestions.length && !e.altKey && !e.ctrlKey && !e.metaKey) {
                   if (e.key === 'ArrowDown') { e.preventDefault(); setSel((i) => (i + 1) % suggestions.length); return }
-                  if (e.key === 'ArrowUp') { e.preventDefault(); setSel((i) => (i - 1 + suggestions.length) % suggestions.length); return }
-                  if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); choose(suggestions[sel]); return }
-                  if (e.key === 'Escape') { e.preventDefault(); setDismissed(`${trigger!.start}${trigger!.kind}`); return }
+                  if (e.key === 'ArrowUp') { e.preventDefault(); setSel((i) => (i <= 0 ? suggestions.length - 1 : i - 1)); return }
+                  if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && sel >= 0)) { e.preventDefault(); choose(suggestions[Math.max(sel, 0)]); return }
+                  if (e.key === 'Escape') { e.preventDefault(); setDismissed(pickerQ !== null ? '/' : cmdSuggestions ? `/${caret}` : `${trigger!.start}${trigger!.kind}`); return }
                 }
                 // 手指输入回车换行；接了实体键盘的平板可以用 Ctrl + 回车发送
-                if (e.key === 'Enter' && !e.shiftKey && (!touch || e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); return }
+                if (e.key === 'Enter' && !e.shiftKey && (!touch || e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); return }
+                if (e.key === 'Tab' && parsed && !e.shiftKey) {
+                  // Tab：跳到下一个参数（没有就接上一个还没填的）
+                  const next = parsed.segs.find((x) => x.valueStart > caret)
+                  e.preventDefault()
+                  if (next) { const el = ref.current; el?.setSelectionRange(next.valueEnd, next.valueEnd); setCaret(next.valueEnd); return }
+                  const filled = new Set(parsed.segs.filter((x) => x.value).map((x) => x.opt.name))
+                  const o = parsed.cmd.options?.find((x) => !filled.has(x.name) && !parsed.segs.some((y) => y.opt.name === x.name))
+                  if (o) insertAt(text.length, text.length, (/\s$/.test(text) ? '' : ' ') + `${o.name}:`)
+                  return
+                }
                 if ((e.ctrlKey || e.metaKey) && !e.altKey) {
                   const k = e.key.toLowerCase()
                   const mark = !e.shiftKey ? { b: '**', i: '*', e: '`' }[k] : k === 'x' ? '~~' : undefined
@@ -411,7 +598,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
             </Popover.Root>
           )}
           <motion.div animate={{ scale: ready ? 1 : 0.85, opacity: ready ? 1 : 0.45 }} transition={spring}>
-            <Key label={uploading ? '等附件传完' : touch ? '发送' : '发送（回车）'} tone="rose" size={ks} onClick={send} onMouseDown={(e) => e.preventDefault()}><ArrowUp size={is} strokeWidth={2.4} /></Key>
+            <Key label={uploading ? '等附件传完' : parsed ? (touch ? '运行命令' : '运行命令（回车）') : touch ? '发送' : '发送（回车）'} tone="rose" size={ks} onClick={submit} onMouseDown={(e) => e.preventDefault()}><ArrowUp size={is} strokeWidth={2.4} /></Key>
           </motion.div>
         </div>
       </motion.div>
@@ -469,5 +656,31 @@ function FileChip({ f, onRemove }: { f: Up; onRemove: () => void }) {
       <button aria-label={`移除 ${f.file.name}`} onClick={onRemove} className="grid size-6 place-items-center rounded-md text-faint hover:bg-black/5 hover:text-ink"><X size={14} /></button>
       {!f.id && !f.err && <div className="absolute inset-x-0 bottom-0 h-[3px] bg-black/[0.04]"><motion.div className="h-full bg-rose" animate={{ width: f.pct + '%' }} transition={{ ease: 'easeOut', duration: 0.15 }} /></div>}
     </motion.div>
+  )
+}
+
+/** 运行命令时输入框上面的一条：哪个机器人的哪个命令、参数填了哪些、光标所在参数的说明 */
+function CommandBar({ p, seg }: { p: Parsed; seg?: { opt: { name: string } } }) {
+  const { client } = useClient()
+  const bot = useSnapshot(() => { const u = client?.users.get(p.cmd.bot); return { name: u?.displayName ?? '机器人', avatar: u?.avatar ? u.avatarURL : undefined } }, [p.cmd.bot])
+  const filled = new Set(p.segs.filter((x) => x.value).map((x) => x.opt.name))
+  const cur = (p.cmd.options ?? []).find((o) => o.name === seg?.opt.name)
+  return (
+    <div className="px-4 pt-2.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[12.5px]">
+        <Avatar id={p.cmd.bot} name={bot.name} src={bot.avatar} size={18} />
+        <b className="max-w-[40%] truncate font-semibold text-sub">{bot.name}</b>
+        <span className="max-w-[40%] truncate font-semibold text-ink">/{p.cmd.name}</span>
+        {(p.cmd.options ?? []).map((o) => (
+          <span key={o.name} className={cx('max-w-[160px] truncate rounded-md px-1.5 py-px font-mono text-[11px]',
+            o.name === cur?.name ? 'bg-rose text-white' : filled.has(o.name) ? 'bg-rose-soft text-rose-deep' : o.required ? 'text-sub ring-1 ring-edge ring-inset' : 'text-faint')}>
+            {o.name}{o.required && !filled.has(o.name) ? ' *' : ''}
+          </span>
+        ))}
+      </div>
+      <div className="mt-1 truncate text-[12px] text-faint">
+        {cur ? <><b className="font-semibold text-sub">{cur.name}</b>（{TYPE_ZH[cur.type]}{cur.required ? '，必填' : ''}）：{cur.description}</> : <>{p.cmd.description}{(p.cmd.options ?? []).length ? ' · Tab 下一个参数' : ''} · 回车运行，只有机器人收到</>}
+      </div>
+    </div>
   )
 }

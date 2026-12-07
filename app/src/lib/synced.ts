@@ -50,6 +50,32 @@ export function syncedKey<T>(key: string, empty: () => T, clean: (input: unknown
       clearTimeout(timer)
       timer = setTimeout(() => void save(), 400)
     },
+    /** 马上换成 next 并存到服务器，等它存完；没存上就恢复原来的值并抛错（要让用户知道没存上的地方用） */
+    async commit(next: T) {
+      const c = client
+      if (!c) throw new Error('还没连上')
+      const prev = get()
+      const prevTs = ts
+      clearTimeout(timer)
+      set(() => clean(next))
+      dirty = false
+      const mine = ts = Date.now()
+      try {
+        await c.api.post('/sync/settings/set' as never, { timestamp: mine, [key]: JSON.stringify(get()) } as never)
+      } catch (e) {
+        // 期间没被别的改动盖掉才恢复
+        if (ts === mine && client === c) { set(() => prev); ts = prevTs }
+        throw e
+      }
+    },
+    /** 重新拉一次（断线期间别的设备推来的改动收不到，重连后调） */
+    refresh() {
+      const c = client
+      if (!c) return
+      void (c.api.post('/sync/settings/fetch' as never, { keys: [key] } as never) as Promise<Record<string, [number, string]>>)
+        .then((r) => { if (client === c && r?.[key]) apply(r[key][0], r[key][1]) })
+        .catch(() => { /* 下次重连再拉 */ })
+    },
     /** 马上存，不等 400 毫秒（比如看完引导紧接着可能退出登录） */
     flush() {
       clearTimeout(timer)

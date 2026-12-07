@@ -6,7 +6,8 @@ import { useSnapshot } from '../lib/solid'
 import { UserBadges } from '../lib/badges'
 import { activityOf } from '../lib/games'
 import { ActivityCard, ActivityLine } from '../lib/games/ui'
-import { Avatar, cx, presenceColor, presenceText, tintFor, type Presence } from '../ui'
+import { DURATIONS, presenceUntil, setPresence as savePresence, untilText } from '../lib/presence'
+import { Avatar, RingAvatar, StatusIcon, cx, presenceText, tintFor, type Presence } from '../ui'
 
 /*
   左下角自己的卡片：点头像弹出，样子参考 Discord 的个人卡片（去掉付费的东西）。
@@ -36,6 +37,7 @@ export function MeCard({ openSettings }: { openSettings: (page: string) => void 
       activity: activityOf(u), badges: u.customBadges,
     } : null
   })
+  const until = useSnapshot(() => (me ? presenceUntil(me.presence) : undefined), [me?.presence])
   const [open, setOpen] = useState(false)
   if (!me) return null
   return (
@@ -51,7 +53,7 @@ export function MeCard({ openSettings }: { openSettings: (page: string) => void 
       <Popover.Portal>
         <Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={10} className="z-40">
           <Popover.Popup className="raised w-[300px] origin-[var(--transform-origin)] overflow-hidden rounded-[24px] outline-none transition-[scale,opacity] duration-200 ease-[cubic-bezier(.2,.9,.3,1.2)] data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
-            <Card me={me} openPage={(page) => { setOpen(false); openSettings(page) }} logout={() => { setOpen(false); logout() }} />
+            <Card me={me} until={until} openPage={(page) => { setOpen(false); openSettings(page) }} logout={() => { setOpen(false); logout() }} />
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -64,7 +66,7 @@ type Me = {
   activity: ReturnType<typeof activityOf>; badges: string[] | undefined
 }
 
-function Card({ me, openPage, logout }: { me: Me; openPage: (page: string) => void; logout: () => void }) {
+function Card({ me, until, openPage, logout }: { me: Me; until?: number; openPage: (page: string) => void; logout: () => void }) {
   const editProfile = () => openPage('account')
   const { client } = useClient()
   const c = client!
@@ -76,7 +78,7 @@ function Card({ me, openPage, logout }: { me: Me; openPage: (page: string) => vo
   }, [c])
   const [err, setErr] = useState('')
   const run = async (f: () => Promise<unknown>) => { setErr(''); try { await f(); return true } catch (e) { setErr(errorText(e)); return false } }
-  const setPresence = (p: Presence) => run(() => c.user!.edit({ status: { presence: p, ...(me.status ? { text: me.status } : {}) } } as never))
+  const setPresence = (p: Presence, ms?: number) => run(() => savePresence(c, p, ms))
   const setStatus = (text: string) => run(() => c.user!.edit((text ? { status: { text, presence: me.presence } } : { remove: ['StatusText'] }) as never))
 
   const [copied, setCopied] = useState(false)
@@ -89,8 +91,8 @@ function Card({ me, openPage, logout }: { me: Me; openPage: (page: string) => vo
       </div>
       <div className="px-3.5 pb-3.5">
         <div className="flex items-start gap-2">
-          <button onClick={editProfile} aria-label="编辑个人资料" title="编辑个人资料" className="relative -mt-10 shrink-0 rounded-full bg-surface p-1 outline-none">
-            <Avatar id={me.id} name={me.name} src={me.avatar} size={72} presence={me.presence} />
+          <button onClick={editProfile} aria-label="编辑个人资料" title="编辑个人资料" className="relative -mt-10 shrink-0 rounded-full outline-none">
+            <RingAvatar id={me.id} name={me.name} src={me.avatar} size={72} presence={me.presence} />
           </button>
           <StatusBubble text={me.status} save={setStatus} />
         </div>
@@ -98,18 +100,18 @@ function Card({ me, openPage, logout }: { me: Me; openPage: (page: string) => vo
           <span className="min-w-0 truncate text-[18px] leading-6 font-bold">{me.name}</span>
           <UserBadges ids={me.badges} size={17} />
         </div>
-        <div className="px-0.5 font-mono text-[11.5px] text-faint">{me.username}#{me.disc}{me.pronouns && <span className="font-sans"> · {me.pronouns}</span>}</div>
+        <div className="truncate px-0.5 font-mono text-[11.5px] leading-[18px] text-faint">{me.username}#{me.disc}{me.pronouns && <span className="font-sans"> · {me.pronouns}</span>}</div>
 
         {me.activity && <div className="mt-3"><ActivityCard a={me.activity} /></div>}
 
         <Group>
-          <PresencePicker value={me.presence} set={setPresence} />
-          <Item icon={<Award size={15} />} onClick={() => openPage('badges')}>徽章</Item>
-          <Item icon={<Pencil size={15} />} onClick={editProfile}>编辑个人资料</Item>
+          <PresencePicker value={me.presence} until={until} set={setPresence} />
+          <Item icon={<Award size={16} />} onClick={() => openPage('badges')}>徽章</Item>
+          <Item icon={<Pencil size={16} />} onClick={editProfile}>编辑个人资料</Item>
         </Group>
         <Group>
-          <Item icon={copied ? <Check size={15} className="text-mint" /> : <IdCard size={15} />} onClick={copyId}>{copied ? '已复制用户 ID' : '复制用户 ID'}</Item>
-          <Item icon={<LogOut size={15} />} onClick={logout} danger>退出登录</Item>
+          <Item icon={copied ? <Check size={16} className="text-mint" /> : <IdCard size={16} />} onClick={copyId}>{copied ? '已复制用户 ID' : '复制用户 ID'}</Item>
+          <Item icon={<LogOut size={16} />} onClick={logout} danger>退出登录</Item>
         </Group>
         {err && <div className="mt-2 px-1 text-[12px] font-semibold text-rose-deep">{err}</div>}
       </div>
@@ -168,34 +170,75 @@ function Item({ icon, children, onClick, danger, after }: { icon: ReactNode; chi
   )
 }
 
-/** 在线状态：鼠标移上去或点一下，右边弹出五种状态 */
-function PresencePicker({ value, set }: { value: Presence; set: (p: Presence) => Promise<boolean> }) {
+/** 在线状态：鼠标移上去或点一下，右边弹出五种状态；除了在线，每种右边再弹出持续时间（点这一行本身就是永久） */
+function PresencePicker({ value, until, set }: { value: Presence; until?: number; set: (p: Presence, ms?: number) => Promise<boolean> }) {
   const [open, setOpen] = useState(false)
+  const pick = async (p: Presence, ms?: number) => { if (await set(p, ms)) setOpen(false) }
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger openOnHover delay={120} closeDelay={160}
-        className="flex h-10 w-full items-center gap-2.5 rounded-[12px] px-2.5 text-left text-[13.5px] text-sub outline-none transition-colors hover:bg-black/[0.05] hover:text-ink data-[popup-open]:bg-black/[0.05] data-[popup-open]:text-ink">
-        <span className="grid w-4 place-items-center"><i className="size-2.5 rounded-full" style={{ background: presenceColor[value] }} /></span>
-        <span className="min-w-0 flex-1">{myPresence(value)}</span>
-        <ChevronRight size={15} className="text-faint" />
+        className="flex h-10 w-full items-center gap-2.5 rounded-[12px] px-2.5 text-left text-[13.5px] text-ink outline-none transition-colors hover:bg-black/[0.05] data-[popup-open]:bg-black/[0.05]">
+        <span className="grid size-4 shrink-0 place-items-center"><StatusIcon p={value} size={12} /></span>
+        <span className="min-w-0 flex-1 truncate">{myPresence(value)}</span>
+        {until && <span className="shrink-0 font-mono text-[11px] text-faint">到 {untilText(until)}</span>}
+        <ChevronRight size={16} className="shrink-0 text-faint" />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="right" align="center" sideOffset={14} collisionPadding={10} className="z-50">
-          <Popover.Popup className="raised w-[228px] origin-[var(--transform-origin)] rounded-[18px] p-1.5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
-            {PRESENCES.map(({ p, desc }) => (
-              <button key={p} onClick={async () => { if (await set(p)) setOpen(false) }}
-                className={cx('flex w-full items-start gap-2.5 rounded-[12px] px-2.5 py-2 text-left outline-none transition-colors hover:bg-black/[0.05]', value === p && 'bg-black/[0.04]')}>
-                <i className="mt-[5px] size-2.5 shrink-0 rounded-full" style={{ background: presenceColor[p] }} />
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[13.5px] font-semibold text-ink">{myPresence(p)}</span>
-                  {desc && <span className="block text-[11.5px] text-faint">{desc}</span>}
-                </span>
-                {value === p && <Check size={14} className="mt-1 text-rose" />}
-              </button>
-            ))}
+          <Popover.Popup className="raised flex w-[264px] origin-[var(--transform-origin)] flex-col gap-1 rounded-[18px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+            {PRESENCES.map(({ p, desc }) => {
+              const row = (
+                <>
+                  <span className="grid size-4 shrink-0 place-items-center"><StatusIcon p={p} size={12} /></span>
+                  <span className="min-w-0 flex-1 leading-[18px]">
+                    <span className="block truncate text-[13.5px] font-semibold text-ink">{myPresence(p)}</span>
+                    {value === p && until ? <span className="mt-0.5 block truncate text-[11.5px] text-rose-deep">{untilText(until)} 变回在线</span>
+                      : desc && <span className="mt-0.5 block truncate text-[11.5px] text-faint">{desc}</span>}
+                  </span>
+                  {value === p && <Check size={14} className="shrink-0 text-rose" />}
+                </>
+              )
+              const rowClass = cx('flex min-h-11 w-full items-center gap-3 rounded-[11px] px-3 py-2 text-left outline-none transition-colors hover:bg-black/[0.06] focus-visible:bg-black/[0.06]', value === p && 'bg-black/[0.035]')
+              if (p === 'Online') return (
+                <div key={p} className="contents">
+                  <button onClick={() => void pick(p)} className={rowClass}>{row}</button>
+                  <div className="mx-3 h-px shrink-0 bg-edge" />
+                </div>
+              )
+              return <DurationPicker key={p} className={rowClass} current={value === p} until={value === p ? until : undefined} pick={(ms) => void pick(p, ms)}>{row}</DurationPicker>
+            })}
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
   )
 }
+
+/** 某个状态那一行：右边弹出持续时间。点这一行本身 = 永久 */
+function DurationPicker({ className, current, until, pick, children }: { className: string; current: boolean; until?: number; pick: (ms?: number) => void; children: ReactNode }) {
+  return (
+    <Popover.Root>
+      <Popover.Trigger openOnHover delay={80} closeDelay={140} onClick={(e) => { e.preventDefault(); pick() }}
+        className={cx(className, 'group data-[popup-open]:bg-black/[0.06]')}>
+        {children}
+        <ChevronRight size={16} className="shrink-0 text-faint group-hover:text-ink group-data-[popup-open]:text-ink" />
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner side="right" align="start" alignOffset={-8} sideOffset={10} collisionPadding={10} className="z-50">
+          <Popover.Popup className="raised flex w-[172px] origin-[var(--transform-origin)] flex-col gap-0.5 rounded-[16px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+            {DURATIONS.map((d) => (
+              <button key={d.ms} onClick={() => pick(d.ms)} className={durationItem}><span className="min-w-0 flex-1 truncate">{d.label}</span></button>
+            ))}
+            <div className="mx-3 my-1 h-px shrink-0 bg-edge" />
+            <button onClick={() => pick()} className={durationItem}>
+              <span className="min-w-0 flex-1 truncate">永久</span>
+              {current && !until && <Check size={14} className="shrink-0 text-rose" />}
+            </button>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+const durationItem = 'flex h-9 w-full shrink-0 items-center gap-2 rounded-[10px] px-3 text-left text-[13px] font-semibold text-ink outline-none transition-colors hover:bg-black/[0.06] focus-visible:bg-black/[0.06]'

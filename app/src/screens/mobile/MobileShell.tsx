@@ -1,11 +1,12 @@
 import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react'
-import { AtSign, Award, Bell, Bot, Check, CheckCheck, ChevronRight, Globe, Hash, Info, Laptop, LogOut, MessageCircle, MessagesSquare, Mic, Palette, Pencil, ShieldCheck, User } from 'lucide-react'
+import { AtSign, Award, Bell, Bot, Check, CheckCheck, ChevronLeft, ChevronRight, Globe, Hash, Info, Laptop, LogOut, MessageCircle, MessagesSquare, Mic, Palette, Pencil, ShieldCheck, User } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { UserBadges } from '../../lib/badges'
 import { openMessageLink } from '../../lib/invite'
 import { useSettings } from '../../lib/settings'
-import { Avatar, cx, presenceColor, tintFor, type Presence } from '../../ui'
+import { Avatar, StatusIcon, cx, tintFor, type Presence } from '../../ui'
+import { DURATIONS, presenceUntil, setPresence as savePresence, untilText } from '../../lib/presence'
 import { PhonePage, PageHead } from '../../components/PhonePage'
 import { Sheet } from '../../components/Sheet'
 import { Mention, useMentionRows } from '../Inbox'
@@ -137,10 +138,12 @@ export function MobileMe({ openPage }: { openPage: (page: string) => void }) {
     return () => { dead = true }
   }, [c])
   const [presenceOpen, setPresenceOpen] = useState(false)
+  const [durFor, setDurFor] = useState<Presence | null>(null)
+  const until = useSnapshot(() => (me ? presenceUntil(me.presence) : undefined), [me?.presence])
   const [err, setErr] = useState('')
   const run = async (f: () => Promise<unknown>) => { setErr(''); try { await f(); return true } catch (e) { setErr(errorText(e)); return false } }
   if (!me) return null
-  const setPresence = (p: Presence) => run(() => c.user!.edit({ status: { presence: p, ...(me.status ? { text: me.status } : {}) } } as never))
+  const pick = async (p: Presence, ms?: number) => { if (await run(() => savePresence(c, p, ms))) { setPresenceOpen(false); setDurFor(null) } }
   const setStatus = (text: string) => run(() => c.user!.edit((text ? { status: { text, presence: me.presence } } : { remove: ['StatusText'] }) as never))
   const look = theme === 'dark' ? '深色' : theme === 'light' ? '浅色' : '跟随系统'
 
@@ -163,8 +166,8 @@ export function MobileMe({ openPage }: { openPage: (page: string) => void }) {
       </div>
       {err && <div className="mb-3 px-2 text-[13px] font-semibold text-rose-deep">{err}</div>}
       <Group>
-        <Item icon={<i className="size-3 rounded-full" style={{ background: presenceColor[me.presence] }} />} label="在线状态" onClick={() => setPresenceOpen(true)}
-          right={<span className="flex shrink-0 items-center gap-1 text-[14px] text-sub">{myPresence(me.presence)}<ChevronRight size={18} className="text-faint" /></span>} />
+        <Item icon={<StatusIcon p={me.presence} size={14} />} label="在线状态" onClick={() => setPresenceOpen(true)}
+          right={<span className="flex shrink-0 items-center gap-1 text-[14px] text-sub">{until ? `到 ${untilText(until)}` : myPresence(me.presence)}<ChevronRight size={18} className="text-faint" /></span>} />
         <Item icon={<Pencil size={20} />} label="编辑个人资料" onClick={() => openPage('account')} />
       </Group>
       {ITEMS.map((g, i) => (
@@ -177,19 +180,40 @@ export function MobileMe({ openPage }: { openPage: (page: string) => void }) {
       ))}
       <Group><Item icon={<LogOut size={20} />} label="退出登录" danger onClick={logout} /></Group>
 
-      <Sheet open={presenceOpen} onClose={() => setPresenceOpen(false)} label="在线状态">
-        <div className="px-5 pb-2 text-[17px] font-bold">在线状态</div>
-        {PRESENCES.map(({ p, desc }) => (
-          <button key={p} onClick={async () => { if (await setPresence(p)) setPresenceOpen(false) }}
-            className={cx('mx-3 flex min-h-[52px] w-[calc(100%-24px)] items-center gap-3.5 rounded-[14px] px-3 py-1.5 text-left text-[15px] outline-none', me.presence === p && 'bg-rose-soft/60')}>
-            <span className="grid size-6 shrink-0 place-items-center"><i className="size-3 rounded-full" style={{ background: presenceColor[p] }} /></span>
-            <span className="min-w-0 flex-1 leading-tight">
-              <span className="block font-semibold">{myPresence(p)}</span>
-              {desc && <span className="block truncate text-[12px] text-faint">{desc}</span>}
-            </span>
-            {me.presence === p && <Check size={20} className="shrink-0 text-rose-deep" />}
-          </button>
-        ))}
+      <Sheet open={presenceOpen} onClose={() => { setPresenceOpen(false); setDurFor(null) }} label="在线状态">
+        {durFor ? (
+          <>
+            <div className="flex items-center gap-1 px-2 pb-2">
+              <button onClick={() => setDurFor(null)} aria-label="返回" className="grid size-10 shrink-0 place-items-center rounded-full text-sub outline-none active:bg-black/[0.06]"><ChevronLeft size={22} /></button>
+              <span className="grid size-6 shrink-0 place-items-center"><StatusIcon p={durFor} size={14} /></span>
+              <span className="min-w-0 truncate text-[17px] font-bold">{myPresence(durFor)}多久？</span>
+            </div>
+            {[...DURATIONS, { label: '一直保持，直到我改', ms: 0 }].map((d) => (
+              <button key={d.label} onClick={() => void pick(durFor, d.ms || undefined)}
+                className="mx-3 flex min-h-[48px] w-[calc(100%-24px)] items-center rounded-[14px] px-3 text-left text-[15px] outline-none active:bg-black/[0.05]">
+                <span className="min-w-0 flex-1 truncate">{d.label}</span>
+                {d.ms > 0 && <span className="shrink-0 font-mono text-[12px] text-faint">到 {untilText(Date.now() + d.ms)}</span>}
+              </button>
+            ))}
+          </>
+        ) : (
+          <>
+            <div className="px-5 pb-2 text-[17px] font-bold">在线状态</div>
+            {PRESENCES.map(({ p, desc }) => (
+              <button key={p} onClick={() => (p === 'Online' ? void pick(p) : setDurFor(p))}
+                className={cx('mx-3 flex min-h-[52px] w-[calc(100%-24px)] items-center gap-3.5 rounded-[14px] px-3 py-1.5 text-left text-[15px] outline-none', me.presence === p && 'bg-rose-soft/60')}>
+                <span className="grid size-6 shrink-0 place-items-center"><StatusIcon p={p} size={14} /></span>
+                <span className="min-w-0 flex-1 leading-tight">
+                  <span className="block font-semibold">{myPresence(p)}</span>
+                  {me.presence === p && until ? <span className="block truncate text-[12px] text-rose-deep">{untilText(until)} 变回在线</span>
+                    : desc && <span className="block truncate text-[12px] text-faint">{desc}</span>}
+                </span>
+                {me.presence === p && <Check size={20} className="shrink-0 text-rose-deep" />}
+                {p !== 'Online' && <ChevronRight size={18} className="shrink-0 text-faint" />}
+              </button>
+            ))}
+          </>
+        )}
       </Sheet>
     </div>
   )
