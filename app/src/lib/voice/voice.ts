@@ -9,7 +9,7 @@ import { isTauri } from '../native'
 import { getSettings, setSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
 import { chooseShare, nativeShareAvailable, onShareStop, setChoice } from './nativeShare'
 import { VoiceProcessor, type DfnState } from './processor'
-import { shareCodec } from './shareCodec'
+import { negotiatedCodec, preferProfiles, shareCodec } from './shareCodec'
 import { setCueContext, sounds } from './sounds'
 import { fitStream, videoLimit, type VideoLimit } from './videoLimit'
 
@@ -774,6 +774,8 @@ let sharePublishedAt = 0
   第一次共享时才套，那时桌面版 sysaudio.ts 的替换早已装好，套在它外面
 */
 let shareLimit: VideoLimit | null = null
+// 这次共享要优先协商的 H.264 档次（走硬件的那几档，见 shareCodec.ts）
+let shareProfiles: string[] = []
 let displayWrapped = false
 function wrapDisplayMedia() {
   const md = navigator.mediaDevices
@@ -783,6 +785,7 @@ function wrapDisplayMedia() {
   md.getDisplayMedia = async (options?: DisplayMediaStreamOptions) => {
     const stream = await inner(options)
     if (shareLimit) await fitStream(stream, shareLimit)
+    for (const t of stream.getVideoTracks()) preferProfiles(t, shareProfiles)
     return stream
   }
 }
@@ -808,13 +811,14 @@ export async function toggleShare() {
   const s = getSettings()
   const q = quality(s.shareQuality)
   // 有显卡 H.264 硬件编码就用它，不和被共享的软件抢 CPU（见 shareCodec.ts）
-  const codec = await shareCodec({
+  const { codec, profiles } = await shareCodec({
     width: q.capture?.width ?? 1920, height: q.capture?.height ?? 1080,
     framerate: q.capture?.frameRate ?? 30, bitrate: q.encoding.maxBitrate,
   })
   if (room !== r || snap.status !== 'connected' || r.localParticipant.isScreenShareEnabled) { setChoice(null); return }
   wrapDisplayMedia()
   shareLimit = limit
+  shareProfiles = profiles
   try {
     sharePublishedAt = Date.now()
     await r.localParticipant.setScreenShareEnabled(true, {
@@ -830,14 +834,27 @@ export async function toggleShare() {
       simulcast: false,
     })
     sounds.streamStart()
+    if (codec === 'h264') checkShareCodec(r, profiles)
   } catch (e) {
     // 在选择窗口里点了取消
     if ((e as Error)?.name !== 'NotAllowedError' && (e as Error)?.name !== 'AbortError') set({ error: '共享屏幕失败：' + ((e as Error)?.message ?? '') })
   } finally {
     setChoice(null)
     shareLimit = null
+    shareProfiles = []
   }
   recompute()
+}
+
+/** 协商完后在控制台记一行实际用的编码和档次：实机确认有没有走硬件 H.264（WebView2 的 getStats 不给 encoderImplementation） */
+function checkShareCodec(r: Room, profiles: string[]) {
+  setTimeout(() => {
+    const sender = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShare)?.track?.sender
+    const got = negotiatedCodec(sender)
+    if (!got) return
+    const hw = got.mime.toLowerCase() === 'video/h264' && !!got.profile && profiles.includes(got.profile)
+    console[hw ? 'info' : 'warn'](`[share] 协商出 ${got.mime}${got.profile ? ' ' + got.profile : ''}，走硬件的档次 ${profiles.join('/')}${hw ? '' : '（没对上，可能是软件编码）'}`)
+  }, 3000)
 }
 
 /** 停止共享（顶部小条上点「停止」、被共享的窗口关掉了） */
