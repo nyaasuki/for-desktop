@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { ToastCard } from './ToastCard'
 import { toastAction, useToasts } from '../../lib/toast'
@@ -13,8 +14,9 @@ export function ToastLayer() {
   const items = useToasts()
   const { reduceMotion } = useSettings()
   const [hover, setHover] = useState(false)
-  return (
-    <div className="pointer-events-none fixed top-14 right-3 z-50 flex flex-col items-end gap-2.5">
+  // 挂到 body 上、层级在所有弹窗之上：设置窗口开着时点「发一条测试通知」也看得到
+  return createPortal(
+    <div className="pointer-events-none fixed top-14 right-3 z-[95] flex flex-col items-end gap-2.5">
       <div onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)} className="pointer-events-auto flex flex-col items-end gap-2.5">
         <AnimatePresence initial={false} onExitComplete={() => { if (!items.length) setHover(false) }}>
           {[...items].reverse().map((t) => (
@@ -25,6 +27,7 @@ export function ToastLayer() {
           ))}
         </AnimatePresence>
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }

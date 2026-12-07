@@ -33,6 +33,8 @@ export const FRIENDS = 'friends'
 
 const ID = '([0-9A-Za-z]+)'
 const TOKEN = '([^/?#]+)'
+// 地址里坏掉的百分号编码（%FF 之类）不能让整页崩掉：解不开就整个当成主页
+const dec = (s: string) => { try { return decodeURIComponent(s) } catch { return null } }
 
 export function parseRoute(pathname: string): Route {
   const p = pathname.replace(/\/+$/, '') || '/'
@@ -42,11 +44,11 @@ export function parseRoute(pathname: string): Route {
   if ((x = m(`/server/${ID}`))) return { kind: 'place', place: { server: x[1] } }
   if ((x = m(`/channel/${ID}(?:/${ID})?`))) return { kind: 'place', place: { server: HOME, channel: x[1], mid: x[2] } }
   if (m('/friends')) return { kind: 'friends' }
-  if ((x = m(`/invite/${TOKEN}`))) return { kind: 'invite', code: decodeURIComponent(x[1]) }
-  if ((x = m(`/login/create/${TOKEN}`))) return { kind: 'register', code: decodeURIComponent(x[1]) }
-  if ((x = m(`/login/verify/${TOKEN}`))) return { kind: 'verify', token: decodeURIComponent(x[1]) }
-  if ((x = m(`/login/reset/${TOKEN}`))) return { kind: 'reset', token: decodeURIComponent(x[1]) }
-  if ((x = m(`/(?:login/)?delete/${TOKEN}`))) return { kind: 'delete', token: decodeURIComponent(x[1]) }
+  if ((x = m(`/invite/${TOKEN}`))) { const v = dec(x[1]); return v === null ? { kind: 'home' } : { kind: 'invite', code: v } }
+  if ((x = m(`/login/create/${TOKEN}`))) { const v = dec(x[1]); return v === null ? { kind: 'home' } : { kind: 'register', code: v } }
+  if ((x = m(`/login/verify/${TOKEN}`))) { const v = dec(x[1]); return v === null ? { kind: 'home' } : { kind: 'verify', token: v } }
+  if ((x = m(`/login/reset/${TOKEN}`))) { const v = dec(x[1]); return v === null ? { kind: 'home' } : { kind: 'reset', token: v } }
+  if ((x = m(`/(?:login/)?delete/${TOKEN}`))) { const v = dec(x[1]); return v === null ? { kind: 'home' } : { kind: 'delete', token: v } }
   return { kind: 'home' }
 }
 

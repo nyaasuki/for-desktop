@@ -95,7 +95,8 @@ export function Shell() {
   const dmMentions = useSnapshot(() => c.channels.filter((ch) => ((ch.type === 'DirectMessage' && ch.active) || ch.type === 'Group') && ch.unread && !ch.muted).length)
 
   // 选中的服务器被删了 / 被踢了就回主页
-  useEffect(() => { if (server !== HOME && servers.length && !servers.some((s) => s.id === server)) setServer(HOME) }, [servers, server])
+  // 地址里的服务器自己不在（别人发来的链接、被踢了）也走这里；这种自动纠正只改写当前这条历史，不新记一条（不然后退会被弹回来）
+  useEffect(() => { if (server !== HOME && servers.length && !servers.some((s) => s.id === server)) { address.correct(); setServer(HOME) } }, [servers, server]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { localStorage.setItem('stoat:last-server', server) }, [server])
   useEffect(() => { localStorage.setItem('stoat:last-channel', JSON.stringify(channel)) }, [channel])
   useEffect(() => { setActiveChannel(channel[server] ?? null) }, [channel, server])
@@ -123,7 +124,8 @@ export function Shell() {
   useEffect(() => bindPushToTalk(), [])
   // 退出登录（Shell 卸载）时离开语音
   useEffect(() => () => resetVoice(), [])
-  useEffect(() => startGameDetect(c), [c])
+  // 网页端测不到本机在玩什么游戏，也不用下载游戏列表
+  useEffect(() => isWeb ? undefined : startGameDetect(c), [c])
   // 私信、群聊来电
   useEffect(() => bindRinging(c), [c])
   useEffect(() => { if (import.meta.env.DEV) Object.assign(window, { __fakeCall: fakeIncoming }) }, [])
@@ -171,7 +173,7 @@ export function Shell() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [c])
   // Alt ← →、鼠标侧键、标题栏箭头：回到刚才看的地方
-  useWebAddress(route, server, current, (p) => {
+  const address = useWebAddress(route, server, current, channel, (p) => {
     setServer(p.server)
     if (p.channel) setChannel((m) => ({ ...m, [p.server]: p.channel! }))
     if (p.channel && p.mid) openMessageLink({ sid: p.server === HOME ? undefined : p.server, cid: p.channel, mid: p.mid })
@@ -493,10 +495,16 @@ function Placeholder({ instance }: { instance: string }) {
   第一次（刚登录、刚刷新）也只改写：/、/invite/… 换成实际所在的频道地址。
   地址里是邀请链接：登录进来后弹出加入窗口。
 */
-function useWebAddress(route: ReturnType<typeof currentRoute>, server: string, channel: string | undefined, go: (p: Place) => void) {
+function useWebAddress(route: ReturnType<typeof currentRoute>, server: string, channel: string | undefined, remembered: Record<string, string>, go: (p: Place) => void) {
   const replaceNext = useRef(true)
+  // 自动纠正（地址里的服务器自己不在）：留到地址真的变了才用掉。纠正可能和第一次同步地址在同一轮里，
+  // 那一轮地址还没变，不能被它吃掉
+  const fixing = useRef(false)
+  const last = useRef('')
   const goRef = useRef(go)
   goRef.current = go
+  const cur = useRef({ server, channel, remembered })
+  cur.current = { server, channel, remembered }
   useEffect(() => {
     if (!isWeb) return
     if (route.kind === 'invite') openInvite(route.code)
@@ -504,9 +512,14 @@ function useWebAddress(route: ReturnType<typeof currentRoute>, server: string, c
   useEffect(() => {
     if (!isWeb) return
     const path = pathOf(server, channel)
-    const replace = replaceNext.current
+    const prev = last.current
+    last.current = path
+    // 第一次进某个服务器：先是 /server/X，紧接着自动选了第一个频道。补上频道只改写，不算一次新的跳转
+    const filled = prev === `/server/${server}` && path.startsWith(prev + '/channel/')
+    const replace = replaceNext.current || fixing.current || filled
     replaceNext.current = false
     if (location.pathname === path) return
+    fixing.current = false
     if (replace) history.replaceState(history.state, '', path)
     else history.pushState(null, '', path)
   }, [server, channel])
@@ -514,12 +527,20 @@ function useWebAddress(route: ReturnType<typeof currentRoute>, server: string, c
     if (!isWeb) return
     const onPop = () => {
       const r = parseRoute(location.pathname)
-      replaceNext.current = true
-      if (r.kind === 'place') goRef.current(r.place)
-      else if (r.kind === 'friends') goRef.current({ server: HOME, channel: FRIENDS })
-      else if (r.kind === 'invite') openInvite(r.code)
+      if (r.kind === 'invite') { openInvite(r.code); return }
+      const p: Place | null = r.kind === 'place' ? r.place : r.kind === 'friends' ? { server: HOME, channel: FRIENDS } : null
+      if (!p) return
+      // 退回去以后位置其实没变（比如 /server/X，而 X 里记着的就是正在看的频道）：
+      // 不会有状态变化，地址栏直接改成实际的位置；不留着「下一次改写」，免得吞掉之后的一次跳转
+      const c = cur.current
+      const next = pathOf(p.server, p.channel ?? c.remembered[p.server])
+      if (next === pathOf(c.server, c.channel)) {
+        if (location.pathname !== next) history.replaceState(history.state, '', next)
+      } else replaceNext.current = true
+      goRef.current(p)
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
+  return { correct: () => { fixing.current = true } }
 }

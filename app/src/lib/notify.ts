@@ -71,8 +71,10 @@ onToastAction((id, a) => {
 })
 
 export async function show(title: string, body: string, to?: MsgLink, card?: ToastInfo) {
-  // 网页端：页面开着就画在页面里；切到后台了（showToast 返回 false）走下面的浏览器通知
-  const inPage = !isTauri && document.visibilityState === 'visible'
+  // 网页端：人正看着这个页面就画在页面里。切到别的标签页，或者窗口开着但人在别的程序里（没有焦点），
+  // 有浏览器通知权限就发系统通知；没权限只好还是画在页面里（showToast 在后台标签页会返回 false，那就只响一声）
+  const sysOk = !isTauri && 'Notification' in window && Notification.permission === 'granted'
+  const inPage = !isTauri && document.visibilityState === 'visible' && (document.hasFocus() || !sysOk)
   if ((isTauri && !getSettings().notifyNative) || inPage) {
     const id = to?.cid ?? 'test'
     if (to) links.set(id, to)

@@ -88,6 +88,8 @@ jobs:
           sleep 2
           curl -fsS http://localhost:5000/ | grep -q '<div id="root">'
           curl -fsS http://localhost:5000/server/X/channel/Y | grep -q '<div id="root">'
+          curl -fsSI http://localhost:5000/ | grep -qi "^x-frame-options: DENY"
+          curl -fsS http://localhost:5000/serviceWorker.js | grep -q "unregister"
           docker rm -f web
 
       - name: Export image tarball

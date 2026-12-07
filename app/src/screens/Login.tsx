@@ -559,6 +559,9 @@ function LinkStep({ link, done }: { link: EmailLink; done: () => void }) {
   const [pw2, setPw2] = useState('')
   const [logoutAll, setLogoutAll] = useState(true)
   const loggedIn = phase === 'ready' || phase === 'connecting'
+  // 验证请求回来时要看「那时」有没有登录（effect 只在打开时跑一次，闭包里的 phase 是旧的）
+  const phaseRef = useRef(phase)
+  phaseRef.current = phase
   const expired = (e: unknown) => { const s = errorText(e); return s === errorText({ type: 'InvalidToken' }) ? '链接不对或者已经过期了' : s }
 
   useEffect(() => {
@@ -566,13 +569,13 @@ function LinkStep({ link, done }: { link: EmailLink; done: () => void }) {
     let alive = true
     const key = 'verify:' + link.token
     let p = linkCalls.get(key)
-    if (!p) { p = api(instance).post(`/auth/account/verify/${link.token}` as '/auth/account/verify/{code}'); linkCalls.set(key, p) }
+    if (!p) { p = api(instance).post(`/auth/account/verify/${encodeURIComponent(link.token)}` as '/auth/account/verify/{code}'); linkCalls.set(key, p) }
     p.then(async (res) => {
       if (!alive) return
       setState('ok')
       // 服务器顺手发了一张登录票据：没登录的话直接用它登录（要两步验证就算了，让用户自己登）
       const ticket = (res as { ticket?: { token?: string } } | null)?.ticket?.token
-      if (ticket && phase === 'login') {
+      if (ticket && phaseRef.current === 'login') {
         try { const mfa = await loginWithTicket(ticket); if (!mfa && alive) done() } catch { /* 登不上就停在「验证好了」 */ }
       }
     }).catch((e) => { if (alive) { setState('idle'); setErr(expired(e)) } })
