@@ -49,6 +49,8 @@ pub(super) struct Settings {
     pub(super) fps: u32,
     pub(super) max_w: u32,
     pub(super) max_h: u32,
+    /// 像素总量上限，0 = 不限
+    pub(super) max_pixels: u64,
     pub(super) cursor: bool,
 }
 
@@ -191,7 +193,10 @@ impl Output {
             Err(_) if target.status() == Status::Closed => return Ok(Some(EndReason::Closed)),
             Err(error) => return Err(format!("初始化 Windows Graphics Capture 失败：{error}")),
         };
-        let fit = |size: Size| size.fit(settings.max_w, settings.max_h, true);
+        let fit = |size: Size| {
+            size.fit(settings.max_w, settings.max_h, true)
+                .cap_pixels(settings.max_pixels, true)
+        };
         let mut size = fit(capture.size);
         let (mut gen, mut seq) = (0, 0);
         let Some(mut ring) = self.buffers(gen, size)? else {
