@@ -2,14 +2,18 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { Popover } from '@base-ui/react/popover'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
-import { BellDot, CheckSquare, Copy, Fingerprint, Forward, Link2, NotebookPen, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, Flag } from 'lucide-react'
+import { BellDot, Check, CheckSquare, Copy, Fingerprint, Forward, Link2, NotebookPen, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, Flag } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
-import { cx } from '../../ui'
-import { Key } from '../../ui'
+import { Avatar, Key, cx } from '../../ui'
+import { useSnapshot } from '../../lib/solid'
+import { plain } from '../../lib/markdown'
+import { useTouch } from '../../lib/layout'
+import { useLongPress } from '../../lib/longpress'
+import { Sheet, SheetRow } from '../../components/Sheet'
 import { EmojiPicker, type Picked } from './EmojiPicker'
 import { useChat } from './context'
 import { openReport } from '../Report'
-import { startSelect } from './select'
+import { startSelect, useSelecting } from './select'
 import { openForward } from './Forward'
 
 /* 消息上的操作：右键菜单、鼠标悬停时右上角的小工具条、行内编辑、删除确认 */
@@ -61,6 +65,19 @@ function useActions(id: string) {
 export function MessageMenu({ id, perms, children, onDelete }: { id: string; perms: Perms; children: ReactNode; onDelete: (skipConfirm: boolean) => void }) {
   const a = useActions(id)
   const chat = useChat()
+  const touch = useTouch()
+  const selecting = useSelecting(chat.channelId)
+  const [sheet, setSheet] = useState(false)
+  // 手指设备：长按出底部面板（多选时不弹，点一下就是选）
+  const press = useLongPress((el) => { if (!el.closest('a, video, audio, input, textarea')) setSheet(true) }, touch && !selecting)
+  if (touch) {
+    return (
+      <>
+        <div {...press} className="select-none [-webkit-touch-callout:none]">{children}</div>
+        <PressSheet id={id} perms={perms} open={sheet} onClose={() => setSheet(false)} onDelete={() => onDelete(false)} />
+      </>
+    )
+  }
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger render={<div />}>{children}</ContextMenu.Trigger>
@@ -99,6 +116,71 @@ export function MessageMenu({ id, perms, children, onDelete }: { id: string; per
     </ContextMenu.Root>
   )
 }
+
+/** 手机长按消息弹出的底部面板：上面是这条消息，然后常用表情、四个大按钮、其余操作 */
+function PressSheet({ id, perms, open, onClose, onDelete }: { id: string; perms: Perms; open: boolean; onClose: () => void; onDelete: () => void }) {
+  const a = useActions(id)
+  const chat = useChat()
+  const { client } = useClient()
+  const c = client!
+  const m = useSnapshot(() => {
+    const x = c.messages.get(id)
+    return x ? { name: x.username ?? '未知用户', uid: x.authorId ?? id, avatar: x.avatarURL, at: x.createdAt, text: plain(x.content ?? '', c, chat.serverId) || (x.attachments?.length ? '[附件]' : '') } : null
+  }, [id])
+  const [emoji, setEmoji] = useState(false)
+  const [copied, setCopied] = useState('')
+  // 先关面板再做事；复制类的在面板上闪一下「已复制」再关
+  const run = (f: () => unknown) => () => { onClose(); void f() }
+  const copy = (what: string, f: () => unknown) => () => { void f(); setCopied(what); setTimeout(() => { setCopied(''); onClose() }, 600) }
+  const tile = (icon: ReactNode, label: string, onClick: () => void) => (
+    <button key={label} onClick={onClick} className="flex h-[60px] min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-[16px] bg-card text-[12.5px] text-sub ring-1 ring-black/[0.05] active:bg-rose-soft">
+      <span className="grid size-6 place-items-center text-ink">{icon}</span><span className="max-w-full truncate px-1">{label}</span>
+    </button>
+  )
+  const notes = a.inNotes()
+  return (
+    <>
+      <Sheet open={open && !emoji} onClose={onClose} label="消息操作">
+        {m && (
+          <div className="mx-4 flex items-start gap-2.5 rounded-[14px] bg-black/[0.035] px-3 py-2">
+            <Avatar id={m.uid} name={m.name} src={m.avatar} size={28} />
+            <div className="min-w-0 flex-1 text-[13.5px] leading-snug">
+              <div className="flex items-baseline gap-1.5"><b className="min-w-0 truncate font-bold">{m.name}</b><span className="shrink-0 font-mono text-[10.5px] text-faint">{m.at.toTimeString().slice(0, 5)}</span></div>
+              <div className="line-clamp-2 break-words text-sub">{m.text}</div>
+            </div>
+          </div>
+        )}
+        {perms.canReact && (
+          <div className="mt-2.5 flex justify-between px-4 [&>*]:shrink-0 max-[340px]:[&>*:nth-child(6)]:hidden">
+            {SHEET_QUICK.map((e) => <button key={e} onClick={run(() => a.react(e))} aria-label={'回应 ' + e} className="grid size-11 place-items-center rounded-full bg-card text-[22px] leading-none ring-1 ring-black/[0.05] active:scale-110">{e}</button>)}
+            <button onClick={() => setEmoji(true)} aria-label="更多表情" className="grid size-11 place-items-center rounded-full bg-card text-sub ring-1 ring-black/[0.05]"><SmilePlus size={20} /></button>
+          </div>
+        )}
+        <div className="mt-2.5 flex gap-2 px-4">
+          {perms.canReply && tile(<Reply size={20} />, '回复', run(a.reply))}
+          {tile(<Forward size={20} />, '转发', run(() => openForward(id)))}
+          {tile(copied === 'text' ? <Check size={20} className="text-mint" /> : <Copy size={20} />, copied === 'text' ? '已复制' : '复制文字', copy('text', a.copyText))}
+          {!notes && tile(<NotebookPen size={20} />, '存到笔记', run(a.saveToNotes))}
+        </div>
+        <div className="mt-1.5">
+          {perms.mine && <SheetRow icon={<Pencil size={20} />} onClick={run(a.edit)}>编辑消息</SheetRow>}
+          {perms.canPin && (a.pinned()
+            ? <SheetRow icon={<PinOff size={20} />} onClick={run(a.togglePin)}>取消置顶</SheetRow>
+            : <SheetRow icon={<Pin size={20} />} onClick={run(a.togglePin)}>置顶消息</SheetRow>)}
+          {!notes && <SheetRow icon={<BellDot size={20} />} onClick={run(a.markUnread)}>从这里标为未读</SheetRow>}
+          <SheetRow icon={copied === 'link' ? <Check size={20} className="text-mint" /> : <Link2 size={20} />} onClick={copy('link', a.copyLink)}>{copied === 'link' ? '已复制链接' : '复制消息链接'}</SheetRow>
+          {perms.canDelete && perms.canPin && <SheetRow icon={<CheckSquare size={20} />} onClick={run(() => startSelect(chat.channelId, id))}>选择多条消息</SheetRow>}
+          {!perms.mine && !notes && <SheetRow icon={<Flag size={20} />} onClick={run(() => openReport({ type: 'Message', id }))}>举报消息</SheetRow>}
+          {perms.canDelete && <SheetRow icon={<Trash2 size={20} />} danger onClick={run(onDelete)}>删除消息</SheetRow>}
+        </div>
+      </Sheet>
+      <Sheet open={open && emoji} onClose={() => { setEmoji(false); onClose() }} label="选择回应表情">
+        <div className="px-3"><EmojiPicker full autoFocus={false} serverId={chat.serverId} onPick={(p: Picked) => { a.react(p.kind === 'unicode' ? p.char : p.id); setEmoji(false); onClose() }} /></div>
+      </Sheet>
+    </>
+  )
+}
+const SHEET_QUICK = ['👍', '❤️', '😂', '🎉', '😮', '👀']
 
 /** 悬停工具条：回应、回复、编辑、删除（按住 Shift 点删除不弹确认） */
 export function HoverBar({ id, perms, onDelete }: { id: string; perms: Perms; onDelete: (skipConfirm: boolean) => void }) {

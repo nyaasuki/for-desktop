@@ -24,7 +24,8 @@ import { ActivityLine } from '../../lib/games/ui'
 type Row = { id: string; name: string; avatar?: string; presence: Presence; colour?: string; status?: string; bot: boolean; activity?: Activity; badges: string[]; timeout?: Date }
 type Group = { key: string; title: string; rows: Row[] }
 
-export function Members({ serverId, channelId }: { serverId?: string; channelId: string }) {
+/** full：手机上占满整页（外面套 PhonePage） */
+export function Members({ serverId, channelId, full }: { serverId?: string; channelId: string; full?: boolean }) {
   const { client } = useClient()
   const c = client!
 
@@ -97,8 +98,8 @@ export function Members({ serverId, channelId }: { serverId?: string; channelId:
   )
 
   return (
-    <motion.aside aria-label="成员" initial={{ width: 0, opacity: 0 }} animate={{ width: 236, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={soft} className="shrink-0 overflow-hidden">
-      <div className="h-full w-[236px] overflow-y-auto px-3 pt-3 pb-4">
+    <motion.aside aria-label="成员" initial={full ? false : { width: 0, opacity: 0 }} animate={{ width: full ? '100%' : 236, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={soft} className={cx('shrink-0 overflow-hidden', full && 'min-h-0 flex-1')}>
+      <div className={cx('h-full overflow-y-auto px-3 pt-3 pb-4', full ? 'w-full' : 'w-[236px]')}>
         {group && (group.invite || group.manage) && (
           <div className="mb-3 flex gap-1.5">
             {group.invite && <button onClick={() => setDlg('add')} className="raised flex h-9 flex-1 items-center justify-center gap-1.5 rounded-[12px] text-[12.5px] font-semibold text-rose-deep"><UserPlus size={15} />添加成员</button>}

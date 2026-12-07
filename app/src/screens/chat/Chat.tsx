@@ -4,7 +4,7 @@ import { ProfilePopover } from '../Profile'
 import { activityOf } from '../../lib/games'
 import { ActivityLine } from '../../lib/games/ui'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDown, Hash, MessageCircle, NotebookPen, Paperclip, Phone, Pin, Search, Users, Volume2, ShieldAlert } from 'lucide-react'
+import { ArrowDown, ChevronLeft, ChevronRight, Hash, MessageCircle, NotebookPen, Paperclip, Phone, Pin, Search, Users, Volume2, ShieldAlert } from 'lucide-react'
 import { SearchPanel } from './SearchPanel'
 import { PinsPanel } from './PinsPanel'
 import { onMessageLink, takeJump } from '../../lib/invite'
@@ -21,6 +21,8 @@ import { Members } from './Members'
 import { Composer } from './Composer'
 import { discard, restore, retry, useOutbox } from './outbox'
 import { ChatContext, useChat, type ChatCtx } from './context'
+import { usePhone } from '../../lib/layout'
+import { PhonePage } from '../../components/PhonePage'
 
 /*
   中间的聊天区：标题栏、消息列表、输入框，右边可开成员栏。
@@ -30,7 +32,12 @@ import { ChatContext, useChat, type ChatCtx } from './context'
 
 const GROUP_GAP = 7 * 60 * 1000
 
-export function Chat({ channelId, serverId, onVoice }: { channelId: string; serverId?: string; onVoice?: () => void }) {
+export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
+  channelId: string; serverId?: string; onVoice?: () => void
+  /** 手机聊天页：左上角返回（回列表页），旁边带着别处的未读数 */
+  onBack?: () => void; backCount?: number
+}) {
+  const phone = usePhone()
   const { client } = useClient()
   const c = client!
   const selecting = useSelecting(channelId)
@@ -89,8 +96,12 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   useEffect(() => { localStorage.setItem('stoat:members', showMembers ? '1' : '0') }, [showMembers])
+  // 手机上成员列表是整页
+  const [membersPage, setMembersPage] = useState(false)
 
   if (!head) return <main className="flex-1" />
+  const title = head.kind === 'dm' ? '@' + head.name : head.kind === 'group' || head.kind === 'notes' ? head.name : '#' + head.name
+  const membersAllowed = head.kind !== 'dm' && head.kind !== 'notes'
   if (head.mature && !matureOk) {
     const ok = () => setMatureOk(true)
     return (
@@ -107,16 +118,15 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
       </main>
     )
   }
-  const membersAllowed = head.kind !== 'dm' && head.kind !== 'notes'
   const hasFiles = (e: React.DragEvent) => e.dataTransfer.types.includes('Files')
   return (
     <ChatContext.Provider value={ctx}>
-      <main className="flex min-w-0 flex-1 flex-col py-2"
+      <main className={cx('flex min-h-0 min-w-0 flex-1 flex-col', phone ? 'bg-surface' : 'py-2')}
         onDragEnter={(e) => { if (head.canUpload && hasFiles(e)) { e.preventDefault(); setDrag((d) => d + 1) } }}
         onDragLeave={(e) => { if (hasFiles(e)) setDrag((d) => Math.max(0, d - 1)) }}
         onDragOver={(e) => { if (head.canUpload && hasFiles(e)) e.preventDefault() }}
         onDrop={(e) => { if (!hasFiles(e)) return; e.preventDefault(); setDrag(0); ctx.addFiles([...e.dataTransfer.files]) }}>
-        <div className="raised relative flex min-h-0 flex-1 flex-col rounded-[26px]">
+        <div className={cx('relative flex min-h-0 flex-1 flex-col', !phone && 'raised rounded-[26px]')}>
           <AnimatePresence>
             {drag > 0 && (
               <motion.div key="drop" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}
@@ -132,6 +142,31 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
               </motion.div>
             )}
           </AnimatePresence>
+          {phone ? (
+            <header className="shrink-0 pt-[env(safe-area-inset-top)] shadow-[0_1px_0_var(--color-line)]">
+              <div className="flex h-14 items-center gap-1 pr-1.5 pl-1">
+                <button aria-label="返回" onClick={onBack} className="flex h-11 shrink-0 items-center pr-1 text-sub">
+                  <span className="grid h-11 w-8 place-items-center"><ChevronLeft size={26} /></span>
+                  {backCount > 0 && <span className="-ml-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose px-1.5 font-mono text-[11.5px] leading-none font-bold text-white">{backCount > 99 ? '99+' : backCount}</span>}
+                </button>
+                {head.kind === 'dm' ? <span className="ml-1"><Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} /></span>
+                  : head.icon ? <img src={head.icon} alt="" className="ml-1 size-9 shrink-0 rounded-xl object-cover" />
+                  : <div className="ml-1 grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : <Hash size={18} />}</div>}
+                {/* 点名字看置顶消息（频道详情页之后再做） */}
+                <button onClick={() => setPanel('pins')} className="ml-1.5 flex h-11 min-w-0 flex-1 flex-col justify-center text-left leading-tight">
+                  <span className="flex items-center gap-0.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.name}</span><ChevronRight size={14} className="shrink-0 text-faint" /></span>
+                  {head.activity ? <ActivityLine a={head.activity} className="text-[12px] text-sub" />
+                    : head.topic && <span className="block truncate text-[12px] text-faint">{head.topic}</span>}
+                </button>
+                {onVoice && <Key tip={false} size={40} label="回到语音画面" onClick={onVoice}><Volume2 size={20} /></Key>}
+                {(head.kind === 'dm' || head.kind === 'group') && !inCall && (
+                  <Key tip={false} size={40} label={head.kind === 'dm' ? '语音通话' : '发起群通话'} onClick={() => joinVoice(c, channelId)}><Phone size={20} /></Key>
+                )}
+                <Key tip={false} size={40} label="搜索消息" onClick={() => setPanel('search')}><Search size={20} /></Key>
+                {membersAllowed && <Key tip={false} size={40} label="成员" onClick={() => setMembersPage(true)}><Users size={20} /></Key>}
+              </div>
+            </header>
+          ) : (
           <header className="flex h-16 shrink-0 items-center gap-3 px-6">
             {head.kind === 'dm' ? <ProfilePopover userId={head.uid!} side="bottom"><Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} /></ProfilePopover>
               : head.icon ? <img src={head.icon} alt="" className="size-9 shrink-0 rounded-xl object-cover" />
@@ -152,18 +187,25 @@ export function Chat({ channelId, serverId, onVoice }: { channelId: string; serv
               <Key label={showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={showMembers && !panel} onClick={() => { setShowMembers(panel ? true : !showMembers); setPanel('') }}><Users size={16} /></Key>
             )}
           </header>
+          )}
           {(head.kind === 'dm' || head.kind === 'group') && <DmCall channelId={channelId} />}
           <MessageList channelId={channelId} title={head.name} kind={head.kind} />
           <Typing channelId={channelId} />
           {selecting ? <SelectBar channelId={channelId} />
-            : <Composer title={head.kind === 'dm' ? '@' + head.name : head.kind === 'group' || head.kind === 'notes' ? head.name : '#' + head.name} canSend={head.canSend} canUpload={head.canUpload} />}
+            : <Composer title={title} canSend={head.canSend} canUpload={head.canUpload} />}
         </div>
       </main>
-      <AnimatePresence initial={false}>
+      {phone ? (
+        <>
+          <PhonePage open={panel === 'search'} onClose={() => setPanel('')}><SearchPanel full onClose={() => setPanel('')} /></PhonePage>
+          <PhonePage open={panel === 'pins'} onClose={() => setPanel('')}><PinsPanel full onClose={() => setPanel('')} /></PhonePage>
+          {membersAllowed && <PhonePage open={membersPage} onClose={() => setMembersPage(false)} title="成员" sub={title}><Members full serverId={serverId} channelId={channelId} /></PhonePage>}
+        </>
+      ) : <AnimatePresence initial={false}>
         {panel === 'search' ? <SearchPanel key="search" onClose={() => setPanel('')} />
           : panel === 'pins' ? <PinsPanel key={'pins' + channelId} onClose={() => setPanel('')} />
           : membersAllowed && showMembers && <Members key="members" serverId={serverId} channelId={channelId} />}
-      </AnimatePresence>
+      </AnimatePresence>}
     </ChatContext.Provider>
   )
 }

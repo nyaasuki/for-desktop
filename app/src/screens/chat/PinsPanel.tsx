@@ -4,7 +4,7 @@ import { Pin, PinOff, X } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
 import { plain } from '../../lib/markdown'
 import { useSnapshot } from '../../lib/solid'
-import { Avatar, soft } from '../../ui'
+import { Avatar, cx, soft } from '../../ui'
 import { useChat } from './context'
 import { dayLabel } from './Message'
 import type { Message } from '../../stoat'
@@ -14,7 +14,8 @@ import type { Message } from '../../stoat'
   有「管理消息」权限的可以在这里直接取消置顶。别人置顶 / 取消置顶时（会有一条系统消息）自动刷新。
 */
 
-export function PinsPanel({ onClose }: { onClose: () => void }) {
+/** full：手机上占满整页（外面套 PhonePage），不做宽度动画 */
+export function PinsPanel({ onClose, full }: { onClose: () => void; full?: boolean }) {
   const { client } = useClient()
   const c = client!
   const chat = useChat()
@@ -54,12 +55,14 @@ export function PinsPanel({ onClose }: { onClose: () => void }) {
   const open = async (id: string) => {
     setLost('')
     if (!(await chat.jumpTo(id))) setLost(id)
+    // 手机上跳过去以后把这一页关掉，才看得到那条消息
+    else if (full) onClose()
   }
 
   return (
-    <motion.aside aria-label="置顶消息" initial={{ width: 0, opacity: 0 }} animate={{ width: 320, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={soft} className="shrink-0 overflow-hidden">
-      <div className="flex h-full w-[320px] flex-col py-2 pl-1">
-        <div className="raised flex min-h-0 flex-1 flex-col rounded-[26px]">
+    <motion.aside aria-label="置顶消息" initial={full ? false : { width: 0, opacity: 0 }} animate={{ width: full ? '100%' : 320, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={soft} className={cx('shrink-0 overflow-hidden', full && 'h-full')}>
+      <div className={cx('flex h-full flex-col', full ? 'w-full' : 'w-[320px] py-2 pl-1')}>
+        <div className={cx('flex min-h-0 flex-1 flex-col', full ? 'bg-surface pt-[env(safe-area-inset-top)]' : 'raised rounded-[26px]')}>
           <header className="flex h-16 shrink-0 items-center gap-2.5 px-5">
             <span className="grid size-8 place-items-center rounded-[10px] bg-rose-soft text-rose"><Pin size={16} /></span>
             <span className="text-[15px] font-bold">置顶消息</span>

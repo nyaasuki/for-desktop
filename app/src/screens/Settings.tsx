@@ -310,7 +310,7 @@ function Look() {
                 <button role="radio" aria-checked={s.accent === a.id} aria-label={a.name} onClick={() => setSettings({ accent: a.id })}
                   className={cx('grid size-8 place-items-center rounded-full text-white ring-offset-2 ring-offset-card transition-shadow', s.accent === a.id ? 'ring-2 ring-ink/40' : 'hover:ring-2 hover:ring-ink/15')}
                   style={{ background: a.hex }}>
-                  {s.accent === a.id && <Check size={15} strokeWidth={2.6} />}
+                  {s.accent === a.id && <Check size={16} strokeWidth={2.6} />}
                 </button>
               </Tip>
             ))}
@@ -430,6 +430,12 @@ function About() {
 
 /* ---------- 窗口 ---------- */
 
+
+/** 一页设置的内容（窗口和手机整页共用） */
+export function SettingsBody({ page }: { page: string }) {
+  return page === 'account' ? <Account /> : page === 'badges' ? <BadgeSettings /> : page === 'security' ? <Security /> : page === 'sessions' ? <Sessions /> : page === 'bots' ? <Bots /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : page === 'lang' ? <Lang /> : page === 'keys' ? <Keys /> : <About />
+}
+
 export function SettingsDialog({ open, setOpen, page: start }: { open: boolean; setOpen: (v: boolean) => void; page?: string }) {
   const [page, setPage] = useState(start && !(isWeb && DESKTOP_ONLY.has(start)) ? start : 'account')
   // 从别处点进来指定了页面（比如个人卡片的「编辑个人资料」）就跳过去；网页端没有的页面不跳
@@ -472,7 +478,7 @@ export function SettingsDialog({ open, setOpen, page: start }: { open: boolean; 
             <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
               <AnimatePresence mode="wait">
                 <motion.div key={page} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
-                  {page === 'account' ? <Account /> : page === 'badges' ? <BadgeSettings /> : page === 'security' ? <Security /> : page === 'sessions' ? <Sessions /> : page === 'bots' ? <Bots /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : page === 'lang' ? <Lang /> : page === 'keys' ? <Keys /> : <About />}
+                  <SettingsBody page={page} />
                 </motion.div>
               </AnimatePresence>
             </div>

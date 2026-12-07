@@ -13,7 +13,8 @@ import { cx, spring } from '../../ui'
 
 export type Picked = { kind: 'unicode'; char: string } | { kind: 'custom'; id: string; name: string }
 
-export function EmojiPicker({ serverId, onPick, autoFocus = true }: { serverId?: string; onPick: (p: Picked, keepOpen: boolean) => void; autoFocus?: boolean }) {
+/** full：手机底部面板里用，占满宽度、格子大一点、没有悬停预览 */
+export function EmojiPicker({ serverId, onPick, autoFocus = true, full }: { serverId?: string; onPick: (p: Picked, keepOpen: boolean) => void; autoFocus?: boolean; full?: boolean }) {
   const { client } = useClient()
   const c = client!
   const [all, setAll] = useState<EmojiItem[] | null>(null)
@@ -54,20 +55,20 @@ export function EmojiPicker({ serverId, onPick, autoFocus = true }: { serverId?:
 
   const cell = (key: string, show: string, name: string, onClick: () => void, img?: string) => (
     <button key={key} onMouseDown={(e) => { e.preventDefault(); shift.current = e.shiftKey }} onClick={onClick} onMouseEnter={() => setHover.current({ show: img ?? show, name })} title={name}
-      className="grid size-9 place-items-center rounded-[10px] text-[22px] leading-none transition-transform hover:scale-115 hover:bg-rose-soft/60">
+      className={cx('grid place-items-center rounded-[10px] leading-none transition-transform', full ? 'aspect-square w-full text-[26px] active:bg-rose-soft/60' : 'size-9 text-[22px] hover:scale-115 hover:bg-rose-soft/60')}>
       {img ? <img src={img} alt={name} className="size-7 object-contain" loading="lazy" draggable={false} /> : show}
     </button>
   )
   const section = (k: string, title: string, children: React.ReactNode) => (
     <section key={k} data-sec={k}>
       <div className="sticky top-0 z-[1] bg-surface/95 px-1 pt-2 pb-1 text-[11.5px] font-semibold text-faint backdrop-blur-sm">{title}</div>
-      <div className="grid grid-cols-9 gap-0.5">{children}</div>
+      <div className={cx('grid gap-0.5', full ? 'grid-cols-[repeat(auto-fill,minmax(42px,1fr))]' : 'grid-cols-9')}>{children}</div>
     </section>
   )
 
   return (
-    <div className="flex w-[370px] flex-col">
-      <label className="well mb-2 flex h-9 items-center gap-2 rounded-[11px] px-3 text-[13px]">
+    <div className={cx('flex flex-col', full ? 'w-full' : 'w-[370px]')}>
+      <label className={cx('well mb-2 flex items-center gap-2 rounded-[11px] px-3', full ? 'h-11 text-[16px]' : 'h-9 text-[13px]')}>
         <Search size={14} className="text-faint" />
         <input autoFocus={autoFocus} value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索表情，比如「笑」「猫」或 smile" className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint" />
       </label>
@@ -75,17 +76,17 @@ export function EmojiPicker({ serverId, onPick, autoFocus = true }: { serverId?:
         <div className="mb-1 flex gap-0.5 overflow-x-auto px-0.5">
           {tabs.map((t) => (
             <button key={t.k} title={t.label} aria-label={t.label} onMouseDown={(e) => e.preventDefault()} onClick={() => jump(t.k)}
-              className={cx('relative grid h-8 w-8 shrink-0 place-items-center rounded-[9px]', tab === t.k && !q ? 'text-rose-deep' : 'text-sub hover:bg-black/[0.04]')}>
+              className={cx('relative grid shrink-0 place-items-center rounded-[9px]', full ? 'size-10' : 'size-8', tab === t.k && !q ? 'text-rose-deep' : 'text-sub hover:bg-black/[0.04]')}>
               {tab === t.k && !q && <motion.span layoutId="emoji-tab" transition={spring} className="absolute inset-0 rounded-[9px] bg-rose-soft" />}
               <span className="relative">{t.icon}</span>
             </button>
           ))}
         </div>
       </LayoutGroup>
-      <div ref={grid} className="h-[260px] overflow-y-auto pr-1">
+      <div ref={grid} className={cx('overflow-y-auto pr-1', full ? 'h-[min(44dvh,340px)] overscroll-contain' : 'h-[260px]')}>
         {results ? (
           results.customs.length + results.unicode.length === 0 ? <div className="grid h-full place-items-center text-[13px] text-faint">{all ? '没找到' : '加载中…'}</div> : (
-            <div className="grid grid-cols-9 gap-0.5 pt-1">
+            <div className={cx('grid gap-0.5 pt-1', full ? 'grid-cols-[repeat(auto-fill,minmax(42px,1fr))]' : 'grid-cols-9')}>
               {results.customs.map((x) => cell(x.id, "", `:${x.name}:`, () => pick({ kind: 'custom', id: x.id, name: x.name }), x.url))}
               {results.unicode.map((e) => cell(e.u, e.u, e.label, () => pick({ kind: 'unicode', char: e.u })))}
             </div>
@@ -106,7 +107,7 @@ export function EmojiPicker({ serverId, onPick, autoFocus = true }: { serverId?:
           </>
         )}
       </div>
-      <Preview bind={setHover} />
+      {!full && <Preview bind={setHover} />}
     </div>
   )
 }

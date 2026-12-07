@@ -13,6 +13,7 @@ import { Markdown, plain } from '../../lib/markdown'
 import { openExternal, safeExternal } from '../../lib/native'
 import { Avatar, Tip, cx, spring } from '../../ui'
 import { DeleteDialog, EditBox, HoverBar, MessageMenu, type Perms } from './Actions'
+import { useTouch } from '../../lib/layout'
 import { useChat } from './context'
 import { SystemLine } from './SystemLine'
 import { clock, nameStyle } from './format'
@@ -109,6 +110,8 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
   const chat = useChat()
   const editing = chat.editing === id
   const selecting = useSelecting(chat.channelId)
+  // 手指设备没有悬停：不放悬停工具条，长按出面板（Actions.tsx）
+  const touch = useTouch()
   const selected = useIsSelected(id)
   const [confirm, setConfirm] = useState(false)
   const reduce = useReducedMotion()
@@ -175,7 +178,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
             {grouped && v.pinned && <div className="flex h-5 items-center"><Pinned /></div>}
             <div className={grouped ? '' : 'mt-0.5'}>{body}</div>
           </div>
-          {!editing && !selecting && <HoverBar id={id} perms={perms} onDelete={del} />}
+          {!editing && !selecting && !touch && <HoverBar id={id} perms={perms} onDelete={del} />}
         </div>
       </MessageMenu>
       <DeleteDialog open={confirm} setOpen={setConfirm} onConfirm={() => { c.messages.get(id)?.delete().catch(() => {}); if (editing) chat.setEditing(null) }}

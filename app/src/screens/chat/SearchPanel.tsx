@@ -26,7 +26,8 @@ function mark(text: string, q: string): ReactNode {
   return text.split(re).map((part, i) => (i % 2 ? <mark key={i} className="rounded-[4px] bg-rose-soft px-0.5 text-rose-deep">{part}</mark> : part))
 }
 
-export function SearchPanel({ onClose }: { onClose: () => void }) {
+/** full：手机上占满整页（外面套 PhonePage），不做宽度动画 */
+export function SearchPanel({ onClose, full }: { onClose: () => void; full?: boolean }) {
   const { client } = useClient()
   const c = client!
   const chat = useChat()
@@ -116,12 +117,14 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
   const open = async (id: string) => {
     setLost('')
     if (!(await chat.jumpTo(id))) setLost(id)
+    // 手机上跳过去以后把这一页关掉，才看得到那条消息
+    else if (full) onClose()
   }
 
   return (
-    <motion.aside aria-label="搜索消息" initial={{ width: 0, opacity: 0 }} animate={{ width: 320, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={soft} className="shrink-0 overflow-hidden">
-      <div className="flex h-full w-[320px] flex-col py-2 pl-1">
-        <div className="raised flex min-h-0 flex-1 flex-col rounded-[26px]">
+    <motion.aside aria-label="搜索消息" initial={full ? false : { width: 0, opacity: 0 }} animate={{ width: full ? '100%' : 320, opacity: 1 }} exit={{ width: 0, opacity: 0 }} transition={soft} className={cx('shrink-0 overflow-hidden', full && 'h-full')}>
+      <div className={cx('flex h-full flex-col', full ? 'w-full' : 'w-[320px] py-2 pl-1')}>
+        <div className={cx('flex min-h-0 flex-1 flex-col', full ? 'bg-surface pt-[env(safe-area-inset-top)]' : 'raised rounded-[26px]')}>
           <form className="flex shrink-0 items-center gap-2 p-3" onSubmit={(e) => { e.preventDefault(); void search() }}>
             <div className="well flex h-10 flex-1 items-center gap-2 rounded-[12px] px-3">
               <Search size={15} className="shrink-0 text-faint" />
