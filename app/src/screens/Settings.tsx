@@ -235,7 +235,7 @@ function Sessions() {
 
 function Notify() {
   const s = useSettings()
-  const touch = useTouch()
+  const touch = useTouch(), phone = usePhone()
   const [perm, setPerm] = useState<boolean | null>(null)
   useEffect(() => { if (!isTauri && 'Notification' in window) setPerm(Notification.permission === 'granted') }, [])
   return (
@@ -259,7 +259,7 @@ function Notify() {
         {perm === false && <span className="text-[12.5px] text-rose-deep">{!isWeb ? '系统没允许通知，去系统设置里打开 Stoat 的通知权限' : touch ? '浏览器没允许通知：在浏览器的网站设置里把「通知」改成允许' : '浏览器没允许通知：点地址栏左边的图标，把「通知」改成允许'}</span>}
       </div>
       <p className="mt-6 text-[12.5px] leading-relaxed text-faint">{isWeb
-        ? touch
+        ? phone
           ? '正在看的频道不会弹通知；在频道列表里静音的频道也不会。页面开着时通知从顶上滑下来；切到别的 App 或锁屏以后，浏览器一般收不到新消息，回来时再看未读。'
           : '正在看的频道不会弹通知；在频道列表里静音的频道也不会。页面开着时通知显示在页面右上角；切到别的标签页或窗口时用浏览器的系统通知（要先允许）。关掉标签页就收不到了。'
         : '正在看的频道不会弹通知；在频道列表里静音的频道也不会；全屏玩游戏、演示的时候也不弹（只响提示音）。'}</p>
@@ -436,7 +436,9 @@ function About() {
       {/* 网页端刷新就是最新版，没有更新可管 */}
       {!isWeb && <UpdateBlock />}
       {isWeb && !phone && inst.can && <Block title="装成 App">
-        <Row title="装到电脑上" desc="从桌面或开始菜单的图标打开，单独一个窗口，没有地址栏"><button className={btn} onClick={inst.run}>安装</button></Row>
+        {inst.how === 'ios'
+          ? <Row title="装到主屏幕" desc="从主屏幕的图标打开，没有地址栏，用起来和 App 一样"><button className={btn} onClick={inst.run}>怎么装</button></Row>
+          : <Row title="装到电脑上" desc="从桌面或开始菜单的图标打开，单独一个窗口，没有地址栏"><button className={btn} onClick={inst.run}>安装</button></Row>}
       </Block>}
       {inst.sheet}
       <Block title="版本">

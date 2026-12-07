@@ -71,7 +71,8 @@ function PhoneSelect({ value, onChange, options, label, className, disabled, pla
         <span className={cx('min-w-0 flex-1 truncate', !cur && 'text-faint')}>{cur ? cur.label : placeholder ?? ''}</span>
         <span className="grid size-5 shrink-0 place-items-center text-faint"><ChevronDown size={18} /></span>
       </button>
-      <Sheet open={open} onClose={() => setOpen(false)} label={label}>
+      {/* 下拉框可能在弹窗里（创建频道的「放在哪个分类」），面板要叠在弹窗上面 */}
+      <Sheet above open={open} onClose={() => setOpen(false)} label={label}>
         <div className="truncate px-5 pb-2 text-[17px] font-bold">{label}</div>
         <div role="listbox" aria-label={label} className="px-3">
           {options.map((o) => {

@@ -66,18 +66,21 @@ function channelImages(c: Client | null, mid?: string): ViewImage[] {
     }))
 }
 
-/** 把图片放进剪贴板：剪贴板只收 PNG，先画到 canvas 上转一下 */
-async function copyImage(url: string) {
-  const blob = await (await fetch(url)).blob()
-  const src = URL.createObjectURL(blob)
-  const im = new Image()
-  im.src = src
-  try { await im.decode() } finally { setTimeout(() => URL.revokeObjectURL(src), 1000) }
-  const cv = document.createElement('canvas')
-  cv.width = im.naturalWidth; cv.height = im.naturalHeight
-  cv.getContext('2d')!.drawImage(im, 0, 0)
-  const png = await new Promise<Blob>((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('转换失败'))), 'image/png'))
-  await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+/** 把图片放进剪贴板：剪贴板只收 PNG，先画到 canvas 上转一下。
+    Safari 要求在点按的那一刻就调用剪贴板，所以先把「以后给图」的 Promise 交给 ClipboardItem，再去下载、转换 */
+function copyImage(url: string) {
+  const png = (async () => {
+    const blob = await (await fetch(url)).blob()
+    const src = URL.createObjectURL(blob)
+    const im = new Image()
+    im.src = src
+    try { await im.decode() } finally { setTimeout(() => URL.revokeObjectURL(src), 1000) }
+    const cv = document.createElement('canvas')
+    cv.width = im.naturalWidth; cv.height = im.naturalHeight
+    cv.getContext('2d')!.drawImage(im, 0, 0)
+    return new Promise<Blob>((ok, no) => cv.toBlob((b) => (b ? ok(b) : no(new Error('转换失败'))), 'image/png'))
+  })()
+  return navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
 }
 
 const MAX_ZOOM = 8
@@ -203,7 +206,8 @@ function DeskImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
   - 双指捏合放大（以两指中间为中心），双击放大 / 还原，放大后单指拖动
   - 没放大时左右划换同一个频道里的上一张、下一张；往下划关掉（背景跟着变淡）
   - 点一下图片收起 / 显示上下两条（名字、张数、复制、下载）
-  返回键、左上角 × 都能关。
+  返回键、左上角 × 都能关。窄浏览器窗口用鼠标时也是这个界面：滚轮缩放、← → 翻图、+ - 0 缩放。
+  「界面大小」不是 100% 时网页端用 CSS zoom，手指坐标是屏幕像素，先除以 zoom 再用（和 lib/layout.ts 的 --app-h 一样）。
 */
 type Pt = { x: number; y: number }
 type Gesture = {
@@ -213,6 +217,9 @@ type Gesture = {
   dist: number; q: Pt
 }
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y)
+const zoomOf = () => parseFloat(document.documentElement.style.zoom || '1') || 1
+/** 事件坐标换成页面里的像素（除掉「界面大小」的 CSS zoom） */
+const at = (e: { clientX: number; clientY: number }) => { const f = zoomOf(); return { x: e.clientX / f, y: e.clientY / f } }
 const mid2 = (a: Pt, b: Pt) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
 
 function PhoneImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
@@ -235,9 +242,17 @@ function PhoneImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
   const lastTap = useRef<{ t: number; p: Pt } | null>(null)
   const tapTimer = useRef(0)
   useEffect(() => { setLoaded(false); setZ({ s: 1, x: 0, y: 0 }); setOff(null); setCopied('') }, [cur.id])
+  // 每次打开都从头来：上次往下划关掉留下的偏移、放大、收起的上下条都不带过来
+  useEffect(() => {
+    if (!open) return
+    setZ({ s: 1, x: 0, y: 0 }); setOff(null); setBars(true); setCopied('')
+    g.current = { pts: new Map(), mode: 'idle', start: { x: 0, y: 0 }, base: { s: 1, x: 0, y: 0 }, dist: 0, q: { x: 0, y: 0 } }
+    lastTap.current = null; clearTimeout(tapTimer.current)
+  }, [open])
   useEffect(() => () => clearTimeout(tapTimer.current), [])
 
-  const center = () => { const r = box.current!.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } }
+  // 整个看图层铺满屏幕（左上角就是页面原点），中心就是宽高的一半；用页面像素（不受 zoom 影响）
+  const center = () => { const b = box.current!; return { x: b.clientWidth / 2, y: b.clientHeight / 2 } }
   // 放大后拖过头了拉回来：图片边不离开屏幕边（图比屏幕小的那一边居中）
   const clamp = (t: { s: number; x: number; y: number }) => {
     const el = img.current, b = box.current
@@ -255,7 +270,7 @@ function PhoneImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
   const down = (e: React.PointerEvent) => {
     e.currentTarget.setPointerCapture(e.pointerId)
     const st = g.current
-    st.pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    st.pts.set(e.pointerId, at(e))
     if (st.pts.size === 2) {
       const [a, b] = [...st.pts.values()]
       const m = mid2(a, b), c = center(), o = zr.current
@@ -263,13 +278,14 @@ function PhoneImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
       st.q = { x: (m.x - c.x - o.x) / o.s, y: (m.y - c.y - o.y) / o.s }
       setOff(null)
     } else if (st.pts.size === 1) {
-      st.mode = 'pending'; st.start = { x: e.clientX, y: e.clientY }; st.base = { ...zr.current }
+      st.mode = 'pending'; st.start = at(e); st.base = { ...zr.current }
     }
   }
   const move = (e: React.PointerEvent) => {
     const st = g.current
     if (!st.pts.has(e.pointerId)) return
-    st.pts.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const p = at(e)
+    st.pts.set(e.pointerId, p)
     if (st.mode === 'pinch' && st.pts.size >= 2) {
       const [a, b] = [...st.pts.values()]
       const s = Math.min(MAX_ZOOM, Math.max(0.8, st.base.s * dist(a, b) / st.dist))
@@ -277,7 +293,7 @@ function PhoneImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
       setZ({ s, x: m.x - c.x - s * st.q.x, y: m.y - c.y - s * st.q.y })
       return
     }
-    const dx = e.clientX - st.start.x, dy = e.clientY - st.start.y
+    const dx = p.x - st.start.x, dy = p.y - st.start.y
     if (st.mode === 'pending' && Math.hypot(dx, dy) > 8) {
       st.mode = zr.current.s > 1 ? 'pan' : Math.abs(dx) > Math.abs(dy) ? (gallery.length > 1 ? 'swipeX' : 'idle') : dy > 0 ? 'swipeY' : 'idle'
     }
@@ -288,7 +304,7 @@ function PhoneImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
   const up = (e: React.PointerEvent) => {
     const st = g.current
     if (!st.pts.delete(e.pointerId)) return
-    const dx = e.clientX - st.start.x, dy = e.clientY - st.start.y
+    const pe = at(e), dx = pe.x - st.start.x, dy = pe.y - st.start.y
     if (st.mode === 'pinch') {
       // 松开一根手指：剩下那根接着拖，不跳
       if (st.pts.size === 1) { const [p] = [...st.pts.values()]; st.mode = 'pan'; st.start = p; st.base = { ...zr.current } }
@@ -302,7 +318,7 @@ function PhoneImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
     else if (mode === 'swipeX') { setOff(null); if (Math.abs(dx) > 60) go(dx < 0 ? 1 : -1) }
     else if (mode === 'swipeY') { if (dy > 110) setOpen(false); else setOff(null) }
     else if (mode === 'pending') {
-      const p = { x: e.clientX, y: e.clientY }, now = performance.now(), last = lastTap.current
+      const p = pe, now = performance.now(), last = lastTap.current
       if (last && now - last.t < 300 && dist(last.p, p) < 30) {
         // 双击：放大到 2.5 倍 / 还原
         clearTimeout(tapTimer.current); lastTap.current = null
@@ -315,7 +331,25 @@ function PhoneImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
     }
   }
 
-  const copy = () => copyImage(cur.url).then(() => setCopied('ok'), () => setCopied('fail')).finally(() => setTimeout(() => setCopied(''), 1500))
+  // 窄窗口里用鼠标、接了键盘的平板：滚轮缩放（以鼠标为中心），← → 翻图，+ - 0 缩放
+  useEffect(() => {
+    if (!open) return
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1) }
+      else if (e.key === 'ArrowRight') { e.preventDefault(); go(1) }
+      else if (e.key === '+' || e.key === '=') setZ((o) => clamp({ ...o, s: Math.min(MAX_ZOOM, o.s * 1.25) }))
+      else if (e.key === '-') setZ((o) => (o.s / 1.25 <= 1 ? { s: 1, x: 0, y: 0 } : clamp({ ...o, s: o.s / 1.25 })))
+      else if (e.key === '0') setZ({ s: 1, x: 0, y: 0 })
+    }
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
+  }) // eslint-disable-line react-hooks/exhaustive-deps
+  const wheel = (e: React.WheelEvent) => {
+    const s = Math.min(MAX_ZOOM, Math.max(1, zr.current.s * (e.deltaY < 0 ? 1.2 : 1 / 1.2)))
+    if (s === 1) setZ({ s: 1, x: 0, y: 0 }); else zoomTo(s, at(e))
+  }
+
+  const copy = () => copyImage(cur.url).then(() => setCopied('ok'), () => setCopied('fail')).finally(() => setTimeout(() => setCopied(''), 1800))
   const fade = off ? Math.min(0.7, off.y / 400) : 0
   const moving = g.current.mode !== 'idle' && g.current.mode !== 'pending'
   const sub = d?.state === 'running' ? `${humanSize(d.received)}${d.total ? ` / ${humanSize(d.total)}` : ''}` : d?.state === 'done' ? '已保存' : d?.state === 'error' ? d.message : cur.size
@@ -328,7 +362,7 @@ function PhoneImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
           style={{ background: `rgb(0 0 0 / ${1 - fade})` }}>
           <Dialog.Title className="sr-only">{cur.name}</Dialog.Title>
           <div ref={box} className="absolute inset-0 flex touch-none items-center justify-center select-none"
-            onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+            onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={wheel}>
             {!loaded && <div className="absolute size-10 animate-spin rounded-full border-2 border-white/20 border-t-white/70" />}
             <img ref={img} key={cur.id} src={cur.url} alt={cur.name} draggable={false} onLoad={() => setLoaded(true)} width={cur.w} height={cur.h}
               style={{
@@ -349,8 +383,9 @@ function PhoneImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
           </div>
 
           <div className={cx('absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent pb-[env(safe-area-inset-bottom)] transition-opacity duration-150', bars && !off ? 'opacity-100' : 'pointer-events-none opacity-0')}>
+            {copied && <div role="status" className="mx-auto w-fit max-w-[calc(100%-32px)] rounded-[12px] bg-black/60 px-3 py-1 text-center text-[13px] text-white">{copied === 'ok' ? '图片已复制' : '这个浏览器复制不了图片，点下载保存'}</div>}
             <div className="flex h-16 items-center justify-center gap-6">
-              <button aria-label={copied === 'ok' ? '已复制' : copied === 'fail' ? '复制失败' : '复制图片'} onClick={copy} className={key}>{copied === 'ok' ? <Check size={22} className="text-mint" /> : <Copy size={22} />}</button>
+              <button aria-label={copied === 'ok' ? '已复制' : copied === 'fail' ? '复制失败' : '复制图片'} onClick={copy} className={key}>{copied === 'ok' ? <Check size={22} className="text-mint" /> : copied === 'fail' ? <X size={22} className="text-rose" /> : <Copy size={22} />}</button>
               {d?.state === 'running'
                 ? <button aria-label="取消下载" onClick={() => cancelDownload(cur.id)} className={key}><X size={22} /></button>
                 : <button aria-label={d?.state === 'error' ? '重新下载' : '下载'} onClick={() => { clearDownload(cur.id); startDownload(cur.id, cur.url, cur.name) }} className={key}>{d?.state === 'error' ? <RotateCw size={22} /> : <Download size={22} />}</button>}

@@ -103,7 +103,13 @@ export function ServerMenu({ serverId, children, tall }: { serverId: string; chi
         {p.channels && <SheetRow icon={<Plus size={20} />} onClick={pick(() => setDlg('channel'))}>创建频道</SheetRow>}
         {p.channels && <SheetRow icon={<FolderPlus size={20} />} onClick={pick(() => setDlg('category'))}>创建分类</SheetRow>}
         {/* 服务器设置（身份组权限表、频道权限这些）手机上第一版不做，告诉管理员去电脑上改 */}
-        {p.settings && <SheetRow icon={<Settings2 size={20} />} right={<span className="shrink-0 text-[12.5px] text-faint">请到电脑上操作</span>}>服务器设置</SheetRow>}
+        {p.settings && (
+          <div className="flex h-12 w-full items-center gap-3.5 px-5 text-[15px] text-faint">
+            <span className="grid size-6 shrink-0 place-items-center"><Settings2 size={20} /></span>
+            <span className="min-w-0 flex-1 truncate">服务器设置</span>
+            <span className="shrink-0 text-[12.5px]">请到电脑上操作</span>
+          </div>
+        )}
         <SheetRow icon={<Copy size={20} />} onClick={pick(() => copyText(serverId))}>复制服务器 ID</SheetRow>
         {!p.owner && <SheetRow icon={<LogOut size={20} />} danger onClick={pick(() => setDlg('leave'))}>离开服务器</SheetRow>}
       </Sheet>

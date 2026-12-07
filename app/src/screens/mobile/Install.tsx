@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Check, Share, SquarePlus, X } from 'lucide-react'
-import { dismissInstall, promptInstall, useInstall } from '../../lib/pwa'
+import { dismissInstall, isIPad, promptInstall, useInstall } from '../../lib/pwa'
 import { Sheet } from '../../components/Sheet'
 
 /*
@@ -13,7 +13,7 @@ export function useInstallAction() {
   const st = useInstall()
   const [ios, setIos] = useState(false)
   const run = () => { if (st.how === 'prompt') void promptInstall(); else if (st.how === 'ios') setIos(true) }
-  return { can: st.can, banner: st.banner, run, sheet: <IosInstallSheet open={ios} onClose={() => setIos(false)} /> }
+  return { can: st.can, how: st.how, banner: st.banner, run, sheet: <IosInstallSheet open={ios} onClose={() => setIos(false)} /> }
 }
 
 export function InstallBanner() {
@@ -22,10 +22,11 @@ export function InstallBanner() {
   return (
     <>
       <div role="region" aria-label="装到主屏幕" className="raised mb-2.5 flex shrink-0 items-center gap-2.5 rounded-[18px] py-1.5 pr-1 pl-2.5">
-        <span className="grid size-9 shrink-0 place-items-center rounded-[12px] bg-rose-soft text-rose-deep"><SquarePlus size={20} /></span>
+        {/* 窄屏（360 及以下的安卓、320 的小 iPhone）列表栏只有两百多宽：去掉图标和副标题，标题不被截 */}
+        <span className="grid size-9 shrink-0 place-items-center rounded-[12px] bg-rose-soft text-rose-deep max-[399px]:hidden"><SquarePlus size={20} /></span>
         <span className="min-w-0 flex-1 leading-tight">
           <span className="block truncate text-[14px] font-bold">装到主屏幕</span>
-          <span className="block truncate text-[12px] text-faint">像 App 一样全屏打开</span>
+          <span className="block truncate text-[12px] text-faint max-[399px]:hidden">像 App 一样全屏打开</span>
         </span>
         <button onClick={a.run} className="h-10 shrink-0 rounded-[12px] bg-rose px-3.5 text-[14px] font-bold text-white active:brightness-95">安装</button>
         <button onClick={dismissInstall} aria-label="不用了" className="grid size-10 shrink-0 place-items-center rounded-full text-faint active:bg-black/[0.05]"><X size={20} /></button>
@@ -38,7 +39,8 @@ export function InstallBanner() {
 /** iPhone 没有一键安装：教用户点 Safari 的「分享」→「添加到主屏幕」→「添加」 */
 export function IosInstallSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
   const steps = [
-    { text: <>点浏览器底部的「分享」</>, icon: <Share size={20} /> },
+    // 新版 iOS 的 Safari 把「分享」收进了「⋯」里；iPad 的分享键在地址栏旁边
+    { text: isIPad ? <>点地址栏旁边的「分享」（或「⋯」里的「分享」）</> : <>点浏览器的「分享」（新版在「⋯」里）</>, icon: <Share size={20} /> },
     { text: <>往下找到「添加到主屏幕」</>, icon: <SquarePlus size={20} /> },
     { text: <>点右上角「添加」</>, icon: <Check size={20} /> },
   ]

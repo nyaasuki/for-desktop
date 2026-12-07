@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Select } from '../../components/Select'
+import { keepOpenForSheet } from '../../components/Sheet'
 import { Dialog } from '@base-ui/react/dialog'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
 import { Check, Copy, Hash, Lock, Volume2 } from 'lucide-react'
@@ -75,7 +76,8 @@ export function FormDialog({ open, setOpen, title, desc, action, disabled, onSub
   // 手机上返回键关掉弹窗
   useBackClose(open, () => setOpen(false))
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    // 表单里可能有下拉框：手机上下拉是叠在弹窗上面的底部面板，点它不算点了弹窗外面
+    <Dialog.Root open={open} onOpenChange={keepOpenForSheet(setOpen)}>
       <Dialog.Portal>
         <Dialog.Backdrop className={backdrop} />
         {/* 内容多（比如身份组很多）时中间滚动，按钮始终在窗口里 */}

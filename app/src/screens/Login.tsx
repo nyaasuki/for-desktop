@@ -61,7 +61,7 @@ function PasswordInput({ value, set, auto, label = '密码', autoFocus }: { valu
 }
 
 function Back({ onClick, label = '回到登录' }: { onClick: () => void; label?: string }) {
-  return <button type="button" onClick={onClick} className="-ml-2 mb-2 flex items-center gap-1 rounded-[10px] px-2 py-1 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05] pointer-coarse:-my-1.5 pointer-coarse:py-2.5"><ArrowLeft size={14} />{label}</button>
+  return <button type="button" onClick={onClick} className="-ml-2 mb-2 flex items-center gap-1 rounded-[10px] px-2 py-1 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05] pointer-coarse:-mt-1.5 pointer-coarse:mb-0.5 pointer-coarse:py-2.5"><ArrowLeft size={14} />{label}</button>
 }
 
 function Note({ text, tone = 'ok' }: { text: string | null; tone?: 'ok' }) {
@@ -518,7 +518,7 @@ function MfaStep({ challenge, back }: { challenge: MfaChallenge; back: () => voi
   }
   return (
     <form onSubmit={(e) => { e.preventDefault(); submit() }}>
-      <button type="button" onClick={back} className="-ml-2 mb-2 flex items-center gap-1 rounded-[10px] px-2 py-1 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05] pointer-coarse:-my-1.5 pointer-coarse:py-2.5"><ArrowLeft size={14} />换个账号</button>
+      <button type="button" onClick={back} className="-ml-2 mb-2 flex items-center gap-1 rounded-[10px] px-2 py-1 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05] pointer-coarse:-mt-1.5 pointer-coarse:mb-0.5 pointer-coarse:py-2.5"><ArrowLeft size={14} />换个账号</button>
       <div className="flex items-center gap-2.5">
         <span className="grid size-9 place-items-center rounded-[11px] bg-rose-soft text-rose"><ShieldCheck size={18} /></span>
         <div className="text-[22px] font-bold">两步验证</div>
@@ -530,7 +530,7 @@ function MfaStep({ challenge, back }: { challenge: MfaChallenge; back: () => voi
         {mode === 'Totp' ? (
           <input ref={ref} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code}
             onChange={(e) => { const v = e.target.value.replace(/[^\d]/g, '').slice(0, 6); setCode(v); if (v.length === 6) setTimeout(() => (e.target.form as HTMLFormElement | null)?.requestSubmit(), 0) }}
-            aria-label="6 位验证码" placeholder="000000"
+            aria-label="6 位验证码" placeholder="000000" data-big-font
             className={cx(input, 'h-14 text-center font-mono text-[26px] tracking-[0.5em] placeholder:text-dim')} />
         ) : (
           <input ref={ref} value={code} onChange={(e) => setCode(e.target.value)} aria-label="恢复码" placeholder="xxxx-xxxx" className={cx(input, 'font-mono')} />

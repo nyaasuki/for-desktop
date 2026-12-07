@@ -19,8 +19,12 @@ const nav = typeof navigator !== 'undefined' ? navigator as Navigator & { standa
 export const isStandalone = () => !!standaloneQ?.matches || nav?.standalone === true
 /** iPhone、iPad（新的 iPad 自称 Mac，靠触屏认出来） */
 export const isIOS = !!nav && (/iPhone|iPad|iPod/.test(nav.userAgent) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1))
-// iPhone 上只有 Safari 能添加到主屏幕（iOS 16.4 起别的浏览器也行，但入口不一样），这里只教 Safari 的
-const iosSafari = isIOS && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(nav?.userAgent ?? '')
+// iPhone 上只教 Safari 的「分享 → 添加到主屏幕」。微信、QQ、夸克这些 App 自带的浏览器里没有这个入口，
+// 别的浏览器（Chrome、Edge…）入口不一样：都不显示。真 Safari 的 UA 带「Version/… Safari/…」，App 内置浏览器一般没有 Safari/，有的也带自己的名字
+const iosSafari = isIOS && /Version\/[\d.]+.*Safari\//.test(nav?.userAgent ?? '')
+  && !/CriOS|FxiOS|EdgiOS|OPiOS|GSA\/|MicroMessenger|WeChat|QQ\/|MQQBrowser|Quark|UCBrowser|baiduboxapp|Weibo|DingTalk|AliApp|Lark|Feishu/i.test(nav?.userAgent ?? '')
+/** iPad（分享键在地址栏旁边，不在底部） */
+export const isIPad = !!nav && (/iPad/.test(nav.userAgent) || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1))
 
 let deferred: PromptEvent | null = null
 let installed = isStandalone()
@@ -57,12 +61,14 @@ if (isWeb && typeof window !== 'undefined') {
 
 export const useInstall = () => useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => snap)
 
-/** 弹浏览器自己的安装框；返回装没装 */
+/** 弹浏览器自己的安装框；返回装没装。连点两下只弹一次（同一个事件第二次 prompt() 会报错） */
+let prompting = false
 export async function promptInstall(): Promise<boolean> {
   const e = deferred
-  if (!e) return false
-  await e.prompt()
-  const { outcome } = await e.userChoice
+  if (!e || prompting) return false
+  prompting = true
+  let outcome: 'accepted' | 'dismissed' = 'dismissed'
+  try { await e.prompt(); outcome = (await e.userChoice).outcome } catch { /* 浏览器不让弹（比如刚弹过），当作没装 */ } finally { prompting = false }
   // 安装框只能弹一次，用过就扔掉（浏览器之后可能再发一次 beforeinstallprompt）
   deferred = null
   if (outcome === 'accepted') installed = true

@@ -2,14 +2,15 @@
   网页端装成 App（PWA）用的 Service Worker。只做一件事：断网时打开页面，给一张离线提示页（offline.html），
   不缓存程序文件和接口（程序文件名带哈希，浏览器自己的缓存就够；聊天内容要实时的）。
   注意：/serviceWorker.js 是给旧网页端老用户自注销用的，和这个不是一回事，别合并。
-  改了这个文件要把 VERSION 加一，旧缓存会在新版本启用时删掉。
+  改了这个文件或者 offline.html 都要把 VERSION 加一（offline.html 是装的时候存下来的，不加一老用户拿到的还是旧的），
+  旧缓存会在新版本启用时删掉。
 */
-const VERSION = 1
+const VERSION = 2
 const CACHE = `stoat-offline-v${VERSION}`
 const OFFLINE = '/offline.html'
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll([OFFLINE, '/favicon.svg'])).then(() => self.skipWaiting()))
+  e.waitUntil(caches.open(CACHE).then((c) => c.add(OFFLINE)).then(() => self.skipWaiting()))
 })
 
 self.addEventListener('activate', (e) => {
