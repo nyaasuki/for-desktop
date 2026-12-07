@@ -26,6 +26,8 @@ export type HydratedChannel = {
   permissions?: bigint;
   defaultPermissions?: { a: bigint; d: bigint };
   rolePermissions?: Record<string, { a: bigint; d: bigint }>;
+  /** 按成员的权限覆盖（本站自加，私密频道用），user id → allow / deny */
+  userPermissions?: Record<string, { a: bigint; d: bigint }>;
   nsfw: boolean;
   slowmode: number;
 
@@ -44,6 +46,8 @@ export const channelHydration: Hydrate<Merge<APIChannel>, HydratedChannel> = {
     server: "serverId",
     default_permissions: "defaultPermissions",
     role_permissions: "rolePermissions",
+    // 本站自加的字段，stoat-api 的类型里没有
+    ...({ user_permissions: "userPermissions" } as object),
     last_message_id: "lastMessageId",
     slowmode: "slowmode",
   },
@@ -73,6 +77,13 @@ export const channelHydration: Hydrate<Merge<APIChannel>, HydratedChannel> = {
             d: BigInt(v.d),
           },
         ]),
+      ),
+    userPermissions: (channel) =>
+      Object.fromEntries(
+        Object.entries(
+          (channel as { user_permissions?: Record<string, { a: number; d: number }> })
+            .user_permissions ?? {},
+        ).map(([k, v]) => [k, { a: BigInt(v.a), d: BigInt(v.d) }]),
       ),
     nsfw: (channel) => channel.nsfw || false,
     lastMessageId: (channel) => channel.last_message_id!,

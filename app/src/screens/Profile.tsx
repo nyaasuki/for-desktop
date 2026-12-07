@@ -10,7 +10,7 @@ import { activityOf } from '../lib/games'
 import { ActivityCard } from '../lib/games/ui'
 import { joinVoice, useVoice } from '../lib/voice/voice'
 import { requestWatch } from '../lib/voice/watch'
-import { Avatar, Key, cx, presenceColor, presenceText, tintFor, type Presence } from '../ui'
+import { Avatar, Key, RingAvatar, StatusIcon, cx, presenceText, tintFor, type Presence } from '../ui'
 import { UserPermission } from '../stoat/permissions/definitions'
 import { ChatContext } from './chat/context'
 import { EmojiPicker, type Picked } from './chat/EmojiPicker'
@@ -37,7 +37,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
     return {
       id: u.id, name: m?.nickname ?? u.displayName, username: u.username, disc: u.discriminator, pronouns: m?.pronouns || u.pronouns || '',
       avatar: m?.avatar ? m.avatarURL : u.avatar ? u.avatarURL : undefined,
-      presence: (u.online ? u.presence : 'Invisible') as Presence, status: u.statusMessage() ?? undefined,
+      presence: (u.online ? u.presence : 'Invisible') as Presence, status: u.statusMessage(() => '') || undefined,
       activity: activityOf(u), badges: u.customBadges, rel: u.relationship, bot: !!u.bot, me: u.id === c.user?.id,
       canDm: !!(u.permission & UserPermission.SendMessage),
       colour: m?.roleColour ?? undefined,
@@ -104,17 +104,17 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
         )}
       </div>
       <div className="px-4 pb-4">
-        <div className="relative -mt-10 mb-2 w-fit rounded-full bg-surface p-1">
-          <Avatar id={d.id} name={d.name} src={d.avatar} size={72} speaking={v.speaking.includes(d.id)} />
+        <div className="relative -mt-10 mb-2 w-fit">
+          <RingAvatar id={d.id} name={d.name} src={d.avatar} size={72} presence={d.presence} speaking={v.speaking.includes(d.id)} />
         </div>
         <div className="flex items-center gap-2">
           <span className="min-w-0 truncate text-[19px] leading-6 font-bold" style={solid ? { color: solid } : undefined}>{d.name}</span>
           <UserBadges ids={d.badges} size={18} />
           {d.bot && <span className="rounded-md bg-blue-soft px-1.5 font-mono text-[10px] font-bold text-blue">BOT</span>}
         </div>
-        <div className="font-mono text-[11.5px] text-faint">{d.username}#{d.disc}{d.pronouns && <span className="font-sans"> · {d.pronouns}</span>}{d.rel === 'Friend' && ' · 好友'}</div>
-        <div className="mt-1 flex items-center gap-1.5 text-[12.5px] text-sub">
-          <span className="size-2 shrink-0 rounded-full" style={{ background: presenceColor[d.presence] }} /><span className="shrink-0">{presenceText[d.presence]}</span>
+        <div className="truncate font-mono text-[11.5px] leading-[18px] text-faint">{d.username}#{d.disc}{d.pronouns && <span className="font-sans"> · {d.pronouns}</span>}{d.rel === 'Friend' && ' · 好友'}</div>
+        <div className="mt-1 flex h-[18px] items-center gap-1.5 text-[12.5px] leading-[18px] text-sub">
+          <span className="grid size-3 shrink-0 place-items-center"><StatusIcon p={d.presence} size={10} /></span><span className="shrink-0">{presenceText[d.presence]}</span>
           {d.status && <span className="min-w-0 truncate text-faint">· {d.status}</span>}
         </div>
 
@@ -170,7 +170,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
         )}
         {day(d.joined ?? d.created) && (
           <Section title={d.joined ? '加入服务器' : '注册时间'}>
-            <div className="flex items-center gap-2 font-mono text-[12px] text-sub"><CalendarDays size={13} className="text-faint" />{day(d.joined ?? d.created)}</div>
+            <div className="flex h-[18px] items-center gap-2 font-mono text-[12px] leading-[18px] text-sub"><CalendarDays size={14} className="shrink-0 text-faint" />{day(d.joined ?? d.created)}</div>
           </Section>
         )}
 
@@ -324,7 +324,7 @@ function BannerKey({ label, children, ...rest }: { label: string; children: Reac
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <div className="mt-3.5">
-      <div className="mb-1.5 font-mono text-[10.5px] tracking-wider text-faint">{title}</div>
+      <div className="mb-1.5 font-mono text-[10.5px] leading-4 tracking-wider text-faint">{title}</div>
       {children}
     </div>
   )

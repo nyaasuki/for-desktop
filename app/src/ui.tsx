@@ -12,35 +12,85 @@ export const now = () => new Date().toTimeString().slice(0, 5)
 /* ---------- primitives ---------- */
 
 export type Presence = 'Online' | 'Idle' | 'Focus' | 'Busy' | 'Invisible'
-export const presenceColor: Record<Presence, string> = { Online: '#3aa57a', Idle: '#d99a2b', Focus: '#5b8def', Busy: '#e0567a', Invisible: '#b5b0aa' }
-export const presenceText: Record<Presence, string> = { Online: '在线', Idle: '离开', Focus: '专注', Busy: '请勿打扰', Invisible: '离线' }
+/** 状态颜色（请勿打扰用红色，不和默认的粉色强调色撞；隐身/离线跟着主题的浅灰） */
+export const presenceColor: Record<Presence, string> = { Online: 'var(--color-mint)', Idle: 'var(--color-amber)', Focus: '#5b8def', Busy: '#e5484d', Invisible: 'var(--color-faint)' }
+export const presenceText: Record<Presence, string> = { Online: '在线', Idle: '闲置', Focus: '专注', Busy: '请勿打扰', Invisible: '离线' }
+
+/* 状态图标：形状本身就是镂空的路径（evenodd），不靠底色盖出来，放在什么背景上都对 */
+const DISC = 'M10 0a10 10 0 1 0 0 20a10 10 0 1 0 0-20Z'
+const SHAPE: Record<Presence, string> = {
+  Online: DISC,
+  // 圆减去左上角一个圆：月牙
+  Idle: 'M10.607.019A10 10 0 1 1 .019 10.607A7.5 7.5 0 0 0 10.607.019Z',
+  // 圆环 + 中间一个点
+  Focus: DISC + 'M10 3a7 7 0 1 0 0 14a7 7 0 1 0 0-14Z' + 'M10 6a4 4 0 1 0 0 8a4 4 0 1 0 0-8Z',
+  // 圆中间挖一条横杠
+  Busy: DISC + 'M5 7.5h10a2.5 2.5 0 0 1 0 5H5a2.5 2.5 0 0 1 0-5Z',
+  // 空心圈
+  Invisible: DISC + 'M10 5a5 5 0 1 0 0 10a5 5 0 1 0 0-10Z',
+}
+export function StatusIcon({ p, size }: { p: Presence; size: number }) {
+  return <svg width={size} height={size} viewBox="0 0 20 20" className="block shrink-0" aria-hidden><path fillRule="evenodd" d={SHAPE[p]} fill={presenceColor[p]} /></svg>
+}
+
+/** 头像上状态角标的大小、缺口和位置。全是整数像素（缩放 125% 时也不落半像素），圆心在头像 45° 的边上 */
+function badgeGeom(size: number) {
+  const b = size >= 64 ? 16 : size >= 36 ? 12 : 10
+  const gap = size >= 64 ? 5 : 3
+  const c = Math.min(Math.round((size / 2) * (1 + Math.SQRT1_2)), size - b / 2)
+  return { b, c, r: b / 2 + gap }
+}
 
 const tints = ['#f4b3c3', '#f3d29a', '#d6c6f2', '#acdcd5', '#f7e0a8', '#d9c9e8', '#c7e3c9', '#cde0e8', '#f1d1c5', '#c9d8f2']
 /** 没头像时按 id 选一个暖色底 */
 export const tintFor = (id: string) => tints[[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % tints.length]
 
-/** 圆头像：有图用图，没有就显示名字第一个字；右下角在线状态点 */
-export function Avatar({ id, name, src, size = 36, presence, speaking }: { id: string; name: string; src?: string; size?: number; presence?: Presence; speaking?: boolean }) {
+type AvatarProps = { id: string; name: string; src?: string; size?: number; presence?: Presence; speaking?: boolean }
+
+/** 圆头像：有图用图，没有就显示名字第一个字。
+ *  有在线状态时右下角挖一个透明圆孔（露出后面的底色，不是画一圈描边），状态图标放在孔里 */
+export function Avatar({ id, name, src, size = 36, presence, speaking }: AvatarProps) {
   const [broken, setBroken] = useState(false)
+  const g = presence && size >= 26 ? badgeGeom(size) : null
+  const mask = g ? `radial-gradient(circle at ${g.c}px ${g.c}px, transparent ${g.r - 0.5}px, #000 ${g.r + 0.5}px)` : undefined
+  const style = mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined
+  const pad = Math.ceil((size + 4) * 0.28) + 2
+  const ringMask = g ? `radial-gradient(circle at ${pad + g.c}px ${pad + g.c}px, transparent ${g.r - 0.5}px, #000 ${g.r + 0.5}px)` : undefined
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <AnimatePresence>
         {speaking && (
-          <motion.div key="ripple" className="pointer-events-none absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
-            <span className="ripple" />
-            <span className="ripple" style={{ animationDelay: '0.6s' }} />
-            <span className="absolute -inset-[2px] rounded-full ring-[1.5px] ring-rose" />
+          // 有状态角标时说话光圈也要在缺口处挖掉，不然粉圈会从缺口里划过去。
+          // 波纹会放大到 1.55 倍，外层放大 pad 留出地方，遮罩圆心跟着挪 pad
+          <motion.div key="ripple" className="pointer-events-none absolute" style={{ inset: -pad, ...(ringMask ? { maskImage: ringMask, WebkitMaskImage: ringMask } : {}) }}
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
+            <div className="absolute" style={{ inset: pad }}>
+              <span className="ripple" />
+              <span className="ripple" style={{ animationDelay: '0.6s' }} />
+              <span className="absolute -inset-[2px] rounded-full ring-[1.5px] ring-rose" />
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
       {src && !broken ? (
-        <img src={src} alt="" draggable={false} onError={() => setBroken(true)} className="relative size-full rounded-full object-cover" />
+        <img src={src} alt="" draggable={false} onError={() => setBroken(true)} className="relative size-full rounded-full object-cover" style={style} />
       ) : (
-        <div className="relative grid size-full place-items-center rounded-full font-bold" style={{ background: tintFor(id), color: '#3b3330', fontSize: size * 0.42 }}>
+        <div className="relative grid size-full place-items-center rounded-full font-bold" style={{ background: tintFor(id), color: '#3b3330', fontSize: size * 0.42, ...style }}>
           {[...name][0]?.toUpperCase()}
         </div>
       )}
-      {presence && size >= 26 && <div className="absolute right-0 bottom-0 rounded-full" style={{ width: size * 0.28, height: size * 0.28, background: presenceColor[presence], boxShadow: '0 0 0 2px #eeece9' }} />}
+      {g && presence && <span className="absolute" style={{ left: g.c - g.b / 2, top: g.c - g.b / 2 }}><StatusIcon p={presence} size={g.b} /></span>}
+    </div>
+  )
+}
+
+/** 资料卡上的大头像：外面一圈卡片底色（压在横幅上），角标那里也鼓出一圈，缺口里露的是卡片底色 */
+export function RingAvatar(p: AvatarProps & { size: number }) {
+  const g = p.presence ? badgeGeom(p.size) : null
+  return (
+    <div className="relative w-fit rounded-full bg-surface p-1">
+      {g && <i className="absolute rounded-full bg-surface" style={{ left: 4 + g.c - g.r, top: 4 + g.c - g.r, width: g.r * 2, height: g.r * 2 }} />}
+      <Avatar {...p} />
     </div>
   )
 }
