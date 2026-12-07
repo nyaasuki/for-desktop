@@ -8,6 +8,7 @@ import { isTauri } from '../lib/native'
 import { cx } from '../ui'
 import { Block, Row, Seg, Switch, btn } from '../components/form'
 import { useDevices } from '../lib/devices'
+import { usePhone } from '../lib/layout'
 
 /* 设置 → 语音和视频：设备、音量、降噪、按键说话、摄像头、屏幕共享 */
 
@@ -123,7 +124,7 @@ function CamTest() {
         {note && <span className="text-[12px] text-rose-deep">{note}</span>}
       </div>
       {on && (
-        <div className="lcd relative mt-3 aspect-video w-[360px] overflow-hidden rounded-[16px]">
+        <div className="lcd relative mt-3 aspect-video w-[360px] max-w-full overflow-hidden rounded-[16px]">
           <video ref={ref} aria-label="摄像头预览" autoPlay playsInline muted className="absolute inset-0 size-full -scale-x-100 object-cover" />
         </div>
       )}
@@ -156,6 +157,9 @@ export function VoiceSettings() {
   const s = useSettings()
   const v = useVoice()
   const d = useDevices()
+  const phone = usePhone()
+  // 摄像头设备选择和预览：手机上一直有；电脑上打开了「通话里显示摄像头」才有
+  const cam = phone || s.camera
   return (
     <>
       <Block title="设备">
@@ -198,12 +202,13 @@ export function VoiceSettings() {
       </Block>
 
       <Block title="摄像头">
-        <Row title="通话里显示摄像头" desc="打开后通话里有摄像头按钮，通话卡上的共享屏幕收进「⋯ 更多」"><Switch label="通话里显示摄像头" on={s.camera} set={(x) => setSettings({ camera: x })} /></Row>
-        {s.camera && <Row title="摄像头" desc={d.needCamPerm ? <>还没有摄像头权限，看不到设备名。<button className="text-link hover:underline" onClick={d.askCam}>允许</button></> : '在语音频道和通话里点摄像头按钮打开，别人就能看到你'}>
+        {/* 手机布局里摄像头键一直在（手机不能共享屏幕），这个开关只管电脑 */}
+        {!phone && <Row title="通话里显示摄像头" desc="打开后通话里有摄像头按钮，通话卡上的共享屏幕收进「⋯ 更多」"><Switch label="通话里显示摄像头" on={s.camera} set={(x) => setSettings({ camera: x })} /></Row>}
+        {cam && <Row title="摄像头" desc={d.needCamPerm ? <>还没有摄像头权限，看不到设备名。<button className="text-link hover:underline" onClick={d.askCam}>允许</button></> : '在语音频道和通话里点摄像头按钮打开，别人就能看到你'}>
           <Select label="摄像头" value={s.camId} onChange={(v) => setSettings({ camId: v })} className="w-[260px] shrink-0"
             options={[{ value: '', label: '系统默认' }, ...d.cams.map((m) => ({ value: m.id, label: m.label }))]} />
         </Row>}
-        {s.camera && <CamTest />}
+        {cam && <CamTest />}
       </Block>
 
       <Block title="屏幕共享">

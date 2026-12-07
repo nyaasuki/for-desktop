@@ -6,6 +6,7 @@ import { noDfn, setSettings, useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
 import { joinVoice, leaveVoice, micAnalyser, toggleDeafen, toggleCamera, toggleMute, toggleShare, useVoice, watchVideo, type VideoKind } from '../../lib/voice/voice'
 import { useWatchRequest } from '../../lib/voice/watch'
+import { usePhone } from '../../lib/layout'
 import { DotTwinkle } from '../../components/DotTwinkle'
 import { Avatar, DotWave, Key, Live, Roll, clock, cx, soft, spring, useNow } from '../../ui'
 import { useVoicePeople, type VoicePerson } from './people'
@@ -191,11 +192,13 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
   )
 }
 
-/** 摄像头开关；没有 Video 权限时变灰。设置里没打开「通话里显示摄像头」就不出现（摄像头正开着时照样显示，好关掉） */
+/** 摄像头开关；没有 Video 权限时变灰。电脑上设置里没打开「通话里显示摄像头」就不出现（摄像头正开着时照样显示，好关掉）；
+    手机布局一直显示：手机不能共享屏幕，摄像头是唯一能发出去的画面 */
 export function CamKey({ size, icon = 18 }: { size: number; icon?: number }) {
   const v = useVoice()
   const s = useSettings()
-  if (!s.camera && !v.camera) return null
+  const phone = usePhone()
+  if (!phone && !s.camera && !v.camera) return null
   return (
     <Key label={!v.canVideo ? '这里不能开摄像头' : v.camera ? '关闭摄像头' : '打开摄像头'} on={v.camera} led={v.camera} onClick={toggleCamera} size={size} disabled={!v.canVideo && !v.camera} className="disabled:opacity-40">
       {v.camera ? <Video size={icon} /> : <VideoOff size={icon} />}
