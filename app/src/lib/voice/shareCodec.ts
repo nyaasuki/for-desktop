@@ -6,15 +6,19 @@
   判断办法：浏览器说这个尺寸 / 帧率 / 码率的 H.264 WebRTC 编码「省电」（powerEfficient），基本就等于走硬件。
   查不到、查得慢或者只有软件 H.264，都留在 VP8。
 
-  H.264 还分档次（profile），硬件编码器不一定每档都支持：实测 RTX 3060 + WebView2 158 只有主档次（Main，4d…）
-  是 powerEfficient，受限基线（42e0…）和高档次（6400…）都不是。而浏览器出 offer 时默认把基线档排在前面，服务器就挑了基线档，
+  H.264 还分档次（profile），硬件编码器不一定每档都支持：实测 RTX 3060 + WebView2 158 主档次（Main，4d…）
+  是 powerEfficient，受限基线（42e0…）和受限高档次（640c…）都不是。而浏览器出 offer 时默认把基线档排在前面，服务器就挑了基线档，
   走的是软件 OpenH264。所以还要把「走硬件的那几档」排到共享轨道编码偏好的最前面（preferProfiles），
   发布后再看实际协商出的档次（negotiatedCodec）。
 */
 import type { VideoCodec } from 'livekit-client'
 
-// 几种常见的 H.264 档次：受限基线、主档次、高档次。比较时只看前 4 位（profile_idc + 约束标志），不看级别
-const H264_PROFILES = ['42e01f', '4d001f', '640c1f']
+/*
+  几种常见的 H.264 档次：受限基线、主档次、高档次、受限高档次。比较时只看前 4 位（profile_idc + 约束标志），不看级别。
+  LiveKit 服务器（含 stoatchat 的 fork）只注册了受限基线 42e01f 和高档次 640032，主档次协商不出来；
+  所以显卡支持高档次（6400）硬件编码时，排在最前的会是高档次，不用改服务器
+*/
+const H264_PROFILES = ['42e01f', '4d001f', '64001f', '640c1f']
 const TIMEOUT_MS = 1500
 
 export type CodecQuery = { width: number; height: number; framerate: number; bitrate: number }
