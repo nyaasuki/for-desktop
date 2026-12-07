@@ -2,6 +2,7 @@ import { isTauri } from '../native'
 import type { ShareChoice, ShareSource } from '../../screens/voice/SharePicker'
 import type { ShareBarChain, ShareBarState } from '../../screens/sharebar/ShareBarView'
 import { frameSizes, type VideoLimit } from './videoLimit'
+import { waitFps, waitScreen, type WaitScreen, type WaitWhy } from './waitScreen'
 
 /*
   我们自己的屏幕共享（只在 Windows 桌面版）：
@@ -97,14 +98,6 @@ export const onShareStop = (f: (reason?: 'timeout') => void) => { stopper = f }
 let holder: (hold: boolean) => void = () => {}
 export const onShareHold = (f: (hold: boolean) => void) => { holder = f }
 
-type WaitWhy = 'closed' | 'minimized' | 'unusable'
-/** 等待画面上的两行字 */
-const WAIT_TEXT: Record<WaitWhy, [string, string]> = {
-  closed: ['窗口关了', '重新打开后会自动继续'],
-  minimized: ['窗口最小化了', '还原后会自动继续'],
-  unusable: ['暂时看不到这个窗口', '恢复后会自动继续'],
-}
-
 /** 多窗口顺序切换：都关了以后等多久自动停（和 Rust 的 chain::WAIT_STOP 一样） */
 const WAIT_STOP = 5 * 60_000
 /** 换了窗口以后小条显示「已切换到」多久 */
@@ -114,50 +107,6 @@ const SWITCHED_MS = 3000
 type ChainEvent = {
   session: number; index: number | null; total: number; state: 'live' | 'hold' | 'wait' | 'skip'
   reason: string | null; why: WaitWhy | null; hwnd: number | null; pid: number | null; title: string
-}
-
-/*
-  等待画面（都关了的时候观众看到的）：深色底、居中一个窗口图标、「窗口关了」「重新打开后会自动继续」。
-  按最后一帧的大小画（画面尺寸不变，编码器不用重新起），每秒一张
-*/
-const ICON_RECT = new Path2D('M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z')
-const ICON_LINES = new Path2D('M14 4v4M18 4v4M2 8h20')
-function drawWaiting(width: number, height: number, why: WaitWhy) {
-  const [title, sub] = WAIT_TEXT[why]
-  const c = new OffscreenCanvas(width, height)
-  const g = c.getContext('2d')!
-  g.fillStyle = '#1c1b1a'
-  g.fillRect(0, 0, width, height)
-  // 按高度定比例（810 高时图标底 96、标题 34、小字 26，和效果图 7 一样）；很窄很高的画面再按宽度封顶，小字不贴边
-  const u = Math.min(height / 810, width / 1440)
-  const cx = width / 2, cy = height / 2
-  const box = 96 * u
-  g.fillStyle = '#2b2a29'
-  g.beginPath()
-  g.roundRect(cx - box / 2, cy - 122 * u, box, box, 28 * u)
-  g.fill()
-  // lucide 的 AppWindow（24 格），画成 48 大
-  const k = 2 * u
-  g.save()
-  g.translate(cx - 12 * k, cy - 122 * u + box / 2 - 12 * k)
-  g.scale(k, k)
-  g.strokeStyle = '#d6d3d1'
-  g.lineWidth = 1.75
-  g.lineCap = 'round'
-  g.lineJoin = 'round'
-  g.stroke(ICON_RECT)
-  g.stroke(ICON_LINES)
-  g.restore()
-  g.textAlign = 'center'
-  g.textBaseline = 'middle'
-  const font = '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif'
-  g.fillStyle = '#f5f5f4'
-  g.font = `700 ${Math.round(34 * u)}px ${font}`
-  g.fillText(title, cx, cy + 28 * u)
-  g.fillStyle = '#a8a29e'
-  g.font = `400 ${Math.round(26 * u)}px ${font}`
-  g.fillText(sub, cx, cy + 98 * u)
-  return c
 }
 
 /* ---------- 共享内存 ---------- */
@@ -266,27 +215,37 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
   ch.onmessage = (f) => { if (session < 0) pending.push(f); else receive(f) }
 
   /* 等待画面：时间戳接着最后一帧往后走（按真实经过的时间），之后新窗口的帧（系统时钟）接得上 */
-  let canvas: { why: WaitWhy; c: OffscreenCanvas } | null = null
+  /*
+    等待画面（waitScreen.ts）：按最后一帧的大小画（画面尺寸不变，编码器不用重新起），只有下面一排小点在动。
+    30 帧档画 15 帧（小点平滑扫过），原画5FPS 档画 5 帧（一帧亮一个点）
+  */
+  let screen: { why: WaitWhy; w: number; h: number; s: WaitScreen } | null = null
   let waitWhy: WaitWhy = 'closed'
   let waitStopAt = 0
+  const waitStep = FPS[c.quality] <= 5
   const startWaiting = (why: WaitWhy) => {
     waitWhy = why
     if (waiting || !lastSize.width) return
     latest = null
+    const t0 = performance.now()
+    let n = 0
     const tick = () => {
       if (ended || (writer.desiredSize ?? 1) <= 0) return
-      if (canvas?.why !== waitWhy) canvas = { why: waitWhy, c: drawWaiting(lastSize.width, lastSize.height, waitWhy) }
-      const ts = Math.max(lastTs + 1, lastTs + Math.round((performance.now() - sentAt) * 1000))
+      const { width: w, height: h } = lastSize
+      if (screen?.why !== waitWhy || screen.w !== w || screen.h !== h) screen = { why: waitWhy, w, h, s: waitScreen(w, h, waitWhy, waitStep) }
+      const now = performance.now()
+      screen.s.draw(now - t0, n++)
+      const ts = Math.max(lastTs + 1, lastTs + Math.round((now - sentAt) * 1000))
       try {
-        const frame = new VideoFrame(canvas.c, { timestamp: ts })
+        const frame = new VideoFrame(screen.s.canvas, { timestamp: ts })
         writer.write(frame).catch(() => frame.close())
         lastTs = ts
-        sentAt = performance.now()
+        sentAt = now
       } catch (e) {
         console.warn('[share] 等待画面', e)
       }
     }
-    waiting = setInterval(tick, 1000)
+    waiting = setInterval(tick, 1000 / waitFps(FPS[c.quality]))
     tick()
   }
   const stopWaiting = () => { clearInterval(waiting); waiting = undefined; waitStopAt = 0 }
