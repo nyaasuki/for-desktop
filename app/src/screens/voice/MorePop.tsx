@@ -58,12 +58,12 @@ export function BgmPop({ trigger, open, setOpen }: { trigger: ReactElement; open
   const pct = Math.round(s.bgmVolume * 100)
   return (
     <Pop trigger={trigger} icon={<Music2 size={14} />} title="背景音乐" value={s.bgmVolume} open={open} onOpenChange={setOpen} width={272}>
-      <div className="px-0.5 text-[11.5px] leading-[19px] text-faint">把一个软件的声音放进通话，大家都能听到。</div>
+      <div className="px-0.5 text-[11.5px] leading-5 text-faint">把一个软件的声音放进通话，大家都能听到。</div>
       {ok === false ? (
         <div className="mt-2 rounded-[10px] bg-warn-soft px-2.5 py-2 text-[12px] leading-relaxed text-warn">这台电脑用不了：要 Windows 11。</div>
       ) : (
         <>
-          <div className="mt-2 mb-1 px-1 text-[11px] leading-4 font-semibold tracking-wide text-faint">声音来源</div>
+          <div className="mt-2 mb-0.5 px-1 text-[11px] leading-4 font-semibold tracking-wide text-faint">声音来源</div>
           <div className="max-h-[min(188px,28vh)] overflow-y-auto">
             {list === null ? <div className="px-2 py-2 text-[12px] text-faint">读取中…</div>
               : list.length === 0 ? <div className="px-2 py-2 text-[12px] leading-relaxed text-faint">没有正在放声音的软件。先在播放器里放一首歌。</div>

@@ -293,18 +293,24 @@ mod imp_bgm {
     use super::BgmSource;
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
     use wasapi::{DeviceEnumerator, Direction, SessionState};
 
     /// 图标边长。界面上画 20px，150%/200% 缩放下也够清楚
     const ICON: u32 = 48;
 
-    /// 面板开着时每 2 秒刷一次列表：名字和图标按 exe 路径记住，不每次都去读文件
+    /// 面板开着时每 2 秒刷一次列表：名字和图标按 exe 路径记住，不每次都去读文件。
+    /// 图标没取到（比如那一刻文件被更新程序、杀毒软件占着）只记一分钟，之后再试
     fn meta(path: &str) -> (Option<String>, Option<String>) {
-        static CACHE: OnceLock<Mutex<HashMap<String, (Option<String>, Option<String>)>>> = OnceLock::new();
+        type Entry = (Option<String>, Option<String>, Option<Instant>);
+        static CACHE: OnceLock<Mutex<HashMap<String, Entry>>> = OnceLock::new();
+        const RETRY: Duration = Duration::from_secs(60);
         let key = path.to_lowercase();
         let cache = CACHE.get_or_init(Default::default);
-        if let Some(hit) = cache.lock().ok().and_then(|m| m.get(&key).cloned()) {
-            return hit;
+        if let Some((name, icon, failed)) = cache.lock().ok().and_then(|m| m.get(&key).cloned()) {
+            if failed.is_none_or(|t| t.elapsed() < RETRY) {
+                return (name, icon);
+            }
         }
         let name = crate::screencap::sources::describe(path).filter(|s| !s.is_empty());
         let icon = crate::screencap::sources::icon_of(path, ICON);
@@ -312,7 +318,8 @@ mod imp_bgm {
             if m.len() > 128 {
                 m.clear();
             }
-            m.insert(key, (name.clone(), icon.clone()));
+            let failed = icon.is_none().then(Instant::now);
+            m.insert(key, (name.clone(), icon.clone(), failed));
         }
         (name, icon)
     }
