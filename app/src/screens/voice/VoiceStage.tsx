@@ -99,8 +99,7 @@ function useControlsShown() {
 /*
   观众调直播声音（右下角，和全屏键排在一起）：
   - 关着（每次直播都从关开始）：一个「声音关着」的小键，点一下打开；这时那一路声音不订阅、不下载
-  - 开着：音量条 + 百分比，0–200%，双击音量条回到 100%；画面太窄（手机竖屏）时只留开关，音量去右键 / 长按菜单里调，
-    键竖着排到名字那一行上方（见 Tile）
+  - 开着：音量条 + 百分比，0–200%，双击音量条回到 100%；画面窄（手机竖屏）时整条挪到名字那一行上面（见 Tile）
   - 开关键始终是同一个元素、固定在这一条的右端：开关前后位置不跳（连点两下不会点到画面上取消放大），键盘焦点也不丢
   - 直播的人没带声音：键变灰，提示「没有共享声音」；手机上看不到提示，就不显示
   - 什么时候显示见 useControlsShown
@@ -117,8 +116,8 @@ function StreamSound({ id, name, has }: { id: string; name: string; has: boolean
         <>
           <input type="range" aria-label={`${name} 的直播音量`} min={0} max={2} step={0.01} value={vol} title="双击回到 100%"
             onChange={(e) => setVol(+e.target.value)} onDoubleClick={() => setVol(1)}
-            style={{ '--p': `${(vol / 2) * 100}%` } as React.CSSProperties} className="stream-range ml-3 w-[84px] @max-[384px]:hidden" />
-          <span className="w-11 shrink-0 text-right font-mono text-[10.5px] text-white/85 tabular-nums @max-[384px]:hidden">{Math.round(vol * 100)}%</span>
+            style={{ '--p': `${(vol / 2) * 100}%` } as React.CSSProperties} className="stream-range ml-3 w-[84px]" />
+          <span className="w-11 shrink-0 text-right font-mono text-[10.5px] text-white/85 tabular-nums">{Math.round(vol * 100)}%</span>
         </>
       )}
       <button aria-label={on ? '关闭直播声音' : '打开直播声音'} title={on ? '关闭直播声音' : '直播声音关着，点击打开'} onClick={toggle}
@@ -168,8 +167,8 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
           // 控制条上的点击、拖动不算点画面（不会取消放大），长按也不弹菜单
           <div {...ctl.bar} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
             className={cx('ml-auto flex min-w-0 shrink-0 items-center gap-2 transition-opacity duration-200 has-focus-visible:opacity-100 pointer-coarse:opacity-100', ctl.shown ? 'opacity-100' : 'opacity-0',
-              // 画面窄（手机竖屏）：键竖着排在名字那一行的右上方，名字那一行整行留给名字
-              '@max-[384px]:absolute @max-[384px]:right-0 @max-[384px]:bottom-full @max-[384px]:mb-2 @max-[384px]:flex-col-reverse')}>
+              // 画面窄（手机竖屏）：控制条单独一行，竖着叠在名字那一行上面（靠右），名字那一行整行留给名字
+              '@max-[384px]:absolute @max-[384px]:right-0 @max-[384px]:bottom-full @max-[384px]:mb-2')}>
             {sound && <StreamSound id={p.id} name={p.name} has={hasSound} />}
             {canFull && (
               <button aria-label={full ? '退出全屏' : '全屏'} title={full ? '退出全屏（Esc）' : '全屏'} onClick={toggleFull}
