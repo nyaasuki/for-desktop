@@ -303,6 +303,8 @@ export function Marquee({ children, className }: { children: ReactNode; classNam
     if (el.firstElementChild) ro.observe(el.firstElementChild)
     return () => ro.disconnect()
   }, [])
+  // 字换了（比如改名）而格子宽度没变时，上面的 ResizeObserver 不会响（里面那层是行内元素），所以每次渲染后再量一次；数没变不会重渲染
+  useLayoutEffect(() => { const el = box.current; if (el) setOver(Math.max(0, el.scrollWidth - el.clientWidth)) })
   const reduce = typeof matchMedia !== 'undefined' && (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.hasAttribute('data-reduce-motion'))
   const roll = over > 2 && !reduce
   return (
