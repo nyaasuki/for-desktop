@@ -1,0 +1,54 @@
+<!doctype html><meta charset=utf-8><audio id=el></audio><script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+function voiceLike(ctx) {
+  // 语音样的远端信号：300–3400 Hz 噪声，4 Hz 一顿一顿
+  const buf = ctx.createBuffer(1, 48000 * 4, 48000), d = buf.getChannelData(0)
+  for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (Math.sin(2 * Math.PI * 3.7 * i / 48000) > -0.2 ? 1 : 0.02)
+  const s = ctx.createBufferSource(); s.buffer = buf; s.loop = true
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 300
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3400
+  const g = ctx.createGain(); g.gain.value = 0.5
+  s.connect(hp).connect(lp).connect(g); s.start()
+  return g
+}
+async function loopback(stream) {
+  const a = new RTCPeerConnection(), b = new RTCPeerConnection()
+  a.onicecandidate = (e) => e.candidate && b.addIceCandidate(e.candidate)
+  b.onicecandidate = (e) => e.candidate && a.addIceCandidate(e.candidate)
+  const got = new Promise((r) => (b.ontrack = (e) => r(new MediaStream([e.track]))))
+  stream.getTracks().forEach((t) => a.addTrack(t, stream))
+  await a.setLocalDescription(await a.createOffer()); await b.setRemoteDescription(a.localDescription)
+  await b.setLocalDescription(await b.createAnswer()); await a.setRemoteDescription(b.localDescription)
+  return got
+}
+async function run(play, ec, sink, secs = 12) {
+  let sinkId
+  if (sink) { (await navigator.mediaDevices.getUserMedia({ audio: true })).getTracks().forEach((t) => t.stop()); sinkId = (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === 'audiooutput' && d.label.includes(sink))?.deviceId; if (!sinkId) throw new Error('no sink ' + sink) }
+  const ctx = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
+  await ctx.resume()
+  if (sinkId && play !== 'element') await ctx.setSinkId(sinkId)
+  if (sinkId && (play === 'element' || play === 'livekit')) await el.setSinkId(sinkId)
+  if (play === 'direct') voiceLike(ctx).connect(ctx.destination)
+  else if (play !== 'silent') {
+    const gen = new AudioContext({ sampleRate: 48000 }); await gen.resume()
+    const dst = gen.createMediaStreamDestination(); voiceLike(gen).connect(dst)
+    const remote = await loopback(dst.stream)
+    el.srcObject = remote
+    if (play === 'webaudio' || play === 'livekit') { el.muted = true; el.volume = 0; ctx.createMediaStreamSource(remote).connect(ctx.createGain()).connect(ctx.destination) }
+    await el.play()
+  }
+  const mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: ec, noiseSuppression: false, autoGainControl: false } })
+  const track = mic.getAudioTracks()[0]
+  const m = new AudioContext({ sampleRate: 48000 }); await m.resume()
+  const an = m.createAnalyser(); an.fftSize = 2048; m.createMediaStreamSource(mic).connect(an)
+  const buf = new Float32Array(an.fftSize); const out = []
+  const t0 = performance.now()
+  while (performance.now() - t0 < secs * 1000) {
+    await sleep(40); an.getFloatTimeDomainData(buf)
+    let s = 0; for (const v of buf) s += v * v
+    out.push([Math.round(performance.now() - t0), s / buf.length])
+  }
+  const db = (from, to) => { const x = out.filter(([t]) => t >= from && t < to).map(([, p]) => p); return +(10 * Math.log10(x.reduce((a, b) => a + b, 0) / x.length + 1e-12)).toFixed(1) }
+  return { play, ec, sink, settings: track.getSettings().echoCancellation, first2s: db(0, 2000), steady: db(5000, secs * 1000) }
+}
+</script>
