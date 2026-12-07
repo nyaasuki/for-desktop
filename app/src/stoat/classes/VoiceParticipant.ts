@@ -20,11 +20,13 @@ export class VoiceParticipant {
   readonly isPublishing: Accessor<boolean>;
   readonly isScreensharing: Accessor<boolean>;
   readonly isCamera: Accessor<boolean>;
+  readonly isMusic: Accessor<boolean>;
 
   #setReceiving: Setter<boolean>;
   #setPublishing: Setter<boolean>;
   #setScreensharing: Setter<boolean>;
   #setCamera: Setter<boolean>;
+  #setMusic: Setter<boolean>;
 
   /**
    * Construct Server Ban
@@ -53,6 +55,10 @@ export class VoiceParticipant {
     const [isCamera, setCamera] = createSignal(data.camera);
     this.isCamera = isCamera;
     this.#setCamera = setCamera;
+
+    const [isMusic, setMusic] = createSignal(!!data.music);
+    this.isMusic = isMusic;
+    this.#setMusic = setMusic;
   }
 
   /**
@@ -74,6 +80,10 @@ export class VoiceParticipant {
 
     if (typeof data.camera === "boolean") {
       this.#setCamera(data.camera);
+    }
+
+    if (typeof data.music === "boolean") {
+      this.#setMusic(data.music);
     }
   }
 
