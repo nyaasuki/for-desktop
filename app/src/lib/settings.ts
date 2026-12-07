@@ -65,6 +65,8 @@ export type Settings = {
   voiceSounds: boolean
   shareQuality: ShareQuality
   shareAudio: boolean
+  /** 共享屏幕时显卡支持 AV1 硬件编码就用 AV1（默认关：AV1 有些观众解不了要多编一路，先用 H.264） */
+  shareAv1: boolean
   /** 每个人单独的音量（用户 ID → 0..2） */
   userVolumes: Record<string, number>
   /** 在本机静音的人 */
@@ -93,7 +95,7 @@ export type Settings = {
 const DEFAULTS: Settings = {
   theme: 'system', accent: 'rose', fontSize: 14.5, reduceMotion: false, scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true, notifyNative: false, bgmVolume: 0.3, bgmExe: '',
   micId: '', speakerId: '', camId: '', camera: false, inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
-  ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, userVolumes: {}, userMutes: {},
+  ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, shareAv1: false, userVolumes: {}, userMutes: {},
   gameDetect: true, customGames: [], hiddenGames: [],
   overlay: true, overlayCorner: 'ml', overlayOpacity: 0.9, overlaySpeakingOnly: false,
   closeToTray: true, startHidden: true, taskbarBadge: true,

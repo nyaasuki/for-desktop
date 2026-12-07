@@ -146,8 +146,13 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
     // 时间戳必须一直往前走（重发的帧在原时间上往后推）
     ts = Math.max(ts, lastTs + 1)
     try {
-      const frame = new VideoFrame(new Uint8Array(buf, 0, f.stride * f.height), {
-        format: 'BGRX', codedWidth: f.width, codedHeight: f.height, timestamp: ts, layout: [{ offset: 0, stride: f.stride }],
+      // Rust 在显卡上转好的 NV12：亮度 stride×height，后面紧跟交错色度（height/2 行），浏览器不用再转色。
+      // 颜色按 BT.601 有限范围算的（和以前浏览器自己把 BGRA 转 I420 时一样）
+      const luma = f.stride * f.height
+      const frame = new VideoFrame(new Uint8Array(buf, 0, luma + luma / 2), {
+        format: 'NV12', codedWidth: f.width, codedHeight: f.height, timestamp: ts,
+        layout: [{ offset: 0, stride: f.stride }, { offset: luma, stride: f.stride }],
+        colorSpace: { matrix: 'smpte170m', primaries: 'smpte170m', transfer: 'smpte170m', fullRange: false },
       })
       writer.write(frame).catch(() => frame.close())
       frameSizes.set(gen, { width: f.width, height: f.height })

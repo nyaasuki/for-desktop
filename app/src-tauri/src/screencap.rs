@@ -97,7 +97,7 @@ fn thumbnail(graphics: &gpu::Graphics, id: &str, max_w: u32) -> Result<String, S
     if target.status() != sources::Status::Ready {
         return Err("缩略图源不可用".into());
     }
-    let mut capture = wgc::Capture::open(graphics, target, None).map_err(|e| format!("启动缩略图抓取失败：{e}"))?;
+    let mut capture = wgc::Capture::open(graphics, target, None, None).map_err(|e| format!("启动缩略图抓取失败：{e}"))?;
     let until = Instant::now() + Duration::from_millis(750);
     while Instant::now() < until {
         match capture.next(graphics).map_err(|e| format!("获取缩略图失败：{e}"))? {
