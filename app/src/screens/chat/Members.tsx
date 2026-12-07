@@ -41,7 +41,7 @@ export function Members({ serverId, channelId }: { serverId?: string; channelId:
   const groups = useSnapshot((): Group[] => {
     const toRow = (u: NonNullable<ReturnType<typeof c.users.get>>, nick?: string, avatar?: string, colour?: string | null): Row => ({
       id: u.id, name: nick ?? u.displayName, avatar: avatar ?? (u.avatar ? u.avatarURL : undefined),
-      presence: (u.online ? u.presence : 'Invisible') as Presence, colour: colour ?? undefined, status: u.statusMessage() ?? undefined, bot: !!u.bot,
+      presence: (u.online ? u.presence : 'Invisible') as Presence, colour: colour ?? undefined, status: u.statusMessage(() => '') || undefined, bot: !!u.bot,
       activity: activityOf(u), badges: u.customBadges,
     })
     const byName = (a: Row, b: Row) => a.name.localeCompare(b.name, 'zh-CN')

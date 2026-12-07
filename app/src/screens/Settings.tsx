@@ -19,7 +19,8 @@ import { ConfirmIdentity, Security } from './Security'
 import { Bots } from './Bots'
 import { BadgeSettings } from './BadgeSettings'
 import { UpdateBlock } from './Update'
-import { Avatar, Tip, cx, presenceColor, presenceText, spring, type Presence } from '../ui'
+import { Avatar, StatusIcon, Tip, cx, presenceText, spring, type Presence } from '../ui'
+import { setPresence as savePresence } from '../lib/presence'
 import { cropImage, imageSize } from '../components/Crop'
 
 /*
@@ -85,7 +86,7 @@ function Account() {
     if (remove.length) data.remove = remove
     await c.user!.edit(data as never)
   })
-  const setPresence = (p: Presence) => run(() => c.user!.edit({ status: { presence: p, text: me.status || undefined } } as never), '状态已更新')
+  const setPresence = (p: Presence) => run(() => savePresence(c, p), '状态已更新')
   const pickAvatar = async (pick?: File) => {
     const f = pick && await cropImage(pick, 'avatar')
     if (!f) return
@@ -143,7 +144,7 @@ function Account() {
 
       <Block title="在线状态">
         <div className="py-3.5">
-          <Seg id="presence" value={me.presence} set={setPresence} options={(['Online', 'Idle', 'Focus', 'Busy', 'Invisible'] as Presence[]).map((p) => ({ v: p, label: <><i className="size-2 rounded-full" style={{ background: presenceColor[p] }} />{presenceText[p]}</> }))} />
+          <Seg id="presence" value={me.presence} set={setPresence} options={(['Online', 'Idle', 'Focus', 'Busy', 'Invisible'] as Presence[]).map((p) => ({ v: p, label: <><StatusIcon p={p} size={10} />{p === 'Invisible' ? '隐身' : presenceText[p]}</> }))} />
         </div>
       </Block>
 
