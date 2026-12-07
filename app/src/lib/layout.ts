@@ -74,3 +74,11 @@ if (!isTauri && typeof window !== 'undefined' && window.visualViewport) {
   new MutationObserver(fit).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
   fit()
 }
+
+/*
+  窄于 940：桌面版最小窗口就是 940，电脑布局里有些地方（输入框占位字、好友页第三栏）按 940 设计，
+  网页端平板竖屏会比它窄。只有网页端会进来。
+*/
+const narrowQ = typeof matchMedia !== 'undefined' ? matchMedia('(max-width: 939.98px)') : null
+const subNarrow = (f: () => void) => { narrowQ?.addEventListener('change', f); return () => narrowQ?.removeEventListener('change', f) }
+export const useNarrow = () => useSyncExternalStore(subNarrow, () => !!narrowQ?.matches)

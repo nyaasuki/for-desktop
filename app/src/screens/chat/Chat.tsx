@@ -193,7 +193,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
           <header className="flex h-16 shrink-0 items-center gap-3 px-6">
             {head.kind === 'dm' ? <ProfilePopover userId={head.uid!} side="bottom"><Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} /></ProfilePopover>
               : head.icon ? <img src={head.icon} alt="" className="size-9 shrink-0 rounded-xl object-cover" />
-              : <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : <Hash size={18} />}</div>}
+              : <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : <Hash size={18} />}</div>}
             <div className="min-w-0 leading-tight">
               <div className="flex items-center gap-1.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.name}</span><UserBadges ids={head.badges} /></div>
               {head.activity ? <ActivityLine a={head.activity} className="text-[12px] text-sub" />

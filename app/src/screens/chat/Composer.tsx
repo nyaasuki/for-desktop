@@ -13,7 +13,7 @@ import { EmojiPicker, type Picked } from './EmojiPicker'
 import { useChat } from './context'
 import { nameStyle } from './Message'
 import { enqueue, onRestore } from './outbox'
-import { usePhone, useTouch } from '../../lib/layout'
+import { useNarrow, usePhone, useTouch } from '../../lib/layout'
 import { Sheet } from '../../components/Sheet'
 import { channelCommands, commandError, forgetCommands, runCommand, type ChannelCommand } from '../../lib/commands'
 import { addPending, attachInteraction, dismiss } from '../../lib/ephemeral'
@@ -70,6 +70,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   const ref = useRef<HTMLTextAreaElement>(null)
   // 手机：按键大一号、字号 16（iOS 小于 16 会放大页面）；手指输入时回车换行，点按钮发送
   const phone = usePhone()
+  const narrow = useNarrow()
   const touch = useTouch()
   const ks = phone ? 40 : 36, is = phone ? 20 : 18
   const fileInput = useRef<HTMLInputElement>(null)
@@ -519,7 +520,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
             </>
           )}
           <label className="flex min-w-0 flex-1"><span className="sr-only">消息</span>
-            <textarea data-composer ref={ref} rows={1} value={text} placeholder={phone ? '发消息' : `给 ${title} 发消息`}
+            <textarea data-composer ref={ref} rows={1} value={text} placeholder={phone || narrow ? '发消息' : `给 ${[...title].length > 24 ? [...title].slice(0, 22).join('') + '…' : title} 发消息`}
               onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(null); setEnterQueued(false); if (e.target.value.startsWith('/')) setErr(null); if (e.target.value && !e.target.value.startsWith('/')) c.channels.get(channelId)?.startTyping() }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               onPaste={(e) => {
@@ -559,7 +560,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
                 if (e.key === 'Escape' && chat.replies.length) { e.preventDefault(); chat.setReplies(() => []) }
               }}
               enterKeyHint={touch ? 'enter' : 'send'}
-              className={cx('flex-1 resize-none bg-transparent px-2 leading-[22px] outline-none placeholder:text-faint', phone ? 'max-h-[min(40vh,160px)] min-h-[40px] py-[9px] text-[16px]' : 'max-h-[40vh] min-h-[36px] py-[7px] text-[14.5px]')} />
+              className={cx('flex-1 resize-none bg-transparent px-2 leading-[22px] outline-none placeholder:whitespace-nowrap placeholder:text-faint', phone ? 'max-h-[min(40vh,160px)] min-h-[40px] py-[9px] text-[16px]' : 'max-h-[40vh] min-h-[36px] py-[7px] text-[14.5px]')} />
           </label>
           {text.length > maxLen * 0.9 && <span className={cx('self-center font-mono text-[11px]', text.length > maxLen ? 'text-rose-deep' : 'text-faint')}>{maxLen - text.length}</span>}
           {text.length > maxLen && canUpload && (

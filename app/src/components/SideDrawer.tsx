@@ -38,7 +38,7 @@ export function SideDrawer({ open, onClose, label, title, sub, icon, children }:
       )}
       {open && (
         <motion.aside key="drawer" ref={ref} aria-label={label} data-side-drawer
-          initial={{ x: 'calc(100% + 16px)' }} animate={{ x: 0 }} exit={{ x: 'calc(100% + 16px)' }} transition={{ type: 'spring', stiffness: 420, damping: 42 }}
+          initial={{ x: 'calc(100% + 16px)' }} animate={{ x: 0 }} exit={{ x: 'calc(100% + 16px)', transition: { duration: 0.2, ease: [0.4, 0, 1, 1] } }} transition={{ type: 'spring', stiffness: 420, damping: 42 }}
           className="raised fixed top-2 right-2 bottom-[max(8px,env(safe-area-inset-bottom))] z-40 flex w-[min(340px,calc(100vw-80px))] flex-col overflow-hidden rounded-[26px]">
           {title && (
             <header className="flex h-16 shrink-0 items-center gap-2.5 pr-3 pl-5">
