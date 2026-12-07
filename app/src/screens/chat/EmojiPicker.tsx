@@ -66,13 +66,13 @@ export function EmojiPicker({ serverId, onPick, autoFocus = true }: { serverId?:
   )
 
   return (
-    <div className="flex w-[370px] flex-col">
-      <label className="well mb-2 flex h-9 items-center gap-2 rounded-[11px] px-3 text-[13px]">
+    <div className="flex min-h-0 w-[370px] flex-col">
+      <label className="well mb-2 flex h-9 shrink-0 items-center gap-2 rounded-[11px] px-3 text-[13px]">
         <Search size={14} className="text-faint" />
         <input autoFocus={autoFocus} value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索表情，比如「笑」「猫」或 smile" className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint" />
       </label>
       <LayoutGroup id="emoji-tabs">
-        <div className="mb-1 flex gap-0.5 overflow-x-auto px-0.5">
+        <div className="mb-1 flex shrink-0 gap-0.5 overflow-x-auto px-0.5">
           {tabs.map((t) => (
             <button key={t.k} title={t.label} aria-label={t.label} onMouseDown={(e) => e.preventDefault()} onClick={() => jump(t.k)}
               className={cx('relative grid h-8 w-8 shrink-0 place-items-center rounded-[9px]', tab === t.k && !q ? 'text-rose-deep' : 'text-sub hover:bg-black/[0.04]')}>
@@ -82,7 +82,7 @@ export function EmojiPicker({ serverId, onPick, autoFocus = true }: { serverId?:
           ))}
         </div>
       </LayoutGroup>
-      <div ref={grid} className="h-[260px] overflow-y-auto pr-1">
+      <div ref={grid} className="h-[260px] min-h-[76px] shrink overflow-y-auto pr-1">
         {results ? (
           results.customs.length + results.unicode.length === 0 ? <div className="grid h-full place-items-center text-[13px] text-faint">{all ? '没找到' : '加载中…'}</div> : (
             <div className="grid grid-cols-9 gap-0.5 pt-1">

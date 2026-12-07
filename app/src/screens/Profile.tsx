@@ -199,6 +199,7 @@ function QuickDm({ userId, name, rel, canDm, serverId, close }: { userId: string
   const [sentTo, setSentTo] = useState<string | null>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
+  const barRef = useRef<HTMLDivElement>(null)
   const maxLen = (() => { try { return c.limits?.message_length ?? 2000 } catch { return 2000 } })()
   useEffect(() => { if (text) quickDm.text.set(userId, text); else quickDm.text.delete(userId) }, [userId, text])
   useLayoutEffect(() => {
@@ -269,7 +270,7 @@ function QuickDm({ userId, name, rel, canDm, serverId, close }: { userId: string
     )
   } else {
     body = (
-      <div className={cx('well flex items-end gap-0.5 rounded-[12px] py-1.5 pr-1.5 pl-3 transition-shadow focus-within:shadow-[0_0_0_1.5px_var(--color-rose),0_0_0_4px_color-mix(in_srgb,var(--color-rose)_12%,transparent)]', busy && 'opacity-70')}>
+      <div ref={barRef} className={cx('well flex items-end gap-0.5 rounded-[12px] py-1.5 pr-1.5 pl-3 transition-shadow focus-within:shadow-[0_0_0_1.5px_var(--color-rose),0_0_0_4px_color-mix(in_srgb,var(--color-rose)_12%,transparent)]', busy && 'opacity-70')}>
         <label className="relative flex min-w-0 flex-1"><span className="sr-only">私信 @{name}</span>
           {/* 提示文字自己画：名字很长时截断成一行（textarea 自带的 placeholder 会折行把框撑高） */}
           {!text && <span aria-hidden className="pointer-events-none absolute inset-x-0 top-1 truncate text-[13px] leading-5 text-faint">私信 @{name}</span>}
@@ -279,14 +280,15 @@ function QuickDm({ userId, name, rel, canDm, serverId, close }: { userId: string
               if (e.nativeEvent.isComposing) return
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
             }}
-            className="max-h-20 min-h-7 flex-1 resize-none bg-transparent py-1 text-[13px] leading-5 text-ink outline-none" />
+            className="max-h-20 min-h-7 flex-1 resize-none bg-transparent py-1 text-[13px] leading-5 text-ink outline-none [scrollbar-width:none]!" />
         </label>
         {text.length > maxLen * 0.9 && <span className={cx('self-center px-1 font-mono text-[11px]', text.length > maxLen ? 'text-rose-deep' : 'text-faint')}>{maxLen - text.length}</span>}
         <Popover.Root open={emojiOpen} onOpenChange={setEmojiOpen}>
           <Popover.Trigger render={<Key label="表情" size={28} on={emojiOpen} tip={false} className="shrink-0 rounded-[9px]"><Smile size={16} /></Key>} />
           <Popover.Portal>
-            <Popover.Positioner side="top" align="end" sideOffset={12} collisionPadding={12} className="z-[60]">
-              <Popover.Popup finalFocus={ref} className="raised origin-[var(--transform-origin)] rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+            {/* 贴在整条输入框上方（多行时不盖住字），不翻到下面去；放不下就把表情格子压矮，搜索框和分类始终看得到 */}
+            <Popover.Positioner anchor={barRef} side="top" align="end" sideOffset={8} collisionPadding={12} collisionAvoidance={{ side: 'none' }} className="z-[60]">
+              <Popover.Popup finalFocus={ref} className="raised flex max-h-[var(--available-height)] origin-[var(--transform-origin)] flex-col rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
                 <EmojiPicker serverId={serverId} onPick={onEmoji} />
               </Popover.Popup>
             </Popover.Positioner>
