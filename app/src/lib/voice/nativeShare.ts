@@ -293,7 +293,14 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
 
   // 声音轨道（开了「同时共享声音」才有）：换窗口时跟着换程序
   let audio: (MediaStreamTrack & { retarget?: (pid: number | null) => Promise<void> }) | undefined
-  const chain = c.chain
+  /*
+    只共享一个窗口也当成只有 1 项的顺序交给 Rust：窗口关了不马上停，放等待画面，同一个窗口（同程序、同类名、同标题）
+    重新打开就继续，5 分钟没回来才停。整个屏幕不走这条
+  */
+  const single = !c.chain && src.kind === 'window'
+  const chain = c.chain ?? (single
+    ? [{ key: 'single', id: src.id, exe: src.exe ?? '', cls: src.cls ?? '', title: src.title, app: src.app, icon: src.icon }]
+    : undefined)
   const onChain = (e: ChainEvent) => {
     if (e.session !== session || ended || !chain) return
     if (e.state === 'skip') {
@@ -332,7 +339,8 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
     const entry = e.index === null ? undefined : chain[e.index]
     if (e.pid) void audio?.retarget?.(e.pid)
     if (bar) bar.name = entry?.app || e.title || bar.name
-    setBarChain({ index: (e.index ?? 0) + 1, total: e.total, phase: 'switched' })
+    // 只共享一个窗口：回来了就是原样，小条上不显示序号和「已切换到」
+    setBarChain(single ? undefined : { index: (e.index ?? 0) + 1, total: e.total, phase: 'switched' })
     if (e.hwnd) invoke('sharebar_open', { hwnd: e.hwnd }).catch(() => {})
   }
 
@@ -392,7 +400,7 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
       console.error('[share] 抓声音失败，只共享画面', e)
     }
   }
-  openBar(c, chain ? { index: chain.findIndex((e) => e.id === src.id) + 1, total: chain.length, phase: 'live' } : undefined)
+  openBar(c, chain && !single ? { index: chain.findIndex((e) => e.id === src.id) + 1, total: chain.length, phase: 'live' } : undefined)
   return stream
 }
 
@@ -404,11 +412,11 @@ let barUn: (() => void)[] = []
 let switchedTimer: ReturnType<typeof setTimeout> | undefined
 
 /** 多窗口顺序切换：改小条上的序号 / 状态。「已切换到」3 秒后变回「正在共享」 */
-function setBarChain(c: ShareBarChain) {
+function setBarChain(c: ShareBarChain | undefined) {
   if (!bar) return
   bar.chain = c
   clearTimeout(switchedTimer)
-  if (c.phase === 'switched') {
+  if (c?.phase === 'switched') {
     switchedTimer = setTimeout(() => {
       if (bar?.chain === c) { bar.chain = { ...c, phase: 'live' }; void pushBar() }
     }, SWITCHED_MS)

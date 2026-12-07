@@ -153,7 +153,7 @@ pub async fn share_start(
     // 像素总量上限（服务器的视频画面限制，超了会被移出语音）；None / 0 = 不限
     max_pixels: Option<u64>,
     cursor: bool,
-    // 多窗口顺序切换：排好的窗口（2–6 个），id 是开始时共享的那一项
+    // 多窗口顺序切换：排好的窗口（2–6 个），id 是开始时共享的那一项；只共享一个窗口时也传 1 个（关了等它回来）
     chain: Option<Vec<ChainItem>>,
     // 服务器允许的宽高比范围（宽 / 高），换窗口时查；None = 不限
     min_ratio: Option<f64>,
@@ -199,9 +199,11 @@ fn chain_spec(
     min_ratio: Option<f64>,
     max_ratio: Option<f64>,
 ) -> Result<transport::ChainSpec, String> {
-    if !(2..=chain::CHAIN_MAX).contains(&items.len()) {
-        return Err(format!("多窗口要选 2 到 {} 个", chain::CHAIN_MAX));
+    // 1 个 = 只共享一个窗口：关了不马上停，等它（同程序、同类名、同标题）回来，和多窗口全关了一样
+    if !(1..=chain::CHAIN_MAX).contains(&items.len()) {
+        return Err(format!("多窗口最多 {} 个", chain::CHAIN_MAX));
     }
+    let single = items.len() == 1;
     let sources::Target::Window { handle: start, .. } = target else {
         return Err("多窗口只能排窗口".into());
     };
@@ -222,6 +224,7 @@ fn chain_spec(
             exe: item.exe.filter(|exe| !exe.is_empty()).map(|exe| exe.to_lowercase()),
             cls: item.cls,
             title: item.title,
+            exact_title: single,
         });
     }
     Ok(transport::ChainSpec {

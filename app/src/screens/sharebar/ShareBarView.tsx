@@ -21,8 +21,9 @@ export type ShareBarChain = {
   why?: 'closed' | 'minimized' | 'unusable'
 }
 
-/** 等待时小条上的说法（都不超过五个字，加上倒计时放得下） */
+/** 等待时小条上的说法（都不超过五个字，加上倒计时放得下）。total = 1 是只共享一个窗口 */
 const WHY_TEXT = { closed: '都关了', minimized: '都最小化了', unusable: '换不过去' } as const
+const WHY_ONE = { closed: '窗口关了', minimized: '最小化了', unusable: '抓不到画面' } as const
 export type ShareBarState = { name: string; kind: 'window' | 'screen'; audio: boolean; since: number; collapsed: boolean; chain?: ShareBarChain }
 export type Size = { w: number; h: number }
 export type IslandSizes = { full: Size; dot: Size }
@@ -73,7 +74,7 @@ function FullRow({ s, time, now, onStop, onToggle }: { s: ShareBarState; time: s
   // 三种字样都是四个汉字（4em = 50），后面的图标位置不变
   const label = waiting ? '等待窗口' : c?.phase === 'switched' ? '已切换到' : '正在共享'
   // 等的时候不显示共享了多久，把地方让给「多久以后自动停」
-  const why = WHY_TEXT[c?.why ?? 'closed']
+  const why = (c?.total === 1 ? WHY_ONE : WHY_TEXT)[c?.why ?? 'closed']
   const name = waiting ? (c?.stopAt ? `${why}，${clock(Math.max(0, c.stopAt - now))} 后自动停止` : `${why}，打开一个就继续`) : s.name
   /*
     高分屏对齐：小条上边离窗口顶 4，胶囊高 36，图标都垂直居中，图标顶 = 4 + 18 − 图标高/2。
@@ -86,7 +87,7 @@ function FullRow({ s, time, now, onStop, onToggle }: { s: ShareBarState; time: s
       <Dot waiting={waiting} />
       <span className="shrink-0 text-[12.5px] font-bold whitespace-nowrap">{label}</span>
       {s.audio && !waiting && <Volume2 size={12} className="-ml-1 shrink-0 text-faint" aria-label="含声音" />}
-      {c && <Index c={c} />}
+      {c && c.total > 1 && <Index c={c} />}
       {/* 名字太长先省略。flex-1：胶囊宽度取整多出来的零点几像素给名字，右边的时长、停止、收起贴着右边，也在整像素上 */}
       <span className="min-w-0 flex-1 truncate text-[12.5px] text-sub">{name}</span>
       {!waiting && <span className="shrink-0 font-mono text-[11.5px] font-semibold text-faint tabular-nums">{time}</span>}
@@ -107,7 +108,7 @@ function DotRow({ s, time, now }: { s: ShareBarState; time: string; now: number 
     <div className="flex h-7 items-center gap-1.5 pr-3 pl-2 text-ink">
       <Dot waiting={c?.phase === 'waiting'} />
       {/* 收起时只用字，不带底色：这里的位置跟着时长的宽度走，带底色的小块会落在半像素上 */}
-      {c && <span className="font-mono text-[11px] leading-none font-semibold text-faint tabular-nums">{c.index}/{c.total}</span>}
+      {c && c.total > 1 && <span className="font-mono text-[11px] leading-none font-semibold text-faint tabular-nums">{c.index}/{c.total}</span>}
       <span className="font-mono text-[11.5px] leading-none font-semibold tabular-nums">{time}</span>
     </div>
   )

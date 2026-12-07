@@ -1041,8 +1041,8 @@ export async function stopShare() {
 }
 onShareStop((reason) => {
   void stopShare().then(() => {
-    // 多窗口顺序切换：排着的窗口都关了 5 分钟，Rust 那边自己停了。下次共享成功会自动收起这条提示
-    if (reason === 'timeout') deviceError('share', '排着的窗口等了 5 分钟都没能共享，已停止共享')
+    // 共享的窗口（多窗口时是排着的都）关了 5 分钟没回来，Rust 那边自己停了。下次共享成功会自动收起这条提示
+    if (reason === 'timeout') deviceError('share', '等了 5 分钟都没有能共享的窗口，已停止共享')
   })
 })
 /*

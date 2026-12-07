@@ -170,6 +170,8 @@ pub struct Item {
     pub exe: Option<String>,
     pub cls: String,
     pub title: String,
+    /// 只认标题也一样的窗口（只共享一个窗口时：关了以后只等同一个窗口回来，同程序的别的窗口不算）
+    pub exact_title: bool,
 }
 
 /// 现在能共享的一个顶层窗口（Z 序从上到下）
@@ -304,7 +306,7 @@ impl Binder {
         // 两遍：先给标题完全一样的配（同一个程序排了两项时不会对调），再给剩下的取 Z 序最靠前的
         for exact in [true, false] {
             for e in &mut self.entries {
-                if e.bound.is_some() {
+                if e.bound.is_some() || (!exact && e.item.exact_title) {
                     continue;
                 }
                 /*
@@ -521,7 +523,7 @@ mod tests {
     }
 
     fn item(exe: &str, cls: &str, title: &str) -> Item {
-        Item { exe: Some(exe.into()), cls: cls.into(), title: title.into() }
+        Item { exe: Some(exe.into()), cls: cls.into(), title: title.into(), exact_title: false }
     }
 
     const NOTEPAD: &str = "c:\\windows\\notepad.exe";
@@ -596,6 +598,23 @@ mod tests {
         binder.update(t0 + MS * 500, &tops(&[&y, &x]), &[y.clone(), x.clone()], |_, _| Alive::Shown);
         assert_eq!(binder.window(0), Some((5, 5)));
         assert_eq!(binder.window(1), Some((6, 6)));
+    }
+
+    #[test]
+    fn 只共享一个窗口时只等标题一样的回来() {
+        let t0 = Instant::now();
+        let a = win(1, NOTEPAD, "Notepad", "a.txt");
+        let it = Item { exact_title: true, ..item(NOTEPAD, "Notepad", "a.txt") };
+        let mut binder = Binder::new(t0, vec![it], &[(0, 1, 1)], &tops(&[&a]));
+        binder.update(t0 + MS * 1000, &[], &[], |_, _| Alive::Gone);
+        // 新开的「无标题」记事本不算
+        let b = win(2, NOTEPAD, "Notepad", "无标题");
+        binder.update(t0 + MS * 2000, &tops(&[&b]), std::slice::from_ref(&b), |_, _| Alive::Shown);
+        assert_eq!(binder.window(0), None);
+        // 重新打开 a.txt：接上
+        let c = win(3, NOTEPAD, "Notepad", "a.txt");
+        binder.update(t0 + MS * 3000, &tops(&[&b, &c]), &[b.clone(), c.clone()], |_, _| Alive::Shown);
+        assert_eq!(binder.window(0), Some((3, 3)));
     }
 
     #[test]
