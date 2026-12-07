@@ -8,6 +8,7 @@ import { resetOrdering } from './ordering'
 import { resetOnboarded } from './onboarded'
 import { resetMemberRoles } from './memberRoles'
 import { resetOutbox } from '../screens/chat/outbox'
+import { resetEphemeral, watchEphemeral } from './ephemeral'
 import { apiUrl, DEFAULT_INSTANCE, getInstance, getSession, setInstance, setSession, storedInstance, type StoredSession } from './session'
 
 /*
@@ -93,6 +94,8 @@ export function errorText(e: unknown): string {
     FailedValidation: '格式不对，检查一下填的内容',
     ReachedMaximumBots: '机器人数量到上限了',
     MissingPermission: '你没有这个权限',
+    CannotGiveMissingPermissions: '不能给出你自己没有的权限',
+    CannotRemoveOwnChannelView: '这样改完你自己就看不到这个频道了',
     AlreadyInServer: '已经在这个服务器里了',
     BotIsPrivate: '这个机器人是私有的，只有主人能加',
     NotPrivileged: '要全站管理员账号才能做',
@@ -130,7 +133,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
 
   /** 退出登录、会话失效时清掉跟账号有关的本地状态 */
   const teardown = useCallback(() => {
-    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOnboarded(); resetOutbox(); resetMemberRoles()
+    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOnboarded(); resetOutbox(); resetMemberRoles(); resetEphemeral()
     pending.current = null
     // 还在等的启动检查、登录结果都作废
     gen.current++
@@ -151,6 +154,8 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     const c = new Client({ baseURL: apiUrl(inst), autoReconnect: true, syncUnreads: true, heartbeatInterval: 15, channelIsMuted: isMuted, channelExclusiveMuted: (ch) => channelMutedOnly(ch.id), mentionSuppressed,
       retryDelayFunction: (n) => Math.min(15, 2 ** n - 1) * (0.8 + Math.random() * 0.4) })
     c.useExistingSession(session)
+    // 机器人主动发来的「仅你可见」提醒，没运行过命令也要收
+    watchEphemeral(c)
     // 心跳 15 秒一次，顺便给右上角的延迟用；连上就先测一次，不用等 15 秒
     c.on('ready', () => { setReconnecting(false); setPhase('ready'); try { c.events.send({ type: 'Ping', data: Date.now() }) } catch { /* 刚好断了 */ } })
     c.on('connected', () => setReconnecting(false))
