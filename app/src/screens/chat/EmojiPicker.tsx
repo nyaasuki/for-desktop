@@ -67,13 +67,13 @@ export function EmojiPicker({ serverId, onPick, autoFocus = true, full }: { serv
   )
 
   return (
-    <div className={cx('flex flex-col', full ? 'w-full' : 'w-[370px]')}>
-      <label className={cx('well mb-2 flex items-center gap-2 rounded-[11px] px-3', full ? 'h-11 text-[16px]' : 'h-9 text-[13px]')}>
+    <div className={cx('flex min-h-0 flex-col', full ? 'w-full' : 'w-[370px]')}>
+      <label className={cx('well mb-2 flex shrink-0 items-center gap-2 rounded-[11px] px-3', full ? 'h-11 text-[16px]' : 'h-9 text-[13px]')}>
         <Search size={14} className="text-faint" />
         <input autoFocus={autoFocus} value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索表情，比如「笑」「猫」或 smile" className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint" />
       </label>
       <LayoutGroup id="emoji-tabs">
-        <div className="mb-1 flex gap-0.5 overflow-x-auto px-0.5">
+        <div className="mb-1 flex shrink-0 gap-0.5 overflow-x-auto px-0.5">
           {tabs.map((t) => (
             <button key={t.k} title={t.label} aria-label={t.label} onMouseDown={(e) => e.preventDefault()} onClick={() => jump(t.k)}
               className={cx('relative grid shrink-0 place-items-center rounded-[9px]', full ? 'size-10' : 'size-8', tab === t.k && !q ? 'text-rose-deep' : 'text-sub hover:bg-black/[0.04]')}>
@@ -83,7 +83,7 @@ export function EmojiPicker({ serverId, onPick, autoFocus = true, full }: { serv
           ))}
         </div>
       </LayoutGroup>
-      <div ref={grid} className={cx('overflow-y-auto pr-1', full ? 'h-[min(44dvh,340px)] overscroll-contain' : 'h-[260px]')}>
+      <div ref={grid} className={cx('min-h-[76px] shrink overflow-y-auto pr-1', full ? 'h-[min(44dvh,340px)] overscroll-contain' : 'h-[260px]')}>
         {results ? (
           results.customs.length + results.unicode.length === 0 ? <div className="grid h-full place-items-center text-[13px] text-faint">{all ? '没找到' : '加载中…'}</div> : (
             <div className={cx('grid gap-0.5 pt-1', full ? 'grid-cols-[repeat(auto-fill,minmax(42px,1fr))]' : 'grid-cols-9')}>
