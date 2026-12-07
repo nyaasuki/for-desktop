@@ -162,7 +162,7 @@ function DeskImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
           onWheel={(e) => zoomAt(z.s * (e.deltaY < 0 ? 1.2 : 1 / 1.2), e.clientX, e.clientY)}>
           <Dialog.Title className="sr-only">{cur.name}</Dialog.Title>
           <div className="relative grid min-h-0 place-items-center" onClick={close}>
-            {!loaded && <div className="dots-ink absolute inset-0 m-auto size-40 animate-pulse rounded-[18px]" />}
+            {!loaded && <div className="dots-ink dots-on-dark absolute inset-0 m-auto size-40 animate-pulse rounded-[18px]" />}
             <img ref={img} key={cur.id} src={cur.url} alt={cur.name} draggable={false} onLoad={() => setLoaded(true)} width={cur.w} height={cur.h}
               onDoubleClick={(e) => (z.s > 1 ? setZ({ s: 1, x: 0, y: 0 }) : zoomAt(2.5, e.clientX, e.clientY))}
               onPointerDown={(e) => {
@@ -364,7 +364,9 @@ function PhoneImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
           <Dialog.Title className="sr-only">{cur.name}</Dialog.Title>
           <div ref={box} className="absolute inset-0 flex touch-none items-center justify-center select-none"
             onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={wheel}>
-            {!loaded && <div className="absolute size-10 animate-spin rounded-full border-2 border-white/20 border-t-white/70" />}
+            {/* 加载中：和电脑版一样的点阵闪烁，按图片比例占位，加载完图片原地淡入 */}
+            {!loaded && <div className="dots-ink dots-on-dark absolute animate-pulse rounded-[14px]"
+              style={cur.w && cur.h ? { aspectRatio: `${cur.w} / ${cur.h}`, width: `min(${cur.w}px, 100%, calc(var(--app-h, 100dvh) * ${(cur.w / cur.h).toFixed(4)}))` } : { width: 160, height: 160 }} />}
             <img ref={img} key={cur.id} src={cur.url} alt={cur.name} draggable={false} onLoad={() => setLoaded(true)} width={cur.w} height={cur.h}
               style={{
                 transform: `translate(${z.x + (off?.x ?? 0)}px, ${z.y + (off?.y ?? 0)}px) scale(${z.s * (1 - fade * 0.4)})`,

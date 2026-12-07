@@ -163,6 +163,8 @@ button { cursor: default; }
   background-image: radial-gradient(var(--ink-dot) 1px, transparent 1.2px);
   background-size: 6px 6px;
 }
+/* 黑底上（看大图）的点阵：浅色主题的墨色点在黑底上看不见，统一用白点 */
+.dots-on-dark { --ink-dot: rgb(255 255 255 / 0.26); }
 .fade-l { mask-image: linear-gradient(90deg, transparent, #000 70%); }
 .fade-b { mask-image: linear-gradient(180deg, #000 10%, transparent); }
 /* 说话波纹：圆形向外扩散并变淡 */

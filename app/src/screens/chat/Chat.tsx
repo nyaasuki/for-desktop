@@ -23,7 +23,9 @@ import { discard, restore, retry, useOutbox } from './outbox'
 import { EphemeralItem } from './Ephemeral'
 import { useEphemeral } from '../../lib/ephemeral'
 import { ChatContext, useChat, type ChatCtx } from './context'
-import { usePhone } from '../../lib/layout'
+import { usePhone, useSize } from '../../lib/layout'
+import { isWeb } from '../../lib/native'
+import { SideDrawer } from '../../components/SideDrawer'
 import { PhonePage } from '../../components/PhonePage'
 import { PhoneCallStrip } from '../mobile/PhoneVoice'
 import { useNav } from '../../lib/nav'
@@ -114,8 +116,11 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   useEffect(() => { localStorage.setItem('stoat:members', showMembers ? '1' : '0') }, [showMembers])
-  // 手机上成员列表是整页
+  // 手机上成员列表是整页；平板宽度（网页端 700–1099）成员、搜索、置顶都是右边滑出的抽屉，不挤占聊天
   const [membersPage, setMembersPage] = useState(false)
+  const drawer = useSize() === 'tablet' && isWeb
+  // 抽屉一次只开一个：开搜索/置顶时收起成员
+  useEffect(() => { if (panel) setMembersPage(false) }, [panel])
 
   if (!head) return <main className="flex-1" />
   const title = head.kind === 'dm' ? '@' + head.name : head.kind === 'group' || head.kind === 'notes' ? head.name : '#' + head.name
@@ -201,8 +206,9 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
             )}
             <Key label="置顶消息" side="bottom" on={panel === 'pins'} onClick={() => toggle('pins')}><Pin size={16} /></Key>
             <Key label="搜索消息（Ctrl F）" side="bottom" on={panel === 'search'} onClick={() => toggle('search')}><Search size={16} /></Key>
-            {membersAllowed && (
-              <Key label={showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={showMembers && !panel} onClick={() => { setShowMembers(panel ? true : !showMembers); setPanel('') }}><Users size={16} /></Key>
+            {membersAllowed && (drawer
+              ? <Key label="成员" side="bottom" on={membersPage} onClick={() => { setPanel(''); setMembersPage((v) => !v) }}><Users size={16} /></Key>
+              : <Key label={showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={showMembers && !panel} onClick={() => { setShowMembers(panel ? true : !showMembers); setPanel('') }}><Users size={16} /></Key>
             )}
           </header>
           )}
@@ -219,6 +225,12 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
           <PhonePage open={panel === 'search'} onClose={() => setPanel('')}><SearchPanel full onClose={() => setPanel('')} /></PhonePage>
           <PhonePage open={panel === 'pins'} onClose={() => setPanel('')}><PinsPanel full onClose={() => setPanel('')} /></PhonePage>
           {membersAllowed && <PhonePage open={membersPage} onClose={() => setMembersPage(false)} title="成员" sub={title}><Members full serverId={serverId} channelId={channelId} /></PhonePage>}
+        </>
+      ) : drawer ? (
+        <>
+          <SideDrawer open={panel === 'search'} onClose={() => setPanel('')} label="搜索消息"><SearchPanel full onClose={() => setPanel('')} /></SideDrawer>
+          <SideDrawer open={panel === 'pins'} onClose={() => setPanel('')} label="置顶消息"><PinsPanel key={'pins' + channelId} full onClose={() => setPanel('')} /></SideDrawer>
+          {membersAllowed && <SideDrawer open={membersPage} onClose={() => setMembersPage(false)} label="成员" title="成员" sub={title} icon={<Users size={16} />}><Members full serverId={serverId} channelId={channelId} /></SideDrawer>}
         </>
       ) : <AnimatePresence initial={false}>
         {panel === 'search' ? <SearchPanel key="search" onClose={() => setPanel('')} />

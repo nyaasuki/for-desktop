@@ -8,6 +8,7 @@ import { Avatar, cx, soft } from '../../ui'
 import { useChat } from './context'
 import { dayLabel } from './Message'
 import type { Message } from '../../stoat'
+import { useTouch } from '../../lib/layout'
 
 /*
   右边的置顶消息面板（标题栏的图钉）：列出这个频道置顶的消息，新的在上面，点一条跳过去。
@@ -22,6 +23,7 @@ export function PinsPanel({ onClose, full }: { onClose: () => void; full?: boole
   const [ids, setIds] = useState<string[] | null>(null)
   const [err, setErr] = useState('')
   const [lost, setLost] = useState('')
+  const touch = useTouch()
   const canPin = useSnapshot(() => !!c.channels.get(chat.channelId)?.havePermission('ManageMessages'), [chat.channelId])
 
   const load = useCallback(async () => {
@@ -75,7 +77,7 @@ export function PinsPanel({ onClose, full }: { onClose: () => void; full?: boole
             {!ids && <div className="px-4 pt-6 text-center text-[12.5px] text-faint">加载中…</div>}
             {ids && !list.length && !err && (
               <div className="px-6 pt-8 text-center text-[12.5px] leading-relaxed text-faint">
-                <Pin size={22} className="mx-auto mb-2 opacity-60" />这个频道还没有置顶消息。<br />{canPin ? '右键一条消息选「置顶消息」。' : '有「管理消息」权限的人可以置顶。'}
+                <Pin size={22} className="mx-auto mb-2 opacity-60" />这个频道还没有置顶消息。<br />{canPin ? (touch ? '长按一条消息选「置顶消息」。' : '右键一条消息选「置顶消息」。') : '有「管理消息」权限的人可以置顶。'}
               </div>
             )}
             <AnimatePresence initial={false}>
