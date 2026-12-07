@@ -46,6 +46,8 @@ const paint = () => {
   h.toggleAttribute('data-midw', layoutWidth() < 1040)
 }
 const update = () => {
+  // 双指放大页面时（Safari 会跟着改 innerWidth）不重选档，和下面算 --app-h 一样
+  if (typeof window !== 'undefined' && window.visualViewport && Math.abs(window.visualViewport.scale - 1) > 0.01) return
   const s = read(), t = !!touchQ?.matches, n = layoutWidth() < 940
   if (typeof document !== 'undefined') document.documentElement.toggleAttribute('data-midw', layoutWidth() < 1040)
   if (s === size && t === touch && n === narrow) return
