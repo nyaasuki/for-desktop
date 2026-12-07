@@ -10,6 +10,7 @@ import { activityOf, type Activity } from '../../lib/games'
 import { ActivityLine } from '../../lib/games/ui'
 import { Avatar, Key, cx, presenceText, soft, spring, type Presence } from '../../ui'
 import { ProfilePopover } from '../Profile'
+import { usePhone } from '../../lib/layout'
 
 /*
   私信主页的「好友」：在线 / 全部 / 待处理 / 已屏蔽 / 添加好友。
@@ -40,6 +41,7 @@ type Tab = 'online' | 'all' | 'pending' | 'blocked' | 'add'
 
 export function FriendsPage() {
   const { client } = useClient()
+  const phone = usePhone()
   const c = client!
   const nav = useNav()
   const rel = useRelations()
@@ -65,17 +67,20 @@ export function FriendsPage() {
   const title = { online: '在线', all: '全部好友', pending: '待处理', blocked: '已屏蔽', add: '' }[tab]
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col py-2">
-      <div className="raised flex min-h-0 flex-1 flex-col rounded-[26px]">
-        <header className="flex h-16 shrink-0 items-center gap-3 px-6">
-          <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose"><Users size={18} /></div>
-          <div className="text-[16px] font-bold">好友</div>
-          <span className="mx-1 h-5 w-px bg-edge" />
+    <main className={cx('flex min-h-0 min-w-0 flex-1 flex-col', !phone && 'py-2')}>
+      <div className={cx('flex min-h-0 flex-1 flex-col', !phone && 'raised rounded-[26px]')}>
+        {/* 手机：外面已经有「好友」页头，这里只留一排标签，放不下就横着滑 */}
+        <header className={cx('flex shrink-0 items-center gap-3', phone ? 'h-14 overflow-x-auto px-3 [scrollbar-width:none]' : 'h-16 px-6')}>
+          {!phone && <>
+            <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose"><Users size={18} /></div>
+            <div className="text-[16px] font-bold">好友</div>
+            <span className="mx-1 h-5 w-px bg-edge" />
+          </>}
           <LayoutGroup id="friend-tabs">
-            <div className="flex gap-1">
+            <div className="flex shrink-0 gap-1">
               {tabs.map((t) => (
                 <button key={t.v} onClick={() => { setTab(t.v); setErr('') }}
-                  className={cx('relative flex h-8 items-center gap-1.5 rounded-[10px] px-3 text-[13px] font-semibold transition-colors',
+                  className={cx('relative flex shrink-0 items-center gap-1.5 rounded-[10px] px-3 font-semibold whitespace-nowrap transition-colors', phone ? 'h-10 text-[14px]' : 'h-8 text-[13px]',
                     t.v === 'add' ? (tab === 'add' ? 'text-white' : 'text-rose-deep hover:bg-rose-soft') : tab === t.v ? 'text-rose-deep' : 'text-sub hover:text-ink')}>
                   {tab === t.v && <motion.span layoutId="ftab" transition={spring} className={cx('absolute inset-0 rounded-[10px]', t.v === 'add' ? 'bg-rose' : 'bg-rose-soft')} />}
                   <span className="relative">{t.label}</span>

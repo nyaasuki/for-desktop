@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Tooltip } from '@base-ui/react/tooltip'
+import { isTouch } from './lib/layout'
 
 /* 和原型（prototype/ui/src/ui.tsx）同一套基础组件 */
 
@@ -98,6 +99,8 @@ export function RingAvatar(p: AvatarProps & { size: number }) {
 
 
 export function Tip({ label, side = 'top', children }: { label: string; side?: 'top' | 'right' | 'bottom' | 'left'; children: ReactNode }) {
+  // 手指点的设备没有悬停：不弹提示（按钮本身有 aria-label）
+  if (isTouch()) return <span className="inline-flex">{children}</span>
   return (
     <Tooltip.Root>
       <Tooltip.Trigger render={<span className="inline-flex" />}>{children}</Tooltip.Trigger>

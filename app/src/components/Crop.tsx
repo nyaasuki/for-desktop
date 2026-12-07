@@ -55,7 +55,7 @@ export function CropHost() {
     <Dialog.Root open={!!j} onOpenChange={(o) => { if (!o) j?.done(null) }}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-[80] bg-scrim/55 backdrop-blur-[6px] transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <Dialog.Popup className="raised fixed top-1/2 left-1/2 z-[80] -translate-x-1/2 -translate-y-1/2 rounded-[26px] p-5 outline-none transition-[scale,opacity] duration-200 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+        <Dialog.Popup className="raised fixed top-1/2 left-1/2 z-[80] max-w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 rounded-[26px] p-5 outline-none transition-[scale,opacity] duration-200 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           {j && <Cropper key={j.file.name + j.file.size + j.file.lastModified} job={j} />}
         </Dialog.Popup>
       </Dialog.Portal>

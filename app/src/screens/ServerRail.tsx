@@ -26,8 +26,10 @@ const tint = (colour: string | undefined, pct: number) => colour ? `color-mix(in
 type Intent = { type: 'fold'; target: string } | { type: 'move'; before?: string; parent?: string }
 type Slot = { id: string; kind: 'server' | 'folder'; parent?: string; el: HTMLElement }
 
-export function ServerRail({ servers, active, setActive, homeBadge }: {
+export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
   servers: RailServer[]; active: string; setActive: (id: string) => void; homeBadge: number
+  /** 手机布局：窄一点、不能拖动排序（手指按住要能滚动），没有展开按钮 */
+  phone?: boolean
 }) {
   const { client } = useClient()
   const c = client!
@@ -35,9 +37,10 @@ export function ServerRail({ servers, active, setActive, homeBadge }: {
   const info = new Map(servers.map((s) => [s.id, s]))
   const [add, setAdd] = useState(false)
   const [rename, setRename] = useState<{ id: string; name: string } | null>(null)
-  const [wide, setWideRaw] = useState(() => localStorage.getItem('stoat:rail-wide') === '1')
+  const [wideRaw, setWideRaw] = useState(() => localStorage.getItem('stoat:rail-wide') === '1')
+  const wide = wideRaw && !phone
   const setWide = (v: boolean) => { setWideRaw(v); localStorage.setItem('stoat:rail-wide', v ? '1' : '0') }
-  const cell = wide ? 'w-full justify-start gap-3 pl-4 pr-3 flex items-center' : 'w-[76px] grid place-items-center'
+  const cell = wide ? 'w-full justify-start gap-3 pl-4 pr-3 flex items-center touch-none' : cx(phone ? 'w-[68px] h-12' : 'w-[76px] touch-none', 'grid place-items-center')
 
   /* ---------- 拖动 ---------- */
   // 每个能拖、能放的格子按显示顺序登记（展开的文件夹里的服务器带 parent）
@@ -88,7 +91,7 @@ export function ServerRail({ servers, active, setActive, homeBadge }: {
   }
 
   const press = (id: string, kind: Slot['kind']) => (e: React.PointerEvent) => {
-    if (e.button !== 0) return
+    if (e.button !== 0 || phone) return
     endDrag.current?.(false)
     const pid = e.pointerId
     const sx = e.clientX
@@ -141,7 +144,7 @@ export function ServerRail({ servers, active, setActive, homeBadge }: {
     const on = active === s.id
     const btn = (
       <button ref={reg(s.id, 'server', parent)} aria-label={s.name} aria-current={on} onClick={click(() => setActive(s.id))} onPointerDown={press(s.id, 'server')}
-        className={cx('group relative touch-none', cell, dim(s.id) && 'opacity-40')}>
+        className={cx('group relative', cell, dim(s.id) && 'opacity-40')}>
         {lineBefore(s.id) && <span className="absolute -top-[5px] left-1/2 h-[3px] w-10 -translate-x-1/2 rounded-full bg-rose" />}
         {on && <motion.span layoutId="rail-pill" transition={spring} className="absolute left-0 h-8 w-1 rounded-r-full bg-rose" />}
         {!on && s.unread && <span className="absolute left-0 h-2 w-1 rounded-r-full bg-ink/40" />}
@@ -159,6 +162,8 @@ export function ServerRail({ servers, active, setActive, homeBadge }: {
       </button>
     )
     if (wide) return <div key={s.id} className="w-full">{s.id === HOME ? btn : <ServerRailMenu serverId={s.id}>{btn}</ServerRailMenu>}</div>
+    // 手机上没有悬停提示
+    if (phone) return <div key={s.id}>{s.id === HOME ? btn : <ServerRailMenu serverId={s.id}>{btn}</ServerRailMenu>}</div>
     return (
       <Tip key={s.id} label={s.muted ? `${s.name}（已静音）` : s.name} side="right">
         {s.id === HOME ? btn : <ServerRailMenu serverId={s.id}>{btn}</ServerRailMenu>}
@@ -176,7 +181,7 @@ export function ServerRail({ servers, active, setActive, homeBadge }: {
     const open = !f.collapsed
     const head = (
       <button ref={reg(f.id, 'folder')} aria-label={`${name}（文件夹）`} aria-expanded={open} onClick={click(() => toggleFolder(f.id))} onPointerDown={press(f.id, 'folder')}
-        className={cx('group relative touch-none', cell, dim(f.id) && 'opacity-40')}>
+        className={cx('group relative', cell, dim(f.id) && 'opacity-40')}>
         {lineBefore(f.id) && <span className="absolute -top-[5px] left-1/2 h-[3px] w-10 -translate-x-1/2 rounded-full bg-rose" />}
         {!open && holds && <motion.span layoutId="rail-pill" transition={spring} className="absolute left-0 h-8 w-1 rounded-r-full bg-rose" />}
         {!open && !holds && unread && <span className="absolute left-0 h-2 w-1 rounded-r-full bg-ink/40" />}
@@ -203,7 +208,7 @@ export function ServerRail({ servers, active, setActive, homeBadge }: {
       <div key={f.id} ref={(el) => { if (el) groups.current.set(f.id, el); else groups.current.delete(f.id) }}
         className={cx('flex flex-col gap-2', wide ? 'w-full items-stretch' : 'items-center', open && 'rounded-[18px] pb-2')}
         style={open ? { background: tint(f.colour, 12) ?? 'color-mix(in srgb, var(--color-ink) 4%, transparent)' } : undefined}>
-        {wide ? <FolderMenu id={f.id} name={name} colour={f.colour} open={open} serverIds={e.servers} onRename={() => setRename({ id: f.id, name: f.name })}>{head}</FolderMenu> : (
+        {wide || phone ? <FolderMenu id={f.id} name={name} colour={f.colour} open={open} serverIds={e.servers} onRename={() => setRename({ id: f.id, name: f.name })}>{head}</FolderMenu> : (
           <Tip label={name} side="right">
             <FolderMenu id={f.id} name={name} colour={f.colour} open={open} serverIds={e.servers} onRename={() => setRename({ id: f.id, name: f.name })}>{head}</FolderMenu>
           </Tip>
@@ -217,7 +222,7 @@ export function ServerRail({ servers, active, setActive, homeBadge }: {
   const dragged = drag && (drag.kind === 'server' ? info.get(drag.id) : null)
   const draggedFolder = drag?.kind === 'folder' ? list.find((e) => e.id === drag.id) : undefined
   return (
-    <nav ref={nav} aria-label="服务器" className={cx('flex shrink-0 flex-col gap-2 overflow-x-hidden overflow-y-auto pt-2 pb-3 transition-[width] duration-200', wide ? 'w-[220px] items-stretch pr-2' : 'w-[76px] items-center')}>
+    <nav ref={nav} aria-label="服务器" className={cx('flex shrink-0 flex-col gap-2 overflow-x-hidden overflow-y-auto pt-2 pb-3 transition-[width] duration-200', wide ? 'w-[220px] items-stretch pr-2' : phone ? 'w-[68px] items-center' : 'w-[76px] items-center')}>
       <LayoutGroup id="rail">
         {serverBtn({ id: HOME, name: '私信', unread: false, mentions: homeBadge, muted: false })}
         {list.map((e) => {
@@ -232,6 +237,9 @@ export function ServerRail({ servers, active, setActive, homeBadge }: {
           <span className="grid size-11 shrink-0 place-items-center rounded-[15px] border border-dashed border-dim transition-colors group-hover:border-rose"><Plus size={20} /></span>
           <span className="text-[13px] font-semibold">创建或加入服务器</span>
         </button>
+      ) : phone ? (
+        <button onClick={() => setAdd(true)} aria-label="创建或加入服务器"
+          className="grid size-11 shrink-0 place-items-center rounded-[15px] border border-dashed border-dim text-faint"><Plus size={20} /></button>
       ) : (
         <Tip label="创建或加入服务器" side="right">
           <motion.button whileHover={{ scale: 1.06 }} transition={spring} onClick={() => setAdd(true)} aria-label="创建或加入服务器"
@@ -241,14 +249,14 @@ export function ServerRail({ servers, active, setActive, homeBadge }: {
         </Tip>
       )}
       <div className="min-h-2 flex-1" />
-      <div className={cx('shrink-0', wide ? 'pl-4' : '')}>
+      {!phone && <div className={cx('shrink-0', wide ? 'pl-4' : '')}>
         <Tip label={wide ? '收起侧栏' : '展开侧栏，显示服务器名'} side="right">
           <button onClick={() => setWide(!wide)} aria-label={wide ? '收起侧栏' : '展开侧栏'} aria-pressed={wide}
             className="grid size-11 place-items-center rounded-[15px] text-faint transition-colors hover:bg-black/[0.05] hover:text-ink">
             {wide ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
           </button>
         </Tip>
-      </div>
+      </div>}
       <AddServer open={add} setOpen={setAdd} />
       <RenameFolder target={rename} close={() => setRename(null)} />
       {drag && (dragged || draggedFolder) && (

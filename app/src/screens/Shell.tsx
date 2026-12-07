@@ -44,7 +44,11 @@ import { ToastLayer } from './toast/ToastLayer'
 import { bindShortcuts } from '../lib/shortcuts'
 import { useNavHistory } from '../lib/history'
 import { onMessageLink, openInvite, openMessageLink } from '../lib/invite'
-import { FRIENDS, HOME, currentRoute, parseRoute, pathOf, type Place } from '../lib/route'
+import { FRIENDS, HOME, currentRoute, mobilePath, parseRoute, pathOf, type MobilePage, type MobileTab, type Place, type Route } from '../lib/route'
+import { consumedPop, takeOver } from '../lib/backstack'
+import { usePhone } from '../lib/layout'
+import { PageHead } from '../components/PhonePage'
+import { MobileInbox, MobileMe, MobileSettings, TabBar } from './mobile/MobileShell'
 import { isWeb } from '../lib/native'
 import { allServerFlags, bindNotifyPrefs, channelMutedOnly, serverFlag, serverMuted, setServerFlag } from '../lib/notifyPrefs'
 import { bindUnreadCounts, unreadCount } from '../lib/unreadCount'
@@ -79,6 +83,13 @@ export function Shell() {
     if (route.kind === 'friends') m[HOME] = FRIENDS
     return m
   })
+  // 手机布局：底部哪个标签、看的是列表页还是聊天页（地址栏跟着变，见 mobilePath）
+  const phone = usePhone()
+  const [mTab, setMTab] = useState<MobileTab>(() => route.kind === 'tab' ? route.tab : 'chats')
+  const [mPage, setMPage] = useState<MobilePage>(() => (route.kind === 'place' && route.place.channel) || route.kind === 'friends' ? 'chat' : 'list')
+  const showChat = () => { setMTab('chats'); setMPage('chat') }
+  // 「我」里点开的设置页
+  const [mSettings, setMSettings] = useState<string>()
 
   // 静音的频道不算未读；设成「不通知」的频道不算 @ 我
   const servers = useSnapshot(() => c.servers.toList().map((s) => {
@@ -152,10 +163,11 @@ export function Shell() {
     setServer(sid)
     setChannel((m) => ({ ...m, [sid]: id }))
     if (view) setVoiceView((m) => ({ ...m, [id]: view }))
+    showChat()
   }
   const current = channel[server]
   const nav = useMemo<Nav>(() => ({
-    openDm: (id) => { setServer(HOME); setChannel((m) => ({ ...m, [HOME]: id })) },
+    openDm: (id) => { setServer(HOME); setChannel((m) => ({ ...m, [HOME]: id })); showChat() },
     openChannel: (sid, id, view) => open(sid, id, view),
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [])
@@ -164,6 +176,9 @@ export function Shell() {
   const currentExists = useSnapshot(() => !!current && !!c.channels.get(current), [current])
   const currentVoice = useSnapshot(() => { const x = current ? c.channels.get(current) : undefined; return !!x?.isVoice && x.type !== 'DirectMessage' && x.type !== 'Group' }, [current])
   const [switchOpen, setSwitchOpen] = useState(false)
+  // 手机：聊天页上的频道没了（被删、没权限），回到列表页
+  // （直接查 c.channels：currentExists 是订阅来的，刚点进新频道的那一轮还是旧值）
+  useEffect(() => { if (phone && mPage === 'chat' && server !== HOME && !(current && c.channels.get(current))) { address.correct(); setMPage('list') } }, [phone, mPage, server, current, currentExists, c]) // eslint-disable-line react-hooks/exhaustive-deps
   // 点了消息链接：切到那个频道（Chat 打开后自己跳到那条消息）
   useEffect(() => onMessageLink((l) => { if (l.sid) open(l.sid, l.cid, 'chat'); else nav.openDm(l.cid) }), []) // eslint-disable-line react-hooks/exhaustive-deps
   // Alt ↑↓ 切频道、Alt Shift ↑↓ 跳未读、Esc 标为已读、Ctrl Shift M/D 语音（lib/shortcuts.ts）
@@ -175,11 +190,30 @@ export function Shell() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [c])
   // Alt ← →、鼠标侧键、标题栏箭头：回到刚才看的地方
-  const address = useWebAddress(route, server, current, channel, (p) => {
-    setServer(p.server)
-    if (p.channel) setChannel((m) => ({ ...m, [p.server]: p.channel! }))
-    if (p.channel && p.mid) openMessageLink({ sid: p.server === HOME ? undefined : p.server, cid: p.channel, mid: p.mid })
+  // 地址 → 要去的位置（浏览器后退前进、手机左上角返回都用它）
+  type View = { server: string; channel?: string; mid?: string; tab: MobileTab; page: MobilePage }
+  const viewOf = (r: Route): View | null => {
+    if (r.kind === 'tab') return phone ? { server, channel: current, tab: r.tab, page: mPage } : null
+    const p: Place | null = r.kind === 'place' ? r.place : r.kind === 'friends' ? { server: HOME, channel: FRIENDS } : null
+    if (!p) return phone ? { server, channel: current, tab: 'chats', page: 'list' } : null
+    return { server: p.server, channel: p.channel ?? channel[p.server], mid: p.channel ? p.mid : undefined, tab: 'chats', page: p.channel ? 'chat' : 'list' }
+  }
+  const pathFor = (v: { server: string; channel?: string; tab: MobileTab; page: MobilePage }) => phone ? mobilePath(v.tab, v.page, v.server, v.channel) : pathOf(v.server, v.channel)
+  const address = useWebAddress(route, pathFor({ server, channel: current, tab: mTab, page: mPage }), !phone, (r) => {
+    const v = viewOf(r)
+    if (!v) return null
+    return {
+      path: pathFor(v),
+      apply: () => {
+        setServer(v.server)
+        if (v.channel) setChannel((m) => ({ ...m, [v.server]: v.channel! }))
+        if (v.channel && v.mid) openMessageLink({ sid: v.server === HOME ? undefined : v.server, cid: v.channel, mid: v.mid })
+        setMTab(v.tab)
+        setMPage(v.page)
+      },
+    }
   })
+  const back = address.back
   const hist = useNavHistory({ server, channel: current ?? '' },
     (l) => { setServer(l.server); setChannel((m) => ({ ...m, [l.server]: l.channel })) },
     (l) => l.server === HOME ? (!l.channel || l.channel === FRIENDS || !!c.channels.get(l.channel)) : !!c.servers.get(l.server) && (!l.channel || !!c.channels.get(l.channel)))
@@ -194,14 +228,83 @@ export function Shell() {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  // 不弹浏览器自带的右键菜单；输入框和选中的文字保留系统菜单，方便复制粘贴
+  const noMenu = (e: React.MouseEvent) => {
+    const t = e.target as HTMLElement
+    if (t.closest('input, textarea, [contenteditable]') || window.getSelection()?.toString()) return
+    e.preventDefault()
+  }
+  const hosts = (
+    <>
+      {settingsMounted && <Suspense fallback={null}><SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} page={settingsPage} /></Suspense>}
+      <IncomingCall />
+      <QuickSwitch open={switchOpen} setOpen={setSwitchOpen} openServer={setServer} />
+      <InviteJoin />
+      <ReportHost />
+      <CropHost />
+      <OnboardingHost serverId={server === HOME ? null : server} />
+      <ForwardHost />
+      <SharePickerHost />
+      <UpdateHost />
+      {isWeb && <ToastLayer />}
+    </>
+  )
+
+  // 手机：列表页（服务器栏 + 频道 / 私信）、提醒、我 三个标签；点进频道是盖在上面的整页聊天
+  if (phone) {
+    const chatOpen = mTab === 'chats' && mPage === 'chat'
+    return (
+      <NavContext.Provider value={nav}>
+      <div className="relative flex h-full flex-col overflow-hidden bg-body" onContextMenu={noMenu}>
+        {mTab === 'chats' ? (
+          <div className="flex min-h-0 flex-1 pt-[env(safe-area-inset-top)]">
+            <ServerRail phone servers={servers} active={server} setActive={setServer} homeBadge={dmMentions} />
+            <div className="flex min-w-0 flex-1 flex-col rounded-tl-[26px] bg-shell px-3 pt-3">
+              {server === HOME ? <DmList phone active={channel[HOME]} setActive={(id) => open(HOME, id)} />
+                : <ChannelList key={server} phone serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} onSearch={() => setSwitchOpen(true)} />}
+            </div>
+          </div>
+        ) : mTab === 'inbox' ? <MobileInbox /> : <MobileMe openPage={setMSettings} />}
+        <TabBar tab={mTab} setTab={(t) => {
+          // 切标签只改写当前这条历史（不然来回点几次，返回键要按好几下才退得出去）；点「聊天」总是回到列表页
+          const page = t === 'chats' ? 'list' : mPage
+          if (t !== mTab || page !== mPage) address.correct()
+          setMPage(page)
+          setMTab(t)
+        }} />
+        <AnimatePresence initial={false}>
+          {chatOpen && (
+            <motion.div key="chat" initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', stiffness: 420, damping: 42 }}
+              className="absolute inset-0 z-30 flex flex-col bg-surface">
+              {server === HOME && (!current || current === FRIENDS || !currentExists) ? (
+                <><PageHead title="好友" onBack={back} /><FriendsPage /></>
+              ) : current && currentExists ? (
+                currentVoice && voiceView[current] !== 'chat'
+                  ? <><PageHead title="语音" onBack={back} /><VoiceStage key={current} channelId={current} serverId={server === HOME ? undefined : server} onChat={() => setVoiceView((m) => ({ ...m, [current]: 'chat' }))} /></>
+                  : <Chat key={current} channelId={current} serverId={server === HOME ? undefined : server} onBack={back} backCount={badge}
+                      onVoice={currentVoice ? () => setVoiceView((m) => ({ ...m, [current]: 'stage' })) : undefined} />
+              ) : null}
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <AnimatePresence>
+          {reconnecting && (
+            <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }}
+              className="pointer-events-none absolute inset-x-0 top-[calc(env(safe-area-inset-top)+8px)] z-40 flex justify-center">
+              <span className="flex items-center gap-1.5 rounded-full bg-warn-soft px-3 py-1.5 text-[12.5px] font-semibold text-warn shadow-[0_6px_20px_-8px_rgb(0_0_0/.35)]"><WifiOff size={14} />连接断开，正在重连…</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        <MobileSettings page={mSettings} onClose={() => setMSettings(undefined)} />
+        {hosts}
+      </div>
+      </NavContext.Provider>
+    )
+  }
+
   return (
     <NavContext.Provider value={nav}>
-    <div className="flex h-full flex-col bg-body" onContextMenu={(e) => {
-      // 不弹浏览器自带的右键菜单；输入框和选中的文字保留系统菜单，方便复制粘贴
-      const t = e.target as HTMLElement
-      if (t.closest('input, textarea, [contenteditable]') || window.getSelection()?.toString()) return
-      e.preventDefault()
-    }}>
+    <div className="flex h-full flex-col bg-body" onContextMenu={noMenu}>
       <TitleBar right={<Ping />}>
         <div className="flex items-center gap-3">
           {/* 网页端用浏览器自己的后退、前进 */}
@@ -229,7 +332,7 @@ export function Shell() {
         <div className="flex min-w-0 flex-1 rounded-tl-[26px] bg-shell pr-3">
           <aside className="flex w-[252px] shrink-0 flex-col gap-3 px-3 pt-2 pb-3">
             {server === HOME ? <DmList active={channel[HOME]} setActive={(id) => setChannel((m) => ({ ...m, [HOME]: id }))} />
-              : <ChannelList key={server} serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} />}
+              : <ChannelList key={server} serverId={server} active={channel[server]} setActive={(id, view, auto) => { if (auto) address.correct(); open(server, id, view) }} />}
             <OverlayFeed />
             <VoiceCard onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} openSettings={() => { setSettingsPage('voice'); setSettingsOpen(true) }} />
             <UserCard openSettings={(page) => { setSettingsPage(page); setSettingsOpen(true) }} />
@@ -243,17 +346,7 @@ export function Shell() {
           ) : <Placeholder instance={instance} />}
         </div>
       </div>
-      {settingsMounted && <Suspense fallback={null}><SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} page={settingsPage} /></Suspense>}
-      <IncomingCall />
-      <QuickSwitch open={switchOpen} setOpen={setSwitchOpen} openServer={setServer} />
-      <InviteJoin />
-      <ReportHost />
-      <CropHost />
-      <OnboardingHost serverId={server === HOME ? null : server} />
-      <ForwardHost />
-      <SharePickerHost />
-      <UpdateHost />
-      {isWeb && <ToastLayer />}
+      {hosts}
     </div>
     </NavContext.Provider>
   )
@@ -261,7 +354,12 @@ export function Shell() {
 
 /* ---------- 频道列表 ---------- */
 
-function ChannelList({ serverId, active, setActive }: { serverId: string; active?: string; setActive: (id: string, view?: 'stage' | 'chat') => void }) {
+export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
+  /** auto：没选过或选的频道没了，自动选第一个（地址只改写，不新记历史） */
+  serverId: string; active?: string; setActive: (id: string, view?: 'stage' | 'chat', auto?: boolean) => void
+  /** 手机列表页：行高 44、字大一号，不能拖动排序，不自动选第一个频道（选了就会进聊天页），服务器卡片下面多一个搜索框 */
+  phone?: boolean; onSearch?: () => void
+}) {
   const { client } = useClient()
   const c = client!
   const data = useSnapshot(() => {
@@ -288,7 +386,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
     localStorage.setItem('stoat:closed-cats', JSON.stringify(all))
     return next
   })
-  const manage = useSnapshot(() => !!c.servers.get(serverId)?.havePermission('ManageChannel'), [serverId])
+  const manage = useSnapshot(() => !!c.servers.get(serverId)?.havePermission('ManageChannel'), [serverId]) && !phone
   // 「隐藏静音的频道」：自己静音的频道不显示（正在看的那个除外）
   const hideMuted = useSnapshot(() => serverFlag(serverId, 'hideMuted'), [serverId])
   const hidden = (ch: { id: string; ownMute: boolean }) => hideMuted && ch.ownMute && ch.id !== active
@@ -298,10 +396,10 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
 
   // 没选过频道就选第一个文字频道
   useEffect(() => {
-    if (!data || (active && data.cats.some((k) => k.channels.some((ch) => ch.id === active)))) return
+    if (phone || !data || (active && data.cats.some((k) => k.channels.some((ch) => ch.id === active)))) return
     const first = data.cats.flatMap((k) => k.channels).find((ch) => !ch.voice)
-    if (first) setActive(first.id)
-  }, [data, active, setActive])
+    if (first) setActive(first.id, undefined, true)
+  }, [data, active, setActive, phone])
 
   // 有人的语音频道（按列表顺序），给「N 人在语音中」小胶囊用
   const voiceRooms = useMemo(() => (data?.cats ?? []).flatMap((k) => k.channels.filter((ch) => ch.voice && ch.voiceUsers.length && !hidden(ch)).map((ch) => ({ id: ch.id, cat: k.id, users: ch.voiceUsers }))),
@@ -320,6 +418,11 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
           <span className={cx('mt-1 font-mono text-[11px]', data.banner ? 'text-white/80' : 'text-faint')}>{data.channels} 个频道</span>
         </span>
       </ServerMenu>
+      {phone && onSearch && (
+        <button onClick={onSearch} className="well -mb-1 flex h-11 shrink-0 items-center gap-2 rounded-[14px] px-3 text-[14px] text-faint">
+          <Search size={16} className="shrink-0" /><span className="truncate">搜索频道、私信、服务器</span>
+        </button>
+      )}
       <div className="relative flex min-h-0 flex-1 flex-col">
       <VoicePeek c={c} box={dnd.box} rooms={voiceRooms} closed={closed} open={(cat) => setClosed((m) => ({ ...m, [cat]: false }))} />
       <div ref={(el) => { dnd.box.current = el }} onClickCapture={dnd.onClickCapture} className="relative -mx-1 min-h-0 flex-1 overflow-y-auto px-1">
@@ -330,7 +433,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
               {it?.kind === 'channel' && it.cat === cat.id && !it.before && <DropLine className="-bottom-[3px]" />}
               {cat.id !== 'default' && (
                 <CategoryMenu serverId={serverId} categoryId={cat.id} title={cat.title}>
-                  <button data-cat={cat.id} ref={dnd.reg(cat.id, 'cat', cat.id)} onPointerDown={dnd.press(cat.id, 'cat', cat.title)} onClick={() => setClosed((m) => ({ ...m, [cat.id]: !m[cat.id] }))} className="w-full touch-none">
+                  <button data-cat={cat.id} ref={dnd.reg(cat.id, 'cat', cat.id)} onPointerDown={dnd.press(cat.id, 'cat', cat.title)} onClick={() => setClosed((m) => ({ ...m, [cat.id]: !m[cat.id] }))} className={cx('w-full', manage && 'touch-none', phone && 'py-1')}>
                     <Label right={<motion.span animate={{ rotate: closed[cat.id] ? -90 : 0 }} transition={spring} className="text-faint"><ChevronDown size={13} /></motion.span>}>{cat.title}</Label>
                   </button>
                 </CategoryMenu>
@@ -350,7 +453,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
                       return wrap(
                         <ChannelMenu channelId={ch.id}>
                         <motion.button whileTap={{ scale: 0.98 }} onClick={() => setActive(ch.id)}
-                          className={cx('relative mt-1 flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
+                          className={cx('relative flex w-full items-center rounded-xl px-3 transition-colors', phone ? 'mt-0.5 h-11 gap-3 text-[15px]' : 'mt-1 h-9 gap-2.5 text-[14px]',
                             on || ch.unread ? 'font-semibold text-ink' : ch.muted ? 'text-faint/80 hover:text-sub' : 'text-sub hover:text-ink')}>
                           {on && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
                           {/* 有没看过的消息：左边一道粉色竖条，整行淡粉底 */}
@@ -360,7 +463,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
                           </AnimatePresence>
                           {ch.unread && !on && <i className="absolute inset-0 rounded-xl bg-rose/[0.07]" />}
                           {ch.icon ? <img src={ch.icon} alt="" className="relative size-[18px] shrink-0 rounded-[6px] object-cover" />
-                            : <span className={cx('relative', on ? 'text-rose' : 'text-faint')}>{ch.voice ? <Volume2 size={16} /> : <Hash size={16} />}</span>}
+                            : <span className={cx('relative', on ? 'text-rose' : 'text-faint')}>{ch.voice ? <Volume2 size={phone ? 18 : 16} /> : <Hash size={phone ? 18 : 16} />}</span>}
                           <span className="relative min-w-0 flex-1 truncate text-left">{ch.name}</span>
                           {ch.inVoice > 0 && <span className="relative font-mono text-[11px] text-mint">{ch.inVoice} 人</span>}
                           {ch.ownMute && <BellOff size={13} className="relative text-faint" aria-label="已静音" />}
@@ -391,7 +494,7 @@ function ChannelList({ serverId, active, setActive }: { serverId: string; active
 
 /* ---------- 私信列表 ---------- */
 
-function DmList({ active, setActive }: { active?: string; setActive: (id: string) => void }) {
+export function DmList({ active, setActive, phone }: { active?: string; setActive: (id: string) => void; phone?: boolean }) {
   const { client } = useClient()
   const c = client!
   const dms = useSnapshot(() => c.channels
@@ -416,36 +519,37 @@ function DmList({ active, setActive }: { active?: string; setActive: (id: string
   const [newGroup, setNewGroup] = useState(false)
   return (
     <>
-      <div className="raised flex h-[76px] shrink-0 items-center rounded-[20px] px-3">
-        <label className="well flex h-11 w-full items-center gap-2 rounded-[14px] px-3 text-[13px] text-faint focus-within:shadow-[0_0_0_2px_var(--color-rose-line)]">
-          <Search size={15} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="找人或开始对话" aria-label="搜索私信" className="h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint" />
+      <div className={cx('flex shrink-0 items-center', phone ? 'gap-2' : 'raised h-[76px] rounded-[20px] px-3')}>
+        <label className={cx('well flex h-11 min-w-0 items-center gap-2 rounded-[14px] px-3 text-[13px] text-faint focus-within:shadow-[0_0_0_2px_var(--color-rose-line)]', phone ? 'flex-1' : 'w-full')}>
+          <Search size={phone ? 16 : 15} className="shrink-0" /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="找人或开始对话" aria-label="搜索私信" className={cx('h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint', phone && 'text-[16px]')} />
         </label>
+        {phone && <button onClick={() => setNewGroup(true)} aria-label="创建群聊" className="well grid size-11 shrink-0 place-items-center rounded-[14px] text-sub"><Plus size={20} /></button>}
       </div>
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1">
         <LayoutGroup id="dms">
         <button onClick={() => setActive(FRIENDS)}
-          className={cx('relative mt-1 flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors', friendsOn ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
-          {friendsOn && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
-          <Users size={17} className={cx('relative', friendsOn ? 'text-rose' : 'text-faint')} />
+          className={cx('relative mt-1 flex w-full items-center gap-2.5 rounded-xl px-3 transition-colors', phone ? 'h-11 text-[15px]' : 'h-10 text-[14px]', friendsOn && !phone ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+          {friendsOn && !phone && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+          <Users size={phone ? 18 : 17} className={cx('relative', friendsOn && !phone ? 'text-rose' : 'text-faint')} />
           <span className="relative flex-1 text-left">好友</span>
           {incoming > 0 && <span className="relative rounded-md bg-rose px-1.5 font-mono text-[11px] font-bold text-white">{incoming}</span>}
         </button>
         <button onClick={() => void openNotes()}
-          className={cx('relative mt-1 flex h-10 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors', notesOn ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
-          {notesOn && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
-          <NotebookPen size={17} className={cx('relative', notesOn ? 'text-rose' : 'text-faint')} />
+          className={cx('relative mt-1 flex w-full items-center gap-2.5 rounded-xl px-3 transition-colors', phone ? 'h-11 text-[15px]' : 'h-10 text-[14px]', notesOn && !phone ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+          {notesOn && !phone && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+          <NotebookPen size={phone ? 18 : 17} className={cx('relative', notesOn && !phone ? 'text-rose' : 'text-faint')} />
           <span className="relative flex-1 text-left">笔记</span>
         </button>
-        <div className="mt-3"><Label right={<Tip label="创建群聊"><button onClick={() => setNewGroup(true)} aria-label="创建群聊" className="grid size-6 place-items-center rounded-[8px] text-faint hover:bg-black/[0.05] hover:text-ink"><Plus size={14} /></button></Tip>}>私信</Label></div>
+        <div className="mt-3"><Label right={phone ? undefined : <Tip label="创建群聊"><button onClick={() => setNewGroup(true)} aria-label="创建群聊" className="grid size-6 place-items-center rounded-[8px] text-faint hover:bg-black/[0.05] hover:text-ink"><Plus size={14} /></button></Tip>}>私信</Label></div>
         {shown.length === 0 && <div className="px-2 py-6 text-center text-[12.5px] text-faint">{q.trim() ? '没有找到，去「好友」里找找' : '还没有私信'}</div>}
           {shown.map((d) => {
-            const on = active === d.id
+            const on = active === d.id && !phone
             return (
               <DmMenu key={d.id} channelId={d.id} name={d.name}>
-              <button onClick={() => setActive(d.id)} className={cx('relative mt-1 flex h-[48px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left transition-colors', !on && 'hover:bg-paper/45', d.muted && !on && 'opacity-60')}>
+              <button onClick={() => setActive(d.id)} className={cx('relative flex w-full items-center rounded-xl px-2.5 text-left transition-colors', phone ? 'mt-0.5 h-14 gap-3' : 'mt-1 h-[48px] gap-2.5', !on && 'hover:bg-paper/45', d.muted && !on && 'opacity-60')}>
                 {on && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
-                <span className="relative"><Avatar id={d.uid} name={d.name} src={d.avatar} size={32} presence={d.presence} /></span>
-                <span className={cx('relative min-w-0 flex-1 truncate text-[13.5px]', on || d.unread ? 'font-semibold text-ink' : 'text-sub')}>{d.name}</span>
+                <span className="relative"><Avatar id={d.uid} name={d.name} src={d.avatar} size={phone ? 40 : 32} presence={d.presence} /></span>
+                <span className={cx('relative min-w-0 flex-1 truncate', phone ? 'text-[15px]' : 'text-[13.5px]', on || d.unread ? 'font-semibold text-ink' : 'text-sub')}>{d.name}</span>
                 {d.inCall > 0 && <span className="relative flex items-center gap-1 rounded-md bg-mint/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-mint" title="正在通话"><Phone size={11} />{d.inCall}</span>}
                 {d.muted && <BellOff size={13} className="relative text-faint" aria-label="已静音" />}
                 {d.unread && <span className="relative size-2 rounded-full bg-rose" />}
@@ -494,55 +598,68 @@ function Placeholder({ instance }: { instance: string }) {
 
 /**
   位置变了就改地址栏：自己点过去的记一条历史，浏览器后退、前进过来的只改写当前这条（不然「前进」就没了）。
-  第一次（刚登录、刚刷新）也只改写：/、/invite/… 换成实际所在的频道地址。
+  第一次（刚登录、刚刷新）也只改写：/、/invite/… 换成实际所在的地址。
   地址里是邀请链接：登录进来后弹出加入窗口。
+  返回值 back()：手机聊天页左上角的返回。这次打开以后自己点进来的，退一条浏览器历史；
+  直接打开的链接（前面没有我们的历史）就只回到列表页，不把人退出网站。
 */
-function useWebAddress(route: ReturnType<typeof currentRoute>, server: string, channel: string | undefined, remembered: Record<string, string>, go: (p: Place) => void) {
+function useWebAddress(route: Route, path: string, fill: boolean, resolve: (r: Route) => { path: string; apply: () => void } | null) {
   const replaceNext = useRef(true)
   // 自动纠正（地址里的服务器自己不在）：留到地址真的变了才用掉。纠正可能和第一次同步地址在同一轮里，
   // 那一轮地址还没变，不能被它吃掉
   const fixing = useRef(false)
   const last = useRef('')
-  const goRef = useRef(go)
-  goRef.current = go
-  const cur = useRef({ server, channel, remembered })
-  cur.current = { server, channel, remembered }
+  const now = useRef(path)
+  now.current = path
+  const resolveRef = useRef(resolve)
+  resolveRef.current = resolve
   useEffect(() => {
     if (!isWeb) return
     if (route.kind === 'invite') openInvite(route.code)
   }, [route])
   useEffect(() => {
     if (!isWeb) return
-    const path = pathOf(server, channel)
     const prev = last.current
     last.current = path
-    // 第一次进某个服务器：先是 /server/X，紧接着自动选了第一个频道。补上频道只改写，不算一次新的跳转
-    const filled = prev === `/server/${server}` && path.startsWith(prev + '/channel/')
+    // 电脑布局第一次进某个服务器：先是 /server/X，紧接着自动选了第一个频道。补上频道只改写，不算一次新的跳转
+    //（手机上 /server/X 是列表页，点频道是真的跳转，不算）
+    const filled = fill && /^\/server\/[^/]+$/.test(prev) && path.startsWith(prev + '/channel/')
     const replace = replaceNext.current || fixing.current || filled
     replaceNext.current = false
     if (location.pathname === path) return
     fixing.current = false
-    if (replace) history.replaceState(history.state, '', path)
-    else history.pushState(null, '', path)
-  }, [server, channel])
+    const depth = (history.state?.d as number | undefined) ?? 0
+    if (replace) history.replaceState({ d: depth }, '', path)
+    // 刚关掉的面板那条历史还没退（同一轮里关面板、换地址）：直接占用它，不然这次记的会被那次后退冲掉
+    else if (takeOver()) history.replaceState({ d: depth + 1 }, '', path)
+    else history.pushState({ d: depth + 1 }, '', path)
+  }, [path, fill])
   useEffect(() => {
     if (!isWeb) return
     const onPop = () => {
+      // 关面板用掉的那次返回（地址没变），不当成换页面
+      if (consumedPop()) return
       const r = parseRoute(location.pathname)
       if (r.kind === 'invite') { openInvite(r.code); return }
-      const p: Place | null = r.kind === 'place' ? r.place : r.kind === 'friends' ? { server: HOME, channel: FRIENDS } : null
-      if (!p) return
+      const t = resolveRef.current(r)
+      if (!t) return
       // 退回去以后位置其实没变（比如 /server/X，而 X 里记着的就是正在看的频道）：
       // 不会有状态变化，地址栏直接改成实际的位置；不留着「下一次改写」，免得吞掉之后的一次跳转
-      const c = cur.current
-      const next = pathOf(p.server, p.channel ?? c.remembered[p.server])
-      if (next === pathOf(c.server, c.channel)) {
-        if (location.pathname !== next) history.replaceState(history.state, '', next)
+      if (t.path === now.current) {
+        if (location.pathname !== t.path) history.replaceState(history.state, '', t.path)
       } else replaceNext.current = true
-      goRef.current(p)
+      t.apply()
     }
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
-  return { correct: () => { fixing.current = true } }
+  return {
+    correct: () => { fixing.current = true },
+    back: () => {
+      if (((history.state?.d as number | undefined) ?? 0) > 0) { history.back(); return }
+      const t = resolveRef.current({ kind: 'home' })
+      if (t && t.path !== now.current) replaceNext.current = true
+      t?.apply()
+    },
+  }
 }
