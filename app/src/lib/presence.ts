@@ -44,34 +44,63 @@ export function untilText(t: number) {
   return d.toDateString() === new Date().toDateString() ? hm : `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
 }
 
-/** 改自己的在线状态。ms 不给就是永久（顺便清掉以前的到期时间） */
+/** 改自己的在线状态。ms 不给就是永久（顺便清掉以前的到期时间）。
+ *  到期时间先存（等服务器确认），存不上就报错、状态也不改，免得看着有倒计时、其实是永久 */
 export async function setPresence(c: Client, p: Presence, ms?: number) {
+  const timed = !!ms && p !== 'Online'
+  if (timed) await store.commit({ until: Date.now() + ms, presence: p })
   await c.user!.edit({ status: { presence: p } } as never)
-  store.update(() => (ms && p !== 'Online' ? { until: Date.now() + ms, presence: p } : {}))
-  store.flush()
+  if (!timed && store.get().until) { store.update(() => ({})); store.flush() }
 }
 
-let reverting = false
-async function check(c: Client) {
-  const e = store.get()
-  if (!e.until || !e.presence || Date.now() < e.until) return
-  // 还没连上（或者断着）时读到的状态不准，等 ready 再来
-  if (!c.user || !c.ready() || reverting) return
-  reverting = true
-  try {
-    if ((c.user.status?.presence ?? 'Online') === e.presence) await c.user.edit({ status: { presence: 'Online' } } as never)
-    // 别的设备刚好设了新的持续时间（推过来了）就不要清
-    if (store.get().until === e.until) { store.update(() => ({})); store.flush() }
-  } catch { /* 没改成：下次连上、回到前台时再试 */ } finally {
-    reverting = false
-  }
+const readExpiry = async (c: Client): Promise<Expiry> => {
+  const r = await c.api.post('/sync/settings/fetch' as never, { keys: [KEY] } as never) as Record<string, [number, string]> | undefined
+  try { return r?.[KEY] ? clean(JSON.parse(r[KEY][1])) : {} } catch { return {} }
+}
+
+/**
+ * 到期了就改回在线。全用服务器上的最新数据，不用本机缓存（睡醒、断线以后本机的可能是旧的，
+ * 另一台电脑可能刚改过持续时间或状态）：重新读记录和自己的状态，记录确实过期、状态还是当时设的那个才改；
+ * 清记录前再读一次，别的设备刚设了新的就不清。返回服务器上现在的记录
+ */
+async function expireNow(c: Client): Promise<Expiry> {
+  const e = await readExpiry(c)
+  if (!e.until || Date.now() < e.until) return e
+  const me = await c.api.get('/users/@me' as never) as { status?: { presence?: Presence } }
+  if ((me.status?.presence ?? 'Online') === e.presence) await c.api.patch('/users/@me' as never, { status: { presence: 'Online' } } as never)
+  const again = await readExpiry(c)
+  if (again.until !== e.until) return again
+  await c.api.post('/sync/settings/set' as never, { timestamp: Date.now(), [KEY]: JSON.stringify({}) } as never)
+  return {}
 }
 
 /** 连上以后调：拉记录、听别的设备改动、到点改回在线。返回取消函数 */
 export function bindPresenceExpiry(c: Client) {
   const unbind = store.bind(c)
   let timer: ReturnType<typeof setTimeout> | undefined
-  const run = () => void check(c)
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let failures = 0
+  let reverting = false
+  let stopped = false
+  // 本机记录只用来决定什么时候去看；改不改由 expireNow 拿服务器数据决定
+  const check = async () => {
+    const until = store.get().until
+    if (!until || Date.now() < until || stopped || reverting || !c.ready()) return
+    reverting = true
+    clearTimeout(retry)
+    try {
+      await expireNow(c)
+      failures = 0
+      // 推送会把本机记录改过来；万一没推到，也重拉一次
+      store.refresh()
+    } catch {
+      // 限流、网络抖：过 30 秒再试几次（回到前台、重连也会再试）
+      if (!stopped && failures++ < 5) retry = setTimeout(() => void check(), 30_000)
+    } finally {
+      reverting = false
+    }
+  }
+  const run = () => void check()
   const dispose = createRoot((d) => {
     // 记录变了（自己设的、别的设备推来的、刚拉到的）就重新定时
     createComputed(() => {
@@ -83,14 +112,18 @@ export function bindPresenceExpiry(c: Client) {
     })
     return d
   })
+  // 断线期间别的设备推来的改动收不到：每次重连都重拉（第一次连上时 bind 已经拉过）
+  let first = true
+  const onReady = () => { if (first) { first = false; return } store.refresh() }
   const onVisible = () => { if (document.visibilityState === 'visible') run() }
-  c.on('ready', run)
+  c.on('ready', onReady)
   window.addEventListener('focus', run)
   document.addEventListener('visibilitychange', onVisible)
   return () => {
-    clearTimeout(timer)
+    stopped = true
+    clearTimeout(timer); clearTimeout(retry)
     dispose()
-    c.off('ready', run)
+    c.off('ready', onReady)
     window.removeEventListener('focus', run)
     document.removeEventListener('visibilitychange', onVisible)
     unbind()
@@ -107,13 +140,5 @@ const within = <T,>(p: Promise<T>, ms: number) =>
  * 最多等 4 秒，出错或超时就算了（连上以后 bindPresenceExpiry 会补改）
  */
 export async function expireBeforeConnect(c: Client) {
-  await within((async () => {
-    const r = await c.api.post('/sync/settings/fetch' as never, { keys: [KEY] } as never) as Record<string, [number, string]> | undefined
-    if (!r?.[KEY]) return
-    const e = clean(JSON.parse(r[KEY][1]))
-    if (!e.until || Date.now() < e.until) return
-    const me = await c.api.get('/users/@me' as never) as { status?: { presence?: Presence } }
-    if ((me.status?.presence ?? 'Online') === e.presence) await c.api.patch('/users/@me' as never, { status: { presence: 'Online' } } as never)
-    await c.api.post('/sync/settings/set' as never, { timestamp: Date.now(), [KEY]: JSON.stringify({}) } as never)
-  })(), 4000)
+  await within(expireNow(c), 4000)
 }
