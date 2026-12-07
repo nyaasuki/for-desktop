@@ -93,15 +93,21 @@ export function DmCall({ channelId }: { channelId: string }) {
                   <button onClick={visual.includes(p.id) ? () => setFocus(p.id) : undefined} className="flex w-[72px] flex-col items-center gap-1.5">
                     <span className="relative">
                       <Avatar id={p.id} name={p.name} src={p.avatar} size={fp ? 40 : 56} speaking={joined && v.speaking.includes(p.id)} />
-                      {(p.micOff || p.deaf) && (
-                        <span className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full bg-surface text-rose shadow-sm">
-                          {p.deaf ? <HeadphoneOff size={12} /> : <MicOff size={12} />}
-                        </span>
-                      )}
-                      {/* 背景音乐：头像右上角的小圆标，和右下角的静音小标对称（20 的圆里放 12 的音符，差 8 居中不偏） */}
-                      {p.music && (
-                        <span title={s.musicMutes[p.id] && p.id !== meId ? '在放背景音乐（你没在听）' : '正在放背景音乐'} className="absolute -top-1 -right-1 grid size-5 place-items-center rounded-full bg-surface shadow-sm">
-                          <MusicMark size={12} off={!!s.musicMutes[p.id] && p.id !== meId} />
+                      {/* 头像右下角的小圆标：闭麦 / 关声音在最右（压在上面），背景音乐的音符叠在它左边、露出 14；
+                          只有音符时它自己待在右下角。20 的圆里放 12 的图标，差 8 居中不偏；上面那个带一圈细边，深色里也分得开 */}
+                      {(p.micOff || p.deaf || p.music) && (
+                        <span className={cx('absolute -bottom-1 flex flex-row-reverse', p.music && (p.micOff || p.deaf) ? '-right-2' : '-right-1')}>
+                          {(p.micOff || p.deaf) && (
+                            <span className={cx('relative z-10 grid size-5 place-items-center rounded-full bg-surface text-rose shadow-sm', p.music && 'ring-1 ring-line')}>
+                              {p.deaf ? <HeadphoneOff size={12} /> : <MicOff size={12} />}
+                            </span>
+                          )}
+                          {p.music && (
+                            <span title={s.musicMutes[p.id] && p.id !== meId ? '在放背景音乐（你没在听）' : '正在放背景音乐'}
+                              className={cx('grid size-5 place-items-center rounded-full bg-surface shadow-sm', (p.micOff || p.deaf) && '-mr-1.5')}>
+                              <MusicMark size={12} off={!!s.musicMutes[p.id] && p.id !== meId} />
+                            </span>
+                          )}
                         </span>
                       )}
                     </span>

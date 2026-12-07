@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { isTauri } from '../native'
 import { getSettings, setSettings } from '../settings'
-import { getRoom, getVoice, subscribeVoice } from './voice'
+import { BGM_TRACK, getRoom, getVoice, subscribeVoice } from './voice'
 import { nativeSystemAudioSupported } from './sysaudio'
 import workletUrl from './pcmWorklet.ts?worker&url'
 
@@ -130,7 +130,7 @@ async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
     if (getRoom() !== room) throw new Error('left')
     const LK = await import('livekit-client')
     await room.localParticipant.publishTrack(track, {
-      name: 'bgm', source: LK.Track.Source.Unknown, audioPreset: LK.AudioPresets.musicHighQualityStereo, dtx: false, red: false, forceStereo: true,
+      name: BGM_TRACK, source: LK.Track.Source.Unknown, audioPreset: LK.AudioPresets.musicHighQualityStereo, dtx: false, red: false, forceStereo: true,
     })
     live = { id, ctx, gain, track, room, analyser }
     setSettings({ bgmExe: src.exe })

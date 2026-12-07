@@ -68,6 +68,13 @@ export type VoiceSnap = {
   canListen: boolean
 }
 
+/* 背景音乐轨道的专属标识。LiveKit 的「来源」是协议里写死的五种（未知 / 摄像头 / 麦克风 / 屏幕 / 屏幕声音），加不了新的；
+   轨道名字是随便起的，所以用名字认：名字是 bgm、来源未知、类型是声音，三样都对才算背景音乐。
+   0.2.4 起发出去的背景音乐轨道就叫这个名字，老版本的人放歌也认得出。 */
+export const BGM_TRACK = 'bgm'
+export const isBgm = (pub: { kind: unknown; source: unknown; trackName: string }) =>
+  pub.kind === LK.Track.Kind.Audio && pub.source === LK.Track.Source.Unknown && pub.trackName === BGM_TRACK
+
 // channelId、since、error 也要写出来：set() 是合并，不写的话挂断后还留着上一次的
 const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, notice: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, shareSoftware: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], streamAudio: [], streamOn: [], cams: [], music: [], canSpeak: true, canVideo: true, canListen: true }
 
@@ -463,7 +470,7 @@ function recompute() {
     ...(lp.isScreenShareEnabled || republishing ? {} : { shareSoftware: false }),
     cams: [...(lp.isCameraEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => { const c = p.getTrackPublication(LK.Track.Source.Camera); return c && !c.isMuted }).map((p) => p.identity)],
     camera: lp.isCameraEnabled,
-    music: remotes.filter((p) => [...p.trackPublications.values()].some((pub) => pub.kind === LK.Track.Kind.Audio && pub.source === LK.Track.Source.Unknown && !pub.isMuted)).map((p) => p.identity),
+    music: remotes.filter((p) => [...p.trackPublications.values()].some((pub) => isBgm(pub) && !pub.isMuted)).map((p) => p.identity),
   })
 }
 
