@@ -5,7 +5,7 @@ import type {
 } from 'livekit-client'
 import { VoiceParticipant, type Client } from '../../stoat'
 import { errorText } from '../client'
-import { isTauri } from '../native'
+import { isTauri, isWeb } from '../native'
 import { getSettings, setSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
 import { chooseShare, nativeShareAvailable, onShareStop, setChoice } from './nativeShare'
 import { VoiceProcessor, type DfnState } from './processor'
@@ -40,6 +40,8 @@ export type VoiceSnap = {
   camera: boolean
   dfn: DfnState
   error?: string
+  /** 不是错误的一句提示（网页端断开后自动重新连上了） */
+  notice?: string
   /** 正在说话的人（用户 ID，包括自己） */
   speaking: string[]
   /** 在这个频道里麦克风关着的人 */
@@ -57,7 +59,7 @@ export type VoiceSnap = {
 }
 
 // channelId、since、error 也要写出来：set() 是合并，不写的话挂断后还留着上一次的
-const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], cams: [], canSpeak: true, canVideo: true, canListen: true }
+const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, notice: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], cams: [], canSpeak: true, canVideo: true, canListen: true }
 
 /*
   LiveKit 的库很大（占了主包一半），只在第一次进语音时才加载，启动更快。
@@ -141,6 +143,7 @@ export async function joinVoice(c: Client, channelId: string) {
     : !c.configuration?.features.livekit?.enabled || !nodes.length ? '这个服务器没有开启语音' : null
   if (why) { set({ error: why }); return }
   disconnect(false)
+  dropped = null
   const mine = ++attempt
   myId = c.user?.id ?? ''
   cli = c
@@ -192,6 +195,7 @@ export async function joinVoice(c: Client, channelId: string) {
 }
 
 export function leaveVoice() {
+  dropped = null
   if (snap.status === 'idle') { if (snap.error) set({ error: undefined }); return }
   disconnect(true)
 }
@@ -301,8 +305,13 @@ function bindRoom(r: Room) {
       : reason === LK.DisconnectReason.ROOM_DELETED ? undefined
       : reason === LK.DisconnectReason.CLIENT_INITIATED ? undefined
       : '语音连接断开了'
+    const ch = snap.channelId
     disconnect(true)
     if (why) set({ error: why })
+    if (isWeb && why === '语音连接断开了' && cli && ch) {
+      dropped = { c: cli, channelId: ch, at: Date.now() }
+      if (document.visibilityState === 'visible') setTimeout(rejoinDropped, 2000)
+    }
   })
   r.on(LK.RoomEvent.ParticipantConnected, (p) => { if (!live()) return; subscribeAudio(p); recompute(); sounds.someoneJoined(); setTimeout(() => live() && fillFromRoom(r), 3000) })
   r.on(LK.RoomEvent.ParticipantDisconnected, (p) => { if (!live()) return; dropFilled(p.identity); dropMeter(p.identity); recompute(); sounds.someoneLeft() })
@@ -508,6 +517,39 @@ function healMic(r: Room) {
   })
 }
 
+/*
+  网页端：手机锁屏、切到别的 App 时浏览器会停掉麦克风，过一会儿连接也断了（iOS 更快）。
+  断开时记下频道；回到前台（本来就在前台就等 2 秒）自动重新加入，连上了给一句提示。
+  - 10 分钟以上没回来就不再自动加入；离开超过 2 分钟回来，先静音加入（免得一进去就开着麦克风）
+  - 私信、群通话只在里面还有别人时才重新加入：没人了再进去等于重新给对方打电话（响铃、推送、系统消息）
+  - 自己点了断开、加入了别的频道、退出登录都不会；5 分钟内最多自动加入 3 次，防止连上就断的死循环
+*/
+let dropped: { c: Client; channelId: string; at: number } | null = null
+let noticeTimer: ReturnType<typeof setTimeout> | undefined
+let rejoins: number[] = []
+function rejoinDropped() {
+  const d = dropped
+  if (!d || document.visibilityState !== 'visible') return
+  dropped = null
+  const ch = d.c.channels.get(d.channelId)
+  const away = Date.now() - d.at
+  if (away > 10 * 60_000 || snap.status !== 'idle' || !ch) return
+  const me = d.c.user?.id
+  const call = ch.type === 'DirectMessage' || ch.type === 'Group'
+  if (call && ![...ch.voiceParticipants.keys()].some((id) => id !== me)) { set({ error: '通话断开了，对方已经挂断' }); return }
+  rejoins = rejoins.filter((t) => Date.now() - t < 5 * 60_000)
+  if (rejoins.length >= 3) return
+  rejoins.push(Date.now())
+  const muted = away > 2 * 60_000
+  if (muted && !snap.muted) set({ muted: true })
+  void joinVoice(d.c, d.channelId).then(() => {
+    if (snap.channelId !== d.channelId || snap.status !== 'connected') return
+    set({ error: undefined, notice: muted ? '刚才通话断开了，已经重新连上（先帮你静音了）' : '刚才通话断开了，已经自动重新连上' })
+    clearTimeout(noticeTimer)
+    noticeTimer = setTimeout(() => { if (snap.notice) set({ notice: undefined }) }, 8000)
+  })
+}
+
 function startWatch() {
   stopWatch()
   micRestartFailed = false
@@ -530,7 +572,11 @@ function stopWatch() {
 
 if (typeof window !== 'undefined') {
   // 睡眠唤醒、从托盘里拿出来、插拔耳机以后都查一遍
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') healSoon(200) })
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return
+    healSoon(200)
+    if (dropped) setTimeout(rejoinDropped, 600)
+  })
   window.addEventListener('focus', () => healSoon(200))
   navigator.mediaDevices?.addEventListener?.('devicechange', () => healSoon(1500))
 }
@@ -862,10 +908,10 @@ export function watchVideo(identity: string, kind: VideoKind, el: HTMLVideoEleme
   }
 }
 
-export function clearVoiceError() { shownError.mic = shownError.cam = undefined; if (snap.error) set({ error: undefined }) }
+export function clearVoiceError() { shownError.mic = shownError.cam = undefined; if (snap.error || snap.notice) set({ error: undefined, notice: undefined }) }
 
 /** 退出登录、换账号时 */
-export function resetVoice() { disconnect(false); set(IDLE) }
+export function resetVoice() { dropped = null; disconnect(false); set(IDLE) }
 
 // 开发模式下给自动化测试用：不连 LiveKit 也能把界面切到「已连接」各种状态
 if (import.meta.env.DEV && typeof window !== 'undefined') (window as unknown as { __voice: unknown }).__voice = { set, get: () => snap }

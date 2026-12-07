@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Select } from '../components/Select'
-import { setSettings, useSettings, type NoiseMode, type ShareQuality } from '../lib/settings'
+import { noDfn, setSettings, useSettings, type NoiseMode, type ShareQuality } from '../lib/settings'
 import { keyName, mouseCode, pausePtt } from '../lib/voice/ptt'
 import { camError, shareQualities, useVoice } from '../lib/voice/voice'
 import { DeepFilterNode } from '../lib/voice/deepfilter'
@@ -174,7 +174,7 @@ export function VoiceSettings() {
 
       <Block title="降噪">
         <Row title="降噪方式" desc={s.noise === 'deepfilter' ? <>AI降噪，开我就对了{v.dfn === 'failed' && <span className="text-rose-deep">；这台电脑上没能启动，现在是原声</span>}</> : s.noise === 'browser' ? (isTauri ? 'WebView2 自带的降噪，轻量但效果一般' : '浏览器自带的降噪，轻量但效果一般') : '不处理，原声发出去'}>
-          <Seg<NoiseMode> id="noise" value={s.noise} set={(x) => setSettings({ noise: x })} options={[{ v: 'off', label: '关闭' }, { v: 'browser', label: '系统自带' }, { v: 'deepfilter', label: 'DeepFilterNet' }]} />
+          <Seg<NoiseMode> id="noise" value={s.noise} set={(x) => setSettings({ noise: x })} options={[{ v: 'off', label: '关闭' }, { v: 'browser', label: '系统自带' }, ...(noDfn ? [] : [{ v: 'deepfilter' as const, label: 'DeepFilterNet' }])]} />
         </Row>
         <Row title="回声消除" desc="用外放时开着，不然别人会听到自己的回声"><Switch label="回声消除" on={s.echoCancellation} set={(x) => setSettings({ echoCancellation: x })} /></Row>
         <Row title="自动增益" desc="自动把忽大忽小的声音拉到差不多的音量"><Switch label="自动增益" on={s.autoGain} set={(x) => setSettings({ autoGain: x })} /></Row>

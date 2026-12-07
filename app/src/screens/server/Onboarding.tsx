@@ -10,6 +10,7 @@ import { isOnboarded, markOnboarded, onboardedLoaded } from '../../lib/onboarded
 import { useSnapshot } from '../../lib/solid'
 import { cx } from '../../ui'
 import { backdrop, useAction } from './dialogs'
+import { useBackClose } from '../../lib/backstack'
 
 /*
   新成员引导（nyaasuki/stoatchat 的 server.onboarding + 可自领身份组）：
@@ -203,6 +204,8 @@ export function OnboardingHost({ serverId }: { serverId: string | null }) {
 
 /** 服务器菜单 →「频道和身份组」：随时领取、放下可自领的身份组 */
 export function SelfRolesDialog({ serverId, open, setOpen }: { serverId: string; open: boolean; setOpen: (v: boolean) => void }) {
+  // 手机上返回键关掉
+  useBackClose(open, () => setOpen(false))
   const { client } = useClient()
   const c = client!
   const ob = useSnapshot(() => c.servers.get(serverId)?.onboarding, [serverId])

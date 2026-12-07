@@ -16,6 +16,8 @@ import { ChatContext } from './chat/context'
 import { EmojiPicker, type Picked } from './chat/EmojiPicker'
 import { quickDm, quickDmNonce, sendNow } from './chat/outbox'
 import { customEmojiIds } from '../lib/emoji'
+import { usePhone } from '../lib/layout'
+import { Sheet } from '../components/Sheet'
 
 /*
   资料卡：点头像或名字弹出（原型的 ProfileCard）。
@@ -25,7 +27,7 @@ import { customEmojiIds } from '../lib/emoji'
 
 const day = (d?: Date) => (d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }).replace(/\//g, '-') : '')
 
-export function ProfileCard({ userId, serverId, close }: { userId: string; serverId?: string; close?: () => void }) {
+export function ProfileCard({ userId, serverId, close, full }: { userId: string; serverId?: string; close?: () => void; full?: boolean }) {
   const { client } = useClient()
   const c = client!
   const nav = useNav()
@@ -91,7 +93,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
   const solid = d.colour && !d.colour.includes('gradient') ? d.colour : undefined
 
   return (
-    <div className="flex max-h-[min(640px,var(--available-height,100vh))] w-[320px] flex-col overflow-hidden rounded-[24px]">
+    <div className={cx('flex flex-col overflow-hidden', full ? 'max-h-[calc(var(--app-h,100dvh)*0.88-32px-env(safe-area-inset-bottom))] w-full' : 'max-h-[min(640px,var(--available-height,100vh))] w-[320px] rounded-[24px]')}>
      <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="relative h-[92px] bg-cover bg-center" style={profile?.banner ? { backgroundImage: `url("${profile.banner}")` } : { background: tintFor(d.id) }}>
         {!profile?.banner && <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" />}
@@ -127,14 +129,14 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
             close?.()
             if (live.server) nav.openChannel(live.server, live.id, 'stage'); else nav.openDm(live.id)
             if (v.channelId !== live.id || v.status === 'idle') void joinVoice(c, live.id)
-          }} className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-[11px] bg-rose-soft text-[13px] font-semibold text-rose-deep hover:bg-rose-hover disabled:opacity-50">
-            <Tv size={15} />观看直播{d.live.server && d.live.name && <span className="font-normal opacity-75">· {d.live.name}</span>}
+          }} className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-[11px] bg-rose-soft px-3 text-[13px] font-semibold text-rose-deep hover:bg-rose-hover disabled:opacity-50">
+            <Tv size={15} className="shrink-0" /><span className="shrink-0">观看直播</span>{d.live.server && d.live.name && <span className="min-w-0 truncate font-normal opacity-75">· {d.live.name}</span>}
           </button>
         )}
 
         {profile?.content && (
           <Section title="简介">
-            <div className="max-h-40 overflow-y-auto text-[13px] leading-relaxed text-sub"><Markdown text={profile.content} /></div>
+            <div className={cx('overflow-y-auto leading-relaxed text-sub [overflow-wrap:anywhere]', full ? 'text-[14px]' : 'max-h-40 text-[13px]')}><Markdown text={profile.content} /></div>
           </Section>
         )}
         {d.roles.length > 0 && (
@@ -178,7 +180,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
       </div>
      </div>
       {/* 还没问到有没有共同服务器时先当能发（不先闪一下「加好友后才能私信」），服务器最后把关 */}
-      {!d.me && !inThisDm && <QuickDm userId={userId} name={d.name} rel={d.rel} canDm={d.canDm || !mutualDone} serverId={serverId} close={close} />}
+      {!d.me && !inThisDm && <QuickDm userId={userId} name={d.name} rel={d.rel} canDm={d.canDm || !mutualDone} serverId={serverId} close={close} full={full} />}
     </div>
   )
 }
@@ -189,7 +191,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
   不能发：同一个位置说明原因，能解决的给个按钮（加好友、解除屏蔽）。
 */
 
-function QuickDm({ userId, name, rel, canDm, serverId, close }: { userId: string; name: string; rel: string; canDm: boolean; serverId?: string; close?: () => void }) {
+function QuickDm({ userId, name, rel, canDm, serverId, close, full }: { userId: string; name: string; rel: string; canDm: boolean; serverId?: string; close?: () => void; full?: boolean }) {
   const { client } = useClient()
   const c = client!
   const nav = useNav()
@@ -273,16 +275,26 @@ function QuickDm({ userId, name, rel, canDm, serverId, close }: { userId: string
       <div ref={barRef} className={cx('well flex items-end gap-0.5 rounded-[12px] py-1.5 pr-1.5 pl-3 transition-shadow focus-within:shadow-[0_0_0_1.5px_var(--color-rose),0_0_0_4px_color-mix(in_srgb,var(--color-rose)_12%,transparent)]', busy && 'opacity-70')}>
         <label className="relative flex min-w-0 flex-1"><span className="sr-only">私信 @{name}</span>
           {/* 提示文字自己画：名字很长时截断成一行（textarea 自带的 placeholder 会折行把框撑高） */}
-          {!text && <span aria-hidden className="pointer-events-none absolute inset-x-0 top-1 truncate text-[13px] leading-5 text-faint">私信 @{name}</span>}
+          {!text && <span aria-hidden className={cx('pointer-events-none absolute inset-x-0 top-1 truncate leading-5 text-faint', full ? 'top-1.5 text-[15px]' : 'text-[13px]')}>私信 @{name}</span>}
           <textarea ref={ref} rows={1} value={text} readOnly={busy}
             onChange={(e) => { setText(e.target.value); if (err) quickDm.nonce.delete(userId); setErr(''); setSentTo(null) }}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
             }}
-            className="max-h-20 min-h-7 flex-1 resize-none bg-transparent py-1 text-[13px] leading-5 text-ink outline-none [scrollbar-width:none]!" />
+            enterKeyHint="send"
+            // 手机上字号 16：iOS 点进小于 16 的输入框会整页放大
+            className={cx('max-h-20 flex-1 resize-none bg-transparent text-ink outline-none [scrollbar-width:none]!', full ? 'min-h-8 py-1.5 text-[16px] leading-5' : 'min-h-7 py-1 text-[13px] leading-5')} />
         </label>
         {text.length > maxLen * 0.9 && <span className={cx('self-center px-1 font-mono text-[11px]', text.length > maxLen ? 'text-rose-deep' : 'text-faint')}>{maxLen - text.length}</span>}
+        {full ? (
+          <>
+            <Key label="表情" size={36} on={emojiOpen} tip={false} onClick={() => setEmojiOpen(true)} className="shrink-0 rounded-[10px]"><Smile size={20} /></Key>
+            <Sheet open={emojiOpen} onClose={() => setEmojiOpen(false)} label="选择表情">
+              <div className="px-3"><EmojiPicker full autoFocus={false} serverId={serverId} onPick={onEmoji} /></div>
+            </Sheet>
+          </>
+        ) : (
         <Popover.Root open={emojiOpen} onOpenChange={setEmojiOpen}>
           <Popover.Trigger render={<Key label="表情" size={28} on={emojiOpen} tip={false} className="shrink-0 rounded-[9px]"><Smile size={16} /></Key>} />
           <Popover.Portal>
@@ -294,7 +306,10 @@ function QuickDm({ userId, name, rel, canDm, serverId, close }: { userId: string
             </Popover.Positioner>
           </Popover.Portal>
         </Popover.Root>
-        {!!text.trim() && <Key label="发送（回车）" tone="rose" size={28} tip={false} disabled={!ready} onClick={() => void send()} className="shrink-0 rounded-[9px] disabled:opacity-50"><ArrowUp size={16} strokeWidth={2.4} /></Key>}
+        )}
+        {!!text.trim() && (full
+          ? <Key label="发送" tone="rose" size={36} tip={false} disabled={!ready} onClick={() => void send()} onMouseDown={(e) => e.preventDefault()} className="shrink-0 rounded-[10px] disabled:opacity-50"><ArrowUp size={20} strokeWidth={2.4} /></Key>
+          : <Key label="发送（回车）" tone="rose" size={28} tip={false} disabled={!ready} onClick={() => void send()} className="shrink-0 rounded-[9px] disabled:opacity-50"><ArrowUp size={16} strokeWidth={2.4} /></Key>)}
       </div>
     )
   }
@@ -335,6 +350,16 @@ export function ProfilePopover({ userId, serverId, side = 'right', children, cla
   userId: string; serverId?: string; side?: 'left' | 'right' | 'top' | 'bottom'; children: ReactNode; className?: string
 }) {
   const [open, setOpen] = useState(false)
+  const phone = usePhone()
+  // 手机：资料卡从底部升起
+  if (phone) return (
+    <>
+      <button type="button" onClick={(e) => { e.stopPropagation(); setOpen(true) }} className={cx('cursor-pointer outline-none', className ?? 'shrink-0 rounded-full')}>{children}</button>
+      <Sheet open={open} onClose={() => setOpen(false)} label="资料卡">
+        <ProfileCard full userId={userId} serverId={serverId} close={() => setOpen(false)} />
+      </Sheet>
+    </>
+  )
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger className={cx('cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-rose/40', className ?? 'shrink-0 rounded-full')}>{children}</Popover.Trigger>

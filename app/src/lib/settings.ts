@@ -98,6 +98,9 @@ const DEFAULTS: Settings = {
 }
 const KEY = 'stoat:settings'
 
+/** 手指操作的浏览器（手机、平板）：不提供 DeepFilterNet，只有「系统自带」和「关闭」 */
+export const noDfn = !isTauri && typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
+
 let state: Settings = (() => {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<Settings>
@@ -113,8 +116,10 @@ let state: Settings = (() => {
       if (saved.overlayCorner === 'tl') { saved.overlayCorner = 'ml'; localStorage.setItem(KEY, JSON.stringify(saved)) }
       localStorage.setItem('stoat:overlay-ml', '1')
     }
+    // 手机、平板的浏览器不用 DeepFilterNet（耗电、老手机跑不动），用系统自带的降噪（见 noDfn）
+    if (noDfn && (saved.noise ?? DEFAULTS.noise) === 'deepfilter') saved.noise = 'browser'
     return { ...DEFAULTS, ...saved }
-  } catch { return DEFAULTS }
+  } catch { return { ...DEFAULTS, noise: noDfn ? 'browser' : DEFAULTS.noise } }
 })()
 const subs = new Set<() => void>()
 

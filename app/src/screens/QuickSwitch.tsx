@@ -6,6 +6,7 @@ import { useNav } from '../lib/nav'
 import { useSnapshot } from '../lib/solid'
 import { mentionCount } from '../lib/mentionCount'
 import { Avatar, cx } from '../ui'
+import { useBackClose } from '../lib/backstack'
 
 /*
   快速跳转（Ctrl K，或点标题栏的搜索框）：输入名字，跳到频道、私信、群聊、服务器或好友。
@@ -101,6 +102,8 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
     setOpen(false)
     void x.open()
   }
+  // 手机上返回键关掉弹窗
+  useBackClose(open, () => setOpen(false))
 
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>

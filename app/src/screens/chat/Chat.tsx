@@ -25,6 +25,9 @@ import { useEphemeral } from '../../lib/ephemeral'
 import { ChatContext, useChat, type ChatCtx } from './context'
 import { usePhone } from '../../lib/layout'
 import { PhonePage } from '../../components/PhonePage'
+import { PhoneCallStrip } from '../mobile/PhoneVoice'
+import { useNav } from '../../lib/nav'
+import { HOME } from '../../lib/route'
 
 /*
   中间的聊天区：标题栏、消息列表、输入框，右边可开成员栏。
@@ -40,6 +43,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
   onBack?: () => void; backCount?: number
 }) {
   const phone = usePhone()
+  const nav = useNav()
   const { client } = useClient()
   const c = client!
   const selecting = useSelecting(channelId)
@@ -202,6 +206,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
             )}
           </header>
           )}
+          {phone && <PhoneCallStrip channelId={channelId} onOpen={(id) => nav.openChannel(c.channels.get(id)?.serverId || HOME, id, 'stage')} />}
           {(head.kind === 'dm' || head.kind === 'group') && <DmCall channelId={channelId} />}
           <MessageList channelId={channelId} title={head.name} kind={head.kind} />
           <Typing channelId={channelId} />

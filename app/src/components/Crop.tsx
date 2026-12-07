@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as
 import { Dialog } from '@base-ui/react/dialog'
 import { ImagePlay, RotateCcw, ZoomIn, ZoomOut } from 'lucide-react'
 import { cx } from '../ui'
+import { useBackClose } from '../lib/backstack'
 
 /*
   每种图片有一个推荐分辨率，比例按它在界面上显示的地方定。框选出来的部分比推荐分辨率大就缩到推荐分辨率，
@@ -51,6 +52,8 @@ export function CropHost() {
   const j = useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => job)
   // 主界面卸掉（退出登录、会话失效）时还开着的裁剪当作取消，不留到下次登录
   useEffect(() => () => { job?.done(null) }, [])
+  // 手机上返回键 = 取消裁剪
+  useBackClose(!!j, () => j?.done(null))
   return (
     <Dialog.Root open={!!j} onOpenChange={(o) => { if (!o) j?.done(null) }}>
       <Dialog.Portal>
