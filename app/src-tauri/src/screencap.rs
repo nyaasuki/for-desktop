@@ -6,7 +6,7 @@ use tauri::{ipc::Channel, AppHandle};
 #[cfg(windows)]
 mod gpu;
 #[cfg(windows)]
-mod sources;
+pub(crate) mod sources;
 #[cfg(all(test, windows))]
 #[path = "../tests/screencap/probe.rs"]
 mod tests;

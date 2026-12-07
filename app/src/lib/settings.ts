@@ -72,6 +72,8 @@ export type Settings = {
   userVolumes: Record<string, number>
   /** 在本机静音的人 */
   userMutes: Record<string, boolean>
+  /** 每个直播者的直播音量（用户 ID → 0..2，默认 1），和他说话的音量分开 */
+  streamVolumes: Record<string, number>
   /** 自动识别正在玩的游戏，显示给别人 */
   gameDetect: boolean
   /** 自己加的游戏：可执行文件名（小写）→ 显示的名字 */
@@ -96,7 +98,7 @@ export type Settings = {
 const DEFAULTS: Settings = {
   theme: 'system', accent: 'rose', fontSize: 14.5, reduceMotion: false, scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true, notifyNative: false, bgmVolume: 0.3, bgmExe: '',
   micId: '', speakerId: '', camId: '', camera: false, inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
-  ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, shareAv1: false, userVolumes: {}, userMutes: {},
+  ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, shareAv1: false, userVolumes: {}, userMutes: {}, streamVolumes: {},
   gameDetect: true, customGames: [], hiddenGames: [],
   overlay: true, overlayCorner: 'ml', overlayOpacity: 0.9, overlaySpeakingOnly: false,
   closeToTray: true, startHidden: true, taskbarBadge: true,
@@ -146,6 +148,9 @@ export function useSettings(): Settings {
 
 export const SCALES = [80, 90, 100, 110, 125, 150]
 
+/** 当前是哪个窗口（主窗口、共享小条、通知……）；浏览器里没有 */
+const windowLabel = () => (globalThis as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } }).__TAURI_INTERNALS__?.metadata?.currentWindow?.label
+
 /** 把主题、缩放和紧凑模式应用到界面上。桌面版用 WebView 自己的缩放（文字更清楚），浏览器里用 CSS zoom */
 const darkQuery = typeof matchMedia !== 'undefined' ? matchMedia('(prefers-color-scheme: dark)') : null
 darkQuery?.addEventListener('change', () => { if (state.theme === 'system') apply() })
@@ -172,6 +177,8 @@ export function apply() {
   root.style.setProperty('--msg-size', `${state.fontSize}px`)
   root.toggleAttribute('data-reduce-motion', state.reduceMotion)
   const f = state.scale / 100
+  // 共享小条的窗口大小是固定的（按 100% 排好的），界面缩放不套到它上面，不然展开的小条会超出窗口
+  if (windowLabel() === 'sharebar') return
   if (isTauri) {
     import('@tauri-apps/api/webview').then(({ getCurrentWebview }) => getCurrentWebview().setZoom(f)).catch(() => { document.documentElement.style.zoom = String(f) })
   } else {
