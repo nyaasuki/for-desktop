@@ -16,8 +16,10 @@ export type EphemeralEmbed = { title?: string; description?: string; url?: strin
 export type EphemeralMsg = { _id: string; author: string; content?: string; embeds?: (EphemeralEmbed & { type?: string })[]; user?: { _id: string; username: string; display_name?: string; avatar?: { _id: string; tag?: string } } }
 
 export type Ephemeral = {
-  /** 排序用：pending 是运行时本机生成的 ULID，私密消息用消息 id */
+  /** 本机的键：pending 是运行时本机生成的 ULID，私密消息用消息 id */
   id: string
+  /** 在消息流里排在哪：拿到服务器给的调用 id 后用它（不受本机时钟快慢影响），之前先用本机的 */
+  sort: string
   owner: Client
   channelId: string
   bot: string
@@ -49,7 +51,7 @@ function watch(c: Client) {
         clear(waiting.id)
         items = items.map((x) => (x === waiting ? { ...x, kind: 'message', message } : x))
       } else {
-        items = [...items, { id: message._id, owner: c, channelId: message.channel, bot: message.author, kind: 'message', command, interaction, message }]
+        items = [...items, { id: message._id, sort: message._id, owner: c, channelId: message.channel, bot: message.author, kind: 'message', command, interaction, message }]
       }
       emit()
     } else if (ev.type === 'Message') {
@@ -70,7 +72,7 @@ function clear(id: string) {
 export function addPending(c: Client, channelId: string, bot: string, command: string): string {
   watch(c)
   const id = ulid()
-  items = [...items, { id, owner: c, channelId, bot, kind: 'pending', command }]
+  items = [...items, { id, sort: id, owner: c, channelId, bot, kind: 'pending', command }]
   timers.set(id, setTimeout(() => {
     timers.delete(id)
     items = items.map((x) => (x.id === id && x.kind === 'pending' ? { ...x, kind: 'timeout' } : x))
@@ -81,7 +83,9 @@ export function addPending(c: Client, channelId: string, bot: string, command: s
 }
 
 export function attachInteraction(id: string, interaction: string) {
-  items = items.map((x) => (x.id === id ? { ...x, interaction } : x))
+  // 机器人的回复比运行接口的返回先到：回复已经在了，等待行直接去掉
+  if (items.some((x) => x.interaction === interaction && x.kind === 'message')) { dismiss(id); return }
+  items = items.map((x) => (x.id === id ? { ...x, interaction, sort: interaction } : x))
   emit()
 }
 
@@ -104,5 +108,5 @@ export function resetEphemeral() {
 
 export function useEphemeral(c: Client, channelId: string): Ephemeral[] {
   const all = useSyncExternalStore(sub, () => items)
-  return useMemo(() => all.filter((x) => x.owner === c && x.channelId === channelId), [all, c, channelId])
+  return useMemo(() => all.filter((x) => x.owner === c && x.channelId === channelId).sort((a, b) => (a.sort < b.sort ? -1 : a.sort > b.sort ? 1 : 0)), [all, c, channelId])
 }

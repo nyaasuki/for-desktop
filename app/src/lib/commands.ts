@@ -1,5 +1,5 @@
 import type { Client } from '../stoat'
-import { rawRequest } from '../stoat/lib/rawRequest'
+import { rawRequest, rawResponse } from '../stoat/lib/rawRequest'
 
 /*
   机器人斜杠命令（本站服务端自加，见 stoatchat developers/llm.md 第 7 节）：
@@ -15,26 +15,33 @@ export type BotCommand = { name: string; description: string; options?: CommandO
 export type ChannelCommand = BotCommand & { bot: string }
 
 const TTL = 60_000
-const cache = new WeakMap<Client, Map<string, { at: number; list: ChannelCommand[]; p?: Promise<ChannelCommand[]> }>>()
+/** 拿失败了（限流、网关报错、断网）：过几秒可以再试，不缓存 */
+const RETRY = 5_000
+export type CommandList = { list: ChannelCommand[]; ok: boolean }
+const cache = new WeakMap<Client, Map<string, { at: number; res: CommandList; p?: Promise<CommandList> }>>()
 const unsupported = new WeakSet<Client>()
 
-/** 频道里我能用的命令（拍平，带上是哪个机器人的）。失败返回空 */
-export function channelCommands(c: Client, channelId: string, fresh = false): Promise<ChannelCommand[]> {
-  if (unsupported.has(c)) return Promise.resolve([])
+/** 频道里我能用的命令（拍平，带上是哪个机器人的）。ok=false 表示这次没拿到（不是没有命令） */
+export function channelCommands(c: Client, channelId: string, fresh = false): Promise<CommandList> {
+  if (unsupported.has(c)) return Promise.resolve({ list: [], ok: true })
   let m = cache.get(c)
   if (!m) cache.set(c, (m = new Map()))
   const hit = m.get(channelId)
   if (hit?.p) return hit.p
-  if (hit && !fresh && Date.now() - hit.at < TTL) return Promise.resolve(hit.list)
-  const p = rawRequest<{ bot: string; commands: BotCommand[] }[]>(c.api, 'GET', `/channels/${channelId}/commands`)
-    .then((groups) => groups.flatMap((g) => g.commands.map((x) => ({ ...x, bot: g.bot }))))
-    .catch((e) => {
-      // 老服务器没有这个接口：404 且没有错误类型
-      if (isMissingRoute(e)) unsupported.add(c)
-      return [] as ChannelCommand[]
+  if (hit && !fresh && Date.now() - hit.at < (hit.res.ok ? TTL : RETRY)) return Promise.resolve(hit.res)
+  const p = rawResponse(c.api, 'GET', `/channels/${channelId}/commands`)
+    .then((r): CommandList => {
+      if (r.ok) {
+        const groups = JSON.parse(r.text) as { bot: string; commands: BotCommand[] }[]
+        return { list: groups.flatMap((g) => g.commands.map((x) => ({ ...x, bot: g.bot }))), ok: true }
+      }
+      // 只有「404 而且不是服务器的错误回复」才算老服务器没有这个接口；限流（正文是 {retry_after}）、网关 502 都只是这次没拿到
+      if (r.status === 404 && !hasType(r.text)) { unsupported.add(c); return { list: [], ok: true } }
+      return { list: hit?.res.list ?? [], ok: false }
     })
-    .then((list) => { m.set(channelId, { at: Date.now(), list }); return list })
-  m.set(channelId, { at: hit?.at ?? 0, list: hit?.list ?? [], p })
+    .catch((): CommandList => ({ list: hit?.res.list ?? [], ok: false }))
+    .then((res) => { m.set(channelId, { at: Date.now(), res }); return res })
+  m.set(channelId, { at: hit?.at ?? 0, res: hit?.res ?? { list: [], ok: false }, p })
   return p
 }
 
@@ -46,10 +53,8 @@ export function forgetCommands(c: Client, channelId?: string) {
   else m.clear()
 }
 
-/** stoat-api 出错时抛响应正文：路由不存在时正文不是带 type 的 JSON（断网是 TypeError，不算） */
-function isMissingRoute(e: unknown) {
-  if (typeof e !== 'string') return false
-  try { return !(JSON.parse(e) as { type?: string })?.type } catch { return true }
+function hasType(text: string) {
+  try { return !!(JSON.parse(text) as { type?: string })?.type } catch { return false }
 }
 
 /** 运行命令，返回这次调用的 id（机器人私密回复时带着它） */

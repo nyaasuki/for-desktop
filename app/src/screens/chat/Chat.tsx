@@ -332,7 +332,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
                 const newDay = !prev || !sameDay(prev.at, x.at)
                 const divider = x.id === unreadFrom
                 // 「仅你可见」的按时间插在消息之间
-                const before = ephemeral.filter((e) => e.id < x.id && (!prev || e.id > prev.id))
+                const before = ephemeral.filter((e) => e.sort < x.id && (!prev || e.sort > prev.id))
                 const grouped = !!prev && !before.length && !newDay && !divider && !x.sys && !prev.sys && !x.reply && prev.author === x.author && prev.masq === x.masq && x.at.getTime() - prev.at.getTime() < GROUP_GAP
                 return (
                   <Fragment key={x.id}>
@@ -343,7 +343,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
                   </Fragment>
                 )
               })}
-              {ephemeral.filter((e) => !meta.length || e.id > meta[meta.length - 1].id).map((e) => <EphemeralItem key={e.id} e={e} />)}
+              {ephemeral.filter((e) => !meta.length || e.sort > meta[meta.length - 1].id).map((e) => <EphemeralItem key={e.id} e={e} />)}
               <Outbox channelId={channelId} />
             </>
           )}

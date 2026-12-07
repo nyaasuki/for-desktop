@@ -278,7 +278,8 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                 </div>
                 <AnimatePresence initial={false}>
                   {priv && (
-                    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden">
+                    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="-mx-1 -mb-1 overflow-hidden px-1 pb-1">
+                      {/* 外扩 4px 再裁：选中的身份组、成员卡片的 2px 描边画在外侧，不会被裁掉 */}
                       <div className="pt-3.5"><RolePicker roles={data.roles} value={visible} toggle={setVisible} /></div>
                       {self && (
                         <div className="flex flex-wrap items-center gap-1.5 pt-2.5">

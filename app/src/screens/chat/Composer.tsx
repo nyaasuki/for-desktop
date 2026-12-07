@@ -13,7 +13,7 @@ import { EmojiPicker, type Picked } from './EmojiPicker'
 import { useChat } from './context'
 import { nameStyle } from './Message'
 import { enqueue, onRestore } from './outbox'
-import { channelCommands, commandError, runCommand, type ChannelCommand } from '../../lib/commands'
+import { channelCommands, commandError, forgetCommands, runCommand, type ChannelCommand } from '../../lib/commands'
 import { addPending, attachInteraction, dismiss } from '../../lib/ephemeral'
 import { parseCommand, resolveOptions, segAt, TYPE_ZH, type Parsed } from './commandText'
 
@@ -163,11 +163,27 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   useEffect(() => { if (trigger?.kind === ':' && !emojiData) loadEmoji().then(setEmojiData) }, [trigger, emojiData])
 
   /* ---------- 斜杠命令：文字以 / 开头时，选命令、填参数，回车运行（不往频道发消息） ---------- */
-  const [commands, setCommands] = useState<ChannelCommand[]>([])
+  // ok=false：这次没拿到列表（限流、网关报错、断网），过几秒自动再拿
+  const [cmds, setCmds] = useState({ list: [] as ChannelCommand[], ok: true, loading: false })
+  const commands = cmds.list
+  const [cmdRetry, setCmdRetry] = useState(0)
   const [picked, setPicked] = useState<ChannelCommand | null>(null)
+  /** 列表还没回来时按了回车：回来后再决定是运行命令还是普通发送 */
+  const [enterQueued, setEnterQueued] = useState(false)
   const slash = text.startsWith('/')
-  useEffect(() => { setCommands([]); setPicked(null) }, [channelId])
-  useEffect(() => { if (slash) void channelCommands(c, channelId).then(setCommands) }, [slash, c, channelId])
+  useEffect(() => { setCmds({ list: [], ok: true, loading: false }); setPicked(null); setEnterQueued(false) }, [channelId])
+  useEffect(() => {
+    if (!slash) return
+    let alive = true
+    setCmds((x) => ({ ...x, loading: true }))
+    void channelCommands(c, channelId).then((r) => { if (alive) setCmds({ ...r, loading: false }) })
+    return () => { alive = false }
+  }, [slash, c, channelId, cmdRetry])
+  useEffect(() => {
+    if (!slash || cmds.ok || cmds.loading) return
+    const t = setTimeout(() => setCmdRetry((n) => n + 1), 5_000)
+    return () => clearTimeout(t)
+  }, [slash, cmds.ok, cmds.loading])
   const parsed = useMemo(() => (slash ? parseCommand(text, commands, picked) : null), [slash, text, commands, picked])
   const seg = parsed ? segAt(parsed, caret) : undefined
   // 还在打命令名：`/xx`，光标在最后
@@ -269,8 +285,10 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
       return (['是', '否'] as const).map((x): Suggest => ({ key: 'bool:' + x, label: x, icon: <span className="grid size-[26px] place-items-center rounded-lg bg-rose-soft text-[12px] font-bold text-rose">{x}</span>, insert: '', apply: () => fillSeg(p, seg, x) }))
     }
     if (o.type === 'user') {
+      const me = c.user?.id
+      // 自己排最后：给命令选人时多半是选别人
       return people.filter((x) => !q || x.name.toLowerCase().includes(q) || x.username.toLowerCase().includes(q))
-        .sort((a, b) => Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)) || Number(b.online) - Number(a.online))
+        .sort((a, b) => Number(a.id === me) - Number(b.id === me) || Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)) || Number(b.online) - Number(a.online))
         .slice(0, 8)
         .map((x): Suggest => ({ key: x.id, label: x.name, sub: '@' + x.username, icon: <Avatar id={x.id} name={x.name} src={x.avatar} size={26} />, insert: '', apply: () => fillSeg(p, seg, `@${x.name}`, `<@${x.id}>`) }))
     }
@@ -289,7 +307,9 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   }, [pickerQ, commands, parsed, seg, caret, text, people, c, serverId, dismissed, listingOpts]) // eslint-disable-line react-hooks/exhaustive-deps
   const suggestions = cmdSuggestions ?? baseSuggestions
   const panelTitle = pickerQ !== null ? '命令' : cmdSuggestions && listingOpts ? '还可以填' : cmdSuggestions && seg ? seg.opt.name :  trigger?.kind === '@' ? '提及' : trigger?.kind === '#' ? '频道' : '表情'
-  useEffect(() => setSel(0), [trigger?.kind, trigger?.q, pickerQ, seg?.opt.name, cmdSuggestions?.length])
+  // 「还可以填」不默认选中：参数都是可选的，回车直接运行；要填再按 Tab、方向键或点一下
+  const optsList = !!cmdSuggestions && listingOpts
+  useEffect(() => setSel(optsList ? -1 : 0), [trigger?.kind, trigger?.q, pickerQ, seg?.opt.name, cmdSuggestions?.length, optsList])
 
   const insertAt = (start: number, end: number, s: string) => {
     const next = text.slice(0, start) + s + text.slice(end)
@@ -373,6 +393,17 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
     window.dispatchEvent(new CustomEvent('stoat:sent', { detail: channelId }))
     ref.current?.focus()
   }
+  /** 回车 / 发送键：认出是命令就运行；以 / 开头但命令列表还没回来，先等；列表拿不到就不发，免得命令被当成普通消息公开 */
+  const submit = () => {
+    if (parsed) { runParsed(); return }
+    if (slash && /^\/\S/u.test(text)) {
+      if (cmds.loading) { setEnterQueued(true); return }
+      if (!cmds.ok) { setErr('没拿到命令列表，这条没有发出去。过几秒再按回车；要当普通消息发，在 / 前面加个空格'); return }
+    }
+    send()
+  }
+  useEffect(() => { if (enterQueued && !cmds.loading) { setEnterQueued(false); submit() } }, [enterQueued, cmds.loading]) // eslint-disable-line react-hooks/exhaustive-deps
+
   /** 名字换成 id（没从补全里选、直接打名字的时候） */
   const lookup = {
     user: (q: string) => {
@@ -412,6 +443,8 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
       .then((id) => attachInteraction(pid, id))
       .catch((e) => {
         dismiss(pid)
+        // 命令可能刚被机器人改掉：下次打 / 重新拿列表
+        forgetCommands(c, channelId)
         setErr(commandError(e))
         // 没运行成功：输入框还空着就把命令放回去，改一改再试
         if (!prevText.current) { pendingMarks.current.push(...saved.marks); setText(saved.text); pendingCaret.current = saved.text.length }
@@ -448,7 +481,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
           <motion.div key="suggest" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.14 }}
             className={cx('raised absolute bottom-full left-4 z-20 mb-2 max-h-[min(420px,60vh)] overflow-y-auto rounded-[18px] p-1.5', cmdSuggestions ? 'w-[min(420px,calc(100%-32px))]' : 'w-[340px]')} role="listbox">
             <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[10.5px] tracking-wider text-faint">
-              {panelTitle} · ↑↓ 选择 · Tab 或回车确认 · Esc 关闭
+              {panelTitle} · {optsList ? 'Tab 或 ↑↓ 选 · 回车直接运行' : '↑↓ 选择 · Tab 或回车确认'} · Esc 关闭
             </div>
             {suggestions.map((s, i) => (
               <button key={s.key} role="option" aria-selected={i === sel} onMouseDown={(e) => { e.preventDefault(); choose(s) }} onMouseEnter={() => setSel(i)}
@@ -492,7 +525,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
           )}
           <label className="flex min-w-0 flex-1"><span className="sr-only">消息</span>
             <textarea data-composer ref={ref} rows={1} value={text} placeholder={`给 ${title} 发消息`}
-              onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(null); if (e.target.value.startsWith('/')) setErr(null); if (e.target.value && !e.target.value.startsWith('/')) c.channels.get(channelId)?.startTyping() }}
+              onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(null); setEnterQueued(false); if (e.target.value.startsWith('/')) setErr(null); if (e.target.value && !e.target.value.startsWith('/')) c.channels.get(channelId)?.startTyping() }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               onPaste={(e) => {
                 const fs = [...e.clipboardData.files]
@@ -506,11 +539,11 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
                 // 补全菜单只管不带修饰键的方向键：Alt+↑↓ 留给切换频道
                 if (suggestions.length && !e.altKey && !e.ctrlKey && !e.metaKey) {
                   if (e.key === 'ArrowDown') { e.preventDefault(); setSel((i) => (i + 1) % suggestions.length); return }
-                  if (e.key === 'ArrowUp') { e.preventDefault(); setSel((i) => (i - 1 + suggestions.length) % suggestions.length); return }
-                  if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); choose(suggestions[sel]); return }
+                  if (e.key === 'ArrowUp') { e.preventDefault(); setSel((i) => (i <= 0 ? suggestions.length - 1 : i - 1)); return }
+                  if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && sel >= 0)) { e.preventDefault(); choose(suggestions[Math.max(sel, 0)]); return }
                   if (e.key === 'Escape') { e.preventDefault(); setDismissed(pickerQ !== null ? '/' : cmdSuggestions ? `/${caret}` : `${trigger!.start}${trigger!.kind}`); return }
                 }
-                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (parsed) runParsed(); else send(); return }
+                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); return }
                 if (e.key === 'Tab' && parsed && !e.shiftKey) {
                   // Tab：跳到下一个参数（没有就接上一个还没填的）
                   const next = parsed.segs.find((x) => x.valueStart > caret)
@@ -548,7 +581,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
             </Popover.Portal>
           </Popover.Root>
           <motion.div animate={{ scale: ready ? 1 : 0.85, opacity: ready ? 1 : 0.45 }} transition={spring}>
-            <Key label={uploading ? '等附件传完' : '发送（回车）'} tone="rose" size={36} onClick={send}><ArrowUp size={18} strokeWidth={2.4} /></Key>
+            <Key label={uploading ? '等附件传完' : parsed ? '运行命令（回车）' : '发送（回车）'} tone="rose" size={36} onClick={submit}><ArrowUp size={18} strokeWidth={2.4} /></Key>
           </motion.div>
         </div>
       </motion.div>
