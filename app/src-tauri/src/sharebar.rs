@@ -159,7 +159,7 @@ mod imp {
         CreateRectRgn, DeleteObject, GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, SetWindowRgn, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
         MONITOR_DEFAULTTOPRIMARY,
     };
-    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetWindowLongW, IsWindow, SetWindowDisplayAffinity, SetWindowLongW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW,
         WDA_EXCLUDEFROMCAPTURE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
@@ -208,7 +208,8 @@ mod imp {
         }
     }
 
-    /// 把窗口裁成能点的那一块（None = 整个窗口）。区域以外鼠标直接落到后面的窗口上
+    /// 把窗口裁成能点的那一块（None = 整个窗口）。区域以外鼠标直接落到后面的窗口上。
+    /// 裁失败就退回整个窗口：宁可多挡一点鼠标，也不能把小条裁得残缺、点不到「停止」
     pub fn set_hit(w: &tauri::WebviewWindow, hit: Option<Rect>, scale: f64) -> Result<(), String> {
         let me = raw(w).ok_or("小条窗口还没准备好")?;
         unsafe {
@@ -216,6 +217,9 @@ mod imp {
                 SetWindowRgn(me, std::ptr::null_mut(), 1);
                 return Ok(());
             };
+            // 缩放现取：共享途中改了系统缩放也按新的算；取不到再用摆窗口时记下的
+            let dpi = GetDpiForWindow(me);
+            let scale = if dpi > 0 { dpi as f64 / 96.0 } else { scale };
             // 往外取整：区域宁大一点，不能把小条边缘裁掉
             let rgn = CreateRectRgn(
                 (x * scale).floor() as i32,
@@ -224,11 +228,13 @@ mod imp {
                 ((y + ch) * scale).ceil() as i32,
             );
             if rgn.is_null() {
+                SetWindowRgn(me, std::ptr::null_mut(), 1);
                 return Err("裁窗口区域失败".into());
             }
             // 成功后区域归系统管，失败才自己删
             if SetWindowRgn(me, rgn, 1) == 0 {
                 DeleteObject(rgn);
+                SetWindowRgn(me, std::ptr::null_mut(), 1);
                 return Err("裁窗口区域失败".into());
             }
         }

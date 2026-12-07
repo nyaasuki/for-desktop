@@ -45,18 +45,24 @@ function Dot() {
 }
 
 function FullRow({ s, time, onStop, onToggle }: { s: ShareBarState; time: string; onStop?: () => void; onToggle?: () => void }) {
+  /*
+    高分屏对齐：小条上边离窗口顶 4，胶囊高 36，图标都垂直居中，图标顶 = 4 + 18 − 图标高/2。
+    要在 125%/175% 下也落在整像素上，这个数得是 4 的倍数：声音图标 12（顶 16）、收起箭头 20（顶 12，框 28 差 8 是偶数）。
+    声音图标跟在「正在共享」后面（四个汉字正好 4em = 50），离左边 10+16+8+50+4 = 88，同样是 4 的倍数；
+    放在名字后面的话名字宽度是小数，图标就会落在半像素上。收起箭头离右边 4 + 4 = 8。
+  */
   return (
     <div className="flex h-9 items-center gap-2 pr-1 pl-2.5 text-ink">
       <Dot />
       <span className="shrink-0 text-[12.5px] font-bold whitespace-nowrap">正在共享</span>
-      {/* 名字太长先省略；声音图标单独一格，名字再窄也不会挤到时长上 */}
-      <span className="min-w-0 truncate text-[12.5px] text-sub">{s.name}</span>
       {s.audio && <Volume2 size={12} className="-ml-1 shrink-0 text-faint" aria-label="含声音" />}
+      {/* 名字太长先省略。flex-1：胶囊宽度取整多出来的零点几像素给名字，右边的时长、停止、收起贴着右边，也在整像素上 */}
+      <span className="min-w-0 flex-1 truncate text-[12.5px] text-sub">{s.name}</span>
       <span className="shrink-0 font-mono text-[11.5px] font-semibold text-faint tabular-nums">{time}</span>
       <button type="button" onClick={onStop} className="h-7 shrink-0 rounded-full bg-rose px-3 text-[12px] font-bold whitespace-nowrap text-white hover:brightness-105">停止</button>
       <button type="button" onClick={onToggle} aria-label="收起" title="收起"
         className="grid size-7 shrink-0 place-items-center rounded-full text-faint hover:bg-black/[0.05] hover:text-ink">
-        <ChevronUp size={16} />
+        <ChevronUp size={20} strokeWidth={1.75} />
       </button>
     </div>
   )

@@ -79,8 +79,9 @@ function Root() {
   if (!s) return null
   const stop = () => import('@tauri-apps/api/core').then(({ invoke }) => invoke('sharebar_action', { action: 'stop' })).catch(() => {})
   return (
-    // 小条贴着上边（留 4 给阴影）水平居中；窗口宽度和小条宽度的物理像素都是偶数，居中正好落在整像素上
-    <div className="flex w-full justify-center" style={{ paddingTop: PAD.top }}>
+    // 小条贴着上边（留 4 给阴影）水平居中；窗口宽度和小条宽度的物理像素都是偶数，居中正好落在整像素上。
+    // 下边一定要留出阴影那 16：html/body/#root 是 overflow: hidden、高度跟内容走，不留的话阴影被切掉
+    <div className="flex w-full justify-center" style={{ paddingTop: PAD.top, paddingBottom: PAD.bottom }}>
       <ShareIsland s={{ ...s, collapsed: shown }} now={now} collapsed={shown} onStop={stop} onToggle={() => setCollapsed((c) => !c)}
         onSizes={onSizes} onHover={setHover} />
     </div>
