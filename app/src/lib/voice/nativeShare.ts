@@ -167,8 +167,15 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
   // 多窗口顺序切换：都关了，在放等待画面（这期间不重发最后一帧）
   let waiting: ReturnType<typeof setInterval> | undefined
   let lastSize = { width: 0, height: 0 }
+  /*
+    换窗口那一下画面轨道是静音的（见 onShareHold）。静音时写进去的帧，浏览器会换成同样大小的黑帧编码发出去，
+    观众会黑一下（统一实测：换到画面在动的窗口，观众黑约 70 ms）。所以静音期间一帧都不送，取消静音生效后再送
+  */
+  let held = false
+  // 取消静音后这一小段时间里，保底帧 250 ms 就重发一次：服务器取消静音后会要关键帧，画面不动的窗口不用干等 1 秒
+  let boostUntil = 0
   const push = (f: Frame, ts = f.ts_us): boolean => {
-    if (ended || waiting) return false
+    if (ended || waiting || held) return false
     const buf = buffers.get(session)?.get(f.gen)?.[f.slot]
     // 还在写上一帧（编码器跟不上）就丢掉这帧，不越积越多
     if (!buf || (writer.desiredSize ?? 1) <= 0) return false
@@ -195,25 +202,26 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
       return false
     }
   }
-  // 换好窗口了、等新窗口的第一帧到了再取消静音，取消后把那帧重送一次（观众那边点阵这时才收起，不会露出静音时的黑帧）
+  // 换好窗口了、等新窗口的第一帧到了再取消静音，取消静音生效后才把它送出去（观众那边点阵这时才收起）
   let unholdOnFrame = false
   let holdAt = 0
   let unholdTimer: ReturnType<typeof setTimeout> | undefined
   let holdGen = 0
-  /*
-    取消静音。静音期间送进去的帧对端收到的是黑帧，所以取消静音生效后马上把最新一帧再送一次：
-    画面不动的窗口不会再等 1 秒的保底帧，观众点阵收起后不会黑一下（Fable 复核 bb766f7 发现的）
-  */
+  const resend = () => { if (latest) push(latest.f, latest.f.ts_us + Math.round((performance.now() - latest.at) * 1000)) }
+  /* 取消静音；生效以后（这期间没有又定格）才放行送帧，马上把最新一帧送出去 */
   const release = () => {
     const g = holdGen
     void Promise.resolve(holder(false)).then(() => {
-      if (ended || waiting || g !== holdGen || !latest) return
-      push(latest.f, latest.f.ts_us + Math.round((performance.now() - latest.at) * 1000))
+      if (ended || g !== holdGen) return
+      held = false
+      boostUntil = performance.now() + 1500
+      resend()
     })
   }
   const receive = (f: Frame) => {
     latest = { f, at: performance.now() }
-    if (push(f) && unholdOnFrame) { unholdOnFrame = false; release() }
+    if (unholdOnFrame) { unholdOnFrame = false; release() }
+    else push(f)
   }
   /*
     保底帧：共享一个不动的窗口时，Windows 只在画面变化时才给新帧，2 秒都可能一帧没有，
@@ -223,8 +231,8 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
   */
   const keep = setInterval(() => {
     if (ended || !latest) return
-    const idle = performance.now() - sentAt
-    if (sentAt === 0 || idle >= 1000) push(latest.f, latest.f.ts_us + Math.round((performance.now() - latest.at) * 1000))
+    const now = performance.now()
+    if (sentAt === 0 || now - sentAt >= (now < boostUntil ? 250 : 1000)) resend()
   }, 250)
   ch.onmessage = (f) => { if (session < 0) pending.push(f); else receive(f) }
 
@@ -244,7 +252,7 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
     const t0 = performance.now()
     let n = 0
     const tick = () => {
-      if (ended || (writer.desiredSize ?? 1) <= 0) return
+      if (ended || held || (writer.desiredSize ?? 1) <= 0) return
       const { width: w, height: h } = lastSize
       if (screen?.why !== waitWhy || screen.w !== w || screen.h !== h) screen = { why: waitWhy, w, h, s: waitScreen(w, h, waitWhy, waitStep) }
       const now = performance.now()
@@ -284,6 +292,7 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
       // 之后收到的帧都是新窗口的：旧窗口的最后一帧不再重发
       latest = null
       holdGen++
+      held = true
       holdAt = performance.now()
       unholdOnFrame = false
       clearTimeout(unholdTimer)
@@ -297,13 +306,14 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
       startWaiting(why)
       unholdOnFrame = false
       clearTimeout(unholdTimer)
-      holder(false)
+      // 等待画面也等取消静音生效后才开始送（tick 看 held）
+      release()
       void audio?.retarget?.(null)
       setBarChain({ index: 0, total: e.total, phase: 'waiting', stopAt: waitStopAt, why })
       return
     }
     stopWaiting()
-    // 新窗口的帧可能比这个事件先到（已经送出去了）就马上取消静音，不然等下一帧；画面不动的窗口最多等 2 秒
+    // 新窗口的帧可能比这个事件先到（静音中没送，存在 latest 里）就马上取消静音，不然等下一帧；一帧都不来最多等 2 秒
     if (latest && latest.at > holdAt) release()
     else {
       unholdOnFrame = true
