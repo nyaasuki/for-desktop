@@ -1,0 +1,70 @@
+import { isWeb } from './native'
+
+/*
+  网页端的地址栏（桌面版不用，窗口里没有地址栏）。地址和旧网页端（for-web）一样，旧链接、邮件里的链接都能直接用：
+    /                                  上次看的地方
+    /friends                           私信主页的好友页
+    /channel/:频道                      私信、群聊（后面可以再跟 /:消息，跳到那条消息）
+    /server/:服务器                     服务器（上次在这个服务器看的频道）
+    /server/:服务器/channel/:频道[/:消息] 服务器里的频道
+    /invite/:邀请码                     登录后弹出加入服务器的窗口
+    /login/create/:邀请码               注册页，注册邀请码填好
+    /login/verify/:令牌                 邮件里的「验证邮箱」
+    /login/reset/:令牌                  邮件里的「重设密码」
+    /delete/:令牌、/login/delete/:令牌    邮件里的「确认删除账号」
+  切频道时记一条浏览器历史（浏览器的后退、前进、刷新都管用）；没登录时地址不动，登录后直接去地址里的那个频道。
+*/
+
+export type Place = { server: string; channel?: string; mid?: string }
+
+export type Route =
+  | { kind: 'place'; place: Place }
+  | { kind: 'friends' }
+  | { kind: 'home' }
+  | { kind: 'invite'; code: string }
+  | { kind: 'register'; code: string }
+  | { kind: 'verify'; token: string }
+  | { kind: 'reset'; token: string }
+  | { kind: 'delete'; token: string }
+
+/** Shell 里私信主页的服务器 id、好友页的频道 id */
+export const HOME = '@home'
+export const FRIENDS = 'friends'
+
+const ID = '([0-9A-Za-z]+)'
+const TOKEN = '([^/?#]+)'
+
+export function parseRoute(pathname: string): Route {
+  const p = pathname.replace(/\/+$/, '') || '/'
+  const m = (re: string) => new RegExp(`^${re}$`).exec(p)
+  let x: RegExpExecArray | null
+  if ((x = m(`/server/${ID}/channel/${ID}(?:/${ID})?`))) return { kind: 'place', place: { server: x[1], channel: x[2], mid: x[3] } }
+  if ((x = m(`/server/${ID}`))) return { kind: 'place', place: { server: x[1] } }
+  if ((x = m(`/channel/${ID}(?:/${ID})?`))) return { kind: 'place', place: { server: HOME, channel: x[1], mid: x[2] } }
+  if (m('/friends')) return { kind: 'friends' }
+  if ((x = m(`/invite/${TOKEN}`))) return { kind: 'invite', code: decodeURIComponent(x[1]) }
+  if ((x = m(`/login/create/${TOKEN}`))) return { kind: 'register', code: decodeURIComponent(x[1]) }
+  if ((x = m(`/login/verify/${TOKEN}`))) return { kind: 'verify', token: decodeURIComponent(x[1]) }
+  if ((x = m(`/login/reset/${TOKEN}`))) return { kind: 'reset', token: decodeURIComponent(x[1]) }
+  if ((x = m(`/(?:login/)?delete/${TOKEN}`))) return { kind: 'delete', token: decodeURIComponent(x[1]) }
+  return { kind: 'home' }
+}
+
+/** Shell 的位置 → 地址 */
+export function pathOf(server: string, channel?: string): string {
+  if (server === HOME) return !channel || channel === FRIENDS ? '/friends' : `/channel/${channel}`
+  return channel ? `/server/${server}/channel/${channel}` : `/server/${server}`
+}
+
+/** 现在地址栏里的路由（桌面版永远是 home） */
+export const currentRoute = (): Route => (isWeb ? parseRoute(location.pathname) : { kind: 'home' })
+
+/** 换掉地址但不记历史（处理完邮件链接、邀请链接以后用） */
+export function replacePath(path: string) {
+  if (!isWeb || location.pathname === path) return
+  history.replaceState(history.state, '', path + location.search + location.hash)
+}
+
+/** 邮件里的那几种链接：不管登没登录，先处理它 */
+export const isEmailAction = (r: Route): r is Extract<Route, { kind: 'verify' | 'reset' | 'delete' }> =>
+  r.kind === 'verify' || r.kind === 'reset' || r.kind === 'delete'

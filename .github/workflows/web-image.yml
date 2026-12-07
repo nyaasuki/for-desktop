@@ -1,0 +1,111 @@
+name: Web image (ghcr.io/nyaasuki/stoat-web)
+
+# 新网页端镜像：app/ 打成网站（npm run build:web）+ nginx，监听 5000，可以直接替换服务器上的 for-web。
+# 镜像：ghcr.io/<owner>/stoat-web
+# 标签：tauri（tauri 分支最新一次）、tauri-<短 sha>，手动打的 web-v* 标签同名。
+# 发往 tauri 的 PR 只构建不推送，坏镜像在合并前就能看出来。
+# 推送时另外上传一份 docker save 的压缩包（Actions 产物，留 7 天），服务器拉不到 ghcr 时可以手动导入。
+
+on:
+  push:
+    branches:
+      - tauri
+    tags:
+      - "web-v*"
+    paths:
+      - "app/**"
+      - ".github/workflows/web-image.yml"
+  pull_request:
+    branches:
+      - tauri
+    paths:
+      - "app/**"
+      - ".github/workflows/web-image.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: web-image-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build amd64 image
+    if: github.repository_owner != 'stoatchat'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image name and tags
+        id: names
+        run: |
+          owner="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
+          image="ghcr.io/${owner}/stoat-web"
+          sha="${{ github.event.pull_request.head.sha || github.sha }}"
+          echo "image=${image}" >> "$GITHUB_OUTPUT"
+          echo "short=${sha::7}" >> "$GITHUB_OUTPUT"
+          {
+            echo "tags<<EOF"
+            echo "${image}:tauri-${sha::7}"
+            if [ "${GITHUB_REF}" = "refs/heads/tauri" ]; then echo "${image}:tauri"; fi
+            if [[ "${GITHUB_REF}" == refs/tags/web-v* ]]; then echo "${image}:${GITHUB_REF_NAME}"; fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "push=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "push=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        if: steps.names.outputs.push == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build (and push)
+        uses: docker/build-push-action@v6
+        with:
+          context: app
+          file: app/docker/Dockerfile
+          platforms: linux/amd64
+          push: ${{ steps.names.outputs.push == 'true' }}
+          load: true
+          tags: ${{ steps.names.outputs.tags }}
+          cache-from: type=gha,scope=web-image
+          cache-to: type=gha,scope=web-image,mode=max
+
+      # PR 也跑：确认 nginx 配置能起来、深层地址回 index.html
+      - name: Smoke test
+        run: |
+          docker run -d --name web -p 5000:5000 "${{ steps.names.outputs.image }}:tauri-${{ steps.names.outputs.short }}"
+          sleep 2
+          curl -fsS http://localhost:5000/ | grep -q '<div id="root">'
+          curl -fsS http://localhost:5000/server/X/channel/Y | grep -q '<div id="root">'
+          docker rm -f web
+
+      - name: Export image tarball
+        if: steps.names.outputs.push == 'true'
+        run: docker save "${{ steps.names.outputs.image }}:tauri-${{ steps.names.outputs.short }}" | gzip > stoat-web.tar.gz
+
+      - uses: actions/upload-artifact@v4
+        if: steps.names.outputs.push == 'true'
+        with:
+          name: stoat-web-${{ steps.names.outputs.short }}
+          path: stoat-web.tar.gz
+          retention-days: 7
+
+      - name: Summary
+        run: |
+          {
+            echo "### ${{ steps.names.outputs.push == 'true' && 'Pushed images' || 'Built (not pushed)' }}"
+            echo '```'
+            echo "${{ steps.names.outputs.tags }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

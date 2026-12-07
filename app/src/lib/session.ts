@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { isTauri } from './native'
+import { isTauri, isWeb } from './native'
 
 /*
   实例地址和登录会话的本地存储。
@@ -10,8 +10,22 @@ import { isTauri } from './native'
   - 退出登录时钥匙串删不掉：记下这个会话的 ID，下次启动不再用它
 */
 
-/** 构建时配置的默认服务器（stoat.config.json / STOAT_DEFAULT_SERVER）；仓库里不写死，没配就是空的，登录页让用户填 */
+const K_INSTANCE = 'stoat:instance'
+
+/**
+  网页端连的服务器就是页面所在的域名（API 在同域名的 /api 下），不让用户填。
+  开发时可以用 VITE_WEB_INSTANCE 指到别处；开发模式下 localStorage 里记着的地址也认（界面检查脚本连假服务器用）
+*/
+const WEB_INSTANCE: string = (() => {
+  if (!isWeb || typeof location === 'undefined') return ''
+  if (import.meta.env.DEV) { const dev = localStorage.getItem(K_INSTANCE); if (dev) return dev }
+  const env = (import.meta.env.VITE_WEB_INSTANCE as string | undefined)?.trim()
+  try { return env ? new URL(env).origin : location.origin } catch { return location.origin }
+})()
+
+/** 构建时配置的默认服务器（stoat.config.json / STOAT_DEFAULT_SERVER）；仓库里不写死，没配就是空的，登录页让用户填。网页端就是当前域名 */
 export const DEFAULT_INSTANCE: string = (() => {
+  if (isWeb) return WEB_INSTANCE
   const v = __DEFAULT_SERVER__.trim()
   if (!v) return ''
   try { return new URL(/^https?:\/\//i.test(v) ? v : 'https://' + v).origin } catch { return '' }
@@ -19,7 +33,6 @@ export const DEFAULT_INSTANCE: string = (() => {
 
 export type StoredSession = { _id: string; token: string; user_id: string; instance?: string }
 
-const K_INSTANCE = 'stoat:instance'
 const K_SESSION = 'stoat:session'
 const K_DEAD = 'stoat:logged-out'
 
@@ -39,13 +52,16 @@ export function normalizeInstance(input: string): string {
 export const apiUrl = (instance: string) => instance + '/api'
 
 export function getInstance(): string {
+  if (isWeb) return WEB_INSTANCE
   return localStorage.getItem(K_INSTANCE) ?? DEFAULT_INSTANCE
 }
-/** 本机记着的服务器（用户选过、或者连过的），不算构建自带的默认地址 */
+/** 本机记着的服务器（用户选过、或者连过的），不算构建自带的默认地址。网页端没有「选过的」，只有当前域名 */
 export function storedInstance(): string | null {
+  if (isWeb) return null
   return localStorage.getItem(K_INSTANCE)
 }
 export function setInstance(v: string) {
+  if (isWeb) return
   localStorage.setItem(K_INSTANCE, v)
 }
 

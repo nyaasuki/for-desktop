@@ -3,6 +3,8 @@
 */
 
 export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+/** 网页端（chat2 域名直接打开的那一份）：同一套代码，不在 Tauri 里跑就是网页端 */
+export const isWeb = !isTauri
 
 async function win() {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
@@ -19,8 +21,11 @@ export const windowControls = {
 /** 登录时告诉服务器这是哪台设备，会显示在「设置 → 登录设备」里 */
 export function deviceName() {
   const ua = navigator.userAgent
-  const os = /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '未知系统'
-  return `Stoat 桌面版 (${os})`
+  const os = /Android/.test(ua) ? 'Android' : /iPhone|iPad|iPod/.test(ua) ? 'iOS' : /Windows/.test(ua) ? 'Windows' : /Mac OS/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '未知系统'
+  if (isTauri) return `Stoat 桌面版 (${os})`
+  // 网页端带上浏览器名，「登录设备」里好认是哪一个
+  const browser = /Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '浏览器'
+  return `Stoat 网页版 (${browser} · ${os})`
 }
 
 /** 外部链接用系统浏览器打开（Tauri 里 target=_blank 不会自己开） */

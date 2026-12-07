@@ -71,18 +71,28 @@ onToastAction((id, a) => {
 })
 
 export async function show(title: string, body: string, to?: MsgLink, card?: ToastInfo) {
-  if (isTauri && !getSettings().notifyNative) {
+  // 网页端：页面开着就画在页面里；切到后台了（showToast 返回 false）走下面的浏览器通知
+  const inPage = !isTauri && document.visibilityState === 'visible'
+  if ((isTauri && !getSettings().notifyNative) || inPage) {
     const id = to?.cid ?? 'test'
     if (to) links.set(id, to)
     const shown = await showToast({ id, who: card?.who ?? title, authorId: card?.authorId ?? id, avatar: card?.avatar, where: card?.where ?? '', text: body })
       .catch((e) => { console.error('[notify] 弹通知失败', e); return false })
-    if (shown) {
+    if (!shown && !isTauri) { links.delete(id); return showSystem(title, body, to) }
+    if (shown && isTauri) {
       const { getCurrentWindow, UserAttentionType } = await import('@tauri-apps/api/window')
       getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {})
     }
     if (getSettings().notifySound) ding()
     return
   }
+  return showSystem(title, body, to)
+}
+
+/** 系统通知（桌面版设置里选了用系统通知；网页端页面在后台时用浏览器通知） */
+async function showSystem(title: string, body: string, to?: MsgLink) {
+  // 网页端不在这里弹权限询问：浏览器只认用户点按钮时的询问（设置 → 通知 → 发一条测试通知），收消息时问会被直接拒掉
+  if (!isTauri && !('Notification' in window && Notification.permission === 'granted')) { if (getSettings().notifySound) ding(); return }
   if (!(await ensurePermission())) return
   if (isTauri) {
     const n = await import('@tauri-apps/plugin-notification')
@@ -91,8 +101,11 @@ export async function show(title: string, body: string, to?: MsgLink, card?: Toa
     const { getCurrentWindow, UserAttentionType } = await import('@tauri-apps/api/window')
     getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(() => {})
   } else {
-    const x = new Notification(title, { body })
-    if (to) x.onclick = () => { x.close(); void openTarget(to) }
+    // 安卓的 Chrome 不让直接 new Notification（要走 Service Worker，等装成 PWA 那一步再接）
+    try {
+      const x = new Notification(title, { body, tag: to?.cid })
+      if (to) x.onclick = () => { x.close(); void openTarget(to) }
+    } catch (e) { console.warn('[notify] 浏览器通知弹不出来', e) }
   }
   if (getSettings().notifySound) ding()
 }

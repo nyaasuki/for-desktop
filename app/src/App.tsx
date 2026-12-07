@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import { AnimatePresence, MotionConfig, MotionGlobalConfig, motion } from 'motion/react'
+import { currentRoute, isEmailAction, replacePath } from './lib/route'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { ClientProvider, KeepClient, useClient } from './lib/client'
 import { Login, DotLogo } from './screens/Login'
@@ -26,11 +28,14 @@ function Connecting() {
 
 function Screens() {
   const { phase } = useClient()
-  const key = phase === 'ready' ? 'app' : phase === 'login' || phase === 'onboard' ? 'login' : 'connecting'
+  // 网页端打开的是邮件里的链接（验证邮箱、重设密码、删除账号）：不管登没登录先办这件事，办完地址换回 / 再进正常界面
+  const [link, setLink] = useState(() => { const r = currentRoute(); return isEmailAction(r) ? r : undefined })
+  const key = link ? 'link' : phase === 'ready' ? 'app' : phase === 'login' || phase === 'onboard' ? 'login' : 'connecting'
   return (
     <AnimatePresence mode="wait">
       <motion.div key={key} className="h-full" initial={{ opacity: 0, filter: 'blur(6px)' }} animate={{ opacity: 1, filter: 'blur(0px)' }} exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
-        {key === 'app' ? <KeepClient><Shell /></KeepClient> : key === 'login' ? <Login /> : <Connecting />}
+        {key === 'link' ? <Login link={link} onLinkDone={() => { replacePath('/'); setLink(undefined) }} />
+          : key === 'app' ? <KeepClient><Shell /></KeepClient> : key === 'login' ? <Login /> : <Connecting />}
       </motion.div>
     </AnimatePresence>
   )

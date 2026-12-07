@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { API } from 'stoat-api'
 import { Client, ConnectionState } from '../stoat'
-import { deviceName } from './native'
+import { deviceName, isWeb } from './native'
 import { channelMutedOnly, isMuted, mentionSuppressed, resetNotifyPrefs } from './notifyPrefs'
 import { resetMentionReasons } from './mentionCount'
 import { resetOrdering } from './ordering'
@@ -267,7 +267,8 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       // 否则不知道令牌来自哪里，直接删掉、重新登录，不拿去任何服务器试
       const stored = storedInstance()
       const inst = s.instance ?? (DEFAULT_INSTANCE && (stored === null || stored === DEFAULT_INSTANCE) ? DEFAULT_INSTANCE : null)
-      if (!inst) { void setSession(null).finally(() => setPhase('login')); return }
+      // 网页端只认当前域名发的会话（同一个浏览器里不会有别的，防万一）
+      if (!inst || (isWeb && inst !== DEFAULT_INSTANCE)) { void setSession(null).finally(() => setPhase('login')); return }
       if (!s.instance) void setSession({ ...s, instance: inst })
       if (inst !== getInstance()) { setInstance(inst); setInst(inst) }
       void resume(s, inst)
