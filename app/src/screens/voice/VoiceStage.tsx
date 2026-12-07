@@ -158,7 +158,7 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
           <Avatar id={p.id} name={p.name} src={p.avatar} size={compact ? 44 : 76} speaking={speaking} />
         </div>
       )}
-      <div className="absolute inset-x-3 bottom-3 flex items-center gap-1.5 pr-(--ctlw) @max-[408px]:pr-0" style={{ '--ctlw': `${ctlW}px` } as React.CSSProperties}>
+      <div className={cx('absolute inset-x-3 bottom-3 flex items-center gap-1.5 pr-(--ctlw) @max-[408px]:pr-0', hasCtl && 'min-h-8 @max-[408px]:min-h-0')} style={{ '--ctlw': `${ctlW}px` } as React.CSSProperties}>
         <span className={cx('flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-semibold', showStream ? 'bg-shade/45 text-white backdrop-blur' : 'bg-paper/80 text-ink')}>
           <span className="truncate">{p.name}</span>
           {p.micOff && <MicOff size={12} className="shrink-0 text-rose" />}
