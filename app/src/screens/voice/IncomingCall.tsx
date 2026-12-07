@@ -6,8 +6,9 @@ import { useSnapshot } from '../../lib/solid'
 import { acceptCall, dismissCall, useIncoming } from '../../lib/voice/ring'
 import { useVoice } from '../../lib/voice/voice'
 import { Avatar, soft, spring } from '../../ui'
+import { usePhone } from '../../lib/layout'
 
-/* 来电卡：右上角弹出，头像带波纹；接听 = 进这个私信的通话并打开私信，拒绝 = 本机不再响 */
+/* 来电卡：右上角弹出，头像带波纹；接听 = 进这个私信的通话并打开私信，拒绝 = 本机不再响。手机上是整屏来电 */
 
 export function IncomingCall() {
   const { client } = useClient()
@@ -25,6 +26,33 @@ export function IncomingCall() {
     }
   }, [call?.channelId, call?.from])
   const busy = v.status !== 'idle' && v.channelId !== call?.channelId
+  const phone = usePhone()
+
+  if (phone) return (
+    <AnimatePresence>
+      {call && info && (
+        <motion.div key={call.at} role="alertdialog" aria-label="来电" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}
+          className="fixed inset-x-0 top-0 z-[60] flex h-[var(--app-h,100dvh)] flex-col items-center bg-surface px-6 pt-[calc(env(safe-area-inset-top)+12vh)] pb-[calc(env(safe-area-inset-bottom)+40px)]">
+          <div className="dots-rose pointer-events-none absolute inset-x-0 top-0 h-[60%] opacity-15 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
+          <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} transition={spring} className="relative"><Avatar id={call.from} name={info.name} src={info.avatar} size={112} speaking /></motion.div>
+          <div className="relative mt-5 max-w-full truncate text-[24px] font-bold">{info.name}</div>
+          <div className="relative mt-1 max-w-full truncate text-[14px] text-sub">{info.group ? `在「${info.group}」发起了通话` : '语音来电…'}</div>
+          {busy && <div className="relative mt-2 text-[13px] text-faint">接听会离开现在的通话</div>}
+          <div className="flex-1" />
+          <div className="relative flex w-full max-w-[300px] justify-between">
+            <div className="flex flex-col items-center gap-2">
+              <motion.button whileTap={{ scale: 0.92 }} transition={spring} onClick={dismissCall} aria-label="拒绝" className="grid size-16 place-items-center rounded-full bg-rose text-white"><PhoneOff size={28} /></motion.button>
+              <span className="text-[13px] text-sub">拒绝</span>
+            </div>
+            <div className="flex flex-col items-center gap-2">
+              <motion.button whileTap={{ scale: 0.92 }} transition={spring} onClick={() => { nav.openDm(call.channelId); acceptCall(c) }} aria-label="接听" className="grid size-16 place-items-center rounded-full bg-mint text-white"><Phone size={28} /></motion.button>
+              <span className="text-[13px] text-sub">接听</span>
+            </div>
+          </div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  )
 
   return (
     <AnimatePresence>

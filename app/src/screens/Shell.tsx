@@ -49,6 +49,8 @@ import { consumedPop, takeOver } from '../lib/backstack'
 import { usePhone } from '../lib/layout'
 import { PageHead } from '../components/PhonePage'
 import { MobileInbox, MobileMe, MobileSettings, TabBar } from './mobile/MobileShell'
+import { PhoneCallBar, PhoneVoiceStage } from './mobile/PhoneVoice'
+import { bindWakeLock } from '../lib/voice/wakeLock'
 import { isWeb } from '../lib/native'
 import { allServerFlags, bindNotifyPrefs, channelMutedOnly, serverFlag, serverMuted, setServerFlag } from '../lib/notifyPrefs'
 import { bindUnreadCounts, unreadCount } from '../lib/unreadCount'
@@ -135,6 +137,8 @@ export function Shell() {
   // 语音频道在主区域显示语音画面还是文字聊天
   const [voiceView, setVoiceView] = useState<Record<string, 'stage' | 'chat'>>({})
   useEffect(() => bindPushToTalk(), [])
+  // 手机浏览器通话时屏幕常亮
+  useEffect(() => bindWakeLock(), [])
   // 退出登录（Shell 卸载）时离开语音
   useEffect(() => () => resetVoice(), [])
   // 网页端测不到本机在玩什么游戏，也不用下载游戏列表
@@ -265,6 +269,7 @@ export function Shell() {
             </div>
           </div>
         ) : mTab === 'inbox' ? <MobileInbox /> : <MobileMe openPage={setMSettings} />}
+        <PhoneCallBar onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} />
         <TabBar tab={mTab} setTab={(t) => {
           // 切标签只改写当前这条历史（不然来回点几次，返回键要按好几下才退得出去）；点「聊天」总是回到列表页
           const page = t === 'chats' ? 'list' : mPage
@@ -280,7 +285,8 @@ export function Shell() {
                 <><PageHead title="好友" onBack={back} /><FriendsPage /></>
               ) : current && currentExists ? (
                 currentVoice && voiceView[current] !== 'chat'
-                  ? <><PageHead title="语音" onBack={back} /><VoiceStage key={current} channelId={current} serverId={server === HOME ? undefined : server} onChat={() => setVoiceView((m) => ({ ...m, [current]: 'chat' }))} /></>
+                  ? <PhoneVoiceStage key={current} channelId={current} serverId={server === HOME ? undefined : server} onBack={back}
+                      onChat={() => setVoiceView((m) => ({ ...m, [current]: 'chat' }))} openSettings={() => setMSettings('voice')} />
                   : <Chat key={current} channelId={current} serverId={server === HOME ? undefined : server} onBack={back} backCount={badge}
                       onVoice={currentVoice ? () => setVoiceView((m) => ({ ...m, [current]: 'stage' })) : undefined} />
               ) : null}
