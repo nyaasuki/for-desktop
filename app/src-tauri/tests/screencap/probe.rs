@@ -89,7 +89,7 @@ fn cpu_time() -> ProbeResult<Duration> {
 }
 
 fn measure(graphics: &Graphics, capture: &mut Capture, name: &str, fps: u32) -> ProbeResult {
-    let mut limit = Rate::new(fps);
+    let mut limit = Rate::for_capture(fps, capture.paced);
     let (mut count, mut last, mut size) = (0, None, Size { width: 0, height: 0 });
     let mut pixels = Vec::new();
     let (start, cpu) = (Instant::now(), cpu_time()?);
@@ -118,10 +118,11 @@ fn measure(graphics: &Graphics, capture: &mut Capture, name: &str, fps: u32) -> 
     let actual = f64::from(count) / elapsed;
     let cpu = (cpu_time()? - cpu).as_secs_f64() / elapsed * 100.0;
     println!(
-        "{name}: {actual:.1}/{fps} fps, {}×{}, stride {}, CPU {cpu:.1}%（单核口径）",
+        "{name}: {actual:.1}/{fps} fps, {}×{}, stride {}, CPU {cpu:.1}%（单核口径），系统限速 {}",
         size.width,
         size.height,
-        size.stride()
+        size.stride(),
+        if capture.paced { "已生效" } else { "未生效（老系统）" }
     );
     if actual < f64::from(fps) * 0.7 || actual > f64::from(fps) * 1.1 {
         return Err(format!("{name} 的帧率超出验收范围").into());

@@ -207,7 +207,7 @@ impl Output {
                 return Ok(None);
             }
         }
-        let mut rate = Rate::new(settings.fps);
+        let mut rate = Rate::for_capture(settings.fps, capture.paced);
         while !self.stopped.load(Ordering::Acquire) {
             let next = match capture.next(&graphics) {
                 Ok(next) => next,

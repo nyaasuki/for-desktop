@@ -65,6 +65,8 @@ pub(super) struct Capture {
     close_token: Option<i64>,
     frame_token: Option<i64>,
     pub(super) size: Size,
+    /// 系统已经按帧率限速（SetMinUpdateInterval 设成功了）
+    pub(super) paced: bool,
     readback: Option<(Size, Size, Readback)>,
 }
 
@@ -100,6 +102,7 @@ impl Capture {
             close_token: None,
             frame_token: None,
             size,
+            paced: false,
             readback: None,
         };
         let closed = Arc::clone(&capture.closed);
@@ -121,12 +124,14 @@ impl Capture {
         }
         if let Some(fps) = fps.filter(|&fps| fps > 0) {
             // 在源头限速：不设的话被共享窗口每出一帧（120/144 Hz 的游戏就是每秒一百多帧），系统都要把整幅画面
-            // 拷进帧池，再由 Rate 丢掉多余的，白占显卡。Windows 11 24H2 起才有这个属性，老系统上失败就忽略。
-            // 只设到帧间隔的 3/4：系统只在刷新点出帧，正好设 1/fps 的话 75 Hz 屏上最近的刷新点是 40 ms，
-            // 30 帧会掉成 25 帧；留点余量让系统多给一点，再由 Rate 精确限到 fps。单位 100 ns。
-            let _ = capture.session.SetMinUpdateInterval(TimeSpan {
-                Duration: 10_000_000 * 3 / 4 / i64::from(fps),
-            });
+            // 拷进帧池，再由 Rate 丢掉多余的，白占显卡。Windows 11 24H2 起才有这个属性，老系统上失败就忽略，
+            // 由严格的 Rate 限速。设成帧间隔减 1 ms：60 Hz 屏上两个刷新周期（33.33 ms）不会因为抖动差一点被推到
+            // 第三个周期。设成功时 Rate 只拦明显过密的帧（见 Rate::for_capture），两边不会叠着丢帧。单位 100 ns。
+            let interval = (10_000_000 / i64::from(fps) - 10_000).max(10_000);
+            capture.paced = capture
+                .session
+                .SetMinUpdateInterval(TimeSpan { Duration: interval })
+                .is_ok();
         }
         capture.session.StartCapture()?;
         Ok(capture)
@@ -223,6 +228,9 @@ impl Drop for Capture {
 pub(super) struct Rate {
     step: u64,
     next: u64,
+    /// 宽松模式：系统已在源头限速，只拦间隔不到 0.45 个帧间隔的明显过密帧
+    loose: bool,
+    last: Option<u64>,
 }
 
 impl Rate {
@@ -230,10 +238,28 @@ impl Rate {
         Self {
             step: (1_000_000 / u64::from(fps)).max(1),
             next: 0,
+            loose: false,
+            last: None,
+        }
+    }
+
+    /// 系统已经限速（capture.paced）就以系统为准，只做兜底；否则自己严格限速。
+    /// 两边都严格的话，系统按约一帧间隔给帧、Rate 又要求至少约一帧间隔，抖一点就隔帧丢，30 帧会掉到 20 帧上下。
+    pub(super) fn for_capture(fps: u32, paced: bool) -> Self {
+        Self {
+            loose: paced,
+            ..Self::new(fps)
         }
     }
 
     pub(super) fn accepts(&mut self, ts_us: u64) -> bool {
+        if self.loose {
+            if self.last.is_some_and(|last| ts_us < last.saturating_add(self.step * 45 / 100)) {
+                return false;
+            }
+            self.last = Some(ts_us);
+            return true;
+        }
         // 留一点合成时钟抖动余量，维持累计节拍，避免在 60 Hz 上把 30 fps 损成 20 fps。
         let margin = (self.step / 10).min(1_000);
         if ts_us.saturating_add(margin) < self.next {
