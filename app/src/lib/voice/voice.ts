@@ -814,10 +814,10 @@ export async function toggleShare() {
   }
   const s = getSettings()
   const q = quality(s.shareQuality)
-  // 优先显卡硬件编码（AV1 > H.264），不和被共享的软件抢 CPU（见 shareCodec.ts）
+  // 优先显卡硬件编码（设置里开了 AV1 就 AV1 > H.264），不和被共享的软件抢 CPU（见 shareCodec.ts）
   const choice = await shareCodec({
     width: q.capture?.width ?? 1920, height: q.capture?.height ?? 1080,
-    framerate: q.capture?.frameRate ?? 30, bitrate: q.encoding.maxBitrate,
+    framerate: q.capture?.frameRate ?? 30, bitrate: q.encoding.maxBitrate, av1: s.shareAv1,
   })
   if (room !== r || snap.status !== 'connected' || r.localParticipant.isScreenShareEnabled) { setChoice(null); return }
   wrapDisplayMedia()

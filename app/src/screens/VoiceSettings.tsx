@@ -210,6 +210,7 @@ export function VoiceSettings() {
           <Seg<ShareQuality> id="share" value={s.shareQuality} set={(x) => setSettings({ shareQuality: x })} options={shareQualities.map((q) => ({ v: q.id, label: q.label }))} />
         </Row>
         <Row title="同时共享声音" desc={isTauri ? '共享窗口时只发那个程序的声音，共享整个屏幕时发电脑上的所有声音（都不含语音里别人的声音）' : '浏览器选择共享内容时勾上「分享音频」才有声音；Chrome、Edge 只能带标签页或整个屏幕的声音'}><Switch label="共享声音" on={s.shareAudio} set={(x) => setSettings({ shareAudio: x })} /></Row>
+        <Row title="用 AV1 编码" desc="显卡支持 AV1 硬件编码时用它（较新的显卡才有）：同样的码率画面更清楚，但有的观众解不了，要多编一路备用画面。关着就用 H.264"><Switch label="用 AV1 编码" on={s.shareAv1} set={(x) => setSettings({ shareAv1: x })} /></Row>
       </Block>
 
       <Block title="提示音">

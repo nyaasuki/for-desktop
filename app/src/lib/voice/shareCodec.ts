@@ -1,5 +1,5 @@
 /*
-  屏幕共享用哪种视频编码：优先显卡硬件编码，AV1 > H.264；都没有就用软件编码（界面上提示）：
+  屏幕共享用哪种视频编码：优先显卡硬件编码，AV1（设置里打开才用，默认关）> H.264；都没有就用软件编码（界面上提示）：
   软件编码优先 H.264 受限基线档（OpenH264，实测比 VP8 省约 40% 单核，所有浏览器都能解），浏览器没有 H.264 才用 VP8。
 
   livekit-client 默认 VP8，而 WebView2 / Chrome 里 VP8 只有软件编码（libvpx），1080p30 要吃掉将近一个 CPU 核，
@@ -21,7 +21,8 @@ import type { VideoCodec } from 'livekit-client'
 const H264_PROFILES = ['64001f', '42e01f', '4d001f', '640c1f']
 const TIMEOUT_MS = 1500
 
-export type CodecQuery = { width: number; height: number; framerate: number; bitrate: number }
+/** av1：允许用 AV1（设置里「用 AV1 编码」，默认关） */
+export type CodecQuery = { width: number; height: number; framerate: number; bitrate: number; av1?: boolean }
 /**
   codec：要发布的编码；hardware：显卡会编它（还要看实际协商和出帧，见 voice.ts）；
   profiles：H.264 走硬件的档次（profile-level-id 前 4 位，小写，按偏好排），codec 为 'h264' 时非空
@@ -53,7 +54,7 @@ async function efficient(mc: MediaCapabilities, contentType: string, q: CodecQue
 async function probe(q: CodecQuery): Promise<CodecChoice> {
   const mc = typeof navigator !== 'undefined' ? navigator.mediaCapabilities : undefined
   if (!mc?.encodingInfo) return software()
-  if (await efficient(mc, 'video/AV1', q)) return { codec: 'av1', hardware: true, profiles: [] }
+  if (q.av1 && (await efficient(mc, 'video/AV1', q))) return { codec: 'av1', hardware: true, profiles: [] }
   const profiles: string[] = []
   for (const profile of H264_PROFILES) {
     if (await efficient(mc, `video/H264;level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=${profile}`, q)) profiles.push(profile.slice(0, 4))
