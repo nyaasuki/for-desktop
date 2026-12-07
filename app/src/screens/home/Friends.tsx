@@ -70,11 +70,12 @@ export function FriendsPage() {
     <main className={cx('flex min-h-0 min-w-0 flex-1 flex-col', !phone && 'py-2')}>
       <div className={cx('flex min-h-0 flex-1 flex-col', !phone && 'raised rounded-[26px]')}>
         {/* 手机：外面已经有「好友」页头，这里只留一排标签，放不下就横着滑 */}
-        <header className={cx('flex shrink-0 items-center gap-3', phone ? 'h-14 overflow-x-auto px-3 [scrollbar-width:none]' : 'h-16 px-6')}>
+        <header className={cx('flex shrink-0 items-center gap-3', phone ? 'h-14 overflow-x-auto px-3 [scrollbar-width:none]' : 'h-16 overflow-x-auto px-6 [scrollbar-width:none] narrow:gap-2 narrow:px-4')}>
           {!phone && <>
-            <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose"><Users size={18} /></div>
-            <div className="text-[16px] font-bold">好友</div>
-            <span className="mx-1 h-5 w-px bg-edge" />
+            {/* 平板竖屏、窄窗口：图标收起，标题不换行，标签放不下就横着滑 */}
+            <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose narrow:hidden"><Users size={18} /></div>
+            <div className="shrink-0 text-[16px] font-bold whitespace-nowrap">好友</div>
+            <span className="mx-1 h-5 w-px shrink-0 bg-edge" />
           </>}
           <LayoutGroup id="friend-tabs">
             <div className="flex shrink-0 gap-1">
@@ -165,7 +166,7 @@ function FriendMenu({ name, onRemove, onBlock }: { name: string; onRemove: () =>
   return (
     <Menu.Root>
       <Menu.Trigger render={<Key label="更多"><MoreHorizontal size={16} /></Key>} />
-      <Menu.Portal>
+      <Menu.Portal className="relative z-50">
         <Menu.Positioner className="z-50 outline-none" align="end" sideOffset={6}>
           <Menu.Popup className="raised w-48 origin-[var(--transform-origin)] rounded-[16px] p-1.5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
             <Menu.Item onClick={onRemove} className={item}><UserMinus size={15} />删除好友</Menu.Item>

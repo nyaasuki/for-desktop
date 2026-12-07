@@ -67,7 +67,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
       ) : (
       <ContextMenu.Root>
         <ContextMenu.Trigger render={<div />}>{children}</ContextMenu.Trigger>
-        <ContextMenu.Portal>
+        <ContextMenu.Portal className="relative z-50">
           <ContextMenu.Positioner className="z-50 outline-none">
             <ContextMenu.Popup className={popup}>
               <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{ch.voice ? '🔊' : '#'} {ch.name}</div>
@@ -151,7 +151,7 @@ export function CategoryMenu({ serverId, categoryId, title, children }: { server
     <>
       <ContextMenu.Root>
         <ContextMenu.Trigger render={<div />}>{children}</ContextMenu.Trigger>
-        <ContextMenu.Portal>
+        <ContextMenu.Portal className="relative z-50">
           <ContextMenu.Positioner className="z-50 outline-none">
             <ContextMenu.Popup className={popup}>
               <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{title}</div>

@@ -60,6 +60,8 @@ export type VoiceSnap = {
   streamHold: string[]
   /** 开着摄像头的人（包括自己） */
   cams: string[]
+  /** 正在放背景音乐的人（不包括自己，自己的看 bgm.ts）：发了一条来源是 unknown 的声音轨道、而且没静音 */
+  music: string[]
   /** 这个频道里能不能说话（没有 Speak 权限就只能听） */
   canSpeak: boolean
   /** 这个频道里能不能开摄像头、共享屏幕（Video 权限） */
@@ -68,8 +70,15 @@ export type VoiceSnap = {
   canListen: boolean
 }
 
+/* 背景音乐轨道的专属标识。LiveKit 的「来源」是协议里写死的五种（未知 / 摄像头 / 麦克风 / 屏幕 / 屏幕声音），加不了新的；
+   轨道名字是随便起的，所以用名字认：名字是 bgm、来源未知、类型是声音，三样都对才算背景音乐。
+   0.2.4 起发出去的背景音乐轨道就叫这个名字，老版本的人放歌也认得出。 */
+export const BGM_TRACK = 'bgm'
+export const isBgm = (pub: { kind: unknown; source: unknown; trackName: string }) =>
+  pub.kind === LK.Track.Kind.Audio && pub.source === LK.Track.Source.Unknown && pub.trackName === BGM_TRACK
+
 // channelId、since、error 也要写出来：set() 是合并，不写的话挂断后还留着上一次的
-const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, notice: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, shareSoftware: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], streamAudio: [], streamOn: [], streamHold: [], cams: [], canSpeak: true, canVideo: true, canListen: true }
+const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, notice: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, shareSoftware: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], streamAudio: [], streamOn: [], streamHold: [], cams: [], music: [], canSpeak: true, canVideo: true, canListen: true }
 
 /*
   LiveKit 的库很大（占了主包一半），只在第一次进语音时才加载，启动更快。
@@ -431,6 +440,8 @@ export function camError(e: unknown) {
 */
 function wantAudio(pub: RemoteTrackPublication, identity: string) {
   if (!snap.canListen) return false
+  // 「不听他的背景音乐」也一样：不订阅（他的音符还在，变成灰色划线的）
+  if (isBgm(pub) && getSettings().musicMutes[identity]) return false
   return pub.source !== LK.Track.Source.ScreenShareAudio || snap.streamOn.includes(identity)
 }
 
@@ -464,6 +475,7 @@ function recompute() {
     ...(lp.isScreenShareEnabled || republishing ? {} : { shareSoftware: false }),
     cams: [...(lp.isCameraEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => { const c = p.getTrackPublication(LK.Track.Source.Camera); return c && !c.isMuted }).map((p) => p.identity)],
     camera: lp.isCameraEnabled,
+    music: remotes.filter((p) => [...p.trackPublications.values()].some((pub) => isBgm(pub) && !pub.isMuted)).map((p) => p.identity),
   })
 }
 
@@ -697,16 +709,21 @@ function tickSpeaking() {
 
 /* ---------- 音量、设备 ---------- */
 
-/** 说话声音按「每个人的音量」和本机静音；直播声音单独按「直播音量」（本机静音这个人只静他说话，直播声音有自己的开关） */
-function volumeFor(id: string, stream: boolean, s = getSettings()) {
+type AudioKind = 'voice' | 'stream' | 'music'
+const audioKind = (pub: RemoteTrackPublication): AudioKind => pub.source === LK.Track.Source.ScreenShareAudio ? 'stream' : isBgm(pub) ? 'music' : 'voice'
+
+/** 说话声音按「每个人的音量」和本机静音；直播声音单独按「直播音量」（本机静音这个人只静他说话，直播声音有自己的开关）；
+    背景音乐按「每个人的背景音乐音量」，本机静音这个人、或者单独不听他的背景音乐时都没声 */
+function volumeFor(id: string, kind: AudioKind, s = getSettings()) {
   if (snap.deafened) return 0
-  if (stream) return s.outputVolume * (s.streamVolumes[id] ?? 1)
+  if (kind === 'stream') return s.outputVolume * (s.streamVolumes[id] ?? 1)
   if (s.userMutes[id]) return 0
+  if (kind === 'music') return s.musicMutes[id] ? 0 : s.outputVolume * (s.musicVolumes[id] ?? 1)
   return s.outputVolume * (s.userVolumes[id] ?? 1)
 }
 
 function applyVolume(p: RemoteParticipant) {
-  p.audioTrackPublications.forEach((pub) => (pub.track as RemoteAudioTrack | undefined)?.setVolume(volumeFor(p.identity, pub.source === LK.Track.Source.ScreenShareAudio)))
+  p.audioTrackPublications.forEach((pub) => (pub.track as RemoteAudioTrack | undefined)?.setVolume(volumeFor(p.identity, audioKind(pub))))
 }
 
 function applyVolumes() {
@@ -729,7 +746,15 @@ subscribeSettings(() => {
   const prev = last
   last = s
   if (!room) return
-  if (s.outputVolume !== prev.outputVolume || s.userVolumes !== prev.userVolumes || s.userMutes !== prev.userMutes || s.streamVolumes !== prev.streamVolumes) applyVolumes()
+  if (s.outputVolume !== prev.outputVolume || s.userVolumes !== prev.userVolumes || s.userMutes !== prev.userMutes || s.streamVolumes !== prev.streamVolumes || s.musicVolumes !== prev.musicVolumes || s.musicMutes !== prev.musicMutes) applyVolumes()
+  // 不听 / 重新听某人的背景音乐：退订或重新订阅他的那一路
+  if (s.musicMutes !== prev.musicMutes) {
+    for (const id of new Set([...Object.keys(s.musicMutes), ...Object.keys(prev.musicMutes)])) {
+      if (!!s.musicMutes[id] === !!prev.musicMutes[id]) continue
+      const p = room.remoteParticipants.get(id)
+      if (p) subscribeAudio(p)
+    }
+  }
   if (s.inputVolume !== prev.inputVolume) processor?.setGain(s.inputVolume)
   if (s.speakerId !== prev.speakerId) room.switchActiveDevice('audiooutput', s.speakerId || 'default').catch(() => {})
   const mic = room.localParticipant.getTrackPublication(LK.Track.Source.Microphone)?.audioTrack

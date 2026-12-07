@@ -66,12 +66,12 @@ function drop(id: number) {
   }, 0)
 }
 
-/** 面板开着时占一条历史，返回键关掉它。只在手机布局的网页端生效 */
-export function useBackClose(open: boolean, close: () => void) {
+/** 面板开着时占一条历史，返回键关掉它。只在网页端生效；默认只管手机布局，anySize 时平板/电脑宽度也管（右边滑出的抽屉） */
+export function useBackClose(open: boolean, close: () => void, anySize = false) {
   const ref = useRef(close)
   ref.current = close
   useEffect(() => {
-    if (!open || !isWeb || !isPhone()) return
+    if (!open || !isWeb || (!anySize && !isPhone())) return
     const id = push(() => ref.current())
     return () => drop(id)
   }, [open])

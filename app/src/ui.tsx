@@ -250,10 +250,26 @@ export function Roll({ value, className }: { value: string | number; className?:
 /** 直播中标记 */
 export function Live({ solid }: { solid?: boolean }) {
   return (
-    <span className={cx('inline-flex items-center gap-1 rounded-[5px] px-1 pt-[3px] pb-[2px] font-mono text-[9.5px] leading-none font-bold',
-      solid ? 'bg-rose px-1.5 py-[5px] text-white' : 'text-rose-deep ring-1 ring-rose-line')}>
+    // 宽度写死成整数（字是等宽的，自然宽度 39.8 / 43.8）：排在它左边的图标才不会落在小数像素上
+    <span className={cx('inline-flex shrink-0 items-center justify-center gap-1 rounded-[5px] pt-[3px] pb-[2px] font-mono text-[9.5px] leading-none font-bold',
+      solid ? 'w-11 bg-rose py-[5px] text-white' : 'w-10 text-rose-deep ring-1 ring-rose-line')}>
       <span className={cx('size-[5px] animate-pulse rounded-full', solid ? 'bg-white' : 'bg-rose')} />LIVE
     </span>
+  )
+}
+
+/**
+  正在放背景音乐的标记：和通话卡上「背景音乐」键同一个音符，颜色用背景音乐自己的（点阵频谱里垫的那层也是这个颜色）。
+  不会动：只表示「开着」，不代表这一刻真有声音。off = 你在本机关掉了他的背景音乐，音符变灰、划一道。
+  color 给了就整个替换默认颜色（不和默认颜色类叠在一起，免得靠 CSS 先后顺序决定谁赢）
+*/
+export function MusicMark({ size = 14, off, color }: { size?: number; off?: boolean; color?: string }) {
+  return (
+    <svg aria-hidden viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"
+      className={cx('shrink-0', color ?? (off ? 'text-faint' : 'text-(--color-music)'))}>
+      <circle cx="8" cy="18" r="4" /><path d="M12 18V2l7 4" />
+      {off && <path d="m3 3 18 18" />}
+    </svg>
   )
 }
 
@@ -288,6 +304,8 @@ export function Marquee({ children, className }: { children: ReactNode; classNam
     if (el.firstElementChild) ro.observe(el.firstElementChild)
     return () => ro.disconnect()
   }, [])
+  // 字换了（比如改名）而格子宽度没变时，上面的 ResizeObserver 不会响（里面那层是行内元素），所以每次渲染后再量一次；数没变不会重渲染
+  useLayoutEffect(() => { const el = box.current; if (el) setOver(Math.max(0, el.scrollWidth - el.clientWidth)) })
   const reduce = typeof matchMedia !== 'undefined' && (matchMedia('(prefers-reduced-motion: reduce)').matches || document.documentElement.hasAttribute('data-reduce-motion'))
   const roll = over > 2 && !reduce
   return (

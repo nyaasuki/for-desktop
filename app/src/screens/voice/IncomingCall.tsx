@@ -38,7 +38,7 @@ export function IncomingCall() {
     <AnimatePresence>
       {call && info && (
         <motion.div key={call.at} role="alertdialog" aria-label="来电" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }}
-          className={cx('fixed inset-x-0 top-0 z-[60] flex h-[var(--app-h,100dvh)] flex-col items-center bg-surface px-6', short ? 'pt-[calc(env(safe-area-inset-top)+16px)] pb-[calc(env(safe-area-inset-bottom)+16px)]' : 'pt-[calc(env(safe-area-inset-top)+12vh)] pb-[calc(env(safe-area-inset-bottom)+40px)]')}>
+          className={cx('fixed inset-x-0 top-0 z-[60] flex h-[var(--app-h,100dvh)] flex-col items-center bg-surface pr-[calc(env(safe-area-inset-right)+24px)] pl-[calc(env(safe-area-inset-left)+24px)]', short ? 'pt-[calc(env(safe-area-inset-top)+16px)] pb-[calc(env(safe-area-inset-bottom)+16px)]' : 'pt-[calc(env(safe-area-inset-top)+12vh)] pb-[calc(env(safe-area-inset-bottom)+40px)]')}>
           <div className="dots-rose pointer-events-none absolute inset-x-0 top-0 h-[60%] opacity-15 [mask-image:linear-gradient(to_bottom,black,transparent)]" />
           <motion.div initial={{ scale: 0.9 }} animate={{ scale: 1 }} transition={spring} className="relative shrink-0"><Avatar id={call.from} name={info.name} src={info.avatar} size={short ? 64 : 112} speaking /></motion.div>
           <div className={cx('relative max-w-full shrink-0 truncate font-bold', short ? 'mt-2 text-[19px]' : 'mt-5 text-[24px]')}>{info.name}</div>

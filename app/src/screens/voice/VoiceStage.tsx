@@ -9,8 +9,9 @@ import { useWatchRequest } from '../../lib/voice/watch'
 import { useStreamSound } from '../../lib/voice/streamSound'
 import { usePhone } from '../../lib/layout'
 import { DotTwinkle } from '../../components/DotTwinkle'
-import { Avatar, DotWave, Key, Live, Roll, clock, cx, soft, spring, useNow } from '../../ui'
-import { useVoicePeople, type VoicePerson } from './people'
+import { useBgmAudible } from '../../lib/voice/bgm'
+import { Avatar, DotWave, Key, Live, MusicMark, Roll, clock, cx, soft, spring, useNow } from '../../ui'
+import { inCall, useVoicePeople, type VoicePerson } from './people'
 import { PersonMenu } from './PersonMenu'
 import { StageChat } from './StageChat'
 import { SOFT_LONG, SoftBadge } from './SoftBadge'
@@ -150,6 +151,9 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
   const cam = !screen && !!p.cam
   const showStream = screen || cam
   const localMuted = !!useSettings().userMutes[p.id]
+  const musicOff = !!useSettings().musicMutes[p.id] && !me
+  const musicTip = musicOff ? '在放背景音乐（你没在听）' : '正在放背景音乐'
+  const musicCls = showStream ? (musicOff ? 'text-white/55' : 'text-[color-mix(in_srgb,var(--color-music)_55%,white)]') : undefined
   const hasSound = useVoice().streamAudio.includes(p.id)
   const box = useRef<HTMLDivElement>(null)
   const canFull = canFullscreen && showStream && !compact && (!!focused || screen)
@@ -181,10 +185,19 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
           {p.micOff && <MicOff size={12} className="shrink-0 text-rose" />}
           {p.deaf && <HeadphoneOff size={12} className="shrink-0 text-rose" />}
           {localMuted && <span title="你在本机把他静音了"><VolumeX size={12} className="shrink-0 text-rose" /></span>}
+          {/* 放大的那张：音符跟在名字条里（右上角可能是声音控制条）。压在画面上时用亮一档的颜色 */}
+          {p.music && focused && <span title={musicTip} className="flex shrink-0"><MusicMark size={12} off={musicOff} color={musicCls} /></span>}
         </span>
         {live && <Live solid={showStream} />}
         {cam && !live && <span className="grid size-6 place-items-center rounded-lg bg-shade/45 text-white backdrop-blur"><Video size={12} /></span>}
       </div>
+      {/* 背景音乐：没放大的卡片（平铺、底下一排小卡片、手机两列）放在右上角的小方块里，不和名字、静音图标、LIVE 抢那一行。
+          24 的方块放 12 的音符，差 12 居中不偏；离边 12，和名字条对称 */}
+      {p.music && !focused && (
+        <span title={musicTip} className={cx('absolute top-3 right-3 grid size-6 place-items-center rounded-lg', showStream ? 'bg-shade/45 backdrop-blur' : 'bg-paper/80')}>
+          <MusicMark size={12} off={musicOff} color={musicCls} />
+        </span>
+      )}
       {hasCtl && (
         // 控制条上的点击、拖动不算点画面（不会取消放大），长按也不弹菜单
         <div {...ctl.bar} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
@@ -209,6 +222,7 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
   const { client } = useClient()
   const c = client!
   const v = useVoice()
+  const bgmOn = useBgmAudible()
   const s = useSettings()
   const now = useNow()
   const meId = c.user?.id ?? ''
@@ -216,7 +230,7 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
   const otherName = useSnapshot(() => (v.channelId && v.channelId !== channelId ? c.channels.get(v.channelId)?.name : undefined), [v.channelId, channelId])
   const joined = v.channelId === channelId && v.status !== 'idle'
   const server = useVoicePeople(channelId, serverId)
-  const ppl = joined ? server.map((p) => p.id === meId ? { ...p, micOff: !v.micLive, deaf: v.deafened, live: v.sharing, cam: v.camera } : { ...p, micOff: v.micOff.includes(p.id) || p.micOff, live: v.streams.includes(p.id), cam: v.cams.includes(p.id) }) : server
+  const ppl = joined ? inCall(server, v, meId, bgmOn) : server
   const start = ppl.length ? Math.min(...ppl.map((p) => p.joinedAt)) : now
 
   const streamers = joined ? ppl.filter((p) => v.streams.includes(p.id)).map((p) => p.id) : []

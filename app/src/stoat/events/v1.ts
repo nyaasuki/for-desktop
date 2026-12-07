@@ -251,6 +251,8 @@ export type UserVoiceState = {
   is_publishing: boolean;
   screensharing: boolean;
   camera: boolean;
+  /** 正在放背景音乐（自建服务端加的字段，老服务端没有） */
+  music?: boolean;
 };
 
 /**

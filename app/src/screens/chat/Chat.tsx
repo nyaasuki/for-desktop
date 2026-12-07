@@ -23,7 +23,9 @@ import { discard, restore, retry, useOutbox } from './outbox'
 import { EphemeralItem } from './Ephemeral'
 import { useEphemeral } from '../../lib/ephemeral'
 import { ChatContext, useChat, type ChatCtx } from './context'
-import { usePhone } from '../../lib/layout'
+import { useNarrowLayout, usePhone, useSize } from '../../lib/layout'
+import { isWeb } from '../../lib/native'
+import { SideDrawer } from '../../components/SideDrawer'
 import { PhonePage } from '../../components/PhonePage'
 import { PhoneCallStrip } from '../mobile/PhoneVoice'
 import { useNav } from '../../lib/nav'
@@ -106,16 +108,21 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
   const [showMembers, setShowMembers] = useState(() => localStorage.getItem('stoat:members') !== '0')
   // 右边栏：成员（默认）/ 搜索 / 置顶消息
   const [panel, setPanel] = useState<'' | 'search' | 'pins'>('')
-  const toggle = (p: 'search' | 'pins') => setPanel((x) => (x === p ? '' : p))
+  // 手机上成员列表是整页；平板宽度（网页端 700–1099）成员、搜索、置顶都是右边滑出的抽屉，不挤占聊天
+  const [membersPage, setMembersPage] = useState(false)
+  // 抽屉一次只开一个：开搜索/置顶时同一次更新里收起成员（等下一轮再收，成员那条历史就退不掉了）
+  const openPanel = (p: '' | 'search' | 'pins') => { if (p) setMembersPage(false); setPanel(p) }
+  const toggle = (p: 'search' | 'pins') => openPanel(panel === p ? '' : p)
   // Ctrl F 搜这个频道的消息
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); setPanel('search') } }
+    const onKey = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'f') { e.preventDefault(); setMembersPage(false); setPanel('search') } }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   useEffect(() => { localStorage.setItem('stoat:members', showMembers ? '1' : '0') }, [showMembers])
-  // 手机上成员列表是整页
-  const [membersPage, setMembersPage] = useState(false)
+  // 桌面版平时成员栏在旁边；界面大小调大、排版宽度窄于 940 时也改抽屉（不然输入框被挤没）
+  const narrowLayout = useNarrowLayout()
+  const drawer = useSize() === 'tablet' && (isWeb || narrowLayout)
 
   if (!head) return <main className="flex-1" />
   const title = head.kind === 'dm' ? '@' + head.name : head.kind === 'group' || head.kind === 'notes' ? head.name : '#' + head.name
@@ -171,7 +178,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
                   : head.icon ? <img src={head.icon} alt="" className="ml-1 size-9 shrink-0 rounded-xl object-cover" />
                   : <div className="ml-1 grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : <Hash size={18} />}</div>}
                 {/* 点名字看置顶消息（频道详情页之后再做） */}
-                <button onClick={() => setPanel('pins')} className="ml-1.5 flex h-11 min-w-0 flex-1 flex-col justify-center text-left leading-tight">
+                <button onClick={() => openPanel('pins')} className="ml-1.5 flex h-11 min-w-0 flex-1 flex-col justify-center text-left leading-tight">
                   <span className="flex items-center gap-0.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.name}</span><ChevronRight size={14} className="shrink-0 text-faint" /></span>
                   {head.activity ? <ActivityLine a={head.activity} className="text-[12px] text-sub" />
                     : head.topic && <span className="block truncate text-[12px] text-faint">{head.topic}</span>}
@@ -180,7 +187,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
                 {(head.kind === 'dm' || head.kind === 'group') && !inCall && (
                   <Key tip={false} size={40} label={head.kind === 'dm' ? '语音通话' : '发起群通话'} onClick={() => joinVoice(c, channelId)}><Phone size={20} /></Key>
                 )}
-                <Key tip={false} size={40} label="搜索消息" onClick={() => setPanel('search')}><Search size={20} /></Key>
+                <Key tip={false} size={40} label="搜索消息" onClick={() => openPanel('search')}><Search size={20} /></Key>
                 {membersAllowed && <Key tip={false} size={40} label="成员" onClick={() => setMembersPage(true)}><Users size={20} /></Key>}
               </div>
             </header>
@@ -188,7 +195,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
           <header className="flex h-16 shrink-0 items-center gap-3 px-6">
             {head.kind === 'dm' ? <ProfilePopover userId={head.uid!} side="bottom"><Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} /></ProfilePopover>
               : head.icon ? <img src={head.icon} alt="" className="size-9 shrink-0 rounded-xl object-cover" />
-              : <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : <Hash size={18} />}</div>}
+              : <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : <Hash size={18} />}</div>}
             <div className="min-w-0 leading-tight">
               <div className="flex items-center gap-1.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.name}</span><UserBadges ids={head.badges} /></div>
               {head.activity ? <ActivityLine a={head.activity} className="text-[12px] text-sub" />
@@ -201,8 +208,9 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
             )}
             <Key label="置顶消息" side="bottom" on={panel === 'pins'} onClick={() => toggle('pins')}><Pin size={16} /></Key>
             <Key label="搜索消息（Ctrl F）" side="bottom" on={panel === 'search'} onClick={() => toggle('search')}><Search size={16} /></Key>
-            {membersAllowed && (
-              <Key label={showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={showMembers && !panel} onClick={() => { setShowMembers(panel ? true : !showMembers); setPanel('') }}><Users size={16} /></Key>
+            {membersAllowed && (drawer
+              ? <Key label="成员" side="bottom" on={membersPage} onClick={() => { setPanel(''); setMembersPage((v) => !v) }}><Users size={16} /></Key>
+              : <Key label={showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={showMembers && !panel} onClick={() => { setShowMembers(panel ? true : !showMembers); setPanel('') }}><Users size={16} /></Key>
             )}
           </header>
           )}
@@ -219,6 +227,12 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
           <PhonePage open={panel === 'search'} onClose={() => setPanel('')}><SearchPanel full onClose={() => setPanel('')} /></PhonePage>
           <PhonePage open={panel === 'pins'} onClose={() => setPanel('')}><PinsPanel full onClose={() => setPanel('')} /></PhonePage>
           {membersAllowed && <PhonePage open={membersPage} onClose={() => setMembersPage(false)} title="成员" sub={title}><Members full serverId={serverId} channelId={channelId} /></PhonePage>}
+        </>
+      ) : drawer ? (
+        <>
+          <SideDrawer open={panel === 'search'} onClose={() => setPanel('')} label="搜索消息"><SearchPanel full onClose={() => setPanel('')} /></SideDrawer>
+          <SideDrawer open={panel === 'pins'} onClose={() => setPanel('')} label="置顶消息"><PinsPanel key={'pins' + channelId} full onClose={() => setPanel('')} /></SideDrawer>
+          {membersAllowed && <SideDrawer open={membersPage} onClose={() => setMembersPage(false)} label="成员" title="成员" sub={title} icon={<Users size={16} />}><Members full serverId={serverId} channelId={channelId} /></SideDrawer>}
         </>
       ) : <AnimatePresence initial={false}>
         {panel === 'search' ? <SearchPanel key="search" onClose={() => setPanel('')} />

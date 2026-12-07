@@ -161,8 +161,9 @@ function DeskImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
           onClick={close}
           onWheel={(e) => zoomAt(z.s * (e.deltaY < 0 ? 1.2 : 1 / 1.2), e.clientX, e.clientY)}>
           <Dialog.Title className="sr-only">{cur.name}</Dialog.Title>
-          <div className="relative grid min-h-0 place-items-center" onClick={close}>
-            {!loaded && <div className="dots-ink absolute inset-0 m-auto size-40 animate-pulse rounded-[18px]" />}
+          {/* 加载中先撑出点阵方块的大小，点阵居中、文件名那条排在它下面 */}
+          <div className={cx('relative grid min-h-0 place-items-center', !loaded && 'min-h-40 min-w-40')} onClick={close}>
+            {!loaded && <div className="dots-ink dots-on-dark absolute inset-0 m-auto size-40 animate-pulse rounded-[18px]" />}
             <img ref={img} key={cur.id} src={cur.url} alt={cur.name} draggable={false} onLoad={() => setLoaded(true)} width={cur.w} height={cur.h}
               onDoubleClick={(e) => (z.s > 1 ? setZ({ s: 1, x: 0, y: 0 }) : zoomAt(2.5, e.clientX, e.clientY))}
               onPointerDown={(e) => {
@@ -364,7 +365,9 @@ function PhoneImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
           <Dialog.Title className="sr-only">{cur.name}</Dialog.Title>
           <div ref={box} className="absolute inset-0 flex touch-none items-center justify-center select-none"
             onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onWheel={wheel}>
-            {!loaded && <div className="absolute size-10 animate-spin rounded-full border-2 border-white/20 border-t-white/70" />}
+            {/* 加载中：和电脑版一样的点阵闪烁，按图片比例占位，加载完图片原地淡入 */}
+            {!loaded && <div className="dots-ink dots-on-dark absolute animate-pulse rounded-[14px]"
+              style={cur.w && cur.h ? { aspectRatio: `${cur.w} / ${cur.h}`, width: `min(${cur.w}px, 100%, calc(var(--app-h, 100dvh) * ${(cur.w / cur.h).toFixed(4)}))` } : { width: 160, height: 160 }} />}
             <img ref={img} key={cur.id} src={cur.url} alt={cur.name} draggable={false} onLoad={() => setLoaded(true)} width={cur.w} height={cur.h}
               style={{
                 transform: `translate(${z.x + (off?.x ?? 0)}px, ${z.y + (off?.y ?? 0)}px) scale(${z.s * (1 - fade * 0.4)})`,
@@ -373,7 +376,7 @@ function PhoneImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
               className={cx('pointer-events-none h-auto max-h-full w-auto max-w-full object-contain', loaded ? 'opacity-100' : 'opacity-0')} />
           </div>
 
-          <div className={cx('absolute inset-x-0 top-0 bg-gradient-to-b from-black/60 to-transparent pt-[env(safe-area-inset-top)] transition-opacity duration-150', bars && !off ? 'opacity-100' : 'pointer-events-none opacity-0')}>
+          <div className={cx('safe-x absolute inset-x-0 top-0 bg-gradient-to-b from-black/60 to-transparent pt-[env(safe-area-inset-top)] transition-opacity duration-150', bars && !off ? 'opacity-100' : 'pointer-events-none opacity-0')}>
             <div className="flex h-14 items-center gap-1 px-1.5">
               <Dialog.Close aria-label="关闭" className={key}><X size={24} /></Dialog.Close>
               <div className="min-w-0 flex-1 leading-tight text-white">
@@ -383,7 +386,7 @@ function PhoneImageViewer({ f, open, setOpen, w, h, mid }: ViewerProps) {
             </div>
           </div>
 
-          <div className={cx('absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent pb-[env(safe-area-inset-bottom)] transition-opacity duration-150', bars && !off ? 'opacity-100' : 'pointer-events-none opacity-0')}>
+          <div className={cx('safe-x absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/60 to-transparent pb-[env(safe-area-inset-bottom)] transition-opacity duration-150', bars && !off ? 'opacity-100' : 'pointer-events-none opacity-0')}>
             {copied && <div role="status" className="mx-auto w-fit max-w-[calc(100%-32px)] rounded-[12px] bg-black/60 px-3 py-1 text-center text-[13px] text-white">{copied === 'ok' ? '图片已复制' : '这个浏览器复制不了图片，点下载保存'}</div>}
             <div className="flex h-16 items-center justify-center gap-6">
               <button aria-label={copied === 'ok' ? '已复制' : copied === 'fail' ? '复制失败' : '复制图片'} onClick={copy} className={key}>{copied === 'ok' ? <Check size={22} className="text-mint" /> : copied === 'fail' ? <X size={22} className="text-rose" /> : <Copy size={22} />}</button>

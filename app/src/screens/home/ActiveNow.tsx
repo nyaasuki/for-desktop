@@ -4,7 +4,7 @@ import { useSnapshot } from '../../lib/solid'
 import { useNav } from '../../lib/nav'
 import { joinVoice, useVoice } from '../../lib/voice/voice'
 import { ActivityCard } from '../../lib/games/ui'
-import { Avatar, Label, Live, clock, cx, soft, useNow } from '../../ui'
+import { Avatar, Label, Live, MusicMark, clock, cx, soft, useNow } from '../../ui'
 import { useVoicePeople } from '../voice/people'
 import { ProfilePopover } from '../Profile'
 import { useRelations } from './Friends'
@@ -20,7 +20,8 @@ export function ActiveNow() {
     .map((ch) => ({ id: ch.id, name: ch.name, serverId: ch.serverId, server: ch.server?.name ?? '' })))
   const empty = !gamers.length && !rooms.length
   return (
-    <aside aria-label="正在进行" className="w-[268px] shrink-0 overflow-y-auto px-3 pt-3 pb-4">
+    // 排版宽度窄于 1040 放不下第三栏（好友页标题栏要 412 宽），收起来，好友列表不被挤；桌面版最小窗口 940 也收
+    <aside aria-label="正在进行" className="w-[268px] shrink-0 overflow-y-auto px-3 pt-3 pb-4 midw:hidden">
       <Label>正在进行</Label>
       <div className="mt-1 space-y-2.5">
         {gamers.map((p, i) => (
@@ -55,7 +56,8 @@ function Room({ id, name, serverId, server, delay }: { id: string; name: string;
   return (
     <motion.div initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} transition={{ ...soft, delay }} className="raised rounded-[18px] p-3">
       <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1 truncate text-[13px] font-semibold">{name}</div>
+        <div className="min-w-0 flex-1 truncate text-[13px] leading-5 font-semibold">{name}</div>
+        {ppl.some((p) => p.music) && <span title="有人在放背景音乐" className="flex"><MusicMark size={14} /></span>}
         {ppl.some((p) => p.live) && <Live />}
       </div>
       <div className="truncate font-mono text-[10.5px] text-faint tabular-nums">{server} · {ppl.length} 人 · {clock(now - start)}</div>

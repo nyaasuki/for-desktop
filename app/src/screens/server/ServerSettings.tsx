@@ -193,7 +193,7 @@ function Roles({ serverId }: { serverId: string }) {
   return (
     <div className="flex gap-5">
       {/* 身份组多的时候名单自己滚动、停在顶上，右边的权限往下翻时名单不跟着翻走 */}
-      <div className="sticky top-0 max-h-[calc(min(700px,90vh)-110px)] w-[200px] shrink-0 self-start overflow-y-auto">
+      <div className="sticky top-0 max-h-[calc(min(700px,var(--app-h,100vh)*0.9)-110px)] w-[200px] shrink-0 narrow:w-[150px] narrow:max-h-[calc(min(900px,var(--app-h,100vh)-32px)-110px)] self-start overflow-y-auto">
         {data.canRole && <button onClick={create} className="mb-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-[11px] bg-rose text-[13px] font-semibold text-white"><Plus size={15} />新建身份组</button>}
         <LayoutGroup id="roles">
           {[...data.roles, { id: 'default', name: '@所有人', colour: '#8a847e' }].map((r) => (
@@ -357,7 +357,7 @@ function Members({ serverId }: { serverId: string }) {
             {m.id !== me && !higher && (data.canKick || data.canBan) ? (
               <Menu.Root>
                 <Menu.Trigger aria-label="更多" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]"><MoreHorizontal size={16} /></Menu.Trigger>
-                <Menu.Portal>
+                <Menu.Portal className="relative z-50">
                   <Menu.Positioner className="z-[70] outline-none" align="end" sideOffset={4}>
                     <Menu.Popup className="raised w-44 rounded-[14px] p-1.5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
                       {data.canKick && <Menu.Item onClick={() => setAct({ kind: 'kick', id: m.id, name: m.name })} className={cx(menuItem, 'text-rose-deep')}><UserMinus size={15} />踢出</Menu.Item>}
@@ -566,11 +566,11 @@ function Invites({ serverId }: { serverId: string }) {
         <motion.button whileTap={{ scale: 0.96 }} onClick={create} className="flex h-10 items-center gap-1.5 rounded-[12px] bg-rose px-4 text-[13px] font-semibold text-white"><Plus size={15} />创建邀请</motion.button>
       </div>
       {err && <div className="mb-2 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
-      <div className="grid grid-cols-[1fr_130px_110px_80px] items-center gap-2 px-3 pb-2 font-mono text-[10.5px] tracking-wider text-faint"><span>邀请码</span><span>创建人</span><span>频道</span><span /></div>
+      <div className="grid grid-cols-[minmax(84px,1fr)_minmax(0,130px)_minmax(0,110px)_80px] items-center gap-2 px-3 pb-2 font-mono text-[10.5px] tracking-wider whitespace-nowrap text-faint"><span>邀请码</span><span>创建人</span><span>频道</span><span /></div>
       <AnimatePresence initial={false}>
         {(list ?? []).map((i) => (
           <motion.div key={i.code} layout initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -16 }} transition={spring}
-            className="grid grid-cols-[1fr_130px_110px_80px] items-center gap-2 rounded-[14px] px-3 py-2.5 hover:bg-paper/70">
+            className="grid grid-cols-[minmax(84px,1fr)_minmax(0,130px)_minmax(0,110px)_80px] items-center gap-2 rounded-[14px] px-3 py-2.5 hover:bg-paper/70">
             <span className="font-mono text-[14px] font-bold tracking-[0.15em] text-rose-deep">{i.code}{i.uses !== undefined && <span className="ml-2 text-[11px] font-normal tracking-normal text-faint">用了 {i.uses} 次</span>}</span>
             <span className="flex min-w-0 items-center gap-2 text-[13px]"><Avatar id={i.by} name={i.byName} src={i.byAvatar} size={22} /><span className="truncate">{i.byName}</span></span>
             <span className="truncate text-[12.5px] text-sub"># {i.channel}</span>
@@ -607,9 +607,10 @@ export function ServerSettings({ serverId, open, setOpen, page, setPage }: { ser
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim/55 backdrop-blur-[6px] transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 z-40 flex h-[min(700px,90vh)] w-[min(1000px,94vw)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[30px] bg-shell shadow-[0_30px_80px_-24px_rgb(60_50_40/.5)] ring-1 ring-black/5 outline-none transition-[scale,opacity] duration-250 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+        <Dialog.Popup className="fixed top-1/2 left-1/2 z-40 flex h-[min(700px,90%)] w-[min(1000px,94%)] narrow:h-[min(900px,calc(100%-32px))] narrow:w-[min(1000px,calc(100%-32px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[30px] bg-shell shadow-[0_30px_80px_-24px_rgb(60_50_40/.5)] ring-1 ring-black/5 outline-none transition-[scale,opacity] duration-250 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <Dialog.Title className="sr-only">服务器设置</Dialog.Title>
-          <nav className="flex w-[232px] shrink-0 flex-col gap-1 overflow-y-auto p-4">
+          {/* 窄于 940（网页端平板竖屏）左栏收窄，右边内容多留点地方 */}
+          <nav className="flex w-[232px] shrink-0 flex-col gap-1 overflow-y-auto p-4 narrow:w-[176px] narrow:p-3">
             <div className="mb-3 flex items-center gap-2.5 px-2 pt-1">
               <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-[12px] bg-rose-soft font-bold text-rose-deep">{s.icon ? <img src={s.icon} alt="" className="size-full object-cover" /> : [...s.name][0]}</span>
               <div className="min-w-0 leading-tight"><div className="truncate text-[14px] font-bold">{s.name}</div><div className="font-mono text-[10.5px] text-faint">服务器设置</div></div>
