@@ -9,6 +9,7 @@ import { isTauri } from '../native'
 import { getSettings, setSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
 import { chooseShare, nativeShareAvailable, onShareStop, setChoice } from './nativeShare'
 import { VoiceProcessor, type DfnState } from './processor'
+import { shareCodec } from './shareCodec'
 import { setCueContext, sounds } from './sounds'
 import { fitStream, videoLimit, type VideoLimit } from './videoLimit'
 
@@ -806,6 +807,12 @@ export async function toggleShare() {
   }
   const s = getSettings()
   const q = quality(s.shareQuality)
+  // 有显卡 H.264 硬件编码就用它，不和被共享的软件抢 CPU（见 shareCodec.ts）
+  const codec = await shareCodec({
+    width: q.capture?.width ?? 1920, height: q.capture?.height ?? 1080,
+    framerate: q.capture?.frameRate ?? 30, bitrate: q.encoding.maxBitrate,
+  })
+  if (room !== r || snap.status !== 'connected' || r.localParticipant.isScreenShareEnabled) { setChoice(null); return }
   wrapDisplayMedia()
   shareLimit = limit
   try {
@@ -815,7 +822,12 @@ export async function toggleShare() {
       contentHint: q.hint,
       selfBrowserSurface: 'exclude',
       systemAudio: s.shareAudio ? 'include' : 'exclude',
-    }, { screenShareEncoding: q.encoding })
+    }, {
+      screenShareEncoding: q.encoding,
+      videoCodec: codec,
+      // 只编一路：联播会再编一路半尺寸的画面，CPU 开销多一半
+      simulcast: false,
+    })
     sounds.streamStart()
   } catch (e) {
     // 在选择窗口里点了取消

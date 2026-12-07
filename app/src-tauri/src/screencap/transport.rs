@@ -188,7 +188,7 @@ impl Output {
             return Ok(None);
         }
         let graphics = Graphics::new().map_err(|error| format!("初始化 D3D11 失败：{error}"))?;
-        let mut capture = match Capture::open(&graphics, target, Some(settings.cursor)) {
+        let mut capture = match Capture::open(&graphics, target, Some(settings.cursor), Some(settings.fps)) {
             Ok(capture) => capture,
             Err(_) if target.status() == Status::Closed => return Ok(Some(EndReason::Closed)),
             Err(error) => return Err(format!("初始化 Windows Graphics Capture 失败：{error}")),

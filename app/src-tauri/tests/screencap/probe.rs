@@ -165,8 +165,9 @@ fn desktop_probe() -> ProbeResult {
         thread::sleep(Duration::from_millis(50));
     };
     let graphics = Graphics::new()?;
-    super::gpu::probe_scale(&graphics)?;
-    println!("GPU 2×2 均值缩放与 BGRA 行读回校验通过");
+    super::gpu::probe_scale(&graphics, false)?;
+    super::gpu::probe_scale(&graphics, true)?;
+    println!("GPU 2×2 均值缩放（先拷 / 直接采样）与 BGRA 行读回校验通过");
     for id in [&window, &screen] {
         let data = thumbnail(&graphics, id, 320).map_err(|error| format!("截不到缩略图 {id}：{error}"))?;
         let jpeg = data.strip_prefix("data:image/jpeg;base64,").ok_or("缩略图不是 JPEG")?;
@@ -178,10 +179,10 @@ fn desktop_probe() -> ProbeResult {
     }
     let window = sources::resolve(&window).ok_or("找不到探针窗口")?;
     let screen = sources::resolve(&screen).ok_or("找不到主屏幕")?;
-    let mut screen_capture = Capture::open(&graphics, screen, Some(true))?;
+    let mut screen_capture = Capture::open(&graphics, screen, Some(true), Some(5))?;
     measure(&graphics, &mut screen_capture, "屏幕", 5)?;
     drop(screen_capture);
-    let mut window_capture = Capture::open(&graphics, window, Some(false))?;
+    let mut window_capture = Capture::open(&graphics, window, Some(false), Some(30))?;
     measure(&graphics, &mut window_capture, "窗口", 30)?;
     let Target::Window { handle, .. } = window else {
         return Err("探针目标不是窗口".into());

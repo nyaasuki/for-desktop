@@ -13,7 +13,7 @@ use std::{
 };
 use windows::{
     core::{factory, Error, Interface, Result},
-    Foundation::TypedEventHandler,
+    Foundation::{TimeSpan, TypedEventHandler},
     Graphics::{
         Capture::{Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession},
         DirectX::DirectXPixelFormat,
@@ -70,7 +70,8 @@ pub(super) struct Capture {
 
 impl Capture {
     /// cursor 为 None 时是缩略图，只在系统允许时隐藏光标。
-    pub(super) fn open(graphics: &Graphics, target: Target, cursor: Option<bool>) -> Result<Self> {
+    /// fps：让系统最多按这个帧率给帧（None = 不限，缩略图用）。
+    pub(super) fn open(graphics: &Graphics, target: Target, cursor: Option<bool>, fps: Option<u32>) -> Result<Self> {
         if !GraphicsCaptureSession::IsSupported()? {
             return Err(Error::new(E_FAIL, "当前桌面不支持 Windows Graphics Capture"));
         }
@@ -117,6 +118,15 @@ impl Capture {
         let cursor_result = capture.session.SetIsCursorCaptureEnabled(cursor.unwrap_or(false));
         if cursor == Some(false) {
             cursor_result?;
+        }
+        if let Some(fps) = fps.filter(|&fps| fps > 0) {
+            // 在源头限速：不设的话被共享窗口每出一帧（120/144 Hz 的游戏就是每秒一百多帧），系统都要把整幅画面
+            // 拷进帧池，再由 Rate 丢掉多余的，白占显卡。Windows 11 24H2 起才有这个属性，老系统上失败就忽略。
+            // 只设到帧间隔的 3/4：系统只在刷新点出帧，正好设 1/fps 的话 75 Hz 屏上最近的刷新点是 40 ms，
+            // 30 帧会掉成 25 帧；留点余量让系统多给一点，再由 Rate 精确限到 fps。单位 100 ns。
+            let _ = capture.session.SetMinUpdateInterval(TimeSpan {
+                Duration: 10_000_000 * 3 / 4 / i64::from(fps),
+            });
         }
         capture.session.StartCapture()?;
         Ok(capture)

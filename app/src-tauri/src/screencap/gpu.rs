@@ -277,8 +277,8 @@ fn compile(entry: PCSTR, model: PCSTR) -> Result<ID3DBlob> {
 }
 
 struct Resize {
-    input: ID3D11Texture2D,
-    shader_view: ID3D11ShaderResourceView,
+    /// 系统给的纹理不能直接采样时才建：先整幅拷进来再缩放
+    copy: Option<(ID3D11Texture2D, ID3D11ShaderResourceView)>,
     output: ID3D11Texture2D,
     render_view: ID3D11RenderTargetView,
 }
@@ -297,17 +297,12 @@ impl Readback {
             None
         } else {
             graphics.init_pipeline()?;
-            let input = graphics.texture(input, D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE.0 as u32, 0)?;
             let target = graphics.texture(size, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET.0 as u32, 0)?;
-            let (mut srv, mut rtv) = (None, None);
-            // SAFETY: 两个纹理都来自 graphics.device，创建时分别设置了对应的绑定标志。
-            unsafe {
-                graphics.device.CreateShaderResourceView(&input, None, Some(&mut srv))?;
-                graphics.device.CreateRenderTargetView(&target, None, Some(&mut rtv))?;
-            }
+            let mut rtv = None;
+            // SAFETY: 纹理来自 graphics.device，创建时设置了渲染目标绑定标志。
+            unsafe { graphics.device.CreateRenderTargetView(&target, None, Some(&mut rtv))? };
             Some(Resize {
-                input,
-                shader_view: output(srv)?,
+                copy: None,
                 output: target,
                 render_view: output(rtv)?,
             })
@@ -337,9 +332,33 @@ impl Readback {
             if desc.Width < self.input.width || desc.Height < self.input.height {
                 return Err(Error::new(E_FAIL, "捕获纹理小于画面"));
             }
-            if let Some(resize) = &self.resize {
-                context.CopySubresourceRegion(&resize.input, 0, 0, 0, 0, source, 0, Some(&region));
-                context.PSSetShaderResources(0, Some(&[Some(resize.shader_view.clone())]));
+            if let Some(resize) = &mut self.resize {
+                // 系统帧池的纹理一般能直接当着色器输入：直接采样，省掉一次原尺寸的整幅拷贝（4K 窗口每帧 33 MB）。
+                // 纹理比画面大（画面尺寸刚变）或者建不了 SRV 时，退回先拷进自己的纹理再采样。
+                let view = match direct_view(graphics, source, &desc, self.input) {
+                    Some(view) => view,
+                    None => {
+                        let (copy, view) = match &resize.copy {
+                            Some(copy) => copy.clone(),
+                            None => {
+                                let copy = graphics.texture(
+                                    self.input,
+                                    D3D11_USAGE_DEFAULT,
+                                    D3D11_BIND_SHADER_RESOURCE.0 as u32,
+                                    0,
+                                )?;
+                                let mut srv = None;
+                                graphics.device.CreateShaderResourceView(&copy, None, Some(&mut srv))?;
+                                let pair = (copy, output(srv)?);
+                                resize.copy = Some(pair.clone());
+                                pair
+                            }
+                        };
+                        context.CopySubresourceRegion(&copy, 0, 0, 0, 0, source, 0, Some(&region));
+                        view
+                    }
+                };
+                context.PSSetShaderResources(0, Some(&[Some(view)]));
                 context.OMSetRenderTargets(Some(&[Some(resize.render_view.clone())]), None);
                 context.RSSetViewports(Some(&[D3D11_VIEWPORT {
                     Width: self.size.width as f32,
@@ -367,6 +386,28 @@ impl Readback {
         }
         Ok(frame)
     }
+}
+
+/// 系统给的纹理能直接采样时返回它的 SRV：尺寸正好等于画面（不然 0..1 的纹理坐标会采到画面外）、
+/// 带着色器资源绑定标志、不是多重采样。
+fn direct_view(
+    graphics: &Graphics,
+    source: &ID3D11Texture2D,
+    desc: &D3D11_TEXTURE2D_DESC,
+    input: Size,
+) -> Option<ID3D11ShaderResourceView> {
+    if desc.Width != input.width
+        || desc.Height != input.height
+        || desc.SampleDesc.Count != 1
+        || desc.BindFlags & D3D11_BIND_SHADER_RESOURCE.0 as u32 == 0
+    {
+        return None;
+    }
+    let mut srv = None;
+    // SAFETY: source 和 graphics.device 是同一个设备（帧池用这个设备建的），带着色器资源绑定标志。
+    // 每帧建一次：帧池会轮换纹理，SRV 很轻，不缓存就不用操心纹理被系统回收后的引用。
+    unsafe { graphics.device.CreateShaderResourceView(source, None, Some(&mut srv)) }.ok()?;
+    srv
 }
 
 pub(super) struct Mapped<'a> {
@@ -397,11 +438,13 @@ impl Drop for Mapped<'_> {
     }
 }
 
+/// direct = true 时源纹理可采样，走直接采样；false 走「先拷再采样」
 #[cfg(test)]
-pub(super) fn probe_scale(graphics: &Graphics) -> Result<()> {
+pub(super) fn probe_scale(graphics: &Graphics, direct: bool) -> Result<()> {
     let input = Size { width: 4, height: 4 };
     let output = input.fit(2, 2, true);
-    let texture = graphics.texture(input, D3D11_USAGE_DEFAULT, 0, 0)?;
+    let bind = if direct { D3D11_BIND_SHADER_RESOURCE.0 as u32 } else { 0 };
+    let texture = graphics.texture(input, D3D11_USAGE_DEFAULT, bind, 0)?;
     let mut pixels = Vec::new();
     for y in 0..4u8 {
         for x in 0..4u8 {
