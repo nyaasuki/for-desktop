@@ -202,6 +202,9 @@ function Tile({ s, on, n, dim, onClick, onDouble }: { s?: ShareSource; on?: bool
   )
 }
 
+/** 窗口类名去掉每次启动都会变的部分：WPF 是「HwndWrapper[程序名;;随机串]」，只比「;;」前面（和 Rust 的 chain::cls_key 一样） */
+const clsKey = (cls: string) => (cls.startsWith('HwndWrapper[') ? cls.slice(12).split(';;')[0] : cls)
+
 /** 记着的顺序对上现在开着的窗口（开始共享以后同样的规则在 Rust 里跑，见方案文档「怎么认同一个窗口」） */
 export function bindChain(saved: ChainEntry[], sources: ShareSource[] | null): ChainEntry[] {
   if (!sources) return saved
@@ -211,7 +214,7 @@ export function bindChain(saved: ChainEntry[], sources: ShareSource[] | null): C
   const out = saved.map((e) => (e.id && wins.some((w) => w.id === e.id) ? (used.add(e.id), e) : { ...e, id: undefined }))
   return out.map((e) => {
     if (e.id || !e.exe) return e
-    const same = wins.filter((w) => !used.has(w.id) && w.exe === e.exe && w.cls === e.cls)
+    const same = wins.filter((w) => !used.has(w.id) && w.exe === e.exe && clsKey(w.cls ?? '') === clsKey(e.cls))
     const hit = same.find((w) => w.title === e.title) ?? same[0]
     if (!hit) return e
     used.add(hit.id)

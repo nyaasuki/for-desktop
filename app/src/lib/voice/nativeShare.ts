@@ -95,7 +95,8 @@ const WAIT_STOP = 5 * 60_000
 /** 换了窗口以后小条显示「已切换到」多久 */
 const SWITCHED_MS = 3000
 
-type ChainEvent = { session: number; index: number | null; total: number; state: 'live' | 'wait'; hwnd: number | null; pid: number | null; title: string }
+/** live = 换好了；wait = 都关了在等；skip = 该换到 index 了但打不开（reason），10 秒后再试 */
+type ChainEvent = { session: number; index: number | null; total: number; state: 'live' | 'wait' | 'skip'; reason: string | null; hwnd: number | null; pid: number | null; title: string }
 
 /*
   等待画面（都关了的时候观众看到的）：深色底、居中一个窗口图标、「窗口关了」「重新打开后会自动继续」。
@@ -108,8 +109,8 @@ function drawWaiting(width: number, height: number) {
   const g = c.getContext('2d')!
   g.fillStyle = '#1c1b1a'
   g.fillRect(0, 0, width, height)
-  // 按高度定比例（810 高时图标底 96、标题 34、小字 26，和效果图 7 一样）
-  const u = height / 810
+  // 按高度定比例（810 高时图标底 96、标题 34、小字 26，和效果图 7 一样）；很窄很高的画面再按宽度封顶，小字不贴边
+  const u = Math.min(height / 810, width / 1440)
   const cx = width / 2, cy = height / 2
   const box = 96 * u
   g.fillStyle = '#2b2a29'
@@ -264,6 +265,10 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
   const chain = c.chain
   const onChain = (e: ChainEvent) => {
     if (e.session !== session || ended || !chain) return
+    if (e.state === 'skip') {
+      console.warn(`[share] 该换到第 ${(e.index ?? 0) + 1} 个窗口「${e.title}」，换不过去：${e.reason ?? '打不开'}，10 秒后再试`)
+      return
+    }
     if (e.state === 'wait') {
       startWaiting()
       void audio?.retarget?.(null)
@@ -271,6 +276,8 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
       return
     }
     stopWaiting()
+    // 换好了：不再重发上一个窗口的最后一帧（新窗口的第一帧马上就到）
+    latest = null
     const entry = e.index === null ? undefined : chain[e.index]
     if (e.pid) void audio?.retarget?.(e.pid)
     if (bar) bar.name = entry?.app || e.title || bar.name

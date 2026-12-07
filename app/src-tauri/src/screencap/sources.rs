@@ -1,7 +1,7 @@
 //! 窗口按 Z 序，显示器按主屏优先、桌面位置排序。跨线程只传句柄的数值，使用时再核对。
 
 use super::{
-    chain::{Alive, Win},
+    chain::{Alive, Top, Win},
     Source,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -206,13 +206,12 @@ fn window_info(hwnd: HWND) -> Option<(String, u32, String)> {
         if matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
             return None;
         }
-        let len = GetWindowTextLengthW(hwnd);
-        if len <= 0 {
-            return None;
-        }
-        let mut title = vec![0; len as usize + 1];
-        let count = GetWindowTextW(hwnd, &mut title).max(0) as usize;
-        let title = String::from_utf16_lossy(&title[..count]);
+        // InternalGetWindowText 直接读系统记着的标题，不给窗口发消息：
+        // GetWindowTextLength / GetWindowText 会发 WM_GETTEXTLENGTH，别的程序卡死（未响应）时会跟着卡住，
+        // 多窗口顺序切换每 500 ms 在抓取线程上扫一次，卡住就是直播画面跟着停
+        let mut title = [0u16; 512];
+        let count = InternalGetWindowText(hwnd, &mut title).max(0) as usize;
+        let title = String::from_utf16_lossy(&title[..count.min(title.len())]);
         (!title.trim().is_empty()).then_some((title, pid, cls))
     }
 }
@@ -224,13 +223,17 @@ pub(super) fn exe_of(pid: u32) -> Option<String> {
     crate::procs::full_path(pid).map(|path| path.to_lowercase())
 }
 
-/// 所有顶层窗口（含不可见的，记「第一次看到」的时间用），和其中能共享的（Z 序从上到下）。
+/// 所有顶层窗口（含不可见的，记「第一次可见」的时间用），和其中能共享的（Z 序从上到下）。
 /// exes：进程 → 程序路径的缓存，扫完清掉已经没有窗口的进程
-pub(super) fn scan(exes: &mut HashMap<u32, Option<String>>) -> (Vec<(isize, u32)>, Vec<Win>) {
+pub(super) fn scan(exes: &mut HashMap<u32, Option<String>>) -> (Vec<Top>, Vec<Win>) {
     let mut windows = Vec::<HWND>::new();
     // SAFETY: EnumWindows 同步调用回调，期间 windows 保持可写。
     let _ = unsafe { EnumWindows(Some(collect_window), LPARAM((&mut windows as *mut Vec<HWND>) as isize)) };
-    let all: Vec<(isize, u32)> = windows.iter().map(|&hwnd| (hwnd.0 as isize, window_pid(hwnd))).collect();
+    // SAFETY: 句柄只作为 Win32 参数传入，失效时查询会失败。
+    let all: Vec<Top> = windows
+        .iter()
+        .map(|&hwnd| (hwnd.0 as isize, window_pid(hwnd), unsafe { IsWindowVisible(hwnd) }.as_bool()))
+        .collect();
     let mut wins = Vec::new();
     for &hwnd in &windows {
         let Some((title, pid, cls)) = window_info(hwnd) else { continue };
@@ -238,25 +241,29 @@ pub(super) fn scan(exes: &mut HashMap<u32, Option<String>>) -> (Vec<(isize, u32)
             continue;
         }
         let exe = exes.entry(pid).or_insert_with(|| exe_of(pid)).clone();
-        wins.push(Win { hwnd: hwnd.0 as isize, pid, exe, cls, title });
+        // SAFETY: 同上
+        let minimized = unsafe { IsIconic(hwnd) }.as_bool();
+        wins.push(Win { hwnd: hwnd.0 as isize, pid, exe, cls, title, minimized });
     }
-    let pids: std::collections::HashSet<u32> = all.iter().map(|&(_, pid)| pid).collect();
+    let pids: std::collections::HashSet<u32> = all.iter().map(|&(_, pid, _)| pid).collect();
     exes.retain(|pid, _| pids.contains(pid));
     (all, wins)
 }
 
 /// 绑着的窗口还在不在：句柄失效或者换了进程 = 关了；不可见（藏到托盘）= Hidden；
-/// 最小化、在别的虚拟桌面上（cloaked）都还算可见，和单窗口共享时一样定格不算关
+/// 最小化、在别的虚拟桌面上（cloaked）都还算可见，和单窗口共享时一样定格不算关（最小化的另外标出来，不当换过去的目标）
 pub(super) fn alive(handle: isize, pid: u32) -> Alive {
     let hwnd = HWND(handle as *mut c_void);
     // SAFETY: 窗口句柄只作为 Win32 参数传入，失效时查询会失败。
     unsafe {
         if !IsWindow(Some(hwnd)).as_bool() || window_pid(hwnd) != pid {
             Alive::Gone
-        } else if IsWindowVisible(hwnd).as_bool() {
-            Alive::Shown
-        } else {
+        } else if !IsWindowVisible(hwnd).as_bool() {
             Alive::Hidden
+        } else if IsIconic(hwnd).as_bool() {
+            Alive::Minimized
+        } else {
+            Alive::Shown
         }
     }
 }

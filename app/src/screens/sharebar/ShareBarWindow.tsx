@@ -58,16 +58,19 @@ function Root() {
   // 多窗口顺序切换：换了窗口（「已切换到」）、开始等窗口时自己展开一下，让人看到；3 秒后照常收起
   const phase = s?.chain?.phase
   const index = s?.chain?.index
+  // 每次「要人看一眼」加一，收起的计时从这时重新算（只认展开的那一下，主窗口之后再推状态不会把计时拖长）
+  const [poke, setPoke] = useState(0)
   useEffect(() => {
-    if (phase === 'switched' || phase === 'waiting') setCollapsed(false)
+    if (phase === 'switched' || phase === 'waiting') { setCollapsed(false); setPoke((n) => n + 1) }
   }, [phase, index])
 
   // 展开着、鼠标不在上面：3 秒后收起
+  const has = !!s
   useEffect(() => {
-    if (!s || collapsed || hover) return
+    if (!has || collapsed || hover) return
     const t = setTimeout(() => setCollapsed(true), AUTO_COLLAPSE)
     return () => clearTimeout(t)
-  }, [s, collapsed, hover])
+  }, [has, collapsed, hover, poke])
 
   // 裁能点的区域，和画出来的样子按顺序来（见文件开头）
   const fw = sizes?.full.w, fh = sizes?.full.h, dw = sizes?.dot.w, dh = sizes?.dot.h

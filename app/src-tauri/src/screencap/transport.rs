@@ -200,8 +200,9 @@ struct ChainEvent<'a> {
     /// 现在共享的是第几项（从 0 数）；等待时 None
     index: Option<usize>,
     total: usize,
-    /// live = 换好了；wait = 都关了在等
+    /// live = 换好了；wait = 都关了在等；skip = 该换到 index 了但打不开（reason），10 秒后再试
     state: &'static str,
+    reason: Option<&'static str>,
     hwnd: Option<isize>,
     pid: Option<u32>,
     title: &'a str,
@@ -317,25 +318,30 @@ impl Output {
                     Step::Keep | Step::Hold => {}
                     Step::Wait => {
                         if !was_waiting {
-                            self.chain_event(follow, None, "wait");
+                            self.chain_event(follow, None, "wait", None);
                         }
                     }
                     Step::Stop => return Ok(Some(EndReason::Timeout)),
                     Step::Switch(i) => {
-                        if let Some(opened) = self.open(&graphics, follow, i, &settings) {
-                            // 换成功了：旧窗口还没读的帧先按旧的共享内存发完（比新窗口的早），再关旧的
-                            if capture.is_some() {
-                                if let Some(nv12) = nv12.as_mut() {
-                                    self.send_all(&graphics, nv12, &ring, gen, &mut seq)?;
+                        match self.open(&graphics, follow, i, &settings) {
+                            Ok(opened) => {
+                                // 换成功了：旧窗口还没读的帧先按旧的共享内存发完（比新窗口的早），再关旧的
+                                if capture.is_some() {
+                                    if let Some(nv12) = nv12.as_mut() {
+                                        self.send_all(&graphics, nv12, &ring, gen, &mut seq)?;
+                                    }
                                 }
+                                rate = Rate::for_capture(settings.fps, opened.paced);
+                                capture = Some(opened);
+                                follow.chain.switched(i);
+                                follow.capturing = follow.binder.window(i);
+                                self.chain_event(follow, Some(i), "live", None);
                             }
-                            rate = Rate::for_capture(settings.fps, opened.paced);
-                            capture = Some(opened);
-                            follow.chain.switched(i);
-                            follow.capturing = follow.binder.window(i);
-                            self.chain_event(follow, Some(i), "live");
-                        } else {
-                            follow.binder.failed(i, now);
+                            Err(reason) => {
+                                follow.binder.failed(i, now);
+                                // 正式版看不到 eprintln：告诉页面，在控制台记一行 [share]
+                                self.chain_event(follow, Some(i), "skip", Some(reason));
+                            }
                         }
                     }
                 }
@@ -422,22 +428,22 @@ impl Output {
 
     /// 多窗口顺序切换：打开第 i 项现在的窗口。打不开（受保护的窗口等）、宽高比超出服务器范围的返回 None，
     /// 由调用方标记这一项 RETRY 以后再试，不让整个共享失败
-    fn open(&self, graphics: &Graphics, follow: &Follow, i: usize, settings: &Settings) -> Option<Capture> {
-        let (handle, pid) = follow.binder.window(i)?;
+    fn open(&self, graphics: &Graphics, follow: &Follow, i: usize, settings: &Settings) -> Result<Capture, &'static str> {
+        let (handle, pid) = follow.binder.window(i).ok_or("窗口没开着")?;
         match Capture::open(graphics, Target::Window { handle, pid }, Some(settings.cursor), Some(settings.fps)) {
-            Ok(capture) if follow.ratio_ok(capture.size) => Some(capture),
+            Ok(capture) if follow.ratio_ok(capture.size) => Ok(capture),
             Ok(capture) => {
                 eprintln!("[screencap] 第 {} 项窗口的宽高比 {:?} 超出服务器范围，跳过", i + 1, capture.size);
-                None
+                Err("窗口的宽高比超出服务器允许的范围")
             }
             Err(error) => {
                 eprintln!("[screencap] 打不开第 {} 项窗口：{error}", i + 1);
-                None
+                Err("系统不让抓这个窗口的画面")
             }
         }
     }
 
-    fn chain_event(&self, follow: &Follow, index: Option<usize>, state: &'static str) {
+    fn chain_event(&self, follow: &Follow, index: Option<usize>, state: &'static str, reason: Option<&'static str>) {
         let window = index.and_then(|i| follow.binder.window(i));
         let _ = self.window.emit_to(
             crate::desktop::MAIN,
@@ -447,6 +453,7 @@ impl Output {
                 index,
                 total: follow.binder.len(),
                 state,
+                reason,
                 hwnd: window.map(|w| w.0),
                 pid: window.map(|w| w.1),
                 title: index.map_or("", |i| follow.binder.title(i)),
