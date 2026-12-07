@@ -67,8 +67,9 @@ function channelImages(c: Client | null, mid?: string): ViewImage[] {
 }
 
 /** 把图片放进剪贴板：剪贴板只收 PNG，先画到 canvas 上转一下。
-    Safari 要求在点按的那一刻就调用剪贴板，所以先把「以后给图」的 Promise 交给 ClipboardItem，再去下载、转换 */
-function copyImage(url: string) {
+    Safari 要求在点按的那一刻就调用剪贴板，所以先把「以后给图」的 Promise 交给 ClipboardItem，再去下载、转换。
+    用 async：浏览器没有 ClipboardItem / clipboard.write 时同步抛的错也变成失败的 Promise，界面能提示（write 仍在点按当下同步调用） */
+async function copyImage(url: string) {
   const png = (async () => {
     const blob = await (await fetch(url)).blob()
     const src = URL.createObjectURL(blob)
