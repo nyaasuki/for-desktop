@@ -198,11 +198,12 @@ export function VoiceSettings() {
       </Block>
 
       <Block title="摄像头">
-        <Row title="摄像头" desc={d.needCamPerm ? <>还没有摄像头权限，看不到设备名。<button className="text-link hover:underline" onClick={d.askCam}>允许</button></> : '在语音频道和通话里点摄像头按钮打开，别人就能看到你'}>
+        <Row title="通话里显示摄像头" desc="打开后通话里有摄像头按钮，通话卡上的共享屏幕收进「⋯ 更多」"><Switch label="通话里显示摄像头" on={s.camera} set={(x) => setSettings({ camera: x })} /></Row>
+        {s.camera && <Row title="摄像头" desc={d.needCamPerm ? <>还没有摄像头权限，看不到设备名。<button className="text-link hover:underline" onClick={d.askCam}>允许</button></> : '在语音频道和通话里点摄像头按钮打开，别人就能看到你'}>
           <Select label="摄像头" value={s.camId} onChange={(v) => setSettings({ camId: v })} className="w-[260px] shrink-0"
             options={[{ value: '', label: '系统默认' }, ...d.cams.map((m) => ({ value: m.id, label: m.label }))]} />
-        </Row>
-        <CamTest />
+        </Row>}
+        {s.camera && <CamTest />}
       </Block>
 
       <Block title="屏幕共享">

@@ -47,6 +47,8 @@ export type Settings = {
   speakerId: string
   /** 摄像头设备 ID，空字符串是系统默认 */
   camId: string
+  /** 通话里显示摄像头按钮（默认关；关着时通话卡上直接放共享屏幕键，不要「⋯ 更多」） */
+  camera: boolean
   /** 输入、输出音量，1 是原始音量，最大 2 */
   inputVolume: number
   outputVolume: number
@@ -90,7 +92,7 @@ export type Settings = {
 
 const DEFAULTS: Settings = {
   theme: 'system', accent: 'rose', fontSize: 14.5, reduceMotion: false, scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true, notifyNative: false, bgmVolume: 0.3, bgmExe: '',
-  micId: '', speakerId: '', camId: '', inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
+  micId: '', speakerId: '', camId: '', camera: false, inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
   ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, userVolumes: {}, userMutes: {},
   gameDetect: true, customGames: [], hiddenGames: [],
   overlay: true, overlayCorner: 'ml', overlayOpacity: 0.9, overlaySpeakingOnly: false,

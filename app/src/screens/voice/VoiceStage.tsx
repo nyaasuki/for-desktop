@@ -191,9 +191,11 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
   )
 }
 
-/** 摄像头开关；没有 Video 权限时变灰 */
+/** 摄像头开关；没有 Video 权限时变灰。设置里没打开「通话里显示摄像头」就不出现（摄像头正开着时照样显示，好关掉） */
 export function CamKey({ size, icon = 18 }: { size: number; icon?: number }) {
   const v = useVoice()
+  const s = useSettings()
+  if (!s.camera && !v.camera) return null
   return (
     <Key label={!v.canVideo ? '这里不能开摄像头' : v.camera ? '关闭摄像头' : '打开摄像头'} on={v.camera} led={v.camera} onClick={toggleCamera} size={size} disabled={!v.canVideo && !v.camera} className="disabled:opacity-40">
       {v.camera ? <Video size={icon} /> : <VideoOff size={icon} />}
