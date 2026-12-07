@@ -61,7 +61,7 @@ function PasswordInput({ value, set, auto, label = '密码', autoFocus }: { valu
 }
 
 function Back({ onClick, label = '回到登录' }: { onClick: () => void; label?: string }) {
-  return <button type="button" onClick={onClick} className="-ml-2 mb-2 flex items-center gap-1 rounded-[10px] px-2 py-1 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]"><ArrowLeft size={14} />{label}</button>
+  return <button type="button" onClick={onClick} className="-ml-2 mb-2 flex items-center gap-1 rounded-[10px] px-2 py-1 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05] pointer-coarse:-mt-1.5 pointer-coarse:mb-0.5 pointer-coarse:py-2.5"><ArrowLeft size={14} />{label}</button>
 }
 
 function Note({ text, tone = 'ok' }: { text: string | null; tone?: 'ok' }) {
@@ -228,12 +228,12 @@ function PasswordStep({ onMfa, go, email, setEmail, note }: { onMfa: (c: MfaChal
         </Field>
         <Field label="密码"><PasswordInput value={pw} set={setPw} auto="current-password" /></Field>
       </div>
-      <div className="mt-2 text-right"><button type="button" onClick={() => go('forgot')} className="text-[12.5px] font-semibold text-rose-deep hover:underline">忘记密码？</button></div>
+      <div className="mt-2 text-right"><button type="button" onClick={() => go('forgot')} className="text-[12.5px] font-semibold text-rose-deep hover:underline pointer-coarse:-my-2.5 pointer-coarse:py-2.5">忘记密码？</button></div>
       <Note text={note} />
       <ErrorLine text={err} />
       {unverified && <button type="button" onClick={() => go('verify')} className="mt-2 text-[12.5px] font-semibold text-rose-deep hover:underline">去验证邮箱</button>}
       <Submit busy={busy} disabled={!instance || !email || !pw}>登录<ArrowRight size={17} /></Submit>
-      <div className="mt-4 text-center text-[13px] text-sub">还没有账号？<button type="button" onClick={() => go('register')} className="font-semibold text-rose-deep hover:underline">用邀请码注册</button></div>
+      <div className="mt-4 text-center text-[13px] text-sub">还没有账号？<button type="button" onClick={() => go('register')} className="font-semibold text-rose-deep hover:underline pointer-coarse:-my-2.5 pointer-coarse:py-2.5">用邀请码注册</button></div>
     </form>
   )
 }
@@ -476,7 +476,7 @@ function ForgotStep({ go, email, setEmail, reset }: { go: (s: Step) => void; ema
           <div className="mt-5"><Field label="邮箱"><input type="email" autoComplete="email" autoFocus={!!instance} value={email} onChange={(e) => setEmail(e.target.value)} className={input} /></Field></div>
           <ErrorLine text={err} />
           <Submit busy={busy} disabled={!instance || !email}>发送邮件<ArrowRight size={17} /></Submit>
-          <button type="button" onClick={() => setSent(true)} className="mx-auto mt-4 block text-[12.5px] font-semibold text-rose-deep hover:underline">已经收到邮件了</button>
+          <button type="button" onClick={() => setSent(true)} className="mx-auto mt-4 block text-[12.5px] font-semibold text-rose-deep hover:underline pointer-coarse:mt-1.5 pointer-coarse:-mb-2.5 pointer-coarse:py-2.5">已经收到邮件了</button>
         </>
       ) : (
         <>
@@ -489,7 +489,7 @@ function ForgotStep({ go, email, setEmail, reset }: { go: (s: Step) => void; ema
           </div>
           <ErrorLine text={err ?? bad} />
           <Submit busy={busy} disabled={!instance || !tokenOf(link) || !pw || !pw2 || !!bad}>设新密码<ArrowRight size={17} /></Submit>
-          <button type="button" onClick={() => setSent(false)} className="mx-auto mt-4 block text-[12.5px] font-semibold text-rose-deep hover:underline">重新发一封</button>
+          <button type="button" onClick={() => setSent(false)} className="mx-auto mt-4 block text-[12.5px] font-semibold text-rose-deep hover:underline pointer-coarse:mt-1.5 pointer-coarse:-mb-2.5 pointer-coarse:py-2.5">重新发一封</button>
         </>
       )}
     </form>
@@ -518,7 +518,7 @@ function MfaStep({ challenge, back }: { challenge: MfaChallenge; back: () => voi
   }
   return (
     <form onSubmit={(e) => { e.preventDefault(); submit() }}>
-      <button type="button" onClick={back} className="-ml-2 mb-2 flex items-center gap-1 rounded-[10px] px-2 py-1 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]"><ArrowLeft size={14} />换个账号</button>
+      <button type="button" onClick={back} className="-ml-2 mb-2 flex items-center gap-1 rounded-[10px] px-2 py-1 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05] pointer-coarse:-mt-1.5 pointer-coarse:mb-0.5 pointer-coarse:py-2.5"><ArrowLeft size={14} />换个账号</button>
       <div className="flex items-center gap-2.5">
         <span className="grid size-9 place-items-center rounded-[11px] bg-rose-soft text-rose"><ShieldCheck size={18} /></span>
         <div className="text-[22px] font-bold">两步验证</div>
@@ -530,7 +530,7 @@ function MfaStep({ challenge, back }: { challenge: MfaChallenge; back: () => voi
         {mode === 'Totp' ? (
           <input ref={ref} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code}
             onChange={(e) => { const v = e.target.value.replace(/[^\d]/g, '').slice(0, 6); setCode(v); if (v.length === 6) setTimeout(() => (e.target.form as HTMLFormElement | null)?.requestSubmit(), 0) }}
-            aria-label="6 位验证码" placeholder="000000"
+            aria-label="6 位验证码" placeholder="000000" data-big-font
             className={cx(input, 'h-14 text-center font-mono text-[26px] tracking-[0.5em] placeholder:text-dim')} />
         ) : (
           <input ref={ref} value={code} onChange={(e) => setCode(e.target.value)} aria-label="恢复码" placeholder="xxxx-xxxx" className={cx(input, 'font-mono')} />
@@ -647,7 +647,7 @@ function LinkStep({ link, done }: { link: EmailLink; done: () => void }) {
         </>
       )}
       {state !== 'ok' && !(link.kind === 'verify' && err) && (
-        <button type="button" onClick={done} className="mx-auto mt-4 block text-[12.5px] font-semibold text-rose-deep hover:underline">{link.kind === 'delete' ? '不删了' : loggedIn ? '回到 Stoat' : '回到登录'}</button>
+        <button type="button" onClick={done} className="mx-auto mt-4 block text-[12.5px] font-semibold text-rose-deep hover:underline pointer-coarse:mt-1.5 pointer-coarse:-mb-2.5 pointer-coarse:py-2.5">{link.kind === 'delete' ? '不删了' : loggedIn ? '回到 Stoat' : '回到登录'}</button>
       )}
     </form>
   )
@@ -689,7 +689,7 @@ export function Login({ link, onLinkDone }: { link?: EmailLink; onLinkDone?: () 
   return (
     <div className="flex h-full flex-col bg-body" onContextMenu={(e) => e.preventDefault()}>
       <TitleBar />
-      <div className="grid min-h-0 flex-1 grid-cols-1 place-items-center overflow-y-auto p-6">
+      <div className="grid min-h-0 flex-1 grid-cols-1 place-items-center overflow-y-auto p-6 max-md:px-3 max-md:pt-2 max-md:pb-[calc(env(safe-area-inset-bottom)+12px)]">
         <motion.div initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring}
           className="raised flex w-[min(940px,100%)] gap-2 rounded-[32px] p-2">
           <div className="relative hidden w-[min(440px,calc(100%-480px))] shrink-0 flex-col justify-between overflow-hidden rounded-[26px] bg-field p-8 ring-1 ring-edge md:flex">
@@ -700,7 +700,7 @@ export function Login({ link, onLinkDone }: { link?: EmailLink; onLinkDone?: () 
               <div className="mt-1 text-[13.5px] leading-relaxed text-sub">和朋友们的小窝，开黑、聊天、分享截图。</div>
             </div>
           </div>
-          <div className="flex min-h-[520px] min-w-0 flex-1 flex-col px-8 py-7">
+          <div className="flex min-h-[520px] min-w-0 flex-1 flex-col px-8 py-7 max-md:min-h-0 max-md:px-4 max-md:py-5">
             <AnimatePresence mode="wait" initial={false}>
               <motion.div key={step} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.18 }}>
                 {step === 'password' && <PasswordStep onMfa={setMfa} go={go} email={email} setEmail={setEmail} note={note} />}

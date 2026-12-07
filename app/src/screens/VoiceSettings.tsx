@@ -14,8 +14,9 @@ import { usePhone } from '../lib/layout'
 
 
 function Slider({ value, set, max = 2, label }: { value: number; set: (v: number) => void; max?: number; label: string }) {
+  const phone = usePhone()
   return (
-    <div className="flex w-[260px] shrink-0 items-center gap-3">
+    <div className={cx('flex shrink-0 items-center gap-3', phone ? 'w-full' : 'w-[260px]')}>
       <input type="range" aria-label={label} min={0} max={max} step={0.01} value={value} onChange={(e) => set(+e.target.value)}
         className="h-1.5 flex-1 cursor-pointer accent-[var(--color-rose)]" />
       <span className="w-11 text-right font-mono text-[12px] text-sub tabular-nums">{Math.round(value * 100)}%</span>
@@ -157,22 +158,24 @@ export function VoiceSettings() {
   const s = useSettings()
   const v = useVoice()
   const d = useDevices()
+  // 手机上：下拉框和滑块占满一行；选不了输出设备（跟着系统走）、没有键盘（按键说话）、不能共享屏幕，这几项不显示
   const phone = usePhone()
+  const selW = phone ? 'w-full' : 'w-[260px] shrink-0'
   // 摄像头设备选择和预览：手机上一直有；电脑上打开了「通话里显示摄像头」才有
   const cam = phone || s.camera
   return (
     <>
       <Block title="设备">
         <Row title="麦克风" desc={d.needPerm ? <>还没有麦克风权限，看不到设备名。<button className="text-link hover:underline" onClick={d.ask}>允许</button></> : undefined}>
-          <Select label="麦克风" value={s.micId} onChange={(v) => setSettings({ micId: v })} className="w-[260px] shrink-0"
+          <Select label="麦克风" value={s.micId} onChange={(v) => setSettings({ micId: v })} className={selW}
             options={[{ value: '', label: '系统默认' }, ...d.mics.map((m) => ({ value: m.id, label: m.label }))]} />
         </Row>
-        <Row title="扬声器 / 耳机">
-          <Select label="扬声器" value={s.speakerId} onChange={(v) => setSettings({ speakerId: v })} className="w-[260px] shrink-0"
+        {!phone && <Row title="扬声器 / 耳机">
+          <Select label="扬声器" value={s.speakerId} onChange={(v) => setSettings({ speakerId: v })} className={selW}
             options={[{ value: '', label: '系统默认' }, ...d.outs.map((m) => ({ value: m.id, label: m.label }))]} />
-        </Row>
+        </Row>}
         <Row title="输入音量" desc="别人听到你的声音有多大"><Slider label="输入音量" value={s.inputVolume} set={(x) => setSettings({ inputVolume: x })} /></Row>
-        <Row title="输出音量" desc="你听到别人的声音有多大；单独调某个人在语音画面里右键他"><Slider label="输出音量" value={s.outputVolume} set={(x) => setSettings({ outputVolume: x })} /></Row>
+        <Row title="输出音量" desc={phone ? '你听到别人的声音有多大；单独调某个人在语音画面里长按他' : '你听到别人的声音有多大；单独调某个人在语音画面里右键他'}><Slider label="输出音量" value={s.outputVolume} set={(x) => setSettings({ outputVolume: x })} /></Row>
         <MicTest />
       </Block>
 
@@ -184,7 +187,8 @@ export function VoiceSettings() {
         <Row title="自动增益" desc="自动把忽大忽小的声音拉到差不多的音量"><Switch label="自动增益" on={s.autoGain} set={(x) => setSettings({ autoGain: x })} /></Row>
       </Block>
 
-      <Block title="说话方式">
+      {/* 已经开着按键说话（比如在电脑宽度下开的）还是显示，好让人关掉 */}
+      {(!phone || s.ptt) && <Block title="说话方式">
         <Row title="模式" desc={s.ptt ? '按住下面的键才会发出声音' : '检测到声音就自动发出去'}>
           <Seg<'voice' | 'ptt'> id="ptt" value={s.ptt ? 'ptt' : 'voice'} set={(x) => setSettings({ ptt: x === 'ptt' })} options={[{ v: 'voice', label: '自动检测' }, { v: 'ptt', label: '按键说话' }]} />
         </Row>
@@ -192,32 +196,32 @@ export function VoiceSettings() {
           <>
             <Row title="按键" desc={isTauri ? '窗口在后台、在游戏里也能用，这个键在别的程序里照常起作用' : '网页里只有页面在前台时有效，切到别的窗口、游戏里不管用'}><KeyRecorder /></Row>
             <Row title="松开后延迟" desc="松开键后再过这么久才关麦，免得最后一个字被吃掉">
-              <div className="flex w-[260px] items-center gap-3">
+              <div className={cx('flex items-center gap-3', phone ? 'w-full' : 'w-[260px]')}>
                 <input type="range" aria-label="松开后延迟" min={0} max={1000} step={20} value={s.pttRelease} onChange={(e) => setSettings({ pttRelease: +e.target.value })} className="h-1.5 flex-1 cursor-pointer accent-[var(--color-rose)]" />
                 <span className="w-14 text-right font-mono text-[12px] text-sub tabular-nums">{s.pttRelease} ms</span>
               </div>
             </Row>
           </>
         )}
-      </Block>
+      </Block>}
 
       <Block title="摄像头">
         {/* 手机布局里摄像头键一直在（手机不能共享屏幕），这个开关只管电脑 */}
         {!phone && <Row title="通话里显示摄像头" desc="打开后通话里有摄像头按钮，通话卡上的共享屏幕收进「⋯ 更多」"><Switch label="通话里显示摄像头" on={s.camera} set={(x) => setSettings({ camera: x })} /></Row>}
         {cam && <Row title="摄像头" desc={d.needCamPerm ? <>还没有摄像头权限，看不到设备名。<button className="text-link hover:underline" onClick={d.askCam}>允许</button></> : '在语音频道和通话里点摄像头按钮打开，别人就能看到你'}>
-          <Select label="摄像头" value={s.camId} onChange={(v) => setSettings({ camId: v })} className="w-[260px] shrink-0"
+          <Select label="摄像头" value={s.camId} onChange={(v) => setSettings({ camId: v })} className={selW}
             options={[{ value: '', label: '系统默认' }, ...d.cams.map((m) => ({ value: m.id, label: m.label }))]} />
         </Row>}
         {cam && <CamTest />}
       </Block>
 
-      <Block title="屏幕共享">
+      {!phone && <Block title="屏幕共享">
         <Row title="清晰度">
           <Seg<ShareQuality> id="share" value={s.shareQuality} set={(x) => setSettings({ shareQuality: x })} options={shareQualities.map((q) => ({ v: q.id, label: q.label }))} />
         </Row>
         <Row title="同时共享声音" desc="允许共享窗口或屏幕的声音"><Switch label="共享声音" on={s.shareAudio} set={(x) => setSettings({ shareAudio: x })} /></Row>
         <Row title="用 AV1 编码（实验性）" desc="启用 AV1 编码模式，该模式可以增加清晰度，但对于不支持的显卡会造成卡顿"><Switch label="用 AV1 编码" on={s.shareAv1} set={(x) => setSettings({ shareAv1: x })} /></Row>
-      </Block>
+      </Block>}
 
       <Block title="提示音">
         <Row title="语音提示音" desc="自己或别人进出频道、静音、关闭声音、开始共享、打电话等对方接时响"><Switch label="语音提示音" on={s.voiceSounds} set={(x) => setSettings({ voiceSounds: x })} /></Row>

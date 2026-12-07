@@ -90,6 +90,13 @@ jobs:
           curl -fsS http://localhost:5000/server/X/channel/Y | grep -q '<div id="root">'
           curl -fsSI http://localhost:5000/ | grep -qi "^x-frame-options: DENY"
           curl -fsS http://localhost:5000/serviceWorker.js | grep -q "unregister"
+          # 装成 App（PWA）：清单的类型、图标、离线页、Service Worker
+          curl -fsSI http://localhost:5000/manifest.webmanifest | grep -qi "^content-type: application/manifest+json"
+          curl -fsS http://localhost:5000/manifest.webmanifest | grep -q '"display": "standalone"'
+          curl -fsSI http://localhost:5000/icon-maskable-512.png | grep -qi "^content-type: image/png"
+          curl -fsS http://localhost:5000/offline.html | grep -q "连不上服务器"
+          curl -fsS http://localhost:5000/sw.js | grep -q "offline.html"
+          curl -fsS http://localhost:5000/ | grep -q 'rel="manifest"'
           docker rm -f web
 
       - name: Export image tarball
