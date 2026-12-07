@@ -4,6 +4,7 @@ import { isTauri } from './native'
 /*
   三档宽度（见手机网页版设计方案）：
     phone   窄于 700：列表页 + 聊天页两层，底部标签栏
+            手指设备高度不到 500（手机横过来，宽 740–932、高 360–430）也算手机，不然电脑布局挤得没法用；iPad 横竖都比 500 高，不受影响
     tablet  700–1099：电脑布局压窄，成员列表、搜索、置顶这些右侧面板点了才从右边滑出（盖在聊天上面）
     desktop 1100 以上：和桌面客户端一样
   布局只看窗口宽度；长按还是右键看输入方式（touch = 主要指针是手指），两件事分开判断。
@@ -15,9 +16,10 @@ export type Size = 'phone' | 'tablet' | 'desktop'
 const phoneQ = typeof matchMedia !== 'undefined' ? matchMedia('(max-width: 699.98px)') : null
 const tabletQ = typeof matchMedia !== 'undefined' ? matchMedia('(max-width: 1099.98px)') : null
 const touchQ = typeof matchMedia !== 'undefined' ? matchMedia('(pointer: coarse)') : null
+const shortQ = typeof matchMedia !== 'undefined' ? matchMedia('(max-height: 499.98px)') : null
 
 function read(): Size {
-  if (!isTauri && phoneQ?.matches) return 'phone'
+  if (!isTauri && (phoneQ?.matches || (touchQ?.matches && shortQ?.matches))) return 'phone'
   return tabletQ?.matches ? 'tablet' : 'desktop'
 }
 let size = read()
@@ -38,6 +40,7 @@ if (typeof document !== 'undefined') {
 phoneQ?.addEventListener('change', update)
 tabletQ?.addEventListener('change', update)
 touchQ?.addEventListener('change', update)
+shortQ?.addEventListener('change', update)
 
 const sub = (f: () => void) => { subs.add(f); return () => { subs.delete(f) } }
 
@@ -75,10 +78,3 @@ if (!isTauri && typeof window !== 'undefined' && window.visualViewport) {
   fit()
 }
 
-/*
-  窄于 940：桌面版最小窗口就是 940，电脑布局里有些地方（输入框占位字、好友页第三栏）按 940 设计，
-  网页端平板竖屏会比它窄。只有网页端会进来。
-*/
-const narrowQ = typeof matchMedia !== 'undefined' ? matchMedia('(max-width: 939.98px)') : null
-const subNarrow = (f: () => void) => { narrowQ?.addEventListener('change', f); return () => narrowQ?.removeEventListener('change', f) }
-export const useNarrow = () => useSyncExternalStore(subNarrow, () => !!narrowQ?.matches)

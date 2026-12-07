@@ -86,7 +86,7 @@ export function Members({ serverId, channelId, full }: { serverId?: string; chan
   const row = (id: string, name: string, el: ReactNode) => serverId ? <MemberMenu key={id} serverId={serverId} userId={id}>{el}</MemberMenu> : !kickable(id) ? el : (
     <ContextMenu.Root key={id}>
       <ContextMenu.Trigger render={<div />}>{el}</ContextMenu.Trigger>
-      <ContextMenu.Portal>
+      <ContextMenu.Portal className="relative z-50">
         <ContextMenu.Positioner className="z-50 outline-none">
           <ContextMenu.Popup className={menuPopup}>
             <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{name}</div>

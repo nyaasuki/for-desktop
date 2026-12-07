@@ -166,7 +166,7 @@ function FriendMenu({ name, onRemove, onBlock }: { name: string; onRemove: () =>
   return (
     <Menu.Root>
       <Menu.Trigger render={<Key label="更多"><MoreHorizontal size={16} /></Key>} />
-      <Menu.Portal>
+      <Menu.Portal className="relative z-50">
         <Menu.Positioner className="z-50 outline-none" align="end" sideOffset={6}>
           <Menu.Popup className="raised w-48 origin-[var(--transform-origin)] rounded-[16px] p-1.5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
             <Menu.Item onClick={onRemove} className={item}><UserMinus size={15} />删除好友</Menu.Item>

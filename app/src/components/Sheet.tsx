@@ -30,7 +30,7 @@ export function Sheet({ open, onClose, children, label, className, above }: { op
   return createPortal(
     <AnimatePresence>
       {open && (
-        <div key="sheet" data-phone-ui className={cx('fixed inset-x-0 top-0 flex h-[var(--app-h,100dvh)] flex-col justify-end', above ? 'z-[70]' : 'z-50')}>
+        <div key="sheet" data-phone-ui className={cx('safe-x fixed inset-x-0 top-0 flex h-[var(--app-h,100dvh)] flex-col justify-end', above ? 'z-[70]' : 'z-50')}>
           <motion.div className="absolute inset-0 bg-veil/45" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} onClick={onClose} />
           <motion.div role="dialog" aria-modal="true" aria-label={label}
             initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', stiffness: 420, damping: 40 }}

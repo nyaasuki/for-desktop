@@ -117,6 +117,9 @@ html.dark {
 html, body, #root { height: 100%; }
 /* 网页端手机：高度跟着键盘变（lib/layout.ts 写 --app-h），点按不闪灰块，页面不回弹 */
 html[data-size="phone"] #root { height: var(--app-h, 100dvh); }
+/* 手机横过来时刘海和底部横条在左右两边：手机布局整页和盖在上面的整页 / 底部面板都让开 */
+.safe-x { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+html[data-size="phone"] #root { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 html[data-size="phone"] body { overscroll-behavior: none; position: fixed; inset: 0; }
 html[data-touch] { -webkit-tap-highlight-color: transparent; }
 @layer base { html[data-touch] button, html[data-touch] a { touch-action: manipulation; } }

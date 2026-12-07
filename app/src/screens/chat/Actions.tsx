@@ -82,7 +82,7 @@ export function MessageMenu({ id, perms, children, onDelete }: { id: string; per
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger render={<div />}>{children}</ContextMenu.Trigger>
-      <ContextMenu.Portal>
+      <ContextMenu.Portal className="relative z-50">
         <ContextMenu.Positioner className="z-50 outline-none">
           <ContextMenu.Popup className="raised w-56 origin-[var(--transform-origin)] rounded-[18px] p-2 outline-none transition-[scale,opacity] duration-150 ease-[cubic-bezier(.2,.9,.3,1.25)] data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
             {perms.canReact && (
