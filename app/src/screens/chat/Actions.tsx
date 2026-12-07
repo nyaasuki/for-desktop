@@ -7,7 +7,7 @@ import { errorText, useClient } from '../../lib/client'
 import { Avatar, Key, cx } from '../../ui'
 import { useSnapshot } from '../../lib/solid'
 import { plain } from '../../lib/markdown'
-import { useTouch } from '../../lib/layout'
+import { isTouch, useTouch } from '../../lib/layout'
 import { useLongPress } from '../../lib/longpress'
 import { Sheet, SheetRow } from '../../components/Sheet'
 import { EmojiPicker, type Picked } from './EmojiPicker'
@@ -15,6 +15,7 @@ import { useChat } from './context'
 import { openReport } from '../Report'
 import { startSelect, useSelecting } from './select'
 import { openForward } from './Forward'
+import { useBackClose } from '../../lib/backstack'
 
 /* 消息上的操作：右键菜单、鼠标悬停时右上角的小工具条、行内编辑、删除确认 */
 
@@ -220,6 +221,7 @@ export function EditBox({ id, initial, onDeleteAsk }: { id: string; initial: str
   const [text, setText] = useState(initial)
   const [err, setErr] = useState<string | null>(null)
   const ref = useRef<HTMLTextAreaElement>(null)
+  const touch = useTouch()
   useEffect(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length) } }, [])
   useLayoutEffect(() => { const el = ref.current; if (el) { el.style.height = '0px'; el.style.height = el.scrollHeight + 'px' } }, [text])
   const done = () => { chat.setEditing(null); chat.focusComposer() }
@@ -235,27 +237,39 @@ export function EditBox({ id, initial, onDeleteAsk }: { id: string; initial: str
         <textarea ref={ref} aria-label="编辑消息" value={text} onChange={(e) => setText(e.target.value)} rows={1}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing) return
-            if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); save() }
+            // 手指输入回车换行，点下面的「保存」；接了键盘可以 Ctrl + 回车
+            if (e.key === 'Enter' && !e.shiftKey && (!touch || e.ctrlKey || e.metaKey)) { e.preventDefault(); save() }
             if (e.key === 'Escape') { e.preventDefault(); done() }
           }}
-          className="w-full resize-none bg-transparent text-[14.5px] leading-relaxed outline-none" />
+          enterKeyHint={touch ? 'enter' : 'done'}
+          className={cx('w-full resize-none bg-transparent leading-relaxed outline-none', touch ? 'text-[16px]' : 'text-[14.5px]')} />
       </div>
+      {touch ? (
+        <div className="mt-1.5 flex items-center justify-end gap-2">
+          {err && <span className="mr-auto min-w-0 text-[12.5px] text-rose-deep">{err}</span>}
+          <button onClick={done} className="h-10 rounded-[12px] px-4 text-[14px] font-semibold text-sub active:bg-black/[0.05]">取消</button>
+          <button onClick={save} onMouseDown={(e) => e.preventDefault()} className="h-10 rounded-[12px] bg-rose px-5 text-[14px] font-semibold text-white">保存</button>
+        </div>
+      ) : (
       <div className="mt-1 font-mono text-[11px] text-faint">
         {err ? <span className="text-rose-deep">{err}</span> : <>Esc <button className="text-link hover:underline" onClick={done}>取消</button> · 回车 <button className="text-link hover:underline" onClick={save}>保存</button></>}
       </div>
+      )}
     </div>
   )
 }
 
 /** 删除确认 */
 export function DeleteDialog({ open, setOpen, onConfirm, preview }: { open: boolean; setOpen: (v: boolean) => void; onConfirm: () => void; preview: ReactNode }) {
+  // 手机上返回键关掉弹窗
+  useBackClose(open, () => setOpen(false))
   return (
     <AlertDialog.Root open={open} onOpenChange={setOpen}>
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-veil/25 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0" />
         <AlertDialog.Popup className="raised fixed top-1/2 left-1/2 z-50 w-[440px] max-w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <AlertDialog.Title className="text-[17px] font-bold">删除这条消息？</AlertDialog.Title>
-          <AlertDialog.Description className="mt-1 text-[13px] text-sub">删了就找不回来了。下次可以按住 Shift 点删除，跳过这一步。</AlertDialog.Description>
+          <AlertDialog.Description className="mt-1 text-[13px] text-sub">删了就找不回来了。{isTouch() ? '' : '下次可以按住 Shift 点删除，跳过这一步。'}</AlertDialog.Description>
           <div className="lcd mt-3 max-h-[160px] overflow-hidden rounded-[14px] px-3 py-2.5 text-[13.5px]">{preview}</div>
           <div className="mt-4 flex justify-end gap-2">
             <AlertDialog.Close className="h-9 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05]">取消</AlertDialog.Close>

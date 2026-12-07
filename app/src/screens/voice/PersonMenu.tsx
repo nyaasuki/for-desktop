@@ -1,17 +1,41 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { VolumeX } from 'lucide-react'
 import { getSettings, setSettings, useSettings } from '../../lib/settings'
+import { usePhone } from '../../lib/layout'
+import { useLongPress } from '../../lib/longpress'
+import { Sheet } from '../../components/Sheet'
 import { cx } from '../../ui'
 
-/* 语音里右键某个人：单独调他的音量（0–200%），或者只在本机把他静音 */
+/* 语音里右键某个人：单独调他的音量（0–200%），或者只在本机把他静音。手指设备上是长按，从底部升起面板 */
 
 export function PersonMenu({ id, name, disabled, children, className }: { id: string; name: string; disabled?: boolean; children: ReactNode; className?: string }) {
   const s = useSettings()
+  // 缩减版的长按面板只在手机布局用；触屏的电脑布局（iPad 横屏、Windows 平板）照旧用完整的右键菜单（长按也能打开）
+  const touch = usePhone()
+  const [sheet, setSheet] = useState(false)
+  const press = useLongPress(() => setSheet(true), touch && !disabled)
   if (disabled) return <div className={className}>{children}</div>
   const vol = s.userVolumes[id] ?? 1
   const muted = !!s.userMutes[id]
   const setVol = (v: number) => setSettings({ userVolumes: { ...getSettings().userVolumes, [id]: v } })
+  const toggleMute = () => setSettings({ userMutes: { ...getSettings().userMutes, [id]: !muted } })
+  if (touch) return (
+    <>
+      <div className={className} {...press}>{children}</div>
+      <Sheet open={sheet} onClose={() => setSheet(false)} label={name}>
+        <div className="truncate px-5 pb-2 text-[17px] font-bold">{name}</div>
+        <div className="well mx-4 rounded-[16px] px-4 py-3.5">
+          <div className="mb-2 flex items-center justify-between text-[13px] text-sub"><span>音量</span><span className="font-mono tabular-nums">{Math.round(vol * 100)}%</span></div>
+          <input type="range" aria-label={`${name} 的音量`} min={0} max={2} step={0.05} value={vol} disabled={muted}
+            onChange={(e) => setVol(+e.target.value)} className="h-2 w-full accent-[var(--color-rose)] disabled:opacity-40" />
+        </div>
+        <button onClick={toggleMute} className={cx('mt-1 flex h-12 w-full items-center gap-3.5 px-5 text-left text-[15px] active:bg-black/[0.04]', muted ? 'text-rose-deep' : 'text-ink')}>
+          <span className="grid size-6 shrink-0 place-items-center"><VolumeX size={20} /></span>{muted ? '取消本机静音' : '在本机静音'}
+        </button>
+      </Sheet>
+    </>
+  )
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger render={<div className={className} />}>{children}</ContextMenu.Trigger>
@@ -24,7 +48,7 @@ export function PersonMenu({ id, name, disabled, children, className }: { id: st
               <input type="range" aria-label={`${name} 的音量`} min={0} max={2} step={0.01} value={vol} disabled={muted}
                 onChange={(e) => setVol(+e.target.value)} onDoubleClick={() => setVol(1)} className="h-1.5 w-full cursor-pointer accent-[var(--color-rose)] disabled:opacity-40" />
             </div>
-            <ContextMenu.Item closeOnClick={false} onClick={() => setSettings({ userMutes: { ...getSettings().userMutes, [id]: !muted } })}
+            <ContextMenu.Item closeOnClick={false} onClick={toggleMute}
               className={cx('mt-1.5 flex h-9 cursor-default items-center gap-2.5 rounded-xl px-2.5 text-[13.5px] outline-none select-none data-highlighted:bg-rose-soft data-highlighted:text-rose-deep', muted ? 'text-rose-deep' : 'text-ink')}>
               <VolumeX size={15} />{muted ? '取消本机静音' : '在本机静音'}
             </ContextMenu.Item>

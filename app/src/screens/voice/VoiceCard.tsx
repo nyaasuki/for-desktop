@@ -1,10 +1,10 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
-import { Ellipsis, HeadphoneOff, Headphones, Mic, MicOff, Music2, PhoneOff, TriangleAlert, X } from 'lucide-react'
+import { Ellipsis, HeadphoneOff, Headphones, Mic, MicOff, MonitorUp, MonitorX, Music2, PhoneOff, TriangleAlert, X } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
-import { clearVoiceError, leaveVoice, micAnalyser, toggleDeafen, toggleMute, useVoice } from '../../lib/voice/voice'
+import { clearVoiceError, leaveVoice, micAnalyser, toggleDeafen, toggleMute, toggleShare, useVoice } from '../../lib/voice/voice'
 import { bgmAnalyser, toggleBgm, useBgm } from '../../lib/voice/bgm'
 import { isWeb } from '../../lib/native'
 import { DotWave, Key, Marquee, Roll, clock, cx, soft, useNow } from '../../ui'
@@ -12,7 +12,8 @@ import { MicPop, SpeakerPop } from './AudioPop'
 import { BgmPop, MorePop } from './MorePop'
 import { SOFT_SHORT, SoftBadge } from './SoftBadge'
 
-/* 左下角的通话卡：连接状态、降噪状态、自己的声音波形、频道名，下面一排静音 / 关闭声音 / 背景音乐 / 更多（摄像头、共享屏幕）/ 断开 */
+/* 左下角的通话卡：连接状态、降噪状态、自己的声音波形、频道名，下面一排静音 / 关闭声音 / 背景音乐 / 共享屏幕 / 断开。
+   设置里打开了「通话里显示摄像头」时，共享屏幕换成「⋯ 更多」（摄像头、共享屏幕） */
 
 export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string) => void; openSettings?: () => void }) {
   const { client } = useClient()
@@ -66,11 +67,19 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
                   onClick={() => { void toggleBgm().then((done) => { if (!done) setBgmOpen(true) }) }}>
                   <Music2 size={18} />
                 </Key>} />}
-              <MorePop trigger={
-                <Key tip={false} label={v.sharing && v.shareSoftware ? `更多（${SOFT_SHORT}）` : '更多'} led={v.camera || (v.sharing && !v.shareSoftware)} size={36}>
-                  <Ellipsis size={18} />
+              {s.camera || v.camera ? (
+                <MorePop trigger={
+                  <Key tip={false} label={v.sharing && v.shareSoftware ? `更多（${SOFT_SHORT}）` : '更多'} led={!(v.sharing && v.shareSoftware) && (v.camera || v.sharing)} size={36}>
+                    <Ellipsis size={18} />
+                    {v.sharing && v.shareSoftware && <SoftBadge />}
+                  </Key>} />
+              ) : (
+                <Key label={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? (v.shareSoftware ? `停止共享（${SOFT_SHORT}）` : '停止共享') : '共享屏幕'} on={v.sharing} led={v.sharing && !v.shareSoftware}
+                  onClick={() => void toggleShare()} size={36} disabled={!v.canVideo && !v.sharing} className="disabled:opacity-40">
+                  {v.sharing ? <MonitorX size={18} /> : <MonitorUp size={18} />}
                   {v.sharing && v.shareSoftware && <SoftBadge />}
-                </Key>} />
+                </Key>
+              )}
               <Key label="断开" tone="rose" onClick={leaveVoice} size={36}><PhoneOff size={18} /></Key>
             </div>
             {v.error && <div className="mt-2 flex items-start gap-1.5 px-1 text-[11.5px] text-rose-deep"><TriangleAlert size={13} className="mt-px shrink-0" /><span className="flex-1">{v.error}</span><button aria-label="知道了" onClick={clearVoiceError}><X size={13} /></button></div>}

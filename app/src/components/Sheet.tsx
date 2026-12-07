@@ -1,7 +1,8 @@
-import { useEffect, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion, useDragControls } from 'motion/react'
 import { useBackClose } from '../lib/backstack'
+import { useLongPress } from '../lib/longpress'
 import { cx } from '../ui'
 
 /*
@@ -46,4 +47,25 @@ export function SheetRow({ icon, children, danger, right, onClick, disabled }: {
       {right}
     </button>
   )
+}
+
+/** 手机上长按一行（频道、私信、服务器图标）弹出的面板。title 是面板顶上的标题，rows 拿到 close 自己决定点了关不关 */
+export function LongPressSheet({ label, title, rows, children, className }: { label: string; title?: ReactNode; rows: (close: () => void) => ReactNode; children: ReactNode; className?: string }) {
+  const [open, setOpen] = useState(false)
+  const press = useLongPress(() => setOpen(true))
+  const close = () => setOpen(false)
+  return (
+    <>
+      <div className={className} {...press}>{children}</div>
+      <Sheet open={open} onClose={close} label={label}>
+        {title ?? <div className="truncate px-5 pb-2 text-[17px] font-bold">{label}</div>}
+        {rows(close)}
+      </Sheet>
+    </>
+  )
+}
+
+/** 面板里的小标题 */
+export function SheetLabel({ children }: { children: ReactNode }) {
+  return <div className="px-5 pt-2 pb-1.5 text-[12.5px] text-faint">{children}</div>
 }

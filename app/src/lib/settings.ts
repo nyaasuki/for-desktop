@@ -47,6 +47,8 @@ export type Settings = {
   speakerId: string
   /** 摄像头设备 ID，空字符串是系统默认 */
   camId: string
+  /** 通话里显示摄像头按钮（默认关；关着时通话卡上直接放共享屏幕键，不要「⋯ 更多」） */
+  camera: boolean
   /** 输入、输出音量，1 是原始音量，最大 2 */
   inputVolume: number
   outputVolume: number
@@ -92,13 +94,16 @@ export type Settings = {
 
 const DEFAULTS: Settings = {
   theme: 'system', accent: 'rose', fontSize: 14.5, reduceMotion: false, scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true, notifyNative: false, bgmVolume: 0.3, bgmExe: '',
-  micId: '', speakerId: '', camId: '', inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
+  micId: '', speakerId: '', camId: '', camera: false, inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
   ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, shareAv1: false, userVolumes: {}, userMutes: {},
   gameDetect: true, customGames: [], hiddenGames: [],
   overlay: true, overlayCorner: 'ml', overlayOpacity: 0.9, overlaySpeakingOnly: false,
   closeToTray: true, startHidden: true, taskbarBadge: true,
 }
 const KEY = 'stoat:settings'
+
+/** 手指操作的浏览器（手机、平板）：不提供 DeepFilterNet，只有「系统自带」和「关闭」 */
+export const noDfn = !isTauri && typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches
 
 let state: Settings = (() => {
   try {
@@ -115,8 +120,10 @@ let state: Settings = (() => {
       if (saved.overlayCorner === 'tl') { saved.overlayCorner = 'ml'; localStorage.setItem(KEY, JSON.stringify(saved)) }
       localStorage.setItem('stoat:overlay-ml', '1')
     }
+    // 手机、平板的浏览器不用 DeepFilterNet（耗电、老手机跑不动），用系统自带的降噪（见 noDfn）
+    if (noDfn && (saved.noise ?? DEFAULTS.noise) === 'deepfilter') saved.noise = 'browser'
     return { ...DEFAULTS, ...saved }
-  } catch { return DEFAULTS }
+  } catch { return { ...DEFAULTS, noise: noDfn ? 'browser' : DEFAULTS.noise } }
 })()
 const subs = new Set<() => void>()
 

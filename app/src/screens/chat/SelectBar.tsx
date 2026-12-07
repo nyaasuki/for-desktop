@@ -5,6 +5,7 @@ import { errorText, useClient } from '../../lib/client'
 import { Confirm } from '../server/dialogs'
 import { spring } from '../../ui'
 import { selectedIds, stopSelect, useSelectedCount } from './select'
+import { isTouch } from '../../lib/layout'
 
 /*
   选消息时代替输入框的操作条：已选几条、删除、取消（Esc）。
@@ -67,7 +68,7 @@ export function SelectBar({ channelId }: { channelId: string }) {
       <div className="raised flex items-center gap-3 rounded-[20px] py-2 pr-2 pl-4" role="toolbar" aria-label="批量操作">
         <div className="min-w-0 flex-1 leading-tight">
           <div className="text-[14px] font-bold">已选 <span className="font-mono text-rose-deep">{n}</span> 条消息</div>
-          <div className="truncate text-[12px] text-faint">{err ? <span className="text-rose-deep">{err}</span> : progress ? `正在删除 ${progress}…` : '点消息选中或取消，按住 Shift 点可以选一段；Esc 退出'}</div>
+          <div className="truncate text-[12px] text-faint">{err ? <span className="text-rose-deep">{err}</span> : progress ? `正在删除 ${progress}…` : (isTouch() ? '点消息选中或取消' : '点消息选中或取消，按住 Shift 点可以选一段；Esc 退出')}</div>
         </div>
         <button onClick={stopSelect} disabled={!!progress} className="flex h-9 items-center gap-1.5 rounded-[11px] px-3 text-[13px] font-semibold text-sub hover:bg-black/[0.05] hover:text-ink disabled:opacity-50"><X size={15} />取消</button>
         <motion.button whileTap={{ scale: 0.95 }} transition={spring} onClick={() => setAsk(true)} disabled={!n || !!progress}

@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { AudioLines, HeadphoneOff, Headphones, Maximize2, Mic, MicOff, MonitorUp, MonitorX, PhoneOff, Video, VideoOff, Volume2, VolumeX } from 'lucide-react'
 import { useClient } from '../../lib/client'
-import { setSettings, useSettings } from '../../lib/settings'
+import { noDfn, setSettings, useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
 import { joinVoice, leaveVoice, micAnalyser, toggleDeafen, toggleCamera, toggleMute, toggleShare, useVoice, watchVideo, type VideoKind } from '../../lib/voice/voice'
 import { useWatchRequest } from '../../lib/voice/watch'
+import { usePhone } from '../../lib/layout'
 import { DotTwinkle } from '../../components/DotTwinkle'
 import { Avatar, DotWave, Key, Live, Roll, clock, cx, soft, spring, useNow } from '../../ui'
 import { useVoicePeople, type VoicePerson } from './people'
@@ -81,8 +82,8 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
       </div>
       {showStream && !compact && (focused || screen) && (
         <button aria-label="全屏" onClick={(e) => { e.stopPropagation(); box.current?.requestFullscreen().catch(() => {}) }}
-          className="absolute top-3 right-3 grid size-8 place-items-center rounded-lg bg-shade/40 text-white opacity-0 backdrop-blur transition-opacity group-hover:opacity-100">
-          <Maximize2 size={15} />
+          className="absolute top-3 right-3 grid size-8 place-items-center rounded-lg bg-shade/40 text-white opacity-0 backdrop-blur transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100">
+          <Maximize2 size={16} />
         </button>
       )}
       </PersonMenu>
@@ -178,7 +179,7 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
               <Key label={v.deafened ? '开启声音' : '关闭声音'} on={v.deafened} led={v.deafened} onClick={toggleDeafen} size={40}>{v.deafened ? <HeadphoneOff size={18} /> : <Headphones size={18} />}</Key>
               <CamKey size={40} />
               <Key label={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? (v.shareSoftware ? `停止共享（${SOFT_SHORT}）` : '停止共享') : '共享屏幕'} on={v.sharing} led={v.sharing && !v.shareSoftware} onClick={toggleShare} size={40} disabled={!v.canVideo && !v.sharing} className="disabled:opacity-40">{v.sharing ? <MonitorX size={18} /> : <MonitorUp size={18} />}{v.sharing && v.shareSoftware && <SoftBadge />}</Key>
-              <Key label={nrOn ? (s.noise === 'browser' ? '降噪：系统自带（点击关闭）' : '降噪：DeepFilterNet（点击关闭）') : '降噪已关闭（点击开启）'} on={nrOn} onClick={() => setSettings({ noise: nrOn ? 'off' : 'deepfilter' })} size={40}><AudioLines size={18} /></Key>
+              <Key label={nrOn ? (s.noise === 'browser' ? '降噪：系统自带（点击关闭）' : '降噪：DeepFilterNet（点击关闭）') : '降噪已关闭（点击开启）'} on={nrOn} onClick={() => setSettings({ noise: nrOn ? 'off' : noDfn ? 'browser' : 'deepfilter' })} size={40}><AudioLines size={18} /></Key>
               <span className="mx-1 h-6 w-px bg-edge" />
               <motion.button whileTap={{ scale: 0.95 }} transition={spring} onClick={leaveVoice}
                 className="flex h-10 items-center gap-2 rounded-[12px] bg-rose px-4 text-[13.5px] font-semibold text-white hover:brightness-105">
@@ -192,9 +193,13 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
   )
 }
 
-/** 摄像头开关；没有 Video 权限时变灰 */
+/** 摄像头开关；没有 Video 权限时变灰。电脑上设置里没打开「通话里显示摄像头」就不出现（摄像头正开着时照样显示，好关掉）；
+    手机布局一直显示：手机不能共享屏幕，摄像头是唯一能发出去的画面 */
 export function CamKey({ size, icon = 18 }: { size: number; icon?: number }) {
   const v = useVoice()
+  const s = useSettings()
+  const phone = usePhone()
+  if (!phone && !s.camera && !v.camera) return null
   return (
     <Key label={!v.canVideo ? '这里不能开摄像头' : v.camera ? '关闭摄像头' : '打开摄像头'} on={v.camera} led={v.camera} onClick={toggleCamera} size={size} disabled={!v.canVideo && !v.camera} className="disabled:opacity-40">
       {v.camera ? <Video size={icon} /> : <VideoOff size={icon} />}

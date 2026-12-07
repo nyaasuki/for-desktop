@@ -12,6 +12,7 @@ import { getSettings } from '../../lib/settings'
 import { PersonMenu } from './PersonMenu'
 import { CamKey, Tile } from './VoiceStage'
 import { SOFT_SHORT, SoftBadge } from './SoftBadge'
+import { usePhone } from '../../lib/layout'
 
 /*
   私信、群聊里的通话：放在聊天标题下面的一块，消息照样在下面看和发。
@@ -59,11 +60,13 @@ export function DmCall({ channelId }: { channelId: string }) {
   useWatchRequest(visual, setFocus)
   const fp = ppl.find((p) => p.id === focus)
   const show = joined || ppl.length > 0
+  const phone = usePhone()
+  const status = v.status === 'connecting' && joined ? '连接中…' : waiting ? (info.group ? '等别人加入…' : '正在呼叫…') : `${ppl.length} 人 · ${clock(now - start)}`
 
   return (
     <AnimatePresence initial={false}>
       {show && (
-        <motion.div key="call" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="shrink-0 overflow-hidden px-4">
+        <motion.div key="call" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className={cx('shrink-0 overflow-hidden', phone ? 'px-2 pt-2' : 'px-4')}>
           <div className="lcd relative mb-2 overflow-hidden rounded-[22px] px-4 pt-4 pb-3" aria-label="通话">
             <div className="dots-rose pointer-events-none absolute inset-0 opacity-10" />
             {fp && (
@@ -107,10 +110,21 @@ export function DmCall({ channelId }: { channelId: string }) {
               ))}
             </div>
 
-            <div className="relative mt-3 flex items-center justify-center gap-2">
-              <span className="mr-2 font-mono text-[11.5px] text-faint tabular-nums">
-                {v.status === 'connecting' && joined ? '连接中…' : waiting ? (info.group ? '等别人加入…' : '正在呼叫…') : `${ppl.length} 人 · ${clock(now - start)}`}
-              </span>
+            {/* 手机：状态单独一行，下面四个大按钮（手机不共享自己的屏幕） */}
+            {phone && <div className="relative mt-3 text-center font-mono text-[11.5px] text-faint tabular-nums">{status}</div>}
+            {phone && joined ? (
+              <div className="relative mt-2 flex items-center justify-center gap-2">
+                <Key tip={false} label={v.muted || v.deafened ? '取消静音' : '静音'} on={v.muted || v.deafened} led={v.muted || v.deafened} onClick={toggleMute} size={44}>{v.muted || v.deafened ? <MicOff size={20} /> : <Mic size={20} />}</Key>
+                <Key tip={false} label={v.deafened ? '开启声音' : '关闭声音'} on={v.deafened} led={v.deafened} onClick={toggleDeafen} size={44}>{v.deafened ? <HeadphoneOff size={20} /> : <Headphones size={20} />}</Key>
+                <CamKey size={44} icon={20} />
+                <motion.button whileTap={{ scale: 0.95 }} transition={spring} onClick={leaveVoice}
+                  className="ml-1 flex h-11 items-center gap-1.5 rounded-[13px] bg-rose px-4 text-[14px] font-semibold whitespace-nowrap text-white">
+                  <PhoneOff size={18} />挂断
+                </motion.button>
+              </div>
+            ) : (
+            <div className={cx('relative flex items-center justify-center gap-2', phone ? 'mt-2' : 'mt-3')}>
+              {!phone && <span className="mr-2 font-mono text-[11.5px] text-faint tabular-nums">{status}</span>}
               {joined ? (
                 <>
                   <Key label={v.muted || v.deafened ? '取消静音' : '静音'} on={v.muted || v.deafened} led={v.muted || v.deafened} onClick={toggleMute} size={36}>{v.muted || v.deafened ? <MicOff size={16} /> : <Mic size={16} />}</Key>
@@ -124,11 +138,12 @@ export function DmCall({ channelId }: { channelId: string }) {
                 </>
               ) : (
                 <motion.button whileTap={{ scale: 0.95 }} transition={spring} onClick={() => joinVoice(c, channelId)} disabled={v.status === 'connecting'}
-                  className={cx('flex h-9 items-center gap-1.5 rounded-[11px] bg-mint px-4 text-[13px] font-semibold text-white hover:brightness-105 disabled:opacity-60')}>
-                  <Phone size={15} />加入通话
+                  className={cx('flex items-center gap-1.5 bg-mint font-semibold text-white hover:brightness-105 disabled:opacity-60', phone ? 'h-11 rounded-[13px] px-5 text-[14px]' : 'h-9 rounded-[11px] px-4 text-[13px]')}>
+                  <Phone size={phone ? 18 : 15} />加入通话
                 </motion.button>
               )}
             </div>
+            )}
           </div>
         </motion.div>
       )}
