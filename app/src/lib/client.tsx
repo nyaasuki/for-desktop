@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { API } from 'stoat-api'
 import { Client, ConnectionState } from '../stoat'
-import { deviceName } from './native'
+import { deviceName, isWeb } from './native'
 import { channelMutedOnly, isMuted, mentionSuppressed, resetNotifyPrefs } from './notifyPrefs'
 import { resetMentionReasons } from './mentionCount'
 import { resetOrdering } from './ordering'
@@ -9,6 +9,7 @@ import { resetOnboarded } from './onboarded'
 import { resetMemberRoles } from './memberRoles'
 import { expireBeforeConnect, resetPresenceExpiry } from './presence'
 import { resetOutbox } from '../screens/chat/outbox'
+import { resetEphemeral, watchEphemeral } from './ephemeral'
 import { apiUrl, DEFAULT_INSTANCE, getInstance, getSession, setInstance, setSession, storedInstance, type StoredSession } from './session'
 
 /*
@@ -94,6 +95,9 @@ export function errorText(e: unknown): string {
     FailedValidation: '格式不对，检查一下填的内容',
     ReachedMaximumBots: '机器人数量到上限了',
     MissingPermission: '你没有这个权限',
+    CannotGiveMissingPermissions: '不能给出你自己没有的权限',
+    CannotRemoveOwnChannelView: '这样改完你自己就看不到这个频道了',
+    NotElevated: '排名不够：对方或这个身份组排得不比你低，不能这样改（只给允许、或去掉单独设置可以）',
     AlreadyInServer: '已经在这个服务器里了',
     BotIsPrivate: '这个机器人是私有的，只有主人能加',
     NotPrivileged: '要全站管理员账号才能做',
@@ -131,7 +135,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
 
   /** 退出登录、会话失效时清掉跟账号有关的本地状态 */
   const teardown = useCallback(() => {
-    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOnboarded(); resetOutbox(); resetMemberRoles(); resetPresenceExpiry()
+    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOnboarded(); resetOutbox(); resetMemberRoles(); resetPresenceExpiry(); resetEphemeral()
     pending.current = null
     // 还在等的启动检查、登录结果都作废
     gen.current++
@@ -152,6 +156,8 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     const c = new Client({ baseURL: apiUrl(inst), autoReconnect: true, syncUnreads: true, heartbeatInterval: 15, channelIsMuted: isMuted, channelExclusiveMuted: (ch) => channelMutedOnly(ch.id), mentionSuppressed,
       retryDelayFunction: (n) => Math.min(15, 2 ** n - 1) * (0.8 + Math.random() * 0.4) })
     c.useExistingSession(session)
+    // 机器人主动发来的「仅你可见」提醒，没运行过命令也要收
+    watchEphemeral(c)
     // 心跳 15 秒一次，顺便给右上角的延迟用；连上就先测一次，不用等 15 秒
     c.on('ready', () => { setReconnecting(false); setPhase('ready'); try { c.events.send({ type: 'Ping', data: Date.now() }) } catch { /* 刚好断了 */ } })
     c.on('connected', () => setReconnecting(false))
@@ -272,7 +278,8 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       // 否则不知道令牌来自哪里，直接删掉、重新登录，不拿去任何服务器试
       const stored = storedInstance()
       const inst = s.instance ?? (DEFAULT_INSTANCE && (stored === null || stored === DEFAULT_INSTANCE) ? DEFAULT_INSTANCE : null)
-      if (!inst) { void setSession(null).finally(() => setPhase('login')); return }
+      // 网页端只认当前域名发的会话（同一个浏览器里不会有别的，防万一）
+      if (!inst || (isWeb && inst !== DEFAULT_INSTANCE)) { void setSession(null).finally(() => setPhase('login')); return }
       if (!s.instance) void setSession({ ...s, instance: inst })
       if (inst !== getInstance()) { setInstance(inst); setInst(inst) }
       void resume(s, inst)

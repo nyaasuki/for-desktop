@@ -6,6 +6,7 @@ import { useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
 import { clearVoiceError, leaveVoice, micAnalyser, toggleDeafen, toggleMute, useVoice } from '../../lib/voice/voice'
 import { bgmAnalyser, toggleBgm, useBgm } from '../../lib/voice/bgm'
+import { isWeb } from '../../lib/native'
 import { DotWave, Key, Marquee, Roll, clock, cx, soft, useNow } from '../../ui'
 import { MicPop, SpeakerPop } from './AudioPop'
 import { BgmPop, MorePop } from './MorePop'
@@ -58,11 +59,12 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
                 <Key tip={false} label={v.deafened ? '开启声音' : '关闭声音'} on={v.deafened} led={v.deafened} onClick={toggleDeafen} size={36}>
                   {v.deafened ? <HeadphoneOff size={18} /> : <Headphones size={18} />}
                 </Key>} />
-              <BgmPop open={bgmOpen} setOpen={setBgmOpen} trigger={
+              {/* 背景音乐要桌面版抓别的程序的声音，网页端没有这个按钮 */}
+              {!isWeb && <BgmPop open={bgmOpen} setOpen={setBgmOpen} trigger={
                 <Key tip={false} label={bgm.on ? '停止背景音乐' : '背景音乐'} on={bgm.on || bgm.starting} led={bgm.on} size={36}
                   onClick={() => { void toggleBgm().then((done) => { if (!done) setBgmOpen(true) }) }}>
                   <Music2 size={18} />
-                </Key>} />
+                </Key>} />}
               <MorePop trigger={
                 <Key tip={false} label="更多" led={v.camera || v.sharing} size={36}><Ellipsis size={18} /></Key>} />
               <Key label="断开" tone="rose" onClick={leaveVoice} size={36}><PhoneOff size={18} /></Key>

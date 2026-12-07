@@ -167,8 +167,9 @@ export function apply() {
   }
 }
 
-/** Ctrl + / Ctrl - / Ctrl 0 调整缩放 */
+/** Ctrl + / Ctrl - / Ctrl 0 调整缩放（网页端不抢：这几个键是浏览器自己的缩放） */
 export function bindZoomKeys() {
+  if (!isTauri) return () => {}
   const onKey = (e: KeyboardEvent) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return
     const i = SCALES.indexOf(state.scale)

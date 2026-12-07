@@ -381,6 +381,8 @@ async function micPrivacy(): Promise<'allow' | 'deny' | 'unknown'> {
 async function micError(e: unknown) {
   const name = (e as Error)?.name
   if (name === 'NotAllowedError' || name === 'SecurityError') {
+    // 网页端：浏览器问过、被点了「阻止」，要在地址栏左边的网站设置里改回允许
+    if (!isTauri) return '浏览器没允许用麦克风：点地址栏左边的图标，把「麦克风」改成允许'
     const p = await micPrivacy()
     if (p === 'deny') return '没有麦克风权限：Windows 设置 → 隐私和安全性 → 麦克风'
     // Windows 是允许的：多半是设备正在切换之类的一下子的问题，不让用户白跑一趟去设置里找
@@ -393,7 +395,7 @@ async function micError(e: unknown) {
 
 export function camError(e: unknown) {
   const name = (e as Error)?.name
-  if (name === 'NotAllowedError') return '没有摄像头权限：Windows 设置 → 隐私和安全性 → 相机'
+  if (name === 'NotAllowedError') return isTauri ? '没有摄像头权限：Windows 设置 → 隐私和安全性 → 相机' : '浏览器没允许用摄像头：点地址栏左边的图标，把「摄像头」改成允许'
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return '找不到摄像头'
   // 被占用、或者是没开的虚拟摄像头（OBS、远程软件装的那种）都是这个错
   if (name === 'NotReadableError') return '摄像头打不开：可能被别的程序占用，或者是没有画面的虚拟摄像头'

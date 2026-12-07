@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import { isWeb } from './native'
 
 /*
   前进 / 后退：记住看过的地方（服务器 + 频道），像浏览器一样来回跳。
   Alt ← / →、鼠标侧键、标题栏上的箭头都走这里。最多记 50 个；跳的时候跳过已经不在的频道、服务器。
+  网页端不接管按键和侧键：交给浏览器自己的历史（Shell 里的 useWebAddress 跟地址栏同步）。
 */
 
 export type Loc = { server: string; channel: string }
@@ -41,6 +43,7 @@ export function useNavHistory(loc: Loc, go: (l: Loc) => void, valid: (l: Loc) =>
   }
 
   useEffect(() => {
+    if (isWeb) return
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
