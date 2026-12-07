@@ -8,7 +8,7 @@ export function TitleBar({ children, right }: { children?: ReactNode; right?: Re
   const btn = 'grid h-9 w-11 place-items-center rounded-[10px] text-faint transition-colors'
   return (
     <div data-tauri-drag-region onDoubleClick={() => windowControls.toggleMaximize()} className="flex h-12 shrink-0 items-center gap-3 pr-1 pl-5 select-none">
-      <span data-tauri-drag-region className="font-mono text-[13px] font-extrabold tracking-[0.22em] text-rose">STOAT</span>
+      <span data-tauri-drag-region className="shrink-0 font-mono text-[13px] font-extrabold tracking-[0.22em] text-rose">STOAT</span>
       <div data-tauri-drag-region className="flex min-w-0 flex-1 items-center justify-center">{children}</div>
       {right}
       {isTauri && (
