@@ -6,23 +6,26 @@ import { usePhone } from '../lib/layout'
 /* 设置页、服务器设置、频道权限共用的小控件：开关、分段选择、一行设置、一组设置、按钮和输入框样式 */
 
 export function Switch({ on, set, label, disabled }: { on: boolean; set: (v: boolean) => void; label: string; disabled?: boolean }) {
+  // 手指设备上按的范围往外扩到 60×44（看起来还是原来大小）
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => { if (!disabled) set(!on) }}
-      className={cx('relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50', on ? 'bg-rose' : 'bg-dim')}>
+      className={cx('relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-[9px]', on ? 'bg-rose' : 'bg-dim')}>
       <motion.span layout transition={spring} className="absolute top-[3px] size-5 rounded-full bg-white shadow-[0_1px_3px_rgb(60_50_40/.3)]" style={{ left: on ? 21 : 3 }} />
     </button>
   )
 }
 
 export function Seg<T extends string | number>({ value, set, options, id }: { value: T; set: (v: T) => void; options: { v: T; label: ReactNode }[]; id: string }) {
+  // 手机上占满一行、每格一样宽、按钮 40 高（和设计稿一样）；超过 4 个（界面大小 80%…150%）320 宽放不下，排成两行三列
+  const phone = usePhone()
   return (
     <LayoutGroup id={'seg-' + id}>
-      <div className="well inline-flex flex-wrap gap-1 rounded-[13px] p-1">
+      <div className={cx('well gap-1 rounded-[13px] p-1', !phone ? 'inline-flex flex-wrap' : options.length > 4 ? 'grid w-full grid-cols-3' : 'flex w-full')}>
         {options.map((o) => (
           <button key={String(o.v)} onClick={() => set(o.v)} aria-pressed={value === o.v}
-            className={cx('relative h-8 rounded-[10px] px-3 text-[13px] font-semibold transition-colors', value === o.v ? 'text-rose-deep' : 'text-sub hover:text-ink')}>
+            className={cx('relative rounded-[10px] text-[13px] font-semibold transition-colors', phone ? 'h-10 min-w-0 flex-1 px-1.5' : 'h-8 px-3', value === o.v ? 'text-rose-deep' : 'text-sub hover:text-ink')}>
             {value === o.v && <motion.span layoutId="pill" transition={spring} className="raised absolute inset-0 rounded-[10px]" />}
-            <span className="relative flex items-center gap-1.5">{o.label}</span>
+            <span className={cx('relative flex items-center gap-1.5', phone && 'justify-center whitespace-nowrap')}>{o.label}</span>
           </button>
         ))}
       </div>

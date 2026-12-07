@@ -1,6 +1,9 @@
+import { useState } from 'react'
 import { Select as S } from '@base-ui/react/select'
 import { Check, ChevronDown } from 'lucide-react'
 import { cx } from '../ui'
+import { usePhone } from '../lib/layout'
+import { Sheet } from './Sheet'
 
 /*
   下拉框：替代系统原生 <select>（原生的弹出列表是白底 Windows 样式，和深色粉色界面不搭）。
@@ -16,6 +19,8 @@ export function Select({ value, onChange, options, label, className, disabled, p
   className?: string; disabled?: boolean; placeholder?: string
 }) {
   const cur = options.find((o) => o.value === value)
+  const phone = usePhone()
+  if (phone) return <PhoneSelect {...{ value, onChange, options, label, className, disabled, placeholder }} />
   return (
     <S.Root value={value} onValueChange={(v) => { if (v !== null) onChange(v as string) }} disabled={disabled}
       items={options.map((o) => ({ value: o.value, label: o.label }))}>
@@ -49,5 +54,39 @@ export function Select({ value, onChange, options, label, className, disabled, p
         </S.Positioner>
       </S.Portal>
     </S.Root>
+  )
+}
+
+/** 手机上：按钮样子不变（字号 16、44 高），点开从底部升起一个列表，每行 48 高，选中的打勾 */
+function PhoneSelect({ value, onChange, options, label, className, disabled, placeholder }: {
+  value: string; onChange: (v: string) => void; options: SelectOption[]; label: string; className?: string; disabled?: boolean; placeholder?: string
+}) {
+  const [open, setOpen] = useState(false)
+  const cur = options.find((o) => o.value === value)
+  return (
+    <>
+      <button type="button" aria-label={label} aria-haspopup="dialog" aria-expanded={open} disabled={disabled} onClick={() => setOpen(true)}
+        className={cx('well flex h-11 min-w-0 items-center gap-2 rounded-[12px] px-3 text-left text-[16px] outline-none disabled:opacity-50', open && 'shadow-[0_0_0_1.5px_var(--color-rose)]', className)}>
+        {cur?.hash && <span className="shrink-0 text-faint">#</span>}
+        <span className={cx('min-w-0 flex-1 truncate', !cur && 'text-faint')}>{cur ? cur.label : placeholder ?? ''}</span>
+        <span className="grid size-5 shrink-0 place-items-center text-faint"><ChevronDown size={18} /></span>
+      </button>
+      <Sheet open={open} onClose={() => setOpen(false)} label={label}>
+        <div className="truncate px-5 pb-2 text-[17px] font-bold">{label}</div>
+        <div role="listbox" aria-label={label} className="px-3">
+          {options.map((o) => {
+            const on = o.value === value
+            return (
+              <button key={o.value || '\u0000'} role="option" aria-selected={on} onClick={() => { onChange(o.value); setOpen(false) }}
+                className={cx('flex min-h-12 w-full items-center gap-2.5 rounded-[14px] px-3 text-left text-[15px] outline-none active:bg-black/[0.05]', on && 'bg-rose-soft/60 font-semibold')}>
+                {o.hash && <span className="shrink-0 text-faint">#</span>}
+                <span className="min-w-0 flex-1 truncate">{o.label}</span>
+                <span className="grid size-5 shrink-0 place-items-center">{on && <Check size={18} className="text-rose-deep" />}</span>
+              </button>
+            )
+          })}
+        </div>
+      </Sheet>
+    </>
   )
 }
