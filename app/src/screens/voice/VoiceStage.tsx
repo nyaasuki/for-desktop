@@ -77,7 +77,7 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
   const toggleFull = () => (full ? document.exitFullscreen() : box.current?.requestFullscreen())?.catch(() => {})
   return (
     <motion.div layout layoutId={'tile-' + p.id} transition={soft} ref={box} onClick={full ? undefined : onClick} role={onClick && !full ? 'button' : undefined}
-      className={cx('group overflow-hidden rounded-[22px] text-left', onClick && !full && 'cursor-pointer',
+      className={cx('group overflow-hidden rounded-[22px] text-left [&:fullscreen]:rounded-none', onClick && !full && 'cursor-pointer',
         showStream ? 'bg-shade' : 'lcd', compact ? 'relative h-[112px] w-[176px] shrink-0' : focused ? 'absolute inset-0' : 'relative size-full min-h-[120px]',
         speaking && !showStream && 'ring-2 ring-rose/70')}>
       <PersonMenu id={p.id} name={p.name} disabled={me} className="absolute inset-0">
