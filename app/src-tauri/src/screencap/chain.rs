@@ -368,12 +368,19 @@ fn same_kind(item: &Item, w: &Win) -> bool {
     }
 }
 
-/// 窗口类名里每次启动都会变的部分去掉：WPF 的窗口类名是「HwndWrapper[程序名;;随机串]」，只比「;;」前面
+/// 窗口类名里每次启动都会变的部分去掉：
+/// - WPF：「HwndWrapper[程序名;;随机串]」，只比「;;」前面；
+/// - WinForms：「WindowsForms10.Window.8.app.0.随机串_r8_ad1」，只比「.app.」前面
 pub fn cls_key(cls: &str) -> &str {
-    match cls.strip_prefix("HwndWrapper[") {
-        Some(rest) => rest.split(";;").next().unwrap_or(rest),
-        None => cls,
+    if let Some(rest) = cls.strip_prefix("HwndWrapper[") {
+        return rest.split(";;").next().unwrap_or(rest);
     }
+    if cls.starts_with("WindowsForms10.") {
+        if let Some(i) = cls.find(".app.") {
+            return &cls[..i];
+        }
+    }
+    cls
 }
 
 #[cfg(test)]
@@ -615,6 +622,12 @@ mod tests {
         assert_eq!(cls_key("HwndWrapper[Foo.exe;;0c7e1a8b-1d3c]"), "Foo.exe");
         assert_eq!(cls_key("HwndWrapper[Foo.exe;;9f00aa11-2222]"), cls_key("HwndWrapper[Foo.exe;;0c7e1a8b-1d3c]"));
         assert_eq!(cls_key("Notepad"), "Notepad");
+        // 本机实测：WinForms 程序每次启动类名中间的随机串都变
+        assert_eq!(
+            cls_key("WindowsForms10.Window.8.app.0.141b42a_r8_ad1"),
+            cls_key("WindowsForms10.Window.8.app.0.2bf8098_r8_ad1")
+        );
+        assert_eq!(cls_key("WindowsForms10.Window.8.app.0.141b42a_r8_ad1"), "WindowsForms10.Window.8");
     }
 
     #[test]

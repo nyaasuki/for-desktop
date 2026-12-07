@@ -202,8 +202,15 @@ function Tile({ s, on, n, dim, onClick, onDouble }: { s?: ShareSource; on?: bool
   )
 }
 
-/** 窗口类名去掉每次启动都会变的部分：WPF 是「HwndWrapper[程序名;;随机串]」，只比「;;」前面（和 Rust 的 chain::cls_key 一样） */
-const clsKey = (cls: string) => (cls.startsWith('HwndWrapper[') ? cls.slice(12).split(';;')[0] : cls)
+/**
+  窗口类名去掉每次启动都会变的部分（和 Rust 的 chain::cls_key 一样）：
+  WPF 是「HwndWrapper[程序名;;随机串]」，只比「;;」前面；WinForms 是「WindowsForms10.Window.8.app.0.随机串_r8_ad1」，只比「.app.」前面
+*/
+function clsKey(cls: string) {
+  if (cls.startsWith('HwndWrapper[')) return cls.slice(12).split(';;')[0]
+  const i = cls.startsWith('WindowsForms10.') ? cls.indexOf('.app.') : -1
+  return i >= 0 ? cls.slice(0, i) : cls
+}
 
 /** 记着的顺序对上现在开着的窗口（开始共享以后同样的规则在 Rust 里跑，见方案文档「怎么认同一个窗口」） */
 export function bindChain(saved: ChainEntry[], sources: ShareSource[] | null): ChainEntry[] {
@@ -212,13 +219,16 @@ export function bindChain(saved: ChainEntry[], sources: ShareSource[] | null): C
   const used = new Set<string>()
   // 先让原来那个窗口还在的占住自己的窗口，再给剩下的找
   const out = saved.map((e) => (e.id && wins.some((w) => w.id === e.id) ? (used.add(e.id), e) : { ...e, id: undefined }))
+  /*
+    记着的项只自动对上「同程序、同类名、标题也一样」的窗口；对不上就显示「还没打开」，记着的标题也不改。
+    不然记着的「EdgeTest」会被绑到从没选过的另一个 Edge 窗口上，一点开始就把它共享出去（本机实测发现的）
+  */
   return out.map((e) => {
     if (e.id || !e.exe) return e
-    const same = wins.filter((w) => !used.has(w.id) && w.exe === e.exe && clsKey(w.cls ?? '') === clsKey(e.cls))
-    const hit = same.find((w) => w.title === e.title) ?? same[0]
+    const hit = wins.find((w) => !used.has(w.id) && w.exe === e.exe && clsKey(w.cls ?? '') === clsKey(e.cls) && w.title === e.title)
     if (!hit) return e
     used.add(hit.id)
-    return { ...e, id: hit.id, title: hit.title, icon: hit.icon ?? e.icon }
+    return { ...e, id: hit.id, icon: hit.icon ?? e.icon }
   })
 }
 

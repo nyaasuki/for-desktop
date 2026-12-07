@@ -200,9 +200,12 @@ struct ChainEvent<'a> {
     /// 现在共享的是第几项（从 0 数）；等待时 None
     index: Option<usize>,
     total: usize,
-    /// live = 换好了；wait = 都关了在等；skip = 该换到 index 了但打不开（reason），10 秒后再试
+    /// live = 换好了；hold = 正在共享的没了，定格等着换（观众那边显示点阵「正在切换窗口」）；
+    /// wait = 没有能换过去的，在等（why：closed 都关了 / minimized 开着的都最小化了 / unusable 开着的换不过去）；
+    /// skip = 该换到 index 了但打不开（reason），10 秒后再试
     state: &'static str,
     reason: Option<&'static str>,
+    why: Option<&'static str>,
     hwnd: Option<isize>,
     pid: Option<u32>,
     title: &'a str,
@@ -216,6 +219,8 @@ struct Follow {
     /// 正在抓的窗口
     capturing: Option<(isize, u32)>,
     ratio: (f64, f64),
+    /// 等待时最近告诉页面的原因（变了要再告诉一次）
+    why: Option<&'static str>,
 }
 
 impl Follow {
@@ -232,6 +237,20 @@ impl Follow {
                 Target::Screen { .. } => None,
             },
             ratio: spec.ratio,
+            why: None,
+        }
+    }
+
+    /// 在等的原因：有开着、没最小化、却换不过去的（宽高比超范围、打不开）= unusable；
+    /// 开着的都最小化了 = minimized；否则 = closed
+    fn why(&self, now: Instant) -> &'static str {
+        let slots = self.binder.slots(now);
+        if slots.iter().any(|s| s.live && !s.minimized && !s.usable) {
+            "unusable"
+        } else if slots.iter().any(|s| s.live && s.minimized) {
+            "minimized"
+        } else {
+            "closed"
         }
     }
 
@@ -313,12 +332,15 @@ impl Output {
                     }
                     capture = None;
                     follow.capturing = None;
+                    self.chain_event(follow, None, "hold", None, None);
                 }
                 match step {
                     Step::Keep | Step::Hold => {}
                     Step::Wait => {
-                        if !was_waiting {
-                            self.chain_event(follow, None, "wait", None);
+                        let why = follow.why(now);
+                        if !was_waiting || follow.why != Some(why) {
+                            follow.why = Some(why);
+                            self.chain_event(follow, None, "wait", None, Some(why));
                         }
                     }
                     Step::Stop => return Ok(Some(EndReason::Timeout)),
@@ -335,12 +357,13 @@ impl Output {
                                 capture = Some(opened);
                                 follow.chain.switched(i);
                                 follow.capturing = follow.binder.window(i);
-                                self.chain_event(follow, Some(i), "live", None);
+                                follow.why = None;
+                                self.chain_event(follow, Some(i), "live", None, None);
                             }
                             Err(reason) => {
                                 follow.binder.failed(i, now);
                                 // 正式版看不到 eprintln：告诉页面，在控制台记一行 [share]
-                                self.chain_event(follow, Some(i), "skip", Some(reason));
+                                self.chain_event(follow, Some(i), "skip", Some(reason), None);
                             }
                         }
                     }
@@ -384,6 +407,7 @@ impl Output {
                     capture = None;
                     follow.capturing = None;
                     follow.chain.lost(Instant::now());
+                    self.chain_event(follow, None, "hold", None, None);
                     scan_at = Instant::now();
                     continue;
                 }
@@ -443,7 +467,14 @@ impl Output {
         }
     }
 
-    fn chain_event(&self, follow: &Follow, index: Option<usize>, state: &'static str, reason: Option<&'static str>) {
+    fn chain_event(
+        &self,
+        follow: &Follow,
+        index: Option<usize>,
+        state: &'static str,
+        reason: Option<&'static str>,
+        why: Option<&'static str>,
+    ) {
         let window = index.and_then(|i| follow.binder.window(i));
         let _ = self.window.emit_to(
             crate::desktop::MAIN,
@@ -454,6 +485,7 @@ impl Output {
                 total: follow.binder.len(),
                 state,
                 reason,
+                why,
                 hwnd: window.map(|w| w.0),
                 pid: window.map(|w| w.1),
                 title: index.map_or("", |i| follow.binder.title(i)),

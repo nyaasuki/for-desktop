@@ -37,18 +37,35 @@ export function Stream({ identity, big, kind = 'screen', mirror, fit = 'contain'
     const stop = watchVideo(identity, kind, el)
     return () => { stop(); el.removeEventListener('resize', onSize); el.removeEventListener('loadeddata', onSize) }
   }, [identity, kind])
+  /*
+    多窗口顺序切换正在换窗口（直播者那边把画面轨道静音了，约 1 秒）：叠和「正在连接画面…」一样的点阵。
+    取消静音以后等下一帧真画面画出来再收起（多等 150 ms，免得露出静音时的黑帧）；画面不动的窗口最多等 1.5 秒
+  */
+  const hold = useVoice().streamHold.includes(identity) && kind === 'screen'
+  const [cover, setCover] = useState(false)
+  useEffect(() => {
+    if (hold) { setCover(true); return }
+    const el = ref.current
+    let done = false
+    let later: ReturnType<typeof setTimeout> | undefined
+    const off = () => { if (!done) { done = true; later = setTimeout(() => setCover(false), 150) } }
+    const cap = setTimeout(off, 1500)
+    const id = el && 'requestVideoFrameCallback' in el ? el.requestVideoFrameCallback(off) : 0
+    return () => { clearTimeout(cap); clearTimeout(later); if (el && id) el.cancelVideoFrameCallback(id) }
+  }, [hold])
+  const switching = !!size && (hold || cover)
   return (
     <div className="absolute inset-0 bg-shade">
       <video ref={ref} autoPlay playsInline muted className={cx('absolute inset-0 size-full transition-opacity duration-500', fit === 'cover' ? 'object-cover' : 'object-contain', mirror && '-scale-x-100', size ? 'opacity-100' : 'opacity-0')} />
       <AnimatePresence>
-        {!size && (
-          <motion.div key="l" className="absolute inset-0 bg-surface" exit={{ opacity: 0 }} transition={{ duration: 0.3 }}>
+        {(!size || switching) && (
+          <motion.div key="l" className="absolute inset-0 bg-surface" initial={switching ? { opacity: 0 } : false} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: switching ? 0.18 : 0.3 }}>
             <DotTwinkle className="absolute inset-0 size-full" />
-            <span className="lcd absolute top-3 left-3 rounded-lg px-2 py-1 font-mono text-[10.5px] text-sub">{kind === 'camera' ? '正在打开摄像头…' : '正在连接画面…'}</span>
+            <span className="lcd absolute top-3 left-3 rounded-lg px-2 py-1 font-mono text-[10.5px] text-sub">{kind === 'camera' ? '正在打开摄像头…' : switching ? '正在切换窗口…' : '正在连接画面…'}</span>
           </motion.div>
         )}
       </AnimatePresence>
-      {size && big && kind === 'screen' && <span className="absolute top-3 left-3 rounded-lg bg-shade/45 px-2 py-1 font-mono text-[10.5px] text-white/85 backdrop-blur @max-[408px]:flex @max-[408px]:h-8 @max-[408px]:items-center @max-[408px]:py-0">{size.w}×{size.h}</span>}
+      {size && big && kind === 'screen' && !switching && <span className="absolute top-3 left-3 rounded-lg bg-shade/45 px-2 py-1 font-mono text-[10.5px] text-white/85 backdrop-blur @max-[408px]:flex @max-[408px]:h-8 @max-[408px]:items-center @max-[408px]:py-0">{size.w}×{size.h}</span>}
     </div>
   )
 }
