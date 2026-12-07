@@ -74,6 +74,10 @@ export type Settings = {
   userMutes: Record<string, boolean>
   /** 每个直播者的直播音量（用户 ID → 0..2，默认 1），和他说话的音量分开 */
   streamVolumes: Record<string, number>
+  /** 每个人的背景音乐音量（用户 ID → 0..2，默认 1），和他说话的音量分开 */
+  musicVolumes: Record<string, number>
+  /** 不听谁的背景音乐（只在本机） */
+  musicMutes: Record<string, boolean>
   /** 自动识别正在玩的游戏，显示给别人 */
   gameDetect: boolean
   /** 自己加的游戏：可执行文件名（小写）→ 显示的名字 */
@@ -98,7 +102,7 @@ export type Settings = {
 const DEFAULTS: Settings = {
   theme: 'system', accent: 'rose', fontSize: 14.5, reduceMotion: false, scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true, notifyNative: false, bgmVolume: 0.3, bgmExe: '',
   micId: '', speakerId: '', camId: '', camera: false, inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
-  ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, shareAv1: false, userVolumes: {}, userMutes: {}, streamVolumes: {},
+  ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, shareAv1: false, userVolumes: {}, userMutes: {}, streamVolumes: {}, musicVolumes: {}, musicMutes: {},
   gameDetect: true, customGames: [], hiddenGames: [],
   overlay: true, overlayCorner: 'ml', overlayOpacity: 0.9, overlaySpeakingOnly: false,
   closeToTray: true, startHidden: true, taskbarBadge: true,
