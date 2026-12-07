@@ -122,6 +122,22 @@ async function pump(c: Client, channelId: string) {
   }
 }
 
+/**
+  不进发件箱、直接发一条（资料卡底部私信框用，失败要在卡片上就地显示）。
+  防重复和发件箱一样：失败后先查是不是其实发成了；服务器明确拒绝过的，下次要换新 key（nonce 返回给调用方）。
+*/
+export async function sendNow(c: Client, channelId: string, payload: Payload, nonce: string): Promise<{ ok: true } | { ok: false; error: string; nonce: string }> {
+  const ch = c.channels.get(channelId)
+  if (!ch) return { ok: false, error: '频道不见了', nonce }
+  try {
+    await ch.sendMessage(payload as never, nonce)
+    return { ok: true }
+  } catch (e) {
+    if (await landed(c, channelId, nonce)) return { ok: true }
+    return { ok: false, error: errorText(e), nonce: rejected(e) ? ulid() : nonce }
+  }
+}
+
 export function enqueue(c: Client, x: Omit<Outgoing, 'key' | 'status' | 'nonce' | 'owner'>) {
   watch(c)
   const key = ulid()

@@ -3,6 +3,8 @@
   数据 700 KB，第一次打开表情面板或输入 : 补全时才加载；系统字体显示不了的新表情会被过滤掉。
 */
 
+import type { Client } from '../stoat'
+
 export type EmojiItem = { u: string; label: string; tags: string[]; group: number }
 
 export const GROUPS: { id: number; label: string; icon: string }[] = [
@@ -83,3 +85,19 @@ export function pushRecent(e: string) {
   localStorage.setItem(K_RECENT, JSON.stringify(list))
 }
 export const DEFAULT_RECENT = ['👍', '😆', '🔥', '🎮', '👌', '😭', '🥳', '❤️', '😎', '🤔', '🙏', '✨']
+
+/**
+  手打完整的 :名字: 换成自定义表情 :id:（输入框和资料卡私信框共用）。
+  重名时先用 serverId 这个服务器的；picked 是表情面板里点过的（名字 → id），优先用；代码块里的不动。
+*/
+export function customEmojiIds(c: Client, s: string, serverId?: string, picked?: Map<string, string>) {
+  const byName = new Map<string, string>()
+  for (const e of c.emojis.toList()) {
+    const here = !!serverId && e.parent.type === 'Server' && (e.parent as { id: string }).id === serverId
+    if (here || !byName.has(e.name)) byName.set(e.name, e.id)
+  }
+  for (const [name, id] of picked ?? []) byName.set(name, id)
+  if (!byName.size) return s
+  return s.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, i) => i % 2 ? part
+    : part.replace(/:([a-z0-9_]{1,32}):/g, (m, n: string) => byName.has(n) ? `:${byName.get(n)}:` : m)).join('')
+}

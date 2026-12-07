@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Popover } from '@base-ui/react/popover'
-import { CalendarDays, Check, Clock, MessageCircle, Tv, UserPlus } from 'lucide-react'
+import { ArrowUp, Ban, CalendarDays, Check, Clock, Smile, Tv, UserPlus } from 'lucide-react'
+import { ulid } from 'ulid'
 import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { useNav } from '../lib/nav'
@@ -10,7 +11,12 @@ import { activityOf } from '../lib/games'
 import { ActivityCard } from '../lib/games/ui'
 import { joinVoice, useVoice } from '../lib/voice/voice'
 import { requestWatch } from '../lib/voice/watch'
-import { Avatar, cx, presenceColor, presenceText, tintFor, type Presence } from '../ui'
+import { Avatar, Key, cx, presenceColor, presenceText, tintFor, type Presence } from '../ui'
+import { UserPermission } from '../stoat/permissions/definitions'
+import { ChatContext } from './chat/context'
+import { EmojiPicker, type Picked } from './chat/EmojiPicker'
+import { sendNow } from './chat/outbox'
+import { customEmojiIds } from '../lib/emoji'
 
 /*
   资料卡：点头像或名字弹出（原型的 ProfileCard）。
@@ -34,6 +40,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
       avatar: m?.avatar ? m.avatarURL : u.avatar ? u.avatarURL : undefined,
       presence: (u.online ? u.presence : 'Invisible') as Presence, status: u.statusMessage() ?? undefined,
       activity: activityOf(u), badges: u.customBadges, rel: u.relationship, bot: !!u.bot, me: u.id === c.user?.id,
+      canDm: !!(u.permission & UserPermission.SendMessage),
       colour: m?.roleColour ?? undefined,
       roles: m ? m.orderedRoles.map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined })).reverse() : [],
       joined: m?.joinedAt, created: (() => { try { return u.createdAt } catch { return undefined } })(),
@@ -74,21 +81,24 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
 
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  const here = useContext(ChatContext)
   if (!d) return null
   const run = async (f: () => Promise<unknown>) => { setErr(''); setBusy(true); try { await f() } catch (e) { setErr(errorText(e)) } finally { setBusy(false) } }
-  const message = () => run(async () => { const dm = await c.users.get(userId)!.openDM(); close?.(); nav.openDm(dm.id) })
+  // 已经在和这个人的私信里：下面就是输入框，卡片上不再放一个
+  const inThisDm = (() => { const ch = here ? c.channels.get(here.channelId) : undefined; return ch?.type === 'DirectMessage' && ch.recipient?.id === userId })()
   const addFriend = () => run(() => c.users.get(userId)!.addFriend())
   const solid = d.colour && !d.colour.includes('gradient') ? d.colour : undefined
 
   return (
-    <div className="w-[320px] overflow-hidden rounded-[24px]">
+    <div className="flex max-h-[min(640px,var(--available-height,100vh))] w-[320px] flex-col overflow-hidden rounded-[24px]">
+     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="relative h-[92px] bg-cover bg-center" style={profile?.banner ? { backgroundImage: `url("${profile.banner}")` } : { background: tintFor(d.id) }}>
         {!profile?.banner && <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" />}
         {!d.me && !d.bot && (
           <div className="absolute top-3 right-3 flex gap-1.5">
-            {d.rel === 'None' && <BannerKey label="加好友" disabled={busy} onClick={addFriend}><UserPlus size={15} /></BannerKey>}
-            {d.rel === 'Incoming' && <BannerKey label="接受好友请求" disabled={busy} onClick={addFriend}><Check size={15} className="text-mint" /></BannerKey>}
-            {d.rel === 'Outgoing' && <BannerKey label="已发送好友请求" disabled><Clock size={15} /></BannerKey>}
+            {d.rel === 'None' && <BannerKey label="加好友" disabled={busy} onClick={addFriend}><UserPlus size={16} /></BannerKey>}
+            {d.rel === 'Incoming' && <BannerKey label="接受好友请求" disabled={busy} onClick={addFriend}><Check size={16} className="text-mint" /></BannerKey>}
+            {d.rel === 'Outgoing' && <BannerKey label="已发送好友请求" disabled><Clock size={16} /></BannerKey>}
           </div>
         )}
       </div>
@@ -103,8 +113,8 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
         </div>
         <div className="font-mono text-[11.5px] text-faint">{d.username}#{d.disc}{d.pronouns && <span className="font-sans"> · {d.pronouns}</span>}{d.rel === 'Friend' && ' · 好友'}</div>
         <div className="mt-1 flex items-center gap-1.5 text-[12.5px] text-sub">
-          <span className="size-2 shrink-0 rounded-full" style={{ background: presenceColor[d.presence] }} />{presenceText[d.presence]}
-          {d.status && <span className="truncate text-faint">· {d.status}</span>}
+          <span className="size-2 shrink-0 rounded-full" style={{ background: presenceColor[d.presence] }} /><span className="shrink-0">{presenceText[d.presence]}</span>
+          {d.status && <span className="min-w-0 truncate text-faint">· {d.status}</span>}
         </div>
 
         {d.activity && <div className="mt-3"><ActivityCard a={d.activity} /></div>}
@@ -157,18 +167,144 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
             </div>
           </Section>
         )}
-        <Section title={d.joined ? '加入服务器' : '注册时间'}>
-          <div className="flex items-center gap-2 font-mono text-[12px] text-sub"><CalendarDays size={13} className="text-faint" />{day(d.joined ?? d.created)}</div>
-        </Section>
+        {day(d.joined ?? d.created) && (
+          <Section title={d.joined ? '加入服务器' : '注册时间'}>
+            <div className="flex items-center gap-2 font-mono text-[12px] text-sub"><CalendarDays size={13} className="text-faint" />{day(d.joined ?? d.created)}</div>
+          </Section>
+        )}
 
         {err && <div className="mt-3 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
-        {!d.me && (
-          <button onClick={message} disabled={busy}
-            className="well mt-4 flex h-10 w-full items-center gap-2 rounded-[12px] px-3 text-left text-[13px] text-faint transition-colors hover:text-ink disabled:opacity-60">
-            <MessageCircle size={15} />给 @{d.name} 发消息
-          </button>
-        )}
       </div>
+     </div>
+      {!d.me && !inThisDm && <QuickDm userId={userId} name={d.name} rel={d.rel} canDm={d.canDm} serverId={serverId} close={close} />}
+    </div>
+  )
+}
+
+/*
+  资料卡底部的私信框：打字回车直接发给对方，不用先跳到私信页。
+  能发（好友、机器人）：输入框 + 表情；发出去以后留在原地，下面给一行「已发送 · 打开私信」。
+  不能发：同一个位置说明原因，能解决的给个按钮（加好友、解除屏蔽）。
+*/
+const unsent = new Map<string, string>()
+
+function QuickDm({ userId, name, rel, canDm, serverId, close }: { userId: string; name: string; rel: string; canDm: boolean; serverId?: string; close?: () => void }) {
+  const { client } = useClient()
+  const c = client!
+  const nav = useNav()
+  const [text, setText] = useState(() => unsent.get(userId) ?? '')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [sentTo, setSentTo] = useState<string | null>(null)
+  const [emojiOpen, setEmojiOpen] = useState(false)
+  const ref = useRef<HTMLTextAreaElement>(null)
+  const nonce = useRef(ulid())
+  const maxLen = (() => { try { return c.limits?.message_length ?? 2000 } catch { return 2000 } })()
+  useEffect(() => { if (text) unsent.set(userId, text); else unsent.delete(userId) }, [userId, text])
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.style.height = '0px'
+    el.style.height = Math.min(el.scrollHeight, 80) + 'px'
+  }, [text])
+  const pendingCaret = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    const el = ref.current, pos = pendingCaret.current
+    if (!el || pos === null) return
+    pendingCaret.current = null
+    el.focus(); el.setSelectionRange(pos, pos)
+  }, [text])
+
+  const act = async (f: () => Promise<unknown>) => { setErr(''); setBusy(true); try { await f() } catch (e) { setErr(errorText(e)) } finally { setBusy(false) } }
+  const ready = !!text.trim() && text.length <= maxLen && !busy
+  // 表情面板里点过的自定义表情（名字 → id），发送时优先按它换，重名也不会换错
+  const picked = useRef(new Map<string, string>())
+  const send = async () => {
+    if (!ready) return
+    const content = customEmojiIds(c, text.trim(), serverId, picked.current)
+    setErr(''); setBusy(true)
+    try {
+      const dm = await c.users.get(userId)!.openDM()
+      const r = await sendNow(c, dm.id, { content }, nonce.current)
+      if (r.ok) {
+        nonce.current = ulid()
+        picked.current.clear()
+        setText(''); setSentTo(dm.id)
+      } else {
+        nonce.current = r.nonce
+        setErr('没发出去：' + r.error)
+      }
+    } catch (e) {
+      setErr('没发出去：' + errorText(e))
+    } finally {
+      setBusy(false)
+      requestAnimationFrame(() => ref.current?.focus())
+    }
+  }
+  const onEmoji = (p: Picked, keepOpen: boolean) => {
+    const el = ref.current
+    const a = el?.selectionStart ?? text.length, b = el?.selectionEnd ?? text.length
+    const ins = p.kind === 'unicode' ? p.char : `:${p.name}:`
+    if (p.kind !== 'unicode') picked.current.set(p.name, p.id)
+    setText(text.slice(0, a) + ins + text.slice(b))
+    pendingCaret.current = a + ins.length
+    if (!keepOpen) setEmojiOpen(false)
+  }
+
+  const bar = 'well flex h-10 items-center gap-2 rounded-[12px] pr-1.5 pl-3 text-[13px] text-faint'
+  const pill = 'h-7 shrink-0 rounded-[9px] bg-rose-soft px-2.5 text-[12.5px] font-semibold text-rose-deep hover:bg-rose-hover disabled:opacity-60'
+  let body: ReactNode
+  if (rel === 'Blocked') {
+    body = <div className={bar}><Ban size={14} className="shrink-0" /><span className="min-w-0 flex-1 truncate">你屏蔽了对方</span><button disabled={busy} onClick={() => act(() => c.users.get(userId)!.unblockUser())} className={pill}>解除屏蔽</button></div>
+  } else if (rel === 'BlockedOther') {
+    body = <div className={bar}><Ban size={14} className="shrink-0" /><span className="min-w-0 flex-1 truncate">对方不接受你的私信</span></div>
+  } else if (!canDm) {
+    body = (
+      <div className={bar}>
+        <span className="min-w-0 flex-1 truncate">加好友后才能私信</span>
+        {rel === 'Outgoing' ? <span className="flex h-7 shrink-0 items-center gap-1 px-1.5 text-[12.5px]"><Clock size={14} />已申请</span>
+          : <button disabled={busy} onClick={() => act(() => c.users.get(userId)!.addFriend())} className={cx(pill, 'flex items-center gap-1')}>{rel === 'Incoming' ? <><Check size={14} />接受好友请求</> : <><UserPlus size={14} />加好友</>}</button>}
+      </div>
+    )
+  } else {
+    body = (
+      <div className={cx('well flex items-end gap-0.5 rounded-[12px] py-1.5 pr-1.5 pl-3 transition-shadow focus-within:shadow-[0_0_0_1.5px_var(--color-rose),0_0_0_4px_color-mix(in_srgb,var(--color-rose)_12%,transparent)]', busy && 'opacity-70')}>
+        <label className="relative flex min-w-0 flex-1"><span className="sr-only">私信 @{name}</span>
+          {/* 提示文字自己画：名字很长时截断成一行（textarea 自带的 placeholder 会折行把框撑高） */}
+          {!text && <span aria-hidden className="pointer-events-none absolute inset-x-0 top-1 truncate text-[13px] leading-5 text-faint">私信 @{name}</span>}
+          <textarea ref={ref} rows={1} value={text} readOnly={busy}
+            onChange={(e) => { setText(e.target.value); setErr(''); setSentTo(null) }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return
+              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
+            }}
+            className="max-h-20 min-h-7 flex-1 resize-none bg-transparent py-1 text-[13px] leading-5 text-ink outline-none" />
+        </label>
+        {text.length > maxLen * 0.9 && <span className={cx('self-center px-1 font-mono text-[11px]', text.length > maxLen ? 'text-rose-deep' : 'text-faint')}>{maxLen - text.length}</span>}
+        <Popover.Root open={emojiOpen} onOpenChange={setEmojiOpen}>
+          <Popover.Trigger render={<Key label="表情" size={28} on={emojiOpen} tip={false} className="shrink-0 rounded-[9px]"><Smile size={16} /></Key>} />
+          <Popover.Portal>
+            <Popover.Positioner side="top" align="end" sideOffset={12} collisionPadding={12} className="z-[60]">
+              <Popover.Popup finalFocus={ref} className="raised origin-[var(--transform-origin)] rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+                <EmojiPicker serverId={serverId} onPick={onEmoji} />
+              </Popover.Popup>
+            </Popover.Positioner>
+          </Popover.Portal>
+        </Popover.Root>
+        {!!text.trim() && <Key label="发送（回车）" tone="rose" size={28} tip={false} disabled={!ready} onClick={() => void send()} className="shrink-0 rounded-[9px] disabled:opacity-50"><ArrowUp size={16} strokeWidth={2.4} /></Key>}
+      </div>
+    )
+  }
+  return (
+    <div className="shrink-0 px-4 pt-3 pb-4 shadow-[0_-1px_0_var(--color-edge)]">
+      {body}
+      {err ? <div className="mt-2 px-1 text-[12px] leading-4 font-semibold text-rose-deep">{err}</div>
+        : sentTo && (
+          <div className="mt-2 flex items-center gap-1.5 px-1 text-[12px] leading-4 text-faint">
+            <Check size={14} className="shrink-0 text-mint" />已发送
+            <button onClick={() => { close?.(); nav.openDm(sentTo) }} className="ml-auto shrink-0 rounded font-semibold text-rose-deep hover:underline">打开私信</button>
+          </div>
+        )}
     </div>
   )
 }
