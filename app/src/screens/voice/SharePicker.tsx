@@ -3,7 +3,7 @@ import { Dialog } from '@base-ui/react/dialog'
 import { Reorder } from 'motion/react'
 import { AppWindow, Check, Gauge, GripVertical, Layers, Monitor, Volume2, VolumeX, X } from 'lucide-react'
 import { Seg, Switch } from '../../components/form'
-import { getSettings, type ShareQuality } from '../../lib/settings'
+import { getSettings, type ShareChainEntry, type ShareQuality } from '../../lib/settings'
 import { answerPicker, listSources, loadThumbs, pickerOpen, subscribePicker } from '../../lib/voice/nativeShare'
 import { nativeSystemAudioSupported } from '../../lib/voice/sysaudio'
 import { backdrop, popup } from '../server/dialogs'
@@ -39,7 +39,10 @@ export type ShareSource = {
   多窗口顺序切换里的一项。认窗口靠 exe + cls（标题只在同一个程序有好几个窗口时用来挑），不靠句柄：
   窗口关了再开句柄会变。id 是现在开着的那个窗口；没有 id = 上次用过、现在没开着（开了会自动接上）
 */
-export type ChainEntry = { key: string; exe: string; cls: string; title: string; app?: string; icon?: string; id?: string }
+export type ChainEntry = ShareChainEntry & { id?: string }
+let keys = 0
+/** 顺序列表里每一项的 key（拖动排序用）：不用窗口编号，句柄会被系统重复用，和记着的旧项撞上 */
+const newKey = () => `c${Date.now().toString(36)}${(keys++).toString(36)}`
 export const CHAIN_MAX = 6
 
 /** chain：多窗口顺序切换，排在前面的优先；这时 source 是开始时先共享的那个（最靠前、开着的） */
@@ -76,7 +79,7 @@ export function SharePickerView({ sources, quality, audio, audioSupported = true
   const order = (id: string) => chain.findIndex((e) => e.id === id) + 1
   const toggle = (s: ShareSource) => {
     if (order(s.id)) setChain(chain.filter((e) => e.id !== s.id))
-    else if (chain.length < CHAIN_MAX) setChain([...chain, { key: s.id, id: s.id, exe: s.exe ?? '', cls: s.cls ?? '', title: s.title, app: s.app, icon: s.icon }])
+    else if (chain.length < CHAIN_MAX) setChain([...chain, { key: newKey(), id: s.id, exe: s.exe ?? '', cls: s.cls ?? '', title: s.title, app: s.app, icon: s.icon }])
   }
   // 开始时先共享的：最靠前、开着的那个
   const first = chain.find((e) => e.id)
@@ -293,6 +296,7 @@ export function SharePickerHost() {
         <Dialog.Backdrop className={backdrop} />
         <Dialog.Popup className={popup} aria-label="共享屏幕">
           {open && <SharePickerView sources={sources} quality={s.shareQuality} audio={s.shareAudio} audioSupported={audioOk}
+            initialTab={s.shareTab} initialChain={s.shareChain}
             onPick={(c) => answerPicker(c)} onCancel={() => answerPicker(null)} />}
           {err && <div className="mt-2 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
         </Dialog.Popup>

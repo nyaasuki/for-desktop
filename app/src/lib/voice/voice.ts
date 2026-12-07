@@ -886,8 +886,12 @@ export async function toggleShare() {
   if (await nativeShareAvailable()) {
     const c = await chooseShare()
     if (!c || room !== r || snap.status !== 'connected' || r.localParticipant.isScreenShareEnabled) return
-    setSettings({ shareQuality: c.quality, shareAudio: c.audio })
-    setChoice(c, limit.maxPixels)
+    // 记下这次的清晰度、声音、分页；多窗口的顺序也记着（不记窗口句柄，下次按程序和类名对上开着的窗口）
+    setSettings({
+      shareQuality: c.quality, shareAudio: c.audio, shareTab: c.chain ? 'chain' : c.source.kind,
+      ...(c.chain ? { shareChain: c.chain.map(({ id: _id, ...e }) => e) } : {}),
+    })
+    setChoice(c, limit)
   }
   const s = getSettings()
   const q = quality(s.shareQuality)
@@ -1032,7 +1036,12 @@ export async function stopShare() {
   await r.localParticipant.setScreenShareEnabled(false).catch(() => {})
   if (room === r) { recompute(); healSoon(800) }
 }
-onShareStop(() => void stopShare())
+onShareStop((reason) => {
+  void stopShare().then(() => {
+    // 多窗口顺序切换：排着的窗口都关了 5 分钟，Rust 那边自己停了。下次共享成功会自动收起这条提示
+    if (reason === 'timeout') deviceError('share', '排着的窗口都关了 5 分钟，已停止共享')
+  })
+})
 
 /* ---------- 摄像头 ---------- */
 

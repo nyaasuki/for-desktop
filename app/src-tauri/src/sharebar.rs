@@ -16,9 +16,9 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 pub const LABEL: &str = "sharebar";
-/// 窗口大小（逻辑像素）：展开最宽 380 + 两边各 18 留给阴影和弹一下的余量；高 = 上 4 + 展开 36 + 下 16 阴影。
+/// 窗口大小（逻辑像素）：展开最宽 412（多窗口顺序切换时多一个「2/3」序号；只共享一个时 380）+ 两边各 18 留给阴影和弹一下的余量；高 = 上 4 + 展开 36 + 下 16 阴影。
 /// 宽取 8 的倍数，100%/125%/150%/175%/200% 缩放下物理宽度都是偶数，小条居中时正好落在整像素上
-const W: f64 = 416.0;
+const W: f64 = 448.0;
 const H: f64 = 56.0;
 /// 离屏幕（工作区）顶边的距离（逻辑像素）
 #[cfg_attr(not(windows), allow(dead_code))]

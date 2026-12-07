@@ -55,6 +55,13 @@ function Root() {
     return () => { dead = true; clearTimeout(timer); off?.() }
   }, [])
 
+  // 多窗口顺序切换：换了窗口（「已切换到」）、开始等窗口时自己展开一下，让人看到；3 秒后照常收起
+  const phase = s?.chain?.phase
+  const index = s?.chain?.index
+  useEffect(() => {
+    if (phase === 'switched' || phase === 'waiting') setCollapsed(false)
+  }, [phase, index])
+
   // 展开着、鼠标不在上面：3 秒后收起
   useEffect(() => {
     if (!s || collapsed || hover) return

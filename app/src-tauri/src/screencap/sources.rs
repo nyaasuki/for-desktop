@@ -1,6 +1,9 @@
 //! 窗口按 Z 序，显示器按主屏优先、桌面位置排序。跨线程只传句柄的数值，使用时再核对。
 
-use super::Source;
+use super::{
+    chain::{Alive, Win},
+    Source,
+};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
 use std::{collections::HashMap, ffi::c_void, mem::size_of, path::Path, ptr};
@@ -62,7 +65,7 @@ pub(super) fn resolve(id: &str) -> Option<Target> {
     match kind {
         "window" => {
             let handle = value.parse::<isize>().ok()?;
-            let (_, pid) = window_title_and_pid(HWND(handle as *mut c_void))?;
+            let (_, pid, _) = window_info(HWND(handle as *mut c_void))?;
             Some(Target::Window { handle, pid })
         }
         "screen" => {
@@ -105,7 +108,7 @@ pub(super) fn list() -> Vec<Source> {
     let mut apps = HashMap::new();
     let mut sources = Vec::new();
     for hwnd in windows {
-        let Some((title, pid)) = window_title_and_pid(hwnd) else {
+        let Some((title, pid, cls)) = window_info(hwnd) else {
             continue;
         };
         let Some(rect) = window_rect(hwnd) else { continue };
@@ -113,7 +116,7 @@ pub(super) fn list() -> Vec<Source> {
         if width == 0 || height == 0 {
             continue;
         }
-        let (app, icon) = apps.entry(pid).or_insert_with(|| app_info(pid));
+        let (app, icon, exe) = apps.entry(pid).or_insert_with(|| app_info(pid));
         sources.push(Source {
             id: format!("window:{}", hwnd.0 as isize),
             kind: "window",
@@ -121,6 +124,8 @@ pub(super) fn list() -> Vec<Source> {
             app: app.clone(),
             pid: Some(pid),
             icon: icon.clone(),
+            exe: exe.clone(),
+            cls: Some(cls),
             width,
             height,
             x: rect.left,
@@ -138,6 +143,8 @@ pub(super) fn list() -> Vec<Source> {
             app: None,
             pid: None,
             icon: None,
+            exe: None,
+            cls: None,
             width,
             height,
             x: rect.left,
@@ -168,7 +175,8 @@ fn window_pid(hwnd: HWND) -> u32 {
     pid
 }
 
-fn window_title_and_pid(hwnd: HWND) -> Option<(String, u32)> {
+/// 能共享的顶层窗口：标题、进程、窗口类名。不可见、有主人的（对话框）、工具窗口、在别的虚拟桌面上的、桌面和任务栏、Stoat 自己的都不算
+fn window_info(hwnd: HWND) -> Option<(String, u32, String)> {
     // SAFETY: 查询只借用窗口句柄，输出写进本地变量和指定长度的缓冲区。
     unsafe {
         if !IsWindowVisible(hwnd).as_bool()
@@ -194,10 +202,8 @@ fn window_title_and_pid(hwnd: HWND) -> Option<(String, u32)> {
         }
         let mut class = [0u16; 256];
         let count = GetClassNameW(hwnd, &mut class).max(0) as usize;
-        if matches!(
-            String::from_utf16_lossy(&class[..count]).as_str(),
-            "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd"
-        ) {
+        let cls = String::from_utf16_lossy(&class[..count]);
+        if matches!(cls.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
             return None;
         }
         let len = GetWindowTextLengthW(hwnd);
@@ -207,7 +213,51 @@ fn window_title_and_pid(hwnd: HWND) -> Option<(String, u32)> {
         let mut title = vec![0; len as usize + 1];
         let count = GetWindowTextW(hwnd, &mut title).max(0) as usize;
         let title = String::from_utf16_lossy(&title[..count]);
-        (!title.trim().is_empty()).then_some((title, pid))
+        (!title.trim().is_empty()).then_some((title, pid, cls))
+    }
+}
+
+/* ---------- 多窗口顺序切换：每 500 ms 扫一次（见 chain.rs） ---------- */
+
+/// 程序完整路径，小写（认「同一个程序」用）
+pub(super) fn exe_of(pid: u32) -> Option<String> {
+    crate::procs::full_path(pid).map(|path| path.to_lowercase())
+}
+
+/// 所有顶层窗口（含不可见的，记「第一次看到」的时间用），和其中能共享的（Z 序从上到下）。
+/// exes：进程 → 程序路径的缓存，扫完清掉已经没有窗口的进程
+pub(super) fn scan(exes: &mut HashMap<u32, Option<String>>) -> (Vec<(isize, u32)>, Vec<Win>) {
+    let mut windows = Vec::<HWND>::new();
+    // SAFETY: EnumWindows 同步调用回调，期间 windows 保持可写。
+    let _ = unsafe { EnumWindows(Some(collect_window), LPARAM((&mut windows as *mut Vec<HWND>) as isize)) };
+    let all: Vec<(isize, u32)> = windows.iter().map(|&hwnd| (hwnd.0 as isize, window_pid(hwnd))).collect();
+    let mut wins = Vec::new();
+    for &hwnd in &windows {
+        let Some((title, pid, cls)) = window_info(hwnd) else { continue };
+        if window_rect(hwnd).map_or(true, |rect| dimensions(rect).0 == 0 || dimensions(rect).1 == 0) {
+            continue;
+        }
+        let exe = exes.entry(pid).or_insert_with(|| exe_of(pid)).clone();
+        wins.push(Win { hwnd: hwnd.0 as isize, pid, exe, cls, title });
+    }
+    let pids: std::collections::HashSet<u32> = all.iter().map(|&(_, pid)| pid).collect();
+    exes.retain(|pid, _| pids.contains(pid));
+    (all, wins)
+}
+
+/// 绑着的窗口还在不在：句柄失效或者换了进程 = 关了；不可见（藏到托盘）= Hidden；
+/// 最小化、在别的虚拟桌面上（cloaked）都还算可见，和单窗口共享时一样定格不算关
+pub(super) fn alive(handle: isize, pid: u32) -> Alive {
+    let hwnd = HWND(handle as *mut c_void);
+    // SAFETY: 窗口句柄只作为 Win32 参数传入，失效时查询会失败。
+    unsafe {
+        if !IsWindow(Some(hwnd)).as_bool() || window_pid(hwnd) != pid {
+            Alive::Gone
+        } else if IsWindowVisible(hwnd).as_bool() {
+            Alive::Shown
+        } else {
+            Alive::Hidden
+        }
     }
 }
 
@@ -287,14 +337,15 @@ unsafe extern "system" fn collect_monitor(handle: HMONITOR, _: HDC, _: *mut RECT
     BOOL(1)
 }
 
-fn app_info(pid: u32) -> (Option<String>, Option<String>) {
+/// 程序名、图标、完整路径（小写）
+fn app_info(pid: u32) -> (Option<String>, Option<String>, Option<String>) {
     let Some(path) = crate::procs::full_path(pid) else {
-        return (None, None);
+        return (None, None, None);
     };
     let wide: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
     let name = file_description(PCWSTR(wide.as_ptr()))
         .or_else(|| Path::new(&path).file_stem().map(|s| s.to_string_lossy().into_owned()));
-    (name, app_icon(&wide, 32))
+    (name, app_icon(&wide, 32), Some(path.to_lowercase()))
 }
 
 /// 程序的说明文字（版本信息里的 FileDescription，比如「Google Chrome」）。背景音乐来源列表也用

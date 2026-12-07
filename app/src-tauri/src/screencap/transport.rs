@@ -1,16 +1,22 @@
 //! WebView2 对象归 UI 线程，抓取线程只持有可写映射。每代三个槽位按帧号轮换。
 //! 每帧在显卡上转成 NV12（亮度 + 交错色度，1.5 字节每像素）写进共享内存，页面直接当 NV12 的 VideoFrame 用，
 //! 浏览器不用再在 CPU 上转色。读回延迟一帧（见 gpu::Nv12）。
+//!
+//! 多窗口顺序切换（Settings::chain）：外面每 500 ms 扫一次窗口，按 chain.rs 的规则决定共享哪一项；
+//! 换窗口就在这个线程里关掉旧的 WGC、开新的，同一个会话、同一个帧通道，页面只看到画面尺寸变了（换一代共享内存），
+//! LiveKit 那边的视频轨道不用重新发布。定格 / 等待时不发帧（页面会把最后一帧或等待画面每秒补一张）。
 
 use super::{
+    chain::{Binder, Chain, Item, Step},
     gpu::{Graphics, Mapped, Nv12, Size},
-    sources::{Status, Target},
+    sources::{self, Status, Target},
     wgc::{Capture, Next, Rate},
     Frame,
 };
 use serde::Serialize;
 use std::{
     cell::{Cell, RefCell},
+    collections::HashMap,
     ptr,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -28,6 +34,9 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 use windows::core::{Interface, PCWSTR};
 
 const SLOTS: usize = 3;
+/// 多窗口顺序切换：正在抓的时候多久扫一次窗口；定格、等待时扫得勤一点（换得及时）
+const SCAN: Duration = Duration::from_millis(500);
+const SCAN_IDLE: Duration = Duration::from_millis(250);
 
 thread_local! {
     static NEXT_SESSION: Cell<u64> = const { Cell::new(0) };
@@ -54,6 +63,18 @@ pub(super) struct Settings {
     /// 像素总量上限，0 = 不限
     pub(super) max_pixels: u64,
     pub(super) cursor: bool,
+    /// 多窗口顺序切换；None = 只共享一个窗口或屏幕，和以前完全一样
+    pub(super) chain: Option<ChainSpec>,
+}
+
+pub(super) struct ChainSpec {
+    pub(super) items: Vec<Item>,
+    /// 开始时页面直接给了窗口的项：(下标, 句柄, 进程)
+    pub(super) bound: Vec<(usize, isize, u32)>,
+    /// 开始时共享的是第几项（就是 start 的 target）
+    pub(super) current: usize,
+    /// 服务器允许的宽高比范围：换到的窗口超出范围就跳过（开始时页面已经查过第一个）
+    pub(super) ratio: (f64, f64),
 }
 
 pub(super) async fn start(
@@ -168,6 +189,69 @@ pub(super) fn close() {
 enum EndReason {
     Closed,
     Error,
+    /// 多窗口顺序切换：排着的窗口都关了，等了 WAIT_STOP 还没开
+    Timeout,
+}
+
+/// 多窗口顺序切换换了窗口 / 开始等待时发给主窗口（share-chain）
+#[derive(Clone, Serialize)]
+struct ChainEvent<'a> {
+    session: u64,
+    /// 现在共享的是第几项（从 0 数）；等待时 None
+    index: Option<usize>,
+    total: usize,
+    /// live = 换好了；wait = 都关了在等
+    state: &'static str,
+    hwnd: Option<isize>,
+    pid: Option<u32>,
+    title: &'a str,
+}
+
+/// 多窗口顺序切换：认窗口 + 决定共享哪一项（规则都在 chain.rs）
+struct Follow {
+    binder: Binder,
+    chain: Chain,
+    exes: HashMap<u32, Option<String>>,
+    /// 正在抓的窗口
+    capturing: Option<(isize, u32)>,
+    ratio: (f64, f64),
+}
+
+impl Follow {
+    fn new(spec: ChainSpec, target: Target) -> Self {
+        let mut exes = HashMap::new();
+        let (all, _) = sources::scan(&mut exes);
+        let now = Instant::now();
+        Self {
+            binder: Binder::new(now, spec.items, &spec.bound, &all),
+            chain: Chain::new(spec.current),
+            exes,
+            capturing: match target {
+                Target::Window { handle, pid } => Some((handle, pid)),
+                Target::Screen { .. } => None,
+            },
+            ratio: spec.ratio,
+        }
+    }
+
+    /// 扫一次窗口，决定下一步。正在共享的那个藏起来了、或者那一项已经换了别的窗口，也算抓不到了
+    fn tick(&mut self, now: Instant) -> Step {
+        let (all, wins) = sources::scan(&mut self.exes);
+        self.binder.update(now, &all, &wins, sources::alive);
+        let slots = self.binder.slots(now);
+        if self.chain.capturing() {
+            let cur = self.chain.current();
+            if !slots.get(cur).is_some_and(|s| s.live) || self.binder.window(cur) != self.capturing {
+                self.chain.lost(now);
+            }
+        }
+        self.chain.step(now, &slots)
+    }
+
+    fn ratio_ok(&self, size: Size) -> bool {
+        let ratio = f64::from(size.width) / f64::from(size.height.max(1));
+        ratio >= self.ratio.0 && ratio <= self.ratio.1
+    }
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -185,12 +269,13 @@ struct Output {
 }
 
 impl Output {
-    fn run(&mut self, target: Target, settings: Settings) -> Result<Option<EndReason>, String> {
+    fn run(&mut self, target: Target, mut settings: Settings) -> Result<Option<EndReason>, String> {
         if self.stopped.load(Ordering::Acquire) {
             return Ok(None);
         }
+        let spec = settings.chain.take();
         let graphics = Graphics::new().map_err(|error| format!("初始化 D3D11 失败：{error}"))?;
-        let mut capture = match Capture::open(&graphics, target, Some(settings.cursor), Some(settings.fps)) {
+        let capture = match Capture::open(&graphics, target, Some(settings.cursor), Some(settings.fps)) {
             Ok(capture) => capture,
             Err(_) if target.status() == Status::Closed => return Ok(Some(EndReason::Closed)),
             Err(error) => return Err(format!("初始化 Windows Graphics Capture 失败：{error}")),
@@ -211,29 +296,98 @@ impl Output {
         }
         let mut rate = Rate::for_capture(settings.fps, capture.paced);
         let mut nv12: Option<Nv12> = None;
+        let mut follow = spec.map(|spec| Follow::new(spec, target));
+        // 多窗口顺序切换时定格 / 等待期间没有 capture
+        let mut capture = Some(capture);
+        let mut scan_at = Instant::now() + SCAN;
         while !self.stopped.load(Ordering::Acquire) {
-            let next = match capture.next(&graphics) {
-                Ok(next) => next,
-                Err(_) if capture.is_closed() => return Ok(Some(EndReason::Closed)),
-                Err(error) => return Err(format!("抓取画面失败：{error}")),
+            if let Some(follow) = follow.as_mut().filter(|_| Instant::now() >= scan_at) {
+                let now = Instant::now();
+                let was_waiting = follow.chain.waiting();
+                let step = follow.tick(now);
+                if !follow.chain.capturing() && capture.is_some() {
+                    // 正在共享的藏起来了 / 换了窗口：把还没读的那帧发出去，然后定格
+                    if let Some(nv12) = nv12.as_mut() {
+                        self.send_all(&graphics, nv12, &ring, gen, &mut seq)?;
+                    }
+                    capture = None;
+                    follow.capturing = None;
+                }
+                match step {
+                    Step::Keep | Step::Hold => {}
+                    Step::Wait => {
+                        if !was_waiting {
+                            self.chain_event(follow, None, "wait");
+                        }
+                    }
+                    Step::Stop => return Ok(Some(EndReason::Timeout)),
+                    Step::Switch(i) => {
+                        if let Some(opened) = self.open(&graphics, follow, i, &settings) {
+                            // 换成功了：旧窗口还没读的帧先按旧的共享内存发完（比新窗口的早），再关旧的
+                            if capture.is_some() {
+                                if let Some(nv12) = nv12.as_mut() {
+                                    self.send_all(&graphics, nv12, &ring, gen, &mut seq)?;
+                                }
+                            }
+                            rate = Rate::for_capture(settings.fps, opened.paced);
+                            capture = Some(opened);
+                            follow.chain.switched(i);
+                            follow.capturing = follow.binder.window(i);
+                            self.chain_event(follow, Some(i), "live");
+                        } else {
+                            follow.binder.failed(i, now);
+                        }
+                    }
+                }
+                scan_at = now + if capture.is_some() { SCAN } else { SCAN_IDLE };
+            }
+            let Some(current) = capture.as_mut() else {
+                // 定格 / 等待：没有窗口可抓，等下一次扫描
+                thread::sleep(Duration::from_millis(50));
+                continue;
+            };
+            let next = match current.next(&graphics) {
+                Ok(Next::Closed) => Err(None),
+                Ok(next) => Ok(next),
+                Err(_) if current.is_closed() => Err(None),
+                Err(error) => Err(Some(format!("抓取画面失败：{error}"))),
             };
             let sample = match next {
-                Next::Idle => {
+                Ok(Next::Frame(sample)) => sample,
+                Ok(_) => {
                     // 一阵没新帧（画面不动、窗口最小化、帧池刚重建）：把还没读的那帧发出去，不让最后一帧卡在显卡里
                     if let Some(nv12) = nv12.as_mut() {
                         self.send_all(&graphics, nv12, &ring, gen, &mut seq)?;
                     }
                     continue;
                 }
-                Next::Closed => return Ok(Some(EndReason::Closed)),
-                Next::Frame(sample) => sample,
+                Err(error) => {
+                    let Some(follow) = follow.as_mut() else {
+                        return match error {
+                            None => Ok(Some(EndReason::Closed)),
+                            Some(error) => Err(error),
+                        };
+                    };
+                    // 多窗口顺序切换：不结束共享，定格，马上扫一次决定换哪个
+                    if let Some(error) = error {
+                        eprintln!("[screencap] {error}");
+                    }
+                    if let Some(nv12) = nv12.as_mut() {
+                        self.send_all(&graphics, nv12, &ring, gen, &mut seq)?;
+                    }
+                    capture = None;
+                    follow.capturing = None;
+                    follow.chain.lost(Instant::now());
+                    scan_at = Instant::now();
+                    continue;
+                }
             };
             if !rate.accepts(sample.ts_us) {
                 continue;
             }
             let output = fit(sample.size);
             if nv12.as_ref().map_or(true, |nv12| (nv12.input, nv12.size) != (sample.size, output)) {
-                // 尺寸变了：先把旧尺寸还没读的帧按旧的共享内存发完，再换
+                // 尺寸变了（含换了窗口）：先把旧尺寸还没读的帧按旧的共享内存发完，再换
                 if let Some(old) = nv12.as_mut() {
                     self.send_all(&graphics, old, &ring, gen, &mut seq)?;
                 }
@@ -264,6 +418,40 @@ impl Output {
             }
         }
         Ok(None)
+    }
+
+    /// 多窗口顺序切换：打开第 i 项现在的窗口。打不开（受保护的窗口等）、宽高比超出服务器范围的返回 None，
+    /// 由调用方标记这一项 RETRY 以后再试，不让整个共享失败
+    fn open(&self, graphics: &Graphics, follow: &Follow, i: usize, settings: &Settings) -> Option<Capture> {
+        let (handle, pid) = follow.binder.window(i)?;
+        match Capture::open(graphics, Target::Window { handle, pid }, Some(settings.cursor), Some(settings.fps)) {
+            Ok(capture) if follow.ratio_ok(capture.size) => Some(capture),
+            Ok(capture) => {
+                eprintln!("[screencap] 第 {} 项窗口的宽高比 {:?} 超出服务器范围，跳过", i + 1, capture.size);
+                None
+            }
+            Err(error) => {
+                eprintln!("[screencap] 打不开第 {} 项窗口：{error}", i + 1);
+                None
+            }
+        }
+    }
+
+    fn chain_event(&self, follow: &Follow, index: Option<usize>, state: &'static str) {
+        let window = index.and_then(|i| follow.binder.window(i));
+        let _ = self.window.emit_to(
+            crate::desktop::MAIN,
+            "share-chain",
+            ChainEvent {
+                session: self.session,
+                index,
+                total: follow.binder.len(),
+                state,
+                hwnd: window.map(|w| w.0),
+                pid: window.map(|w| w.1),
+                title: index.map_or("", |i| follow.binder.title(i)),
+            },
+        );
     }
 
     fn send_all(&self, graphics: &Graphics, nv12: &mut Nv12, ring: &Mapping, gen: u64, seq: &mut u64) -> Result<(), String> {

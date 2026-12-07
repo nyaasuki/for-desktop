@@ -1,6 +1,7 @@
 import { isTauri } from '../native'
 import type { ShareChoice, ShareSource } from '../../screens/voice/SharePicker'
-import { frameSizes } from './videoLimit'
+import type { ShareBarChain, ShareBarState } from '../../screens/sharebar/ShareBarView'
+import { frameSizes, type VideoLimit } from './videoLimit'
 
 /*
   我们自己的屏幕共享（只在 Windows 桌面版）：
@@ -11,6 +12,9 @@ import { frameSizes } from './videoLimit'
      每写好一帧发一个小通知；这里把那块内存包成 VideoFrame 塞进 MediaStreamTrackGenerator，得到普通的视频轨道交给 LiveKit。
      声音：共享窗口只抓那个程序的声音，共享屏幕抓整台电脑的（都排除 Stoat 自己）。
   4. 共享期间屏幕顶部出现小条（sharebar），点「停止」或者被共享的窗口关掉，都走 voice.ts 的 stopShare()。
+  5. 多窗口顺序切换（选择窗的「多窗口」分页，c.chain）：换窗口全在 Rust 的抓取线程里做（规则见 src-tauri 的 screencap/chain.rs），
+     同一条视频轨道，页面只看到画面尺寸变；Rust 换好 / 开始等待时发 share-chain，这里改小条、声音跟着换程序、
+     都关了的时候每秒往轨道里写一张「窗口关了」的等待画面。等太久 Rust 自己停，share-ended 的 reason 是 timeout。
 */
 
 type NativeSource = ShareSource & { pid?: number; x?: number; y?: number }
@@ -75,15 +79,66 @@ export function answerPicker(c: ShareChoice | null) {
 
 /* ---------- 选好的来源交给 getDisplayMedia ---------- */
 
-/** maxPixels：服务器允许的画面像素总量（0 = 不限），抓的时候就按它缩，见 videoLimit.ts */
-type Chosen = ShareChoice & { maxPixels?: number }
+/** limit：服务器对画面的限制（像素总量抓的时候就按它缩；宽高比在多窗口换窗口时查），见 videoLimit.ts */
+type Chosen = ShareChoice & { limit?: VideoLimit }
 let chosen: Chosen | null = null
-export const setChoice = (c: ShareChoice | null, maxPixels = 0) => { chosen = c && { ...c, maxPixels } }
+export const setChoice = (c: ShareChoice | null, limit?: VideoLimit) => { chosen = c && { ...c, limit } }
 export function takeChoice() { const c = chosen; chosen = null; return c }
 
-/** 共享停了（界面上点停止、顶部小条点停止、被共享的窗口关了）时调的，由 voice.ts 注册 */
-let stopper: () => void = () => {}
-export const onShareStop = (f: () => void) => { stopper = f }
+/** 共享停了（界面上点停止、顶部小条点停止、被共享的窗口关了）时调的，由 voice.ts 注册。
+    reason = 'timeout'：多窗口顺序切换排着的窗口都关了，等了 5 分钟自动停的 */
+let stopper: (reason?: 'timeout') => void = () => {}
+export const onShareStop = (f: (reason?: 'timeout') => void) => { stopper = f }
+
+/** 多窗口顺序切换：都关了以后等多久自动停（和 Rust 的 chain::WAIT_STOP 一样） */
+const WAIT_STOP = 5 * 60_000
+/** 换了窗口以后小条显示「已切换到」多久 */
+const SWITCHED_MS = 3000
+
+type ChainEvent = { session: number; index: number | null; total: number; state: 'live' | 'wait'; hwnd: number | null; pid: number | null; title: string }
+
+/*
+  等待画面（都关了的时候观众看到的）：深色底、居中一个窗口图标、「窗口关了」「重新打开后会自动继续」。
+  按最后一帧的大小画（画面尺寸不变，编码器不用重新起），每秒一张
+*/
+const ICON_RECT = new Path2D('M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z')
+const ICON_LINES = new Path2D('M10 4v4M2 8h20M6 4v4')
+function drawWaiting(width: number, height: number) {
+  const c = new OffscreenCanvas(width, height)
+  const g = c.getContext('2d')!
+  g.fillStyle = '#1c1b1a'
+  g.fillRect(0, 0, width, height)
+  // 按高度定比例（810 高时图标底 96、标题 34、小字 26，和效果图 7 一样）
+  const u = height / 810
+  const cx = width / 2, cy = height / 2
+  const box = 96 * u
+  g.fillStyle = '#2b2a29'
+  g.beginPath()
+  g.roundRect(cx - box / 2, cy - 122 * u, box, box, 28 * u)
+  g.fill()
+  // lucide 的 AppWindow（24 格），画成 48 大
+  const k = 2 * u
+  g.save()
+  g.translate(cx - 12 * k, cy - 122 * u + box / 2 - 12 * k)
+  g.scale(k, k)
+  g.strokeStyle = '#d6d3d1'
+  g.lineWidth = 1.75
+  g.lineCap = 'round'
+  g.lineJoin = 'round'
+  g.stroke(ICON_RECT)
+  g.stroke(ICON_LINES)
+  g.restore()
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  const font = '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif'
+  g.fillStyle = '#f5f5f4'
+  g.font = `700 ${Math.round(34 * u)}px ${font}`
+  g.fillText('窗口关了', cx, cy + 28 * u)
+  g.fillStyle = '#a8a29e'
+  g.font = `400 ${Math.round(26 * u)}px ${font}`
+  g.fillText('重新打开后会自动继续', cx, cy + 98 * u)
+  return c
+}
 
 /* ---------- 共享内存 ---------- */
 
@@ -138,8 +193,11 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
   let latest: { f: Frame; at: number } | null = null
   let sentAt = 0
   let lastTs = -1
+  // 多窗口顺序切换：都关了，在放等待画面（这期间不重发最后一帧）
+  let waiting: ReturnType<typeof setInterval> | undefined
+  let lastSize = { width: 0, height: 0 }
   const push = (f: Frame, ts = f.ts_us) => {
-    if (ended) return
+    if (ended || waiting) return
     const buf = buffers.get(session)?.get(f.gen)?.[f.slot]
     // 还在写上一帧（编码器跟不上）就丢掉这帧，不越积越多
     if (!buf || (writer.desiredSize ?? 1) <= 0) return
@@ -156,6 +214,7 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
       })
       writer.write(frame).catch(() => frame.close())
       frameSizes.set(gen, { width: f.width, height: f.height })
+      lastSize = { width: f.width, height: f.height }
       lastTs = ts
       sentAt = performance.now()
       first?.(); first = undefined
@@ -177,12 +236,57 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
   }, 250)
   ch.onmessage = (f) => { if (session < 0) pending.push(f); else receive(f) }
 
+  /* 等待画面：时间戳接着最后一帧往后走（按真实经过的时间），之后新窗口的帧（系统时钟）接得上 */
+  const startWaiting = () => {
+    if (waiting || !lastSize.width) return
+    latest = null
+    let canvas: OffscreenCanvas | null = null
+    const tick = () => {
+      if (ended || (writer.desiredSize ?? 1) <= 0) return
+      canvas ??= drawWaiting(lastSize.width, lastSize.height)
+      const ts = Math.max(lastTs + 1, lastTs + Math.round((performance.now() - sentAt) * 1000))
+      try {
+        const frame = new VideoFrame(canvas, { timestamp: ts })
+        writer.write(frame).catch(() => frame.close())
+        lastTs = ts
+        sentAt = performance.now()
+      } catch (e) {
+        console.warn('[share] 等待画面', e)
+      }
+    }
+    waiting = setInterval(tick, 1000)
+    tick()
+  }
+  const stopWaiting = () => { clearInterval(waiting); waiting = undefined }
+
+  // 声音轨道（开了「同时共享声音」才有）：换窗口时跟着换程序
+  let audio: (MediaStreamTrack & { retarget?: (pid: number | null) => Promise<void> }) | undefined
+  const chain = c.chain
+  const onChain = (e: ChainEvent) => {
+    if (e.session !== session || ended || !chain) return
+    if (e.state === 'wait') {
+      startWaiting()
+      void audio?.retarget?.(null)
+      setBarChain({ index: 0, total: e.total, phase: 'waiting', stopAt: Date.now() + WAIT_STOP })
+      return
+    }
+    stopWaiting()
+    const entry = e.index === null ? undefined : chain[e.index]
+    if (e.pid) void audio?.retarget?.(e.pid)
+    if (bar) bar.name = entry?.app || e.title || bar.name
+    setBarChain({ index: (e.index ?? 0) + 1, total: e.total, phase: 'switched' })
+    if (e.hwnd) invoke('sharebar_open', { hwnd: e.hwnd }).catch(() => {})
+  }
+
   let unlisten: (() => void) | undefined
+  let unchain: (() => void) | undefined
   const stop = () => {
     if (ended) return
     ended = true
     clearInterval(keep)
+    stopWaiting()
     unlisten?.()
+    unchain?.()
     if (session >= 0) { invoke('share_stop', { session }).catch(() => {}); dropSession(session) }
     writer.close().catch(() => {})
     closeBar()
@@ -190,10 +294,21 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
 
   try {
     const [fw, fh] = SIZE[c.quality]
-    session = await invoke<number>('share_start', { id: src.id, fps: FPS[c.quality], maxW: fw, maxH: fh, maxPixels: c.maxPixels || null, cursor: true, onFrame: ch })
-    pending.splice(0).forEach((f) => receive(f))
     const { listen } = await import('@tauri-apps/api/event')
-    const un = await listen<{ session: number; reason: string }>('share-ended', (e) => { if (e.payload.session === session) { stop(); stopper() } })
+    // 换窗口的事件可能来得很早：先订阅，session 还没拿到时来的不认（onChain 里比对 session）
+    if (chain) unchain = await listen<ChainEvent>('share-chain', (e) => onChain(e.payload))
+    const lim = c.limit
+    session = await invoke<number>('share_start', {
+      id: src.id, fps: FPS[c.quality], maxW: fw, maxH: fh, maxPixels: lim?.maxPixels || null, cursor: true,
+      chain: chain?.map((e) => ({ id: e.id ?? null, exe: e.exe || null, cls: e.cls, title: e.title })) ?? null,
+      minRatio: lim && Number.isFinite(lim.minRatio) && lim.minRatio > 0 ? lim.minRatio : null,
+      maxRatio: lim && Number.isFinite(lim.maxRatio) ? lim.maxRatio : null,
+      onFrame: ch,
+    })
+    pending.splice(0).forEach((f) => receive(f))
+    const un = await listen<{ session: number; reason: string }>('share-ended', (e) => {
+      if (e.payload.session === session) { stop(); stopper(e.payload.reason === 'timeout' ? 'timeout' : undefined) }
+    })
     if (ended) un(); else unlisten = un
     const ok = await Promise.race([firstFrame.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), 4000))])
     if (!ok) throw new Error('抓不到画面')
@@ -211,20 +326,35 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
     try {
       const { nativeTrack } = await import('./sysaudio')
       const a = await nativeTrack(src.kind === 'window' ? src.pid : undefined)
+      audio = a
       stream.addTrack(a)
     } catch (e) {
       console.error('[share] 抓声音失败，只共享画面', e)
     }
   }
-  openBar(c)
+  openBar(c, chain ? { index: chain.findIndex((e) => e.id === src.id) + 1, total: chain.length, phase: 'live' } : undefined)
   return stream
 }
 
 /* ---------- 顶部小条 ---------- */
 
-type BarState = { name: string; kind: 'window' | 'screen'; audio: boolean; since: number }
+type BarState = Omit<ShareBarState, 'collapsed'>
 let bar: BarState | null = null
 let barUn: (() => void)[] = []
+let switchedTimer: ReturnType<typeof setTimeout> | undefined
+
+/** 多窗口顺序切换：改小条上的序号 / 状态。「已切换到」3 秒后变回「正在共享」 */
+function setBarChain(c: ShareBarChain) {
+  if (!bar) return
+  bar.chain = c
+  clearTimeout(switchedTimer)
+  if (c.phase === 'switched') {
+    switchedTimer = setTimeout(() => {
+      if (bar?.chain === c) { bar.chain = { ...c, phase: 'live' }; void pushBar() }
+    }, SWITCHED_MS)
+  }
+  void pushBar()
+}
 
 async function pushBar() {
   if (!bar) return
@@ -232,9 +362,9 @@ async function pushBar() {
   await emitTo('sharebar', 'sharebar-state', bar).catch(() => {})
 }
 
-async function openBar(c: ShareChoice) {
+async function openBar(c: ShareChoice, chain?: ShareBarChain) {
   const src = c.source as NativeSource
-  bar = { name: src.kind === 'window' ? (src.app || src.title) : src.title, kind: src.kind, audio: c.audio, since: Date.now() }
+  bar = { name: src.kind === 'window' ? (src.app || src.title) : src.title, kind: src.kind, audio: c.audio, since: Date.now(), chain }
   try {
     const { listen } = await import('@tauri-apps/api/event')
     barUn.forEach((f) => f())
@@ -253,6 +383,7 @@ async function openBar(c: ShareChoice) {
 function closeBar() {
   if (!bar) return
   bar = null
+  clearTimeout(switchedTimer)
   barUn.forEach((f) => f())
   barUn = []
   invoke('sharebar_close').catch(() => {})
