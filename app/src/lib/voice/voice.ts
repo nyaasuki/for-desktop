@@ -375,9 +375,9 @@ function bindRoom(r: Room) {
   设备错误的提示：记下是谁报的，那个设备之后成功打开了就把它的提示收起来
   （以前麦克风报过一次错，后来打开成功了，红字还一直挂着，看起来像一直没权限）
 */
-const shownError: { mic?: string; cam?: string } = {}
-function deviceError(kind: 'mic' | 'cam', msg: string) { shownError[kind] = msg; set({ error: msg }) }
-function deviceOk(kind: 'mic' | 'cam') {
+const shownError: { mic?: string; cam?: string; share?: string } = {}
+function deviceError(kind: 'mic' | 'cam' | 'share', msg: string) { shownError[kind] = msg; set({ error: msg }) }
+function deviceOk(kind: 'mic' | 'cam' | 'share') {
   const msg = shownError[kind]
   shownError[kind] = undefined
   if (msg && snap.error === msg) set({ error: undefined })
@@ -851,7 +851,7 @@ export async function toggleShare() {
     healSoon(800)
     return
   }
-  if (!snap.canVideo) { set({ error: '这里没有共享屏幕的权限' }); return }
+  if (!snap.canVideo) { deviceError('share', '这里没有共享屏幕的权限'); return }
   const limit = videoLimit(cli)
   // 桌面版：先弹我们自己的选择窗，选好的来源由 getDisplayMedia（sysaudio.ts 里替换过的）接走
   if (await nativeShareAvailable()) {
@@ -881,12 +881,14 @@ export async function toggleShare() {
       systemAudio: s.shareAudio ? 'include' : 'exclude',
     }, publishOptions(choice, q.encoding))
     sounds.streamStart()
+    // 共享成功了：收起上次共享失败留下的提示（比如「共享屏幕失败：抓不到画面」）
+    deviceOk('share')
     set({ shareSoftware: !choice.hardware })
     const published = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShare)?.track
     if (published) void watchShare(r, published as LocalVideoTrack, choice, q.encoding)
   } catch (e) {
     // 在选择窗口里点了取消
-    if ((e as Error)?.name !== 'NotAllowedError' && (e as Error)?.name !== 'AbortError') set({ error: '共享屏幕失败：' + ((e as Error)?.message ?? '') })
+    if ((e as Error)?.name !== 'NotAllowedError' && (e as Error)?.name !== 'AbortError') deviceError('share', '共享屏幕失败：' + ((e as Error)?.message ?? ''))
   } finally {
     setChoice(null)
     shareLimit = null
@@ -981,7 +983,8 @@ async function republishVp8(r: Room, track: LocalVideoTrack, encoding: VideoEnco
     media.stop()
     const a = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShareAudio)
     if (a?.track) await r.localParticipant.unpublishTrack(a.track).catch(() => {})
-    set(wanted ? { shareSoftware: false } : { error: '共享画面发不出去，已停止共享', shareSoftware: false })
+    set({ shareSoftware: false })
+    if (!wanted) deviceError('share', '共享画面发不出去，已停止共享')
     recompute()
     healSoon(800)
     return
@@ -1057,7 +1060,7 @@ export function watchVideo(identity: string, kind: VideoKind, el: HTMLVideoEleme
   }
 }
 
-export function clearVoiceError() { shownError.mic = shownError.cam = undefined; if (snap.error || snap.notice) set({ error: undefined, notice: undefined }) }
+export function clearVoiceError() { shownError.mic = shownError.cam = shownError.share = undefined; if (snap.error || snap.notice) set({ error: undefined, notice: undefined }) }
 
 /** 退出登录、换账号时 */
 export function resetVoice() { dropped = null; disconnect(false); set(IDLE) }

@@ -9,7 +9,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use windows::{
     core::{factory, Error, Interface, Result},
@@ -29,6 +29,9 @@ use windows::{
 const FORMAT: DirectXPixelFormat = DirectXPixelFormat::B8G8R8A8UIntNormalized;
 const POOL_SIZE: i32 = 2;
 const WAIT: Duration = Duration::from_millis(50);
+/// 改大小（比如把被共享的窗口最大化）后，先等这么久再发帧：窗口刚变大时新露出的地方还没画好，
+/// 系统给的头几帧底部/右边是黑的，直接发出去观众会看到闪一下黑条。等的这段只留最新一帧，到点发它。
+const SETTLE: Duration = Duration::from_millis(120);
 
 fn size_of(size: SizeInt32) -> Option<Size> {
     (size.Width > 0 && size.Height > 0).then_some(Size {
@@ -77,6 +80,10 @@ pub(super) struct Capture {
     /// 系统已经按帧率限速（SetMinUpdateInterval 设成功了）
     pub(super) paced: bool,
     readback: Option<(Size, Size, Readback)>,
+    /// 改大小后到这个时间之前不发帧（见 SETTLE）
+    settle_until: Option<Instant>,
+    /// 等待期间收到的最新一帧（占着帧池两块里的一块）
+    held: Option<Sample>,
 }
 
 impl Capture {
@@ -113,6 +120,8 @@ impl Capture {
             size,
             paced: false,
             readback: None,
+            settle_until: None,
+            held: None,
         };
         let closed = Arc::clone(&capture.closed);
         let closed_tx = tx.clone();
@@ -157,7 +166,7 @@ impl Capture {
             return Ok(Next::Closed);
         }
         if !signaled {
-            return Ok(Next::Idle);
+            return Ok(self.release_held());
         }
         let mut latest = None;
         for _ in 0..POOL_SIZE {
@@ -177,7 +186,7 @@ impl Capture {
                 }
             }
         }
-        let Some(frame) = latest else { return Ok(Next::Idle) };
+        let Some(frame) = latest else { return Ok(self.release_held()) };
         let mut sample = Sample {
             frame,
             size: self.size,
@@ -193,13 +202,33 @@ impl Capture {
         if size != self.size {
             // 改大小那一帧可能被旧纹理裁掉，先归还，再用新尺寸建池。
             drop(sample);
+            self.held = None;
             self.pool.Recreate(&graphics.winrt, FORMAT, POOL_SIZE, content)?;
             self.size = size;
             self.readback = None;
+            self.settle_until = Some(Instant::now() + SETTLE);
             return Ok(Next::Idle);
         }
         sample.ts_us = (sample.frame.SystemRelativeTime()?.Duration.max(0) / 10) as u64;
+        if self.settle_until.is_some_and(|until| Instant::now() < until) {
+            // 换掉旧的那帧（drop 时归还给帧池）
+            self.held = Some(sample);
+            return Ok(Next::Idle);
+        }
+        self.settle_until = None;
+        self.held = None;
         Ok(Next::Frame(sample))
+    }
+
+    /// 等待期过了：把等待期间最新的那帧发出去（之后窗口不再变也有正确的画面）
+    fn release_held(&mut self) -> Next {
+        match self.settle_until {
+            Some(until) if Instant::now() >= until => {
+                self.settle_until = None;
+                self.held.take().map_or(Next::Idle, Next::Frame)
+            }
+            _ => Next::Idle,
+        }
     }
 
     pub(super) fn read<'a>(&'a mut self, graphics: &'a Graphics, sample: &Sample, output: Size) -> Result<Mapped<'a>> {
@@ -221,6 +250,8 @@ impl Capture {
 
 impl Drop for Capture {
     fn drop(&mut self) {
+        // 先归还还占着的帧，再关帧池
+        self.held = None;
         if let Some(token) = self.close_token {
             let _ = self.item.RemoveClosed(token);
         }
