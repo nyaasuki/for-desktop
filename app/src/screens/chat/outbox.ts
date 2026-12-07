@@ -138,6 +138,17 @@ export async function sendNow(c: Client, channelId: string, payload: Payload, no
   }
 }
 
+/**
+  资料卡私信框按人记的两样东西，卡片关了也留着：没发出去的字、这条用的 nonce。
+  回车后马上关卡片、重开再按回车时还是同一个 nonce，服务器回 409、查到已到达，就不会重复发。
+*/
+export const quickDm = { text: new Map<string, string>(), nonce: new Map<string, string>() }
+export function quickDmNonce(userId: string) {
+  let n = quickDm.nonce.get(userId)
+  if (!n) quickDm.nonce.set(userId, (n = ulid()))
+  return n
+}
+
 export function enqueue(c: Client, x: Omit<Outgoing, 'key' | 'status' | 'nonce' | 'owner'>) {
   watch(c)
   const key = ulid()
@@ -162,6 +173,8 @@ export function resetOutbox() {
   for (const x of old) x.done?.()
   cache.clear()
   sent.clear()
+  quickDm.text.clear()
+  quickDm.nonce.clear()
   emit()
 }
 

@@ -1,7 +1,6 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Popover } from '@base-ui/react/popover'
 import { ArrowUp, Ban, CalendarDays, Check, Clock, Smile, Tv, UserPlus } from 'lucide-react'
-import { ulid } from 'ulid'
 import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { useNav } from '../lib/nav'
@@ -15,7 +14,7 @@ import { Avatar, Key, cx, presenceColor, presenceText, tintFor, type Presence } 
 import { UserPermission } from '../stoat/permissions/definitions'
 import { ChatContext } from './chat/context'
 import { EmojiPicker, type Picked } from './chat/EmojiPicker'
-import { sendNow } from './chat/outbox'
+import { quickDm, quickDmNonce, sendNow } from './chat/outbox'
 import { customEmojiIds } from '../lib/emoji'
 
 /*
@@ -60,13 +59,15 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
     return () => { dead = true }
   }, [c, userId])
 
-  // 共同好友、共同服务器（自己和机器人不拉）
+  // 共同好友、共同服务器（自己不拉）。顺带让客户端知道有没有共同服务器，私信框据此判断能不能发
   const [mutual, setMutual] = useState<{ users: string[]; servers: string[] } | null>(null)
+  const [mutualDone, setMutualDone] = useState(false)
   useEffect(() => {
     let dead = false
+    setMutualDone(false)
     const u = c.users.get(userId)
-    if (!u || u.id === c.user?.id || u.bot) return
-    u.fetchMutual().then((r) => { if (!dead) setMutual({ users: r.users ?? [], servers: r.servers ?? [] }) }).catch(() => {})
+    if (!u || u.id === c.user?.id) return
+    u.fetchMutual().then((r) => { if (!dead) setMutual({ users: r.users ?? [], servers: r.servers ?? [] }) }).catch(() => {}).finally(() => { if (!dead) setMutualDone(true) })
     return () => { dead = true }
   }, [c, userId])
   const mutuals = useSnapshot(() => ({
@@ -176,7 +177,8 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
         {err && <div className="mt-3 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
       </div>
      </div>
-      {!d.me && !inThisDm && <QuickDm userId={userId} name={d.name} rel={d.rel} canDm={d.canDm} serverId={serverId} close={close} />}
+      {/* 还没问到有没有共同服务器时先当能发（不先闪一下「加好友后才能私信」），服务器最后把关 */}
+      {!d.me && !inThisDm && <QuickDm userId={userId} name={d.name} rel={d.rel} canDm={d.canDm || !mutualDone} serverId={serverId} close={close} />}
     </div>
   )
 }
@@ -186,21 +188,19 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
   能发（好友、机器人）：输入框 + 表情；发出去以后留在原地，下面给一行「已发送 · 打开私信」。
   不能发：同一个位置说明原因，能解决的给个按钮（加好友、解除屏蔽）。
 */
-const unsent = new Map<string, string>()
 
 function QuickDm({ userId, name, rel, canDm, serverId, close }: { userId: string; name: string; rel: string; canDm: boolean; serverId?: string; close?: () => void }) {
   const { client } = useClient()
   const c = client!
   const nav = useNav()
-  const [text, setText] = useState(() => unsent.get(userId) ?? '')
+  const [text, setText] = useState(() => quickDm.text.get(userId) ?? '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [sentTo, setSentTo] = useState<string | null>(null)
   const [emojiOpen, setEmojiOpen] = useState(false)
   const ref = useRef<HTMLTextAreaElement>(null)
-  const nonce = useRef(ulid())
   const maxLen = (() => { try { return c.limits?.message_length ?? 2000 } catch { return 2000 } })()
-  useEffect(() => { if (text) unsent.set(userId, text); else unsent.delete(userId) }, [userId, text])
+  useEffect(() => { if (text) quickDm.text.set(userId, text); else quickDm.text.delete(userId) }, [userId, text])
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
@@ -225,13 +225,14 @@ function QuickDm({ userId, name, rel, canDm, serverId, close }: { userId: string
     setErr(''); setBusy(true)
     try {
       const dm = await c.users.get(userId)!.openDM()
-      const r = await sendNow(c, dm.id, { content }, nonce.current)
+      const r = await sendNow(c, dm.id, { content }, quickDmNonce(userId))
       if (r.ok) {
-        nonce.current = ulid()
+        // 直接改模块里的记录：卡片可能已经关了（组件卸载后 setText 不生效），重开不能还留着这段字
+        quickDm.nonce.delete(userId); quickDm.text.delete(userId)
         picked.current.clear()
         setText(''); setSentTo(dm.id)
       } else {
-        nonce.current = r.nonce
+        quickDm.nonce.set(userId, r.nonce)
         setErr('没发出去：' + r.error)
       }
     } catch (e) {
@@ -273,7 +274,7 @@ function QuickDm({ userId, name, rel, canDm, serverId, close }: { userId: string
           {/* 提示文字自己画：名字很长时截断成一行（textarea 自带的 placeholder 会折行把框撑高） */}
           {!text && <span aria-hidden className="pointer-events-none absolute inset-x-0 top-1 truncate text-[13px] leading-5 text-faint">私信 @{name}</span>}
           <textarea ref={ref} rows={1} value={text} readOnly={busy}
-            onChange={(e) => { setText(e.target.value); setErr(''); setSentTo(null) }}
+            onChange={(e) => { setText(e.target.value); if (err) quickDm.nonce.delete(userId); setErr(''); setSentTo(null) }}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return
               if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send() }
