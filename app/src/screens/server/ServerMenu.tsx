@@ -1,6 +1,6 @@
 import { Suspense, lazy, useState, type ReactNode } from 'react'
 import { Popover } from '@base-ui/react/popover'
-import { Bell, BellOff, CheckCheck, FolderPlus, LogOut, Plus, Settings2, Sparkles, UserPlus } from 'lucide-react'
+import { Bell, BellOff, CheckCheck, Copy, FolderPlus, LogOut, Plus, Settings2, Sparkles, UserPlus } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { cx } from '../../ui'
@@ -8,7 +8,9 @@ import { Confirm, CreateCategory, CreateChannel, InviteDialog } from './dialogs'
 import { canOpenSettings, type ServerPage } from './perms'
 import { useOnce } from '../../lib/lazy'
 import { muteUntil, serverFlag, serverLevel, serverMuted, setLevel, setMute, setServerFlag, untilText, type Level, type ServerFlag } from '../../lib/notifyPrefs'
-import { isPhone } from '../../lib/layout'
+import { isPhone, usePhone } from '../../lib/layout'
+import { Sheet, SheetRow } from '../../components/Sheet'
+import { Switch } from '../../components/form'
 
 const SelfRolesDialog = lazy(() => import('./Onboarding').then((m) => ({ default: m.SelfRolesDialog })))
 const ServerSettings = lazy(() => import('./ServerSettings').then((m) => ({ default: m.ServerSettings })))
@@ -40,6 +42,72 @@ export function ServerMenu({ serverId, children, tall }: { serverId: string; chi
   const [page, setPage] = useState<ServerPage>('overview')
   const set = (k: typeof dlg) => (v: boolean) => setDlg(v ? k : '')
   const settings = (pg: ServerPage) => { setPage(pg); setDlg('settings') }
+  const phone = usePhone()
+  const [sheet, setSheet] = useState(false)
+  const info = useSnapshot(() => { const sv = c.servers.get(serverId); return { icon: sv?.iconURL, count: sv?.channels.filter((ch) => ch.havePermission('ViewChannel')).length } }, [serverId])
+  const pick = (f: () => void) => () => { setSheet(false); f() }
+
+  const dialogs = (
+    <>
+      <InviteDialog serverId={serverId} open={dlg === 'invite'} setOpen={set('invite')} />
+      <CreateChannel serverId={serverId} open={dlg === 'channel'} setOpen={set('channel')} />
+      <CreateCategory serverId={serverId} open={dlg === 'category'} setOpen={set('category')} />
+      <Confirm open={dlg === 'leave'} setOpen={set('leave')} title={`离开「${p.name}」？`} desc="离开后要别人重新邀请才能回来。" action="离开"
+        onConfirm={() => c.servers.get(serverId)!.delete()} />
+      {rolesMounted && <Suspense fallback={null}><SelfRolesDialog serverId={serverId} open={dlg === 'roles'} setOpen={set('roles')} /></Suspense>}
+      {settingsMounted && <Suspense fallback={null}><ServerSettings serverId={serverId} open={dlg === 'settings'} setOpen={set('settings')} page={page} setPage={setPage} /></Suspense>}
+    </>
+  )
+
+  // 手机：从底部升起的面板。上面三个大格子（邀请、全部已读、静音），下面一行一项；服务器设置第一版手机上不放
+  if (phone) return (
+    <>
+      <button onClick={() => setSheet(true)} className={cx('raised relative w-full', tall ? 'h-[124px]' : 'h-[76px]', 'shrink-0 overflow-hidden rounded-[20px] px-4 text-left outline-none')}>{children}</button>
+      <Sheet open={sheet} onClose={() => setSheet(false)} label={p.name || '服务器'}>
+        <div className="flex items-center gap-3 px-5 pb-3">
+          <div className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-[15px] bg-rose-soft text-[18px] font-bold text-rose-deep">
+            {info.icon ? <img src={info.icon} alt="" className="size-full object-cover" /> : [...p.name][0]}
+          </div>
+          <div className="min-w-0 flex-1 leading-tight">
+            <div className="truncate text-[17px] font-bold">{p.name}</div>
+            {info.count != null && <div className="mt-0.5 font-mono text-[12px] text-faint">{info.count} 个频道</div>}
+          </div>
+        </div>
+        <div className="grid grid-cols-3 gap-2 px-4 pb-2">
+          {[
+            p.invite && { k: 'invite', icon: <UserPlus size={22} />, label: '邀请好友', on: pick(() => setDlg('invite')), rose: true },
+            { k: 'ack', icon: <CheckCheck size={22} />, label: '全部已读', on: pick(() => { c.servers.get(serverId)?.ack().catch(() => {}) }) },
+            { k: 'mute', icon: p.muted ? <Bell size={22} /> : <BellOff size={22} />, label: p.muted ? '取消静音' : '静音', on: () => setMute('server', serverId, !p.muted) },
+          ].filter((x) => !!x).map((x) => (
+            <button key={x.k} onClick={x.on} className={cx('well flex h-[76px] min-w-0 flex-col items-center justify-center gap-1.5 rounded-[16px] px-1 text-[13px]', x.rose ? 'text-rose-deep' : 'text-ink')}>
+              <span className={x.rose ? '' : 'text-sub'}>{x.icon}</span><span className="max-w-full truncate">{x.label}</span>
+            </button>
+          ))}
+        </div>
+        {p.muted && p.until && <div className="px-5 pb-1 font-mono text-[12px] text-faint">{untilText(p.until)}</div>}
+        <div className="px-5 pt-2 pb-1.5 text-[12.5px] text-faint">通知</div>
+        <div role="radiogroup" aria-label="服务器通知" className="well mx-4 mb-1 flex gap-0.5 rounded-[13px] p-[3px]">
+          {([['all', '全部'], ['mention', '@ 我'], ['none', '不通知']] as [Level, string][]).map(([v, label]) => (
+            <button key={v} role="radio" aria-checked={p.level === v} onClick={() => setLevel('server', serverId, v)}
+              className={cx('h-10 flex-1 rounded-[10px] text-[14px] font-semibold transition-colors', p.level === v ? 'bg-paper text-rose-deep shadow-[0_1px_3px_rgb(60_50_40/.2)]' : 'text-faint')}>{label}</button>
+          ))}
+        </div>
+        {([['everyone', '屏蔽 @所有人 和 @在线'], ['roles', '屏蔽身份组提及'], ['hideMuted', '隐藏静音的频道']] as [ServerFlag, string][]).map(([k, label]) => (
+          <div key={k} className="flex min-h-12 items-center gap-3 px-5">
+            <span className="min-w-0 flex-1 text-[15px]">{label}</span>
+            <Switch on={p.flags[k]} set={(x) => setServerFlag(serverId, k, x)} label={label} />
+          </div>
+        ))}
+        <div className="mx-5 my-1 h-px bg-line" />
+        {p.selfRoles && <SheetRow icon={<Sparkles size={20} />} onClick={pick(() => setDlg('roles'))}>频道和身份组</SheetRow>}
+        {p.channels && <SheetRow icon={<Plus size={20} />} onClick={pick(() => setDlg('channel'))}>创建频道</SheetRow>}
+        {p.channels && <SheetRow icon={<FolderPlus size={20} />} onClick={pick(() => setDlg('category'))}>创建分类</SheetRow>}
+        <SheetRow icon={<Copy size={20} />} onClick={pick(() => { void navigator.clipboard?.writeText(serverId) })}>复制服务器 ID</SheetRow>
+        {!p.owner && <SheetRow icon={<LogOut size={20} />} danger onClick={pick(() => setDlg('leave'))}>离开服务器</SheetRow>}
+      </Sheet>
+      {dialogs}
+    </>
+  )
 
   return (
     <>
@@ -87,13 +155,7 @@ export function ServerMenu({ serverId, children, tall }: { serverId: string; chi
           </Popover.Positioner>
         </Popover.Portal>
       </Popover.Root>
-      <InviteDialog serverId={serverId} open={dlg === 'invite'} setOpen={set('invite')} />
-      <CreateChannel serverId={serverId} open={dlg === 'channel'} setOpen={set('channel')} />
-      <CreateCategory serverId={serverId} open={dlg === 'category'} setOpen={set('category')} />
-      <Confirm open={dlg === 'leave'} setOpen={set('leave')} title={`离开「${p.name}」？`} desc="离开后要别人重新邀请才能回来。" action="离开"
-        onConfirm={() => c.servers.get(serverId)!.delete()} />
-      {rolesMounted && <Suspense fallback={null}><SelfRolesDialog serverId={serverId} open={dlg === 'roles'} setOpen={set('roles')} /></Suspense>}
-      {settingsMounted && <Suspense fallback={null}><ServerSettings serverId={serverId} open={dlg === 'settings'} setOpen={set('settings')} page={page} setPage={setPage} /></Suspense>}
+      {dialogs}
     </>
   )
 }

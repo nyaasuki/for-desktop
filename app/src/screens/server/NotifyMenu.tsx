@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { Bell, BellOff, Check, CheckCheck, ChevronRight, Copy, Flag, FolderInput, FolderMinus, FolderPlus } from 'lucide-react'
 import { useClient } from '../../lib/client'
@@ -6,6 +6,10 @@ import { useSnapshot } from '../../lib/solid'
 import { channelOwnLevel, muteUntil, serverFlag, serverLevel, setLevel, setMute, setServerFlag, untilText, channelMutedOnly, serverMuted, type Level, type ServerFlag } from '../../lib/notifyPrefs'
 import { copyText } from './dialogs'
 import { openReport } from '../Report'
+import { SheetLabel, SheetRow } from '../../components/Sheet'
+import { cx } from '../../ui'
+import { LongPressSheet } from '../../components/Sheet'
+import { useTouch } from '../../lib/layout'
 import { createFolder, entries, folderOf, folders, move, placeInFolder, setOrder } from '../../lib/ordering'
 
 /*
@@ -83,6 +87,46 @@ export function NotifyItems({ kind, id, serverId, what }: { kind: 'server' | 'ch
   )
 }
 
+/** 手机长按面板里的静音和通知：静音点开一排时长，通知是一排分段按钮 */
+export function NotifySheetRows({ kind, id, serverId, what }: { kind: 'server' | 'channel'; id: string; serverId?: string; what: string }) {
+  const st = useSnapshot(() => ({
+    muted: kind === 'server' ? serverMuted(id) : channelMutedOnly(id),
+    until: muteUntil(kind, id),
+    byServer: kind === 'channel' && !!serverId && serverMuted(serverId),
+    level: (kind === 'server' ? serverLevel(id) : channelOwnLevel(id) ?? 'default') as Level | 'default',
+  }), [kind, id, serverId])
+  const [muting, setMuting] = useState(false)
+  const levels: (Level | 'default')[] = kind === 'channel' && serverId ? ['default', 'all', 'mention', 'none'] : ['all', 'mention', 'none']
+  const short: Record<Level | 'default', string> = { default: '跟服务器', all: '全部', mention: '@ 我', none: '不通知' }
+  return (
+    <>
+      {st.muted ? (
+        <SheetRow icon={<Bell size={20} />} onClick={() => setMute(kind, id, false)} right={<span className="shrink-0 font-mono text-[12px] text-faint">{untilText(st.until)}</span>}>取消静音</SheetRow>
+      ) : st.byServer ? (
+        <div className="flex h-12 items-center gap-3.5 px-5 text-[15px] text-faint"><span className="grid size-6 place-items-center"><BellOff size={20} /></span>服务器已静音</div>
+      ) : (
+        <>
+          <SheetRow icon={<BellOff size={20} />} onClick={() => setMuting((x) => !x)} right={<ChevronRight size={18} className={cx('shrink-0 text-faint transition-transform', muting && 'rotate-90')} />}>静音{what}</SheetRow>
+          {muting && (
+            <div className="flex flex-wrap gap-2 px-5 pb-2">
+              {DURATIONS.map(([label, min]) => (
+                <button key={label} onClick={() => { setMute(kind, id, true, min); setMuting(false) }} className="well h-10 rounded-[12px] px-3.5 text-[14px] text-ink">{label}</button>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      <SheetLabel>通知</SheetLabel>
+      <div role="radiogroup" aria-label="通知设置" className="well mx-4 mb-1 flex gap-0.5 rounded-[13px] p-[3px]">
+        {levels.map((l) => (
+          <button key={l} role="radio" aria-checked={st.level === l} onClick={() => setLevel(kind, id, l === 'default' ? undefined : l)}
+            className={cx('h-10 min-w-0 flex-1 truncate rounded-[10px] px-1 text-[13.5px] font-semibold transition-colors', st.level === l ? 'bg-paper text-rose-deep shadow-[0_1px_3px_rgb(60_50_40/.2)]' : 'text-faint')}>{short[l]}</button>
+        ))}
+      </div>
+    </>
+  )
+}
+
 /** 服务器栏图标的右键菜单 */
 export function ServerRailMenu({ serverId, children }: { serverId: string; children: ReactNode }) {
   const { client } = useClient()
@@ -90,6 +134,7 @@ export function ServerRailMenu({ serverId, children }: { serverId: string; child
   const name = useSnapshot(() => c.servers.get(serverId)?.name ?? '', [serverId])
   const known = () => c.servers.toList().map((s) => s.id)
   const own = useSnapshot(() => c.servers.get(serverId)?.ownerId === c.user?.id, [serverId])
+  const touch = useTouch()
   // 文件夹列表；mine 是它现在在的文件夹，after 是移出来后放在那个文件夹后面
   const box = useSnapshot(() => {
     const ids = known()
@@ -104,6 +149,15 @@ export function ServerRailMenu({ serverId, children }: { serverId: string; child
     top.splice(at === -1 ? top.length : Math.min(at, top.length), 0, fid)
     setOrder(top)
   }
+  if (touch) return (
+    <LongPressSheet label={name || '服务器'} rows={(close) => <>
+      <SheetRow icon={<CheckCheck size={20} />} onClick={() => { c.servers.get(serverId)?.ack().catch(() => {}); close() }}>全部标为已读</SheetRow>
+      <NotifySheetRows kind="server" id={serverId} what="服务器" />
+      <div className="mx-5 my-1 h-px bg-line" />
+      <SheetRow icon={<Copy size={20} />} onClick={() => { copyText(serverId); close() }}>复制服务器 ID</SheetRow>
+      {!own && <SheetRow icon={<Flag size={20} />} onClick={() => { close(); openReport({ type: 'Server', id: serverId }) }}>举报服务器</SheetRow>}
+    </>}>{children}</LongPressSheet>
+  )
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger render={<div />}>{children}</ContextMenu.Trigger>

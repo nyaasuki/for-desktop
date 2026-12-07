@@ -11,6 +11,8 @@ import { ActivityCard } from '../lib/games/ui'
 import { joinVoice, useVoice } from '../lib/voice/voice'
 import { requestWatch } from '../lib/voice/watch'
 import { Avatar, RingAvatar, StatusIcon, cx, presenceText, tintFor, type Presence } from '../ui'
+import { usePhone } from '../lib/layout'
+import { Sheet } from '../components/Sheet'
 
 /*
   资料卡：点头像或名字弹出（原型的 ProfileCard）。
@@ -20,7 +22,7 @@ import { Avatar, RingAvatar, StatusIcon, cx, presenceText, tintFor, type Presenc
 
 const day = (d?: Date) => (d && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' }).replace(/\//g, '-') : '')
 
-export function ProfileCard({ userId, serverId, close }: { userId: string; serverId?: string; close?: () => void }) {
+export function ProfileCard({ userId, serverId, close, full }: { userId: string; serverId?: string; close?: () => void; full?: boolean }) {
   const { client } = useClient()
   const c = client!
   const nav = useNav()
@@ -81,7 +83,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
   const solid = d.colour && !d.colour.includes('gradient') ? d.colour : undefined
 
   return (
-    <div className="w-[320px] overflow-hidden rounded-[24px]">
+    <div className={cx('overflow-hidden', full ? 'w-full' : 'w-[320px] rounded-[24px]')}>
       <div className="relative h-[92px] bg-cover bg-center" style={profile?.banner ? { backgroundImage: `url("${profile.banner}")` } : { background: tintFor(d.id) }}>
         {!profile?.banner && <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" />}
         {!d.me && !d.bot && (
@@ -123,7 +125,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
 
         {profile?.content && (
           <Section title="简介">
-            <div className="max-h-40 overflow-y-auto text-[13px] leading-relaxed text-sub"><Markdown text={profile.content} /></div>
+            <div className={cx('overflow-y-auto leading-relaxed text-sub [overflow-wrap:anywhere]', full ? 'text-[14px]' : 'max-h-40 text-[13px]')}><Markdown text={profile.content} /></div>
           </Section>
         )}
         {d.roles.length > 0 && (
@@ -164,7 +166,7 @@ export function ProfileCard({ userId, serverId, close }: { userId: string; serve
         {err && <div className="mt-3 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
         {!d.me && (
           <button onClick={message} disabled={busy}
-            className="well mt-4 flex h-10 w-full items-center gap-2 rounded-[12px] px-3 text-left text-[13px] text-faint transition-colors hover:text-ink disabled:opacity-60">
+            className={cx('well mt-4 flex w-full items-center gap-2 rounded-[12px] px-3 text-left text-faint transition-colors hover:text-ink disabled:opacity-60', full ? 'h-12 text-[15px]' : 'h-10 text-[13px]')}>
             <MessageCircle size={16} className="shrink-0" /><span className="min-w-0 flex-1 truncate">给 @{d.name} 发消息</span>
           </button>
         )}
@@ -196,6 +198,16 @@ export function ProfilePopover({ userId, serverId, side = 'right', children, cla
   userId: string; serverId?: string; side?: 'left' | 'right' | 'top' | 'bottom'; children: ReactNode; className?: string
 }) {
   const [open, setOpen] = useState(false)
+  const phone = usePhone()
+  // 手机：资料卡从底部升起
+  if (phone) return (
+    <>
+      <button type="button" onClick={(e) => { e.stopPropagation(); setOpen(true) }} className={cx('cursor-pointer outline-none', className ?? 'shrink-0 rounded-full')}>{children}</button>
+      <Sheet open={open} onClose={() => setOpen(false)} label="资料卡">
+        <ProfileCard full userId={userId} serverId={serverId} close={() => setOpen(false)} />
+      </Sheet>
+    </>
+  )
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger className={cx('cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-rose/40', className ?? 'shrink-0 rounded-full')}>{children}</Popover.Trigger>
