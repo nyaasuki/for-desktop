@@ -39,9 +39,12 @@ import { ForwardHost } from './chat/Forward'
 import { SharePickerHost } from './voice/SharePicker'
 import { UpdateChip, UpdateHost } from './Update'
 import { MeCard } from './MeCard'
+import { ToastLayer } from './toast/ToastLayer'
 import { bindShortcuts } from '../lib/shortcuts'
 import { useNavHistory } from '../lib/history'
-import { onMessageLink } from '../lib/invite'
+import { onMessageLink, openInvite, openMessageLink } from '../lib/invite'
+import { FRIENDS, HOME, currentRoute, parseRoute, pathOf, type Place } from '../lib/route'
+import { isWeb } from '../lib/native'
 import { allServerFlags, bindNotifyPrefs, channelMutedOnly, serverFlag, serverMuted, setServerFlag } from '../lib/notifyPrefs'
 import { bindUnreadCounts, unreadCount } from '../lib/unreadCount'
 import { warmSounds } from '../lib/sounds'
@@ -54,17 +57,27 @@ import { DropLine, useChannelDrag } from './server/channelDrag'
   中间的消息区先放占位，阶段 1 接上消息收发。
 */
 
-const HOME = '@home'
-/** 私信主页里「好友」这一页（不是频道 id） */
-const FRIENDS = 'friends'
+// 私信主页的服务器 id、好友页的频道 id 见 lib/route.ts
 // 设置窗口第一次打开时才加载
 const SettingsDialog = lazy(() => import('./Settings').then((m) => ({ default: m.SettingsDialog })))
 
 export function Shell() {
   const { client, reconnecting, instance } = useClient()
   const c = client!
-  const [server, setServer] = useState<string>(() => localStorage.getItem('stoat:last-server') ?? HOME)
-  const [channel, setChannel] = useState<Record<string, string>>(() => JSON.parse(localStorage.getItem('stoat:last-channel') ?? '{}'))
+  // 网页端：地址栏里有位置就去那里（刷新、别人发来的链接），没有才回上次看的地方
+  const [route] = useState(() => {
+    const r = currentRoute()
+    // 带着消息的链接：Chat 一打开就取走要跳的消息（要赶在 Chat 第一次渲染之前放好）
+    if (r.kind === 'place' && r.place.channel && r.place.mid) openMessageLink({ sid: r.place.server === HOME ? undefined : r.place.server, cid: r.place.channel, mid: r.place.mid })
+    return r
+  })
+  const [server, setServer] = useState<string>(() => route.kind === 'place' ? route.place.server : route.kind === 'friends' ? HOME : localStorage.getItem('stoat:last-server') ?? HOME)
+  const [channel, setChannel] = useState<Record<string, string>>(() => {
+    const m: Record<string, string> = JSON.parse(localStorage.getItem('stoat:last-channel') ?? '{}')
+    if (route.kind === 'place' && route.place.channel) m[route.place.server] = route.place.channel
+    if (route.kind === 'friends') m[HOME] = FRIENDS
+    return m
+  })
 
   // 静音的频道不算未读；设成「不通知」的频道不算 @ 我
   const servers = useSnapshot(() => c.servers.toList().map((s) => {
@@ -82,7 +95,8 @@ export function Shell() {
   const dmMentions = useSnapshot(() => c.channels.filter((ch) => ((ch.type === 'DirectMessage' && ch.active) || ch.type === 'Group') && ch.unread && !ch.muted).length)
 
   // 选中的服务器被删了 / 被踢了就回主页
-  useEffect(() => { if (server !== HOME && servers.length && !servers.some((s) => s.id === server)) setServer(HOME) }, [servers, server])
+  // 地址里的服务器自己不在（别人发来的链接、被踢了）也走这里；这种自动纠正只改写当前这条历史，不新记一条（不然后退会被弹回来）
+  useEffect(() => { if (server !== HOME && servers.length && !servers.some((s) => s.id === server)) { address.correct(); setServer(HOME) } }, [servers, server]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { localStorage.setItem('stoat:last-server', server) }, [server])
   useEffect(() => { localStorage.setItem('stoat:last-channel', JSON.stringify(channel)) }, [channel])
   useEffect(() => { setActiveChannel(channel[server] ?? null) }, [channel, server])
@@ -110,7 +124,8 @@ export function Shell() {
   useEffect(() => bindPushToTalk(), [])
   // 退出登录（Shell 卸载）时离开语音
   useEffect(() => () => resetVoice(), [])
-  useEffect(() => startGameDetect(c), [c])
+  // 网页端测不到本机在玩什么游戏，也不用下载游戏列表
+  useEffect(() => isWeb ? undefined : startGameDetect(c), [c])
   // 私信、群聊来电
   useEffect(() => bindRinging(c), [c])
   useEffect(() => { if (import.meta.env.DEV) Object.assign(window, { __fakeCall: fakeIncoming }) }, [])
@@ -126,7 +141,10 @@ export function Shell() {
   useEffect(() => {
     const tip = ['Stoat', badge ? `${badge} 条未读` : '', inVoice ? '语音中' : ''].filter(Boolean).join(' · ')
     setBadge(!taskbarBadge ? 0 : badge || (inVoice ? -2 : 0), tip)
+    // 网页端没有任务栏角标：未读数写在标签页标题上
+    if (isWeb) document.title = taskbarBadge && badge ? `(${badge > 99 ? '99+' : badge}) Stoat` : 'Stoat'
   }, [badge, inVoice, taskbarBadge])
+  useEffect(() => () => { if (isWeb) document.title = 'Stoat' }, [])
   useEffect(() => () => setBadge(0, 'Stoat'), [])
   const open = (sid: string, id: string, view?: 'stage' | 'chat') => {
     setServer(sid)
@@ -155,6 +173,11 @@ export function Shell() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [c])
   // Alt ← →、鼠标侧键、标题栏箭头：回到刚才看的地方
+  const address = useWebAddress(route, server, current, channel, (p) => {
+    setServer(p.server)
+    if (p.channel) setChannel((m) => ({ ...m, [p.server]: p.channel! }))
+    if (p.channel && p.mid) openMessageLink({ sid: p.server === HOME ? undefined : p.server, cid: p.channel, mid: p.mid })
+  })
   const hist = useNavHistory({ server, channel: current ?? '' },
     (l) => { setServer(l.server); setChannel((m) => ({ ...m, [l.server]: l.channel })) },
     (l) => l.server === HOME ? (!l.channel || l.channel === FRIENDS || !!c.channels.get(l.channel)) : !!c.servers.get(l.server) && (!l.channel || !!c.channels.get(l.channel)))
@@ -179,10 +202,11 @@ export function Shell() {
     }}>
       <TitleBar right={<Ping />}>
         <div className="flex items-center gap-3">
-          <div className="flex items-center" onDoubleClick={(e) => e.stopPropagation()}>
+          {/* 网页端用浏览器自己的后退、前进 */}
+          {!isWeb && <div className="flex items-center" onDoubleClick={(e) => e.stopPropagation()}>
             <Tip side="bottom" label="后退（Alt ←）"><button onClick={hist.back} disabled={!hist.canBack} aria-label="后退" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronLeft size={18} /></button></Tip>
             <Tip side="bottom" label="前进（Alt →）"><button onClick={hist.forward} disabled={!hist.canForward} aria-label="前进" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronRight size={18} /></button></Tip>
-          </div>
+          </div>}
           <button onClick={() => setSwitchOpen(true)} onDoubleClick={(e) => e.stopPropagation()} className="well flex h-8 w-[min(420px,40vw)] items-center gap-2 rounded-[11px] px-3 text-[12.5px] text-faint hover:text-sub">
             <Search size={14} />跳到频道、私信、服务器…<span className="ml-auto rounded-md bg-black/[0.05] px-1.5 font-mono text-[10.5px]">Ctrl K</span>
           </button>
@@ -227,6 +251,7 @@ export function Shell() {
       <ForwardHost />
       <SharePickerHost />
       <UpdateHost />
+      {isWeb && <ToastLayer />}
     </div>
     </NavContext.Provider>
   )
@@ -461,4 +486,61 @@ function Placeholder({ instance }: { instance: string }) {
       </div>
     </main>
   )
+}
+
+/* ---------- 网页端地址栏 ---------- */
+
+/**
+  位置变了就改地址栏：自己点过去的记一条历史，浏览器后退、前进过来的只改写当前这条（不然「前进」就没了）。
+  第一次（刚登录、刚刷新）也只改写：/、/invite/… 换成实际所在的频道地址。
+  地址里是邀请链接：登录进来后弹出加入窗口。
+*/
+function useWebAddress(route: ReturnType<typeof currentRoute>, server: string, channel: string | undefined, remembered: Record<string, string>, go: (p: Place) => void) {
+  const replaceNext = useRef(true)
+  // 自动纠正（地址里的服务器自己不在）：留到地址真的变了才用掉。纠正可能和第一次同步地址在同一轮里，
+  // 那一轮地址还没变，不能被它吃掉
+  const fixing = useRef(false)
+  const last = useRef('')
+  const goRef = useRef(go)
+  goRef.current = go
+  const cur = useRef({ server, channel, remembered })
+  cur.current = { server, channel, remembered }
+  useEffect(() => {
+    if (!isWeb) return
+    if (route.kind === 'invite') openInvite(route.code)
+  }, [route])
+  useEffect(() => {
+    if (!isWeb) return
+    const path = pathOf(server, channel)
+    const prev = last.current
+    last.current = path
+    // 第一次进某个服务器：先是 /server/X，紧接着自动选了第一个频道。补上频道只改写，不算一次新的跳转
+    const filled = prev === `/server/${server}` && path.startsWith(prev + '/channel/')
+    const replace = replaceNext.current || fixing.current || filled
+    replaceNext.current = false
+    if (location.pathname === path) return
+    fixing.current = false
+    if (replace) history.replaceState(history.state, '', path)
+    else history.pushState(null, '', path)
+  }, [server, channel])
+  useEffect(() => {
+    if (!isWeb) return
+    const onPop = () => {
+      const r = parseRoute(location.pathname)
+      if (r.kind === 'invite') { openInvite(r.code); return }
+      const p: Place | null = r.kind === 'place' ? r.place : r.kind === 'friends' ? { server: HOME, channel: FRIENDS } : null
+      if (!p) return
+      // 退回去以后位置其实没变（比如 /server/X，而 X 里记着的就是正在看的频道）：
+      // 不会有状态变化，地址栏直接改成实际的位置；不留着「下一次改写」，免得吞掉之后的一次跳转
+      const c = cur.current
+      const next = pathOf(p.server, p.channel ?? c.remembered[p.server])
+      if (next === pathOf(c.server, c.channel)) {
+        if (location.pathname !== next) history.replaceState(history.state, '', next)
+      } else replaceNext.current = true
+      goRef.current(p)
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  return { correct: () => { fixing.current = true } }
 }

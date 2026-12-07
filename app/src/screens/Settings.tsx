@@ -9,7 +9,7 @@ import type { Session } from '../stoat'
 import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { uploadFile } from '../lib/upload'
-import { isTauri, openExternal } from '../lib/native'
+import { isTauri, isWeb, openExternal } from '../lib/native'
 import { ACCENTS, FONT_SIZES, SCALES, setSettings, useSettings, type Theme } from '../lib/settings'
 import { autostart } from '../lib/desktop'
 import { ding, ensurePermission, show } from '../lib/notify'
@@ -27,7 +27,10 @@ import { cropImage, imageSize } from '../components/Crop'
   现在有：我的账号、徽章、账号安全、登录设备、我的机器人、语音和视频、游戏、通知、窗口和启动、外观、语言、快捷键、关于。
 */
 
-const nav = [
+/** 只在桌面版有用的页面：网页端不显示（游戏检测、托盘和开机自启都要桌面版） */
+const DESKTOP_ONLY = new Set(['games', 'desktop'])
+
+const allNav = [
   { group: '用户设置', items: [
     { id: 'account', label: '我的账号', icon: User },
     { id: 'badges', label: '徽章', icon: Award },
@@ -46,6 +49,7 @@ const nav = [
   ] },
   { group: '', items: [{ id: 'about', label: '关于', icon: Info }] },
 ]
+const nav = isWeb ? allNav.map((g) => ({ ...g, items: g.items.filter((i) => !DESKTOP_ONLY.has(i.id)) })) : allNav
 
 /* ---------- 我的账号 ---------- */
 
@@ -232,15 +236,19 @@ function Notify() {
       <Block title="样式和声音">
         {isTauri && <Row title="用 Windows 系统通知" desc="默认是客户端自己画的弹出通知（右下角，带「已读」「打开」）；打开这个换回系统自带的"><Switch label="用系统通知" on={s.notifyNative} set={(v) => setSettings({ notifyNative: v })} /></Row>}
         <Row title="提示音" desc="弹通知时响一下"><Switch label="提示音" on={s.notifySound} set={(v) => setSettings({ notifySound: v })} /></Row>
+        {/* 桌面版这个开关在「窗口和启动」里（任务栏角标）；网页端没有那一页，放这里 */}
+        {isWeb && <Row title="标签页标题显示未读数" desc="浏览器标签页上显示「(3) Stoat」：@ 我、私信和有未读的频道"><Switch label="标签页未读数" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} /></Row>}
       </Block>
       <div className="flex items-center gap-3">
         <button className={btn} onClick={async () => {
-          if (isTauri && !s.notifyNative) { show('Stoat 测试通知', '能看到这条，说明通知没问题', undefined, { who: 'Stoat', authorId: 'stoat', where: '测试通知' }); return }
+          if ((isTauri && !s.notifyNative) || isWeb) { if (isWeb) { const ok = await ensurePermission(); setPerm(ok) } show('Stoat 测试通知', '能看到这条，说明通知没问题', undefined, { who: 'Stoat', authorId: 'stoat', where: '测试通知' }); return }
           const ok = await ensurePermission(); setPerm(ok); if (ok) show('Stoat 测试通知', '能看到这条，说明通知没问题'); else ding()
         }}>发一条测试通知</button>
-        {perm === false && <span className="text-[12.5px] text-rose-deep">系统没允许通知，去系统设置里打开 Stoat 的通知权限</span>}
+        {perm === false && <span className="text-[12.5px] text-rose-deep">{isWeb ? '浏览器没允许通知：点地址栏左边的图标，把「通知」改成允许' : '系统没允许通知，去系统设置里打开 Stoat 的通知权限'}</span>}
       </div>
-      <p className="mt-6 text-[12.5px] leading-relaxed text-faint">正在看的频道不会弹通知；在频道列表里静音的频道也不会；全屏玩游戏、演示的时候也不弹（只响提示音）。</p>
+      <p className="mt-6 text-[12.5px] leading-relaxed text-faint">{isWeb
+        ? '正在看的频道不会弹通知；在频道列表里静音的频道也不会。页面开着时通知显示在页面右上角；切到别的标签页或窗口时用浏览器的系统通知（要先允许）。关掉标签页就收不到了。'
+        : '正在看的频道不会弹通知；在频道列表里静音的频道也不会；全屏玩游戏、演示的时候也不弹（只响提示音）。'}</p>
     </>
   )
 }
@@ -290,7 +298,7 @@ function Look() {
   return (
     <>
       <Block title="主题">
-        <Row title="颜色" desc={s.theme === 'system' ? '跟着 Windows 的「选择你的模式」变' : s.theme === 'dark' ? '暖灰色的深色界面，晚上不刺眼' : '默认的浅色界面'}>
+        <Row title="颜色" desc={s.theme === 'system' ? (isWeb ? '跟着系统的浅色、深色模式变' : '跟着 Windows 的「选择你的模式」变') : s.theme === 'dark' ? '暖灰色的深色界面，晚上不刺眼' : '默认的浅色界面'}>
           <Seg<Theme> id="theme" value={s.theme} set={(v) => setSettings({ theme: v })} options={[{ v: 'light', label: '浅色' }, { v: 'dark', label: '深色' }, { v: 'system', label: '跟随系统' }]} />
         </Row>
       </Block>
@@ -363,10 +371,15 @@ function Lang() {
 
 /* ---------- 快捷键 ---------- */
 
+/** 网页端：后退前进、缩放用浏览器自己的，这几条不列 */
+const WEB_SKIP = new Set(['Alt ← / →', 'Ctrl + / - / 0'])
+const shortcuts = isWeb ? SHORTCUTS.map((g) => ({ ...g, items: g.items.filter(([k]) => !WEB_SKIP.has(k)) })).filter((g) => g.items.length) : SHORTCUTS
+
 function Keys() {
   return (
     <>
-      {SHORTCUTS.map((g) => (
+      {isWeb && <p className="mb-5 text-[12.5px] leading-relaxed text-faint">网页里只有页面在前台时快捷键才有效；后退、前进和缩放用浏览器自己的。</p>}
+      {shortcuts.map((g) => (
         <Block key={g.group} title={g.group}>
           {g.items.map(([k, what]) => (
             <Row key={k} title={what}>
@@ -389,7 +402,7 @@ function About() {
   const server = client?.configuration as { revolt?: string; build?: { semver?: string } } | undefined
   const rows: [string, string][] = [
     ['客户端版本', 'v' + __APP_VERSION__],
-    ['运行环境', isTauri ? `Tauri ${tauri ?? ''}` : '浏览器（开发模式）'],
+    ['运行环境', isTauri ? `Tauri ${tauri ?? ''}` : import.meta.env.DEV ? '浏览器（开发模式）' : '网页版'],
     ['服务器', instance.replace(/^https?:\/\//, '')],
     ['服务器版本', server?.build?.semver || server?.revolt || '未知'],
   ]
@@ -399,10 +412,11 @@ function About() {
         <div className="dots-rose absolute inset-0 opacity-20" />
         <div className="relative">
           <div className="font-mono text-[28px] font-bold tracking-[0.3em] text-rose">STOAT</div>
-          <div className="mt-1 text-[13px] text-sub">和朋友们的小窝。原生桌面客户端，Tauri + React。</div>
+          <div className="mt-1 text-[13px] text-sub">{isWeb ? '和朋友们的小窝。网页版，和桌面客户端同一套界面。' : '和朋友们的小窝。原生桌面客户端，Tauri + React。'}</div>
         </div>
       </div>
-      <UpdateBlock />
+      {/* 网页端刷新就是最新版，没有更新可管 */}
+      {!isWeb && <UpdateBlock />}
       <Block title="版本">
         {rows.map(([k, v]) => <Row key={k} title={k}><span className="font-mono text-[12.5px] text-sub">{v}</span></Row>)}
       </Block>
@@ -417,10 +431,10 @@ function About() {
 /* ---------- 窗口 ---------- */
 
 export function SettingsDialog({ open, setOpen, page: start }: { open: boolean; setOpen: (v: boolean) => void; page?: string }) {
-  const [page, setPage] = useState(start ?? 'account')
-  // 从别处点进来指定了页面（比如个人卡片的「编辑个人资料」）就跳过去
-  useEffect(() => { if (open && start) setPage(start) }, [open, start])
-  const title = nav.flatMap((g) => g.items).find((i) => i.id === page)!.label
+  const [page, setPage] = useState(start && !(isWeb && DESKTOP_ONLY.has(start)) ? start : 'account')
+  // 从别处点进来指定了页面（比如个人卡片的「编辑个人资料」）就跳过去；网页端没有的页面不跳
+  useEffect(() => { if (open && start && !(isWeb && DESKTOP_ONLY.has(start))) setPage(start) }, [open, start])
+  const title = nav.flatMap((g) => g.items).find((i) => i.id === page)?.label ?? ''
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>

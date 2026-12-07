@@ -173,7 +173,7 @@ export function VoiceSettings() {
       </Block>
 
       <Block title="降噪">
-        <Row title="降噪方式" desc={s.noise === 'deepfilter' ? <>AI降噪，开我就对了{v.dfn === 'failed' && <span className="text-rose-deep">；这台电脑上没能启动，现在是原声</span>}</> : s.noise === 'browser' ? 'WebView2 自带的降噪，轻量但效果一般' : '不处理，原声发出去'}>
+        <Row title="降噪方式" desc={s.noise === 'deepfilter' ? <>AI降噪，开我就对了{v.dfn === 'failed' && <span className="text-rose-deep">；这台电脑上没能启动，现在是原声</span>}</> : s.noise === 'browser' ? (isTauri ? 'WebView2 自带的降噪，轻量但效果一般' : '浏览器自带的降噪，轻量但效果一般') : '不处理，原声发出去'}>
           <Seg<NoiseMode> id="noise" value={s.noise} set={(x) => setSettings({ noise: x })} options={[{ v: 'off', label: '关闭' }, { v: 'browser', label: '系统自带' }, { v: 'deepfilter', label: 'DeepFilterNet' }]} />
         </Row>
         <Row title="回声消除" desc="用外放时开着，不然别人会听到自己的回声"><Switch label="回声消除" on={s.echoCancellation} set={(x) => setSettings({ echoCancellation: x })} /></Row>
@@ -186,7 +186,7 @@ export function VoiceSettings() {
         </Row>
         {s.ptt && (
           <>
-            <Row title="按键" desc={isTauri ? '窗口在后台、在游戏里也能用，这个键在别的程序里照常起作用' : '浏览器里只有窗口在前台时有效'}><KeyRecorder /></Row>
+            <Row title="按键" desc={isTauri ? '窗口在后台、在游戏里也能用，这个键在别的程序里照常起作用' : '网页里只有页面在前台时有效，切到别的窗口、游戏里不管用'}><KeyRecorder /></Row>
             <Row title="松开后延迟" desc="松开键后再过这么久才关麦，免得最后一个字被吃掉">
               <div className="flex w-[260px] items-center gap-3">
                 <input type="range" aria-label="松开后延迟" min={0} max={1000} step={20} value={s.pttRelease} onChange={(e) => setSettings({ pttRelease: +e.target.value })} className="h-1.5 flex-1 cursor-pointer accent-[var(--color-rose)]" />
@@ -209,7 +209,7 @@ export function VoiceSettings() {
         <Row title="清晰度" desc="看文字、代码选「原画」；打游戏、看视频选 1080p">
           <Seg<ShareQuality> id="share" value={s.shareQuality} set={(x) => setSettings({ shareQuality: x })} options={shareQualities.map((q) => ({ v: q.id, label: q.label }))} />
         </Row>
-        <Row title="同时共享声音" desc="共享窗口时只发那个程序的声音，共享整个屏幕时发电脑上的所有声音（都不含语音里别人的声音）"><Switch label="共享声音" on={s.shareAudio} set={(x) => setSettings({ shareAudio: x })} /></Row>
+        <Row title="同时共享声音" desc={isTauri ? '共享窗口时只发那个程序的声音，共享整个屏幕时发电脑上的所有声音（都不含语音里别人的声音）' : '浏览器选择共享内容时勾上「分享音频」才有声音；Chrome、Edge 只能带标签页或整个屏幕的声音'}><Switch label="共享声音" on={s.shareAudio} set={(x) => setSettings({ shareAudio: x })} /></Row>
       </Block>
 
       <Block title="提示音">

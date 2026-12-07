@@ -1,17 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, KeyRound, MailCheck, Server, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Eye, EyeOff, KeyRound, MailCheck, Server, ShieldCheck, UserX } from 'lucide-react'
 import { API } from 'stoat-api'
 import { cx, spring } from '../ui'
 import { TitleBar } from '../components/TitleBar'
 import { errorText, useClient, type MfaChallenge } from '../lib/client'
 import { apiUrl, normalizeInstance } from '../lib/session'
+import { isWeb } from '../lib/native'
+import { currentRoute, type Route } from '../lib/route'
 
 /*
   登录页：左边点阵屏 STOAT（每个亮点各自随机闪烁），右边表单。
   步骤：邮箱密码 →（需要的话）两步验证 →（新账号）起用户名。
   旁边两条路：用邀请码注册（→ 填邮件里的 6 位验证码，验证完直接登录）、忘记密码（发邮件 → 贴链接设新密码）。
+  网页端：服务器就是当前域名，不显示服务器地址；邮件里的链接（验证邮箱、重设密码、确认删除账号）直接在这张卡片里办（LinkStep）。
 */
+
+/** 邮件里的那几种链接 */
+export type EmailLink = Extract<Route, { kind: 'verify' | 'reset' | 'delete' }>
 
 type Step = 'password' | 'register' | 'verify' | 'forgot'
 type Features = { invite_only?: boolean; email?: boolean; captcha?: { enabled?: boolean } }
@@ -144,6 +150,11 @@ function ErrorLine({ text }: { text: string | null }) {
 
 /** 服务器地址小条：显示在线状态和延迟，可以换地址 */
 function InstanceChip() {
+  if (isWeb) return null
+  return <InstanceChipInner />
+}
+
+function InstanceChipInner() {
   const { instance, changeInstance } = useClient()
   // 这个版本没配默认服务器、也还没填过：直接让用户填
   const [editing, setEditing] = useState(!instance)
@@ -227,12 +238,12 @@ function PasswordStep({ onMfa, go, email, setEmail, note }: { onMfa: (c: MfaChal
   )
 }
 
-function RegisterStep({ go, email, setEmail, done }: { go: (s: Step) => void; email: string; setEmail: (v: string) => void; done: (needVerify: boolean, pw: string) => void }) {
+function RegisterStep({ go, email, setEmail, done, code }: { go: (s: Step) => void; email: string; setEmail: (v: string) => void; done: (needVerify: boolean, pw: string) => void; code?: string }) {
   const { instance } = useClient()
   const f = useFeatures()
   const [pw, setPw] = useState('')
   const [pw2, setPw2] = useState('')
-  const [invite, setInvite] = useState('')
+  const [invite, setInvite] = useState(code ?? '')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
   const needInvite = f?.invite_only !== false
@@ -252,7 +263,7 @@ function RegisterStep({ go, email, setEmail, done }: { go: (s: Step) => void; em
       <div className="text-[22px] font-bold">注册</div>
       <InstanceChip />
       {captcha ? (
-        <div className="mt-5 rounded-[12px] bg-warn-soft px-3.5 py-2.5 text-[13px] font-semibold text-warn">这个服务器注册要人机验证，桌面端还不支持，请先用网页版注册，注册好再回来登录。</div>
+        <div className="mt-5 rounded-[12px] bg-warn-soft px-3.5 py-2.5 text-[13px] font-semibold text-warn">{isWeb ? '这个服务器注册要人机验证，现在还不支持，请联系管理员。' : '这个服务器注册要人机验证，桌面端还不支持，请先用网页版注册，注册好再回来登录。'}</div>
       ) : (
         <div className="mt-5 space-y-4">
           {needInvite && <Field label="邀请码"><input autoFocus value={invite} onChange={(e) => setInvite(e.target.value)} placeholder="找服务器管理员要" className={cx(input, 'font-mono')} /></Field>}
@@ -536,6 +547,112 @@ function MfaStep({ challenge, back }: { challenge: MfaChallenge; back: () => voi
   )
 }
 
+/** 同一个令牌只发一次请求（开发模式 StrictMode 会把 effect 跑两遍，验证链接是一次性的） */
+const linkCalls = new Map<string, Promise<unknown>>()
+
+/** 邮件里的链接：验证邮箱（打开就验证）、重设密码（填新密码）、确认删除账号（再点一次确认） */
+function LinkStep({ link, done }: { link: EmailLink; done: () => void }) {
+  const { instance, phase, loginWithTicket, logout } = useClient()
+  const [state, setState] = useState<'idle' | 'busy' | 'ok'>(link.kind === 'verify' ? 'busy' : 'idle')
+  const [err, setErr] = useState<string | null>(null)
+  const [pw, setPw] = useState('')
+  const [pw2, setPw2] = useState('')
+  const [logoutAll, setLogoutAll] = useState(true)
+  const loggedIn = phase === 'ready' || phase === 'connecting'
+  // 验证请求回来时要看「那时」有没有登录（effect 只在打开时跑一次，闭包里的 phase 是旧的）
+  const phaseRef = useRef(phase)
+  phaseRef.current = phase
+  const expired = (e: unknown) => { const s = errorText(e); return s === errorText({ type: 'InvalidToken' }) ? '链接不对或者已经过期了' : s }
+
+  useEffect(() => {
+    if (link.kind !== 'verify' || !instance) return
+    let alive = true
+    const key = 'verify:' + link.token
+    let p = linkCalls.get(key)
+    if (!p) { p = api(instance).post(`/auth/account/verify/${encodeURIComponent(link.token)}` as '/auth/account/verify/{code}'); linkCalls.set(key, p) }
+    p.then(async (res) => {
+      if (!alive) return
+      setState('ok')
+      // 服务器顺手发了一张登录票据：没登录的话直接用它登录（要两步验证就算了，让用户自己登）
+      const ticket = (res as { ticket?: { token?: string } } | null)?.ticket?.token
+      if (ticket && phaseRef.current === 'login') {
+        try { const mfa = await loginWithTicket(ticket); if (!mfa && alive) done() } catch { /* 登不上就停在「验证好了」 */ }
+      }
+    }).catch((e) => { if (alive) { setState('idle'); setErr(expired(e)) } })
+    return () => { alive = false }
+  }, [link, instance]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const bad = pw && pw.length < 8 ? '密码至少 8 位' : pw2 && pw !== pw2 ? '两次输入的密码不一样' : null
+  const submit = async () => {
+    // 验证失败时那个按钮是「去登录」
+    if (link.kind === 'verify') { done(); return }
+    if (state !== 'idle' || !instance) return
+    if (link.kind === 'reset' && (!pw || bad || pw !== pw2)) return
+    setState('busy'); setErr(null)
+    try {
+      if (link.kind === 'reset') await api(instance).patch('/auth/account/reset_password', { token: link.token, password: pw, remove_sessions: logoutAll })
+      else if (link.kind === 'delete') await api(instance).put('/auth/account/delete', { token: link.token })
+      setState('ok')
+    } catch (e) { setState('idle'); setErr(expired(e)) }
+  }
+  const finish = async () => {
+    // 账号删掉了，或者改密码时退出了所有设备：这台也一起退出
+    if (loggedIn && (link.kind === 'delete' || (link.kind === 'reset' && logoutAll))) await logout()
+    done()
+  }
+  const title = link.kind === 'verify' ? '验证邮箱' : link.kind === 'reset' ? '重设密码' : '删除账号'
+  const okText = link.kind === 'verify' ? (loggedIn ? '邮箱验证好了。' : '邮箱验证好了，现在可以登录了。')
+    : link.kind === 'reset' ? '新密码设好了，用新密码登录。'
+    : '账号已经停用，所有设备都退出了，一周后彻底删除。'
+  const go = link.kind === 'verify' && loggedIn ? '进入 Stoat' : link.kind === 'delete' ? '回到登录页' : loggedIn && !(link.kind === 'reset' && logoutAll) ? '进入 Stoat' : '去登录'
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); if (state === 'ok') void finish(); else void submit() }}>
+      <div className="flex items-center gap-2.5">
+        <span className={cx('grid size-9 place-items-center rounded-[11px]', link.kind === 'delete' ? 'bg-rose-soft text-rose-deep' : 'bg-rose-soft text-rose')}>
+          {link.kind === 'verify' ? <MailCheck size={18} /> : link.kind === 'reset' ? <KeyRound size={18} /> : <UserX size={18} />}
+        </span>
+        <div className="text-[22px] font-bold">{title}</div>
+      </div>
+      {state === 'ok' ? (
+        <>
+          <Note text={okText} />
+          <Submit busy={false}>{go}<ArrowRight size={17} /></Submit>
+        </>
+      ) : link.kind === 'verify' ? (
+        <>
+          {state === 'busy' && <div className="mt-4 flex items-center gap-2 text-[13.5px] text-sub"><span className="size-1.5 animate-pulse rounded-full bg-rose" />正在验证…</div>}
+          <ErrorLine text={err} />
+          {err && <div className="mt-3 text-[13px] leading-relaxed text-sub">验证链接只能用一次，15 分钟内有效。可以去登录页，登录时会提示重新发验证码。</div>}
+          {err && <Submit busy={false}>去登录<ArrowRight size={17} /></Submit>}
+        </>
+      ) : link.kind === 'reset' ? (
+        <>
+          <div className="mt-2 text-[13.5px] leading-relaxed text-sub">给这个账号设一个新密码。</div>
+          <div className="mt-5 space-y-4">
+            <Field label="新密码"><PasswordInput value={pw} set={setPw} auto="new-password" label="新密码" autoFocus /></Field>
+            <Field label="再输一次新密码"><PasswordInput value={pw2} set={setPw2} auto="new-password" label="再输一次新密码" /></Field>
+            <label className="flex cursor-pointer items-center gap-2 text-[13px] text-sub"><input type="checkbox" checked={logoutAll} onChange={(e) => setLogoutAll(e.target.checked)} className="size-4 accent-[var(--color-rose)]" />同时退出所有已登录的设备</label>
+          </div>
+          <ErrorLine text={err ?? bad} />
+          <Submit busy={state === 'busy'} disabled={!instance || !pw || !pw2 || !!bad}>设新密码<ArrowRight size={17} /></Submit>
+        </>
+      ) : (
+        <>
+          <div className="mt-2 text-[13.5px] leading-relaxed text-sub">点下面的按钮，这个账号马上停用、所有设备退出，一周后<b className="text-rose-deep">彻底删除</b>，不能恢复。如果不是你自己申请的，直接关掉这个页面就行。</div>
+          <ErrorLine text={err} />
+          <motion.button type="submit" disabled={state === 'busy' || !instance} whileTap={{ scale: 0.98 }} transition={spring}
+            className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-[14px] bg-rose-deep text-[15px] font-semibold text-white hover:brightness-105 disabled:opacity-60">
+            {state === 'busy' ? <Dots /> : '确认删除账号'}
+          </motion.button>
+        </>
+      )}
+      {state !== 'ok' && !(link.kind === 'verify' && err) && (
+        <button type="button" onClick={done} className="mx-auto mt-4 block text-[12.5px] font-semibold text-rose-deep hover:underline">{link.kind === 'delete' ? '不删了' : loggedIn ? '回到 Stoat' : '回到登录'}</button>
+      )}
+    </form>
+  )
+}
+
 function OnboardStep() {
   const { completeOnboarding } = useClient()
   const [name, setName] = useState('')
@@ -557,16 +674,18 @@ function OnboardStep() {
   )
 }
 
-export function Login() {
+export function Login({ link, onLinkDone }: { link?: EmailLink; onLinkDone?: () => void } = {}) {
   const { phase, login } = useClient()
   const [mfa, setMfa] = useState<MfaChallenge | null>(null)
-  const [side, setSide] = useState<Step>('password')
+  // 网页端打开的是「/login/create/邀请码」：直接到注册，邀请码填好
+  const [route] = useState(currentRoute)
+  const [side, setSide] = useState<Step>(route.kind === 'register' ? 'register' : 'password')
   const [email, setEmail] = useState('')
   const [note, setNote] = useState<string | null>(null)
   /** 刚注册完，验证码已经发出去了（进验证页就开始 60 秒倒计时） */
   const [justSent, setJustSent] = useState(false)
   const go = (s: Step) => { setNote(null); if (s !== 'verify') setJustSent(false); setSide(s) }
-  const step = phase === 'onboard' ? 'onboard' : mfa ? 'mfa' : side
+  const step = link ? 'link' : phase === 'onboard' ? 'onboard' : mfa ? 'mfa' : side
   return (
     <div className="flex h-full flex-col bg-body" onContextMenu={(e) => e.preventDefault()}>
       <TitleBar />
@@ -585,7 +704,8 @@ export function Login() {
             <AnimatePresence mode="wait" initial={false}>
               <motion.div key={step} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.18 }}>
                 {step === 'password' && <PasswordStep onMfa={setMfa} go={go} email={email} setEmail={setEmail} note={note} />}
-                {step === 'register' && <RegisterStep go={go} email={email} setEmail={setEmail} done={(verify, pw) => {
+                {step === 'link' && link && <LinkStep link={link} done={onLinkDone ?? (() => {})} />}
+                {step === 'register' && <RegisterStep go={go} email={email} setEmail={setEmail} code={route.kind === 'register' ? route.code : undefined} done={(verify, pw) => {
                   if (verify) { setJustSent(true); go('verify') }
                   else void login(email.trim(), pw).then((m) => m && setMfa(m)).catch(() => { go('password'); setNote('注册好了，登录一下') })
                 }} />}
@@ -597,7 +717,7 @@ export function Login() {
               </motion.div>
             </AnimatePresence>
             <div className="flex-1" />
-            <div className="mt-6 text-center font-mono text-[10.5px] text-faint">Stoat 桌面版 · v{__APP_VERSION__}</div>
+            <div className="mt-6 text-center font-mono text-[10.5px] text-faint">Stoat {isWeb ? '网页版' : '桌面版'} · v{__APP_VERSION__}</div>
           </div>
         </motion.div>
       </div>

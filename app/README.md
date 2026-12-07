@@ -153,6 +153,26 @@ node installer/scripts/build.mjs   # 出安装程序 installer/build/Stoat-Setup
 安装程序是自己写的（`installer/`，见里面的 README），不用 Tauri 的 MSI / NSIS。`npm run tauri build` 还能出 MSI，
 只在需要旧格式时用；新安装程序会把装着的 MSI 版换掉。
 
+## 网页端
+
+同一套代码也是网页端：放在服务器域名下直接打开（替换旧的 for-web）。不在 Tauri 里跑就是网页端（`lib/native.ts` 的 `isWeb`）。
+
+- 连的服务器就是页面所在的域名，API 走同域名的 `/api`，登录页没有服务器地址
+- 地址栏和旧网页端一样（`lib/route.ts`）：`/server/…/channel/…`、`/channel/…`、`/friends`、`/invite/…`，
+  邮件里的 `/login/verify/…`、`/login/reset/…`、`/delete/…` 直接在登录卡片里办
+- 桌面专属的不显示：设置里的「游戏」「窗口和启动」、背景音乐按钮、自动更新、标题栏的窗口按钮和前进后退；
+  通知页面开着时画在页面右上角，切到后台用浏览器通知
+- `web/` 里的图标只进网页端
+
+```bash
+STOAT_DEV_API=http://localhost:14702 npm run dev:web   # 开发：/api 转给那个服务器（假服务器或者真的）
+npm run build:web                                       # 出 dist-web/
+docker build -f docker/Dockerfile -t stoat-web .        # 镜像：nginx 监听 5000，和 for-web 一样
+```
+
+推到 `tauri` 分支后 GitHub Actions（`.github/workflows/web-image.yml`）出镜像 `ghcr.io/nyaasuki/stoat-web:tauri`，
+发往 `tauri` 的 PR 只构建、跑一下冒烟测试，不推送。
+
 ## 构建配置
 
 默认服务器地址和更新地址不写在仓库里。自己构建时在 `app/` 下放一个 `stoat.config.json`（不进 git），照 `stoat.config.example.json`：
