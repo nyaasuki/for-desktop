@@ -261,6 +261,10 @@ pub struct BgmSource {
     /// 可执行文件名，比如 cloudmusic.exe
     exe: String,
     path: String,
+    /// 程序自己写的名字（版本信息里的说明，比如「Google Chrome」），没有就是 None
+    name: Option<String>,
+    /// 程序图标，48×48 PNG 的 data URL；取不到就是 None，界面显示首字母
+    icon: Option<String>,
     /// 这会儿真的有声音
     playing: bool,
 }
@@ -288,7 +292,37 @@ pub fn bgm_stop(state: tauri::State<'_, Bgm>, id: Option<u64>) {
 mod imp_bgm {
     use super::BgmSource;
     use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
     use wasapi::{DeviceEnumerator, Direction, SessionState};
+
+    /// 图标边长。界面上画 20px，150%/200% 缩放下也够清楚
+    const ICON: u32 = 48;
+
+    /// 面板开着时每 2 秒刷一次列表：名字和图标按 exe 路径记住，不每次都去读文件。
+    /// 图标没取到（比如那一刻文件被更新程序、杀毒软件占着）只记一分钟，之后再试
+    fn meta(path: &str) -> (Option<String>, Option<String>) {
+        type Entry = (Option<String>, Option<String>, Option<Instant>);
+        static CACHE: OnceLock<Mutex<HashMap<String, Entry>>> = OnceLock::new();
+        const RETRY: Duration = Duration::from_secs(60);
+        let key = path.to_lowercase();
+        let cache = CACHE.get_or_init(Default::default);
+        if let Some((name, icon, failed)) = cache.lock().ok().and_then(|m| m.get(&key).cloned()) {
+            if failed.is_none_or(|t| t.elapsed() < RETRY) {
+                return (name, icon);
+            }
+        }
+        let name = crate::screencap::sources::describe(path).filter(|s| !s.is_empty());
+        let icon = crate::screencap::sources::icon_of(path, ICON);
+        if let Ok(mut m) = cache.lock() {
+            if m.len() > 128 {
+                m.clear();
+            }
+            let failed = icon.is_none().then(Instant::now);
+            m.insert(key, (name.clone(), icon.clone(), failed));
+        }
+        (name, icon)
+    }
 
     /// 这些不算「音乐来源」：系统声音、WebView2（Stoat 自己的页面也是它）、音频服务
     const SKIP: &[&str] = &["msedgewebview2.exe", "audiodg.exe", "svchost.exe", "explorer.exe", "shellexperiencehost.exe", "systemsettings.exe"];
@@ -325,10 +359,14 @@ mod imp_bgm {
                 match by_exe.get_mut(&key) {
                     Some(old) if old.playing || !playing => {}
                     _ => {
-                        by_exe.insert(key, BgmSource { pid, exe, path, playing });
+                        by_exe.insert(key, BgmSource { pid, exe, path, name: None, icon: None, playing });
                     }
                 }
             }
+        }
+        // 合并完再取名字和图标，同一个程序只取一次
+        for s in by_exe.values_mut() {
+            (s.name, s.icon) = meta(&s.path);
         }
         let mut out: Vec<BgmSource> = by_exe.into_values().collect();
         out.sort_by(|a, b| b.playing.cmp(&a.playing).then_with(|| a.exe.to_lowercase().cmp(&b.exe.to_lowercase())));
