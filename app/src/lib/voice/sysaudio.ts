@@ -21,8 +21,11 @@ export function nativeSystemAudioSupported() {
   return supported
 }
 
+/** 原生抓的声音轨道。retarget：换成抓另一个程序的声音（多窗口顺序切换换了窗口时），null = 先停着（窗口都关了） */
+export type NativeAudioTrack = MediaStreamTrack & { retarget: (pid: number | null) => Promise<void> }
+
 /** 原生抓的系统声音。pid：只抓这个程序（和它的子进程）的声音；不给就是整台电脑（都不含 Stoat 自己） */
-export async function nativeTrack(pid?: number): Promise<MediaStreamTrack> {
+export async function nativeTrack(pid?: number): Promise<NativeAudioTrack> {
   const ctx = new AudioContext({ sampleRate: 48000 })
   let id: number | undefined
   try {
@@ -31,16 +34,20 @@ export async function nativeTrack(pid?: number): Promise<MediaStreamTrack> {
     const dest = ctx.createMediaStreamDestination()
     node.connect(dest)
     const { Channel } = await import('@tauri-apps/api/core')
-    const ch = new Channel<ArrayBuffer | number[]>()
-    ch.onmessage = (data) => {
-      const f = data instanceof ArrayBuffer ? new Float32Array(data) : new Float32Array(new Uint8Array(data).buffer)
-      node.port.postMessage(f, [f.buffer])
+    // 每次开始抓都用新的 Channel：Tauri 的 Channel 按消息序号排队，同一个跨两次调用用，序号会对不上、后面的声音全卡住
+    const begin = (p: number | undefined) => {
+      const ch = new Channel<ArrayBuffer | number[]>()
+      ch.onmessage = (data) => {
+        const f = data instanceof ArrayBuffer ? new Float32Array(data) : new Float32Array(new Uint8Array(data).buffer)
+        node.port.postMessage(f, [f.buffer])
+      }
+      // 每次抓取有自己的编号，停的时候只停自己这一次
+      return invoke<number>('sysaudio_start', { onChunk: ch, pid: p ?? null })
     }
-    // 每次抓取有自己的编号，停的时候只停自己这一次
-    id = await invoke<number>('sysaudio_start', { onChunk: ch, pid: pid ?? null })
+    id = await begin(pid)
     // 前面等了好几步，AudioContext 可能还没跑起来（没跑起来发出去的就是静音）
     if (ctx.state !== 'running') await ctx.resume().catch(() => {})
-    return wrap(dest.stream.getAudioTracks()[0], ctx, id)
+    return wrap(dest.stream.getAudioTracks()[0], ctx, id, pid, begin)
   } catch (e) {
     // 半路失败：音频图和原生抓取都收掉
     if (id !== undefined) invoke('sysaudio_stop', { id }).catch(() => {})
@@ -49,18 +56,43 @@ export async function nativeTrack(pid?: number): Promise<MediaStreamTrack> {
   }
 }
 
-function wrap(track: MediaStreamTrack, ctx: AudioContext, id: number) {
+function wrap(track: MediaStreamTrack, ctx: AudioContext, first: number, firstPid: number | undefined, begin: (pid: number | undefined) => Promise<number>) {
   let stopped = false
+  // 现在这一路抓取的编号和程序；undefined = 停着（等窗口）
+  let id: number | undefined = first
+  let pid = firstPid
   const stop = () => {
     if (stopped) return
     stopped = true
-    invoke('sysaudio_stop', { id }).catch(() => {})
+    if (id !== undefined) invoke('sysaudio_stop', { id }).catch(() => {})
+    id = undefined
     ctx.close().catch(() => {})
   }
   const original = track.stop.bind(track)
   track.stop = () => { stop(); original() }
   track.addEventListener('ended', stop)
-  return track
+  /*
+    换程序：同一个音频图、同一条轨道（LiveKit 不用重新发布），底下的抓取停了换新的。
+    先停再起：先起新的再停旧的会有一瞬间两路声音叠在一起；先停再起的空档实机听了再说。排着队一个一个来
+  */
+  let queue = Promise.resolve()
+  const retarget = (next: number | null) => {
+    queue = queue.then(async () => {
+      if (stopped || (next !== null && next === pid && id !== undefined)) return
+      if (id !== undefined) { await invoke('sysaudio_stop', { id }).catch(() => {}); id = undefined }
+      pid = next ?? undefined
+      if (next === null) return
+      try {
+        const started = await begin(next)
+        if (stopped) invoke('sysaudio_stop', { id: started }).catch(() => {})
+        else id = started
+      } catch (e) {
+        console.warn('[share] 声音换不到新窗口的程序', e)
+      }
+    })
+    return queue
+  }
+  return Object.assign(track, { retarget })
 }
 
 /** 启动时调一次：替换 getDisplayMedia，要声音时换成原生抓的系统声音 */

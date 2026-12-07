@@ -6,8 +6,11 @@ import { setThemeColor } from './pwa'
 
 /** 降噪：关闭 / 浏览器自带 / DeepFilterNet（默认） */
 export type NoiseMode = 'off' | 'browser' | 'deepfilter'
-/** 屏幕共享清晰度：720p 30 帧 / 1080p 30 帧 / 原画 5 帧（看文字） */
+/** 屏幕共享清晰度：720p 30 帧 / 1080p 30 帧 / 原画 5 帧（选择窗里叫「原画5FPS」） */
 export type ShareQuality = 'low' | 'high' | 'text'
+
+/** 多窗口顺序切换里记着的一项：认窗口用程序完整路径（小写）+ 窗口类名，标题只在同程序有好几个窗口时用来挑。不存窗口句柄（关了再开会变） */
+export type ShareChainEntry = { key: string; exe: string; cls: string; title: string; app?: string; icon?: string }
 
 /** 外观：浅色 / 深色 / 跟随系统 */
 export type Theme = 'light' | 'dark' | 'system'
@@ -68,6 +71,10 @@ export type Settings = {
   shareAudio: boolean
   /** 共享屏幕时显卡支持 AV1 硬件编码就用 AV1（默认关：AV1 有些观众解不了要多编一路，先用 H.264） */
   shareAv1: boolean
+  /** 共享选择窗上次用的分页 */
+  shareTab: 'window' | 'screen' | 'chain'
+  /** 多窗口顺序切换上次排的顺序（图标是 32×32 的 PNG data URL，最多 6 个） */
+  shareChain: ShareChainEntry[]
   /** 每个人单独的音量（用户 ID → 0..2） */
   userVolumes: Record<string, number>
   /** 在本机静音的人 */
@@ -102,7 +109,7 @@ export type Settings = {
 const DEFAULTS: Settings = {
   theme: 'system', accent: 'rose', fontSize: 14.5, reduceMotion: false, scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true, notifyNative: false, bgmVolume: 0.3, bgmExe: '',
   micId: '', speakerId: '', camId: '', camera: false, inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
-  ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, shareAv1: false, userVolumes: {}, userMutes: {}, streamVolumes: {}, musicVolumes: {}, musicMutes: {},
+  ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, shareAv1: false, shareTab: 'window', shareChain: [], userVolumes: {}, userMutes: {}, streamVolumes: {}, musicVolumes: {}, musicMutes: {},
   gameDetect: true, customGames: [], hiddenGames: [],
   overlay: true, overlayCorner: 'ml', overlayOpacity: 0.9, overlaySpeakingOnly: false,
   closeToTray: true, startHidden: true, taskbarBadge: true,

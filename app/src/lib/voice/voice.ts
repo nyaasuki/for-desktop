@@ -7,7 +7,7 @@ import { VoiceParticipant, type Client } from '../../stoat'
 import { errorText } from '../client'
 import { isTauri, isWeb } from '../native'
 import { getSettings, setSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
-import { chooseShare, nativeShareAvailable, onShareStop, setChoice } from './nativeShare'
+import { chooseShare, nativeShareAvailable, onShareHold, onShareStop, setChoice } from './nativeShare'
 import { VoiceProcessor, type DfnState } from './processor'
 import { VP8, forgetProfiles, isHardware, negotiatedCodec, preferProfiles, shareCodec, type CodecChoice } from './shareCodec'
 import { setCueContext, sounds } from './sounds'
@@ -56,6 +56,8 @@ export type VoiceSnap = {
   streamAudio: string[]
   /** 正在收听谁的直播声音。不记住：每次直播都从关开始，对方停播、自己离开通话就清掉 */
   streamOn: string[]
+  /** 共享画面轨道静音着的人（多窗口顺序切换正在换窗口），直播画面上叠「正在切换窗口…」 */
+  streamHold: string[]
   /** 开着摄像头的人（包括自己） */
   cams: string[]
   /** 正在放背景音乐的人（不包括自己，自己的看 bgm.ts）：发了一条来源是 unknown 的声音轨道、而且没静音 */
@@ -76,7 +78,7 @@ export const isBgm = (pub: { kind: unknown; source: unknown; trackName: string }
   pub.kind === LK.Track.Kind.Audio && pub.source === LK.Track.Source.Unknown && pub.trackName === BGM_TRACK
 
 // channelId、since、error 也要写出来：set() 是合并，不写的话挂断后还留着上一次的
-const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, notice: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, shareSoftware: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], streamAudio: [], streamOn: [], cams: [], music: [], canSpeak: true, canVideo: true, canListen: true }
+const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, notice: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, shareSoftware: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], streamAudio: [], streamOn: [], streamHold: [], cams: [], music: [], canSpeak: true, canVideo: true, canListen: true }
 
 /*
   LiveKit 的库很大（占了主包一半），只在第一次进语音时才加载，启动更快。
@@ -468,6 +470,7 @@ function recompute() {
     // 停播了（或者离开了）的人：下次再直播又从关开始。画面和声音都没了才算停播：
     // 直播者那边换编码重发（republishVp8）时画面轨道会撤一下再发，声音轨道没动，不能因此把开关清掉
     streamOn: snap.streamOn.filter((id) => remotes.some((p) => p.identity === id && (p.getTrackPublication(LK.Track.Source.ScreenShare) || p.getTrackPublication(LK.Track.Source.ScreenShareAudio)))),
+    streamHold: [lp, ...remotes].filter((p) => p.getTrackPublication(LK.Track.Source.ScreenShare)?.isMuted).map((p) => p.identity || myId),
     sharing: lp.isScreenShareEnabled,
     ...(lp.isScreenShareEnabled || republishing ? {} : { shareSoftware: false }),
     cams: [...(lp.isCameraEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => { const c = p.getTrackPublication(LK.Track.Source.Camera); return c && !c.isMuted }).map((p) => p.identity)],
@@ -861,7 +864,7 @@ export function pushToTalk(down: boolean) {
 
 /* ---------- 屏幕共享 ---------- */
 
-const QUALITY_LABEL: Record<ShareQuality, string> = { low: '720p · 30 帧', high: '1080p · 30 帧', text: '原画 · 5 帧（看文字）' }
+const QUALITY_LABEL: Record<ShareQuality, string> = { low: '720p · 30 帧', high: '1080p · 30 帧', text: '原画5FPS' }
 function quality(q: ShareQuality): { capture: ScreenShareCaptureOptions['resolution']; encoding: VideoEncoding; hint: 'motion' | 'detail' } {
   const P = LK.ScreenSharePresets
   return q === 'low' ? { capture: P.h720fps30.resolution, encoding: P.h720fps30.encoding, hint: 'motion' }
@@ -911,8 +914,12 @@ export async function toggleShare() {
   if (await nativeShareAvailable()) {
     const c = await chooseShare()
     if (!c || room !== r || snap.status !== 'connected' || r.localParticipant.isScreenShareEnabled) return
-    setSettings({ shareQuality: c.quality, shareAudio: c.audio })
-    setChoice(c, limit.maxPixels)
+    // 记下这次的清晰度、声音、分页；多窗口的顺序也记着（不记窗口句柄，下次按程序和类名对上开着的窗口）
+    setSettings({
+      shareQuality: c.quality, shareAudio: c.audio, shareTab: c.chain ? 'chain' : c.source.kind,
+      ...(c.chain ? { shareChain: c.chain.map(({ id: _id, ...e }) => e) } : {}),
+    })
+    setChoice(c, limit)
   }
   const s = getSettings()
   const q = quality(s.shareQuality)
@@ -1057,7 +1064,22 @@ export async function stopShare() {
   await r.localParticipant.setScreenShareEnabled(false).catch(() => {})
   if (room === r) { recompute(); healSoon(800) }
 }
-onShareStop(() => void stopShare())
+onShareStop((reason) => {
+  void stopShare().then(() => {
+    // 共享的窗口（多窗口时是排着的都）关了 5 分钟没回来，Rust 那边自己停了。下次共享成功会自动收起这条提示
+    if (reason === 'timeout') deviceError('share', '等了 5 分钟都没有能共享的窗口，已停止共享')
+  })
+})
+/*
+  多窗口顺序切换换窗口时（见 nativeShare 的 onShareHold）：共享画面轨道静音 / 取消静音。
+  只是关掉轨道再发个信号（屏幕共享静音不会停掉轨道），观众端看到静音就叠点阵「正在切换窗口…」
+*/
+onShareHold((hold) => {
+  const r = room
+  const pub = r?.localParticipant.getTrackPublication(LK.Track.Source.ScreenShare) as LocalTrackPublication | undefined
+  if (!r || !pub?.track || pub.isMuted === hold) return
+  return (hold ? pub.mute() : pub.unmute()).catch((e) => console.warn('[share] 静音信号', e)).finally(() => { if (room === r) recompute() })
+})
 
 /* ---------- 摄像头 ---------- */
 
