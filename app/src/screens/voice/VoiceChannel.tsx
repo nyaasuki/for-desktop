@@ -7,7 +7,7 @@ import { useSnapshot } from '../../lib/solid'
 import { joinVoice, useVoice } from '../../lib/voice/voice'
 import { useBgm } from '../../lib/voice/bgm'
 import { useSettings } from '../../lib/settings'
-import { Avatar, Live, MusicMark, clock, cx, soft, spring, useNow } from '../../ui'
+import { Avatar, Live, MusicMark, clock, cx, soft, spring, useNow, Marquee } from '../../ui'
 import { inCall, useVoicePeople, type VoicePerson } from './people'
 import { PersonMenu } from './PersonMenu'
 
@@ -26,7 +26,10 @@ function Row({ p, speaking, me }: { p: VoicePerson; speaking: boolean; me?: bool
     <motion.div layout="position" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 32 }} exit={{ opacity: 0, height: 0 }} transition={soft}
       className="flex items-center gap-2.5 rounded-[10px] px-2.5 text-[13px]">
       <Avatar id={p.id} name={p.name} src={p.avatar} size={22} speaking={speaking} />
-      <span className={cx('min-w-0 flex-1 truncate transition-colors', speaking ? 'text-ink' : 'text-sub', me && 'font-semibold')}>{p.name}</span>
+      {/* 名字放不下时来回慢慢滚（和通话卡上的频道名同一个 Marquee：两头各停一下，鼠标放上去暂停，关掉动效时是省略号）。
+          图标多的时候名字只剩两三个字，光有省略号认不出是谁 */}
+      {/* -ml-1.5 pl-1.5：滚动时左边 6px 的渐隐落在头像和名字之间的空隙里，停在开头时第一个字不发虚，和别的行的名字左边对齐 */}
+      <Marquee className={cx('-ml-1.5 flex-1 pl-1.5 transition-colors', speaking ? 'text-ink' : 'text-sub', me && 'font-semibold')}>{p.name}</Marquee>
       {/* 小图标排成一组（间距 6）：关掉的（麦克风、声音，玫红）在前，在发的（摄像头、背景音乐）在后；LIVE 单独放最右。
           图标都是 14：行高 32，差 18 是偶数，100% 缩放下落在整像素上（原来 13 会偏半个像素发虚） */}
       {(p.micOff || p.deaf || p.cam || p.music) && (
