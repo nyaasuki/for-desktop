@@ -175,8 +175,9 @@ export function PhoneVoiceStage({ channelId, serverId, onBack, onChat, openSetti
                 <Tile p={fp} me={fp.id === meId} speaking={v.speaking.includes(fp.id)} live={streamers.includes(fp.id)} focused onClick={() => setFocus(null)} />
               </div>
             )}
-            <div className={cx('grid grid-cols-2 gap-2.5', !fp && others.length <= 4 && 'min-h-0 flex-1')}
-              style={{ gridAutoRows: fp ? '128px' : others.length <= 4 ? 'minmax(128px, 1fr)' : '150px' }}>
+            {/* 三行以内铺满整页，再多就固定高度往下滚 */}
+            <div className={cx('grid grid-cols-2 gap-2.5', !fp && others.length <= 6 && 'min-h-0 flex-1')}
+              style={{ gridAutoRows: fp ? '128px' : others.length <= 6 ? 'minmax(128px, 1fr)' : '150px' }}>
               {others.map((p) => <Tile key={p.id} p={p} me={p.id === meId} speaking={v.speaking.includes(p.id)} live={streamers.includes(p.id)} onClick={visual.includes(p.id) ? () => setFocus(p.id) : undefined} />)}
             </div>
           </div>

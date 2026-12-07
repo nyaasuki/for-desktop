@@ -12,6 +12,7 @@ import { RolePicker } from './RolePicker'
 import { categorySet, setPendingCat, zero, type OvSet } from './catperms'
 import { hasPerm, withPerm } from './perms'
 import { Switch } from '../../components/form'
+import { useBackClose } from '../../lib/backstack'
 
 /** 「加入服务器」里的「自己创建」：暂不开放 */
 const CREATE_OPEN = false
@@ -42,6 +43,8 @@ export function Confirm({ open, setOpen, title, desc, action, danger = true, dis
 }) {
   const { busy, err, setErr, run } = useAction()
   useEffect(() => { if (open) setErr('') }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 手机上返回键关掉弹窗
+  useBackClose(open, () => setOpen(false))
   return (
     <AlertDialog.Root open={open} onOpenChange={setOpen}>
       <AlertDialog.Portal>
@@ -69,6 +72,8 @@ export function FormDialog({ open, setOpen, title, desc, action, disabled, onSub
 }) {
   const { busy, err, setErr, run } = useAction()
   useEffect(() => { if (open) setErr('') }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 手机上返回键关掉弹窗
+  useBackClose(open, () => setOpen(false))
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
@@ -263,6 +268,8 @@ export function InviteDialog({ serverId, open, setOpen }: { serverId: string; op
     if (!ch) { setErr('你没有邀请别人的权限'); return }
     ch.createInvite().then((i) => setCode(i._id)).catch((e) => setErr(errorText(e)))
   }, [open, c, serverId])
+  // 手机上返回键关掉弹窗
+  useBackClose(open, () => setOpen(false))
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>

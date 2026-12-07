@@ -10,6 +10,8 @@ import { DURATIONS, presenceUntil, setPresence as savePresence, untilText } from
 import { PhonePage, PageHead } from '../../components/PhonePage'
 import { Sheet } from '../../components/Sheet'
 import { Mention, useMentionRows } from '../Inbox'
+import { unreadCount } from '../../lib/unreadCount'
+import { useNav } from '../../lib/nav'
 import { PRESENCES, StatusBubble, myPresence } from '../MeCard'
 import type { MobileTab } from '../../lib/route'
 
@@ -58,14 +60,43 @@ export function TabBar({ tab, setTab }: { tab: MobileTab; setTab: (t: MobileTab)
 export function MobileInbox() {
   const { client } = useClient()
   const c = client!
+  const nav = useNav()
   const rows = useMentionRows()
   const total = rows.reduce((n, r) => n + r.ids.length, 0)
+  const [seg, setSeg] = useState<'mention' | 'unread'>('mention')
+  const unread = useUnreadRows()
+  const readAll = () => (seg === 'mention' ? rows.map((r) => r.cid) : unread.map((r) => r.id)).forEach((id) => c.channels.get(id)?.ack())
+  const any = seg === 'mention' ? total > 0 : unread.length > 0
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-shell">
-      <PageHead title="提醒" sub={total ? `${total} 条提到我的没看` : undefined}
-        right={total > 0 && <button onClick={() => rows.forEach((r) => c.channels.get(r.cid)?.ack())} className="flex h-10 shrink-0 items-center gap-1.5 rounded-[12px] px-3 text-[13.5px] font-semibold text-sub active:bg-black/[0.05]"><CheckCheck size={18} />全部已读</button>} />
+      <PageHead title="提醒"
+        right={any && <button onClick={readAll} className="flex h-10 shrink-0 items-center gap-1.5 rounded-[12px] px-3 text-[13.5px] font-semibold text-sub active:bg-black/[0.05]"><CheckCheck size={18} />全部已读</button>} />
+      <div role="tablist" aria-label="提醒" className="well mx-3 mb-2.5 flex shrink-0 gap-0.5 rounded-[14px] p-[3px]">
+        {([['mention', '提到我的', total], ['unread', '未读频道', unread.length]] as const).map(([k, label, n]) => (
+          <button key={k} role="tab" aria-selected={seg === k} onClick={() => setSeg(k)}
+            className={cx('flex h-10 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-[11px] text-[14px] font-semibold transition-colors', seg === k ? 'bg-paper text-rose-deep shadow-[0_1px_3px_rgb(60_50_40/.2)]' : 'text-faint')}>
+            <span className="truncate">{label}</span>
+            {n > 0 && <span className={cx('flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 font-mono text-[11px] leading-none', seg === k ? 'bg-rose text-white' : 'bg-black/[0.06] text-sub')}>{n > 99 ? '99+' : n}</span>}
+          </button>
+        ))}
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3">
-        {!rows.length ? (
+        {seg === 'unread' ? (
+          !unread.length ? <div className="lcd mt-2 rounded-[18px] px-4 py-10 text-center text-[14px] text-faint">没有未读的频道</div> : (
+            <section className="raised rounded-[18px] p-1.5">
+              {unread.map((r) => (
+                <button key={r.id} onClick={() => (r.sid ? nav.openChannel(r.sid, r.id) : nav.openDm(r.id))} className="flex h-14 w-full items-center gap-3 rounded-[14px] px-2.5 text-left active:bg-black/[0.04]">
+                  <span className="grid size-9 shrink-0 place-items-center rounded-[12px] bg-rose-soft text-rose">{r.sid ? <Hash size={18} /> : <MessageCircle size={18} />}</span>
+                  <span className="min-w-0 flex-1 leading-tight">
+                    <span className="block truncate text-[15px] font-semibold">{r.name}</span>
+                    <span className="block truncate text-[12.5px] text-faint">{r.where}</span>
+                  </span>
+                  {r.count > 0 && <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-rose px-1.5 font-mono text-[11px] leading-none font-bold text-white">{r.count > 99 ? '99+' : r.count}</span>}
+                </button>
+              ))}
+            </section>
+          )
+        ) : !rows.length ? (
           <div className="lcd mt-2 rounded-[18px] px-4 py-10 text-center text-[14px] text-faint">没有没看的 @ 你的消息</div>
         ) : rows.map((r) => (
           <section key={r.cid} className="raised mb-2.5 rounded-[18px] p-1.5">
@@ -83,6 +114,23 @@ export function MobileInbox() {
       </div>
     </div>
   )
+}
+
+/** 有未读的频道和私信（静音的不算），服务器按列表顺序 */
+function useUnreadRows() {
+  const { client } = useClient()
+  const c = client!
+  return useSnapshot(() => {
+    const out: { id: string; sid?: string; name: string; where: string; count: number }[] = []
+    for (const ch of c.channels.values()) {
+      if (!ch.unread || ch.muted) continue
+      if (ch.type === 'DirectMessage' ? !ch.active : ch.type !== 'Group' && !ch.havePermission('ViewChannel')) continue
+      if (ch.type === 'SavedMessages') continue
+      const dm = ch.type === 'DirectMessage' || ch.type === 'Group'
+      out.push({ id: ch.id, sid: dm ? undefined : ch.serverId, name: ch.type === 'DirectMessage' ? (ch.recipient?.displayName ?? '私信') : ch.name ?? '', where: dm ? (ch.type === 'Group' ? '群聊' : '私信') : ch.server?.name ?? '', count: unreadCount(ch) })
+    }
+    return out.sort((a, b) => a.where.localeCompare(b.where, 'zh-CN'))
+  })
 }
 
 /* ---------- 我 ---------- */

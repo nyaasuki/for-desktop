@@ -7,6 +7,7 @@ import { cancelDownload, clearDownload, openDownload, revealDownload, startDownl
 import { humanSize } from '../../lib/upload'
 import { isTauri, openExternal } from '../../lib/native'
 import { Key, cx } from '../../ui'
+import { useBackClose } from '../../lib/backstack'
 
 /* 附件下载按钮、下载进度、看大图。下载在客户端里完成，不再跳浏览器。 */
 
@@ -94,6 +95,8 @@ export function ImageViewer({ f, open, setOpen, w, h, mid }: { f: DlFile; open: 
     const list = channelImages(client, mid)
     return list.some((x) => x.id === f.id) ? list : [{ ...f, w, h }]
   }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 手机上返回键关掉看图
+  useBackClose(open, () => setOpen(false))
   const [idx, setIdx] = useState(0)
   useEffect(() => { if (open) setIdx(Math.max(0, gallery.findIndex((x) => x.id === f.id))) }, [open, gallery, f.id])
   const cur = gallery[idx] ?? { ...f, w, h }

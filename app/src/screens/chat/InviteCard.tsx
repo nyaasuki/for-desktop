@@ -7,6 +7,7 @@ import { useNav } from '../../lib/nav'
 import { useSnapshot } from '../../lib/solid'
 import { cx } from '../../ui'
 import type { ServerPublicInvite } from '../../stoat'
+import { useBackClose } from '../../lib/backstack'
 
 /*
   邀请卡：消息里有邀请链接时显示在下面（服务器图标、名字、人数、进哪个频道），一键加入；
@@ -77,6 +78,7 @@ export function InviteCard({ code, onDone, big }: { code: string; onDone?: () =>
 /** 点了消息里的邀请链接弹出来的窗口 */
 export function InviteJoin() {
   const code = usePendingInvite()
+  useBackClose(!!code, () => openInvite(null))
   return (
     <Dialog.Root open={!!code} onOpenChange={(v) => { if (!v) openInvite(null) }}>
       <Dialog.Portal>
