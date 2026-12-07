@@ -13,7 +13,8 @@ import workletUrl from './pcmWorklet.ts?worker&url'
   离开语音就停。只有桌面版、Windows 10 20348 / Windows 11 以上能用。
 */
 
-export type BgmSource = { pid: number; exe: string; path: string; playing: boolean }
+/** name 是程序版本信息里的说明（「Google Chrome」），icon 是 48×48 PNG 的 data URL；取不到都是 null */
+export type BgmSource = { pid: number; exe: string; path: string; name?: string | null; icon?: string | null; playing: boolean }
 export type BgmSnap = { on: boolean; starting: boolean; exe: string; pid: number; held: boolean; error?: string }
 
 /** 开发时在浏览器里看界面用：window.__bgm = { sources: [...] }，window.__bgm.set({ on: true, exe }) */
@@ -28,14 +29,19 @@ export function useBgm() {
   return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => snap)
 }
 
-/** 常见播放器的中文名，列表里好认；别的就显示程序名 */
+/** 常见播放器的中文名，列表里好认；别的用程序自己写的说明，再没有就显示程序名 */
 const NAMES: Record<string, string> = {
   'cloudmusic.exe': '网易云音乐', 'qqmusic.exe': 'QQ音乐', 'kugou.exe': '酷狗音乐', 'kwmusic.exe': '酷我音乐', 'spotify.exe': 'Spotify',
   'foobar2000.exe': 'foobar2000', 'roon.exe': 'Roon', 'raatserver.exe': 'Roon', 'potplayermini64.exe': 'PotPlayer', 'potplayermini.exe': 'PotPlayer', 'vlc.exe': 'VLC', 'music.ui.exe': '媒体播放器',
   'applemusic.exe': 'Apple Music', 'itunes.exe': 'iTunes', 'chrome.exe': 'Chrome', 'msedge.exe': 'Edge', 'firefox.exe': 'Firefox', 'bilibili.exe': '哔哩哔哩',
   'aimp.exe': 'AIMP', 'musicbee.exe': 'MusicBee', 'lx-music-desktop.exe': '洛雪音乐', 'yesplaymusic.exe': 'YesPlayMusic',
 }
-export const sourceName = (exe: string) => NAMES[exe.toLowerCase()] ?? exe.replace(/\.exe$/i, '')
+/** 这些说明太笼统（打包工具自己的名字），不如程序名好认 */
+const VAGUE = new Set(['electron', 'node.js', 'java(tm) platform se binary', 'openjdk platform binary', 'python', 'application'])
+export const sourceName = (exe: string, desc?: string | null) => {
+  const d = desc?.trim()
+  return NAMES[exe.toLowerCase()] ?? (d && d.length <= 40 && !VAGUE.has(d.toLowerCase()) ? d : exe.replace(/\.exe$/i, ''))
+}
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>) {
   const { invoke } = await import('@tauri-apps/api/core')

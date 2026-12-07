@@ -120,6 +120,11 @@ html[data-size="phone"] #root { height: var(--app-h, 100dvh); }
 html[data-size="phone"] body { overscroll-behavior: none; position: fixed; inset: 0; }
 html[data-touch] { -webkit-tap-highlight-color: transparent; }
 @layer base { html[data-touch] button, html[data-touch] a { touch-action: manipulation; } }
+/* 手指设备：输入框字号不小于 16（iPhone 点进字号更小的输入框会把整页放大）；
+   滑块元素加高到 28，手指好按（原生滑块的轨道还是细的，画在中间） */
+/* 自己就是大字号的输入框（两步验证的 6 位码）加 data-big-font，不被改小 */
+html[data-touch] :is(input:not([type=range],[type=checkbox],[type=radio],[type=color],[type=file],[data-big-font]), textarea, select) { font-size: max(16px, 1em); }
+html[data-touch] input[type=range]:not(.crop-range) { height: 28px; }
 /* 键盘焦点用主题色的细圈。按 Esc 关掉右键菜单后焦点会回到原来的按钮上，浏览器默认是一个黑框。
    放在 base 层，带 outline-none 的输入框照样用自己的样式 */
 @layer base {

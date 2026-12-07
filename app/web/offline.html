@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+<title>Stoat · 连不上</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<!-- 断网时 sw.js 拿这一页顶上。自己带样式，不依赖程序文件（那些这时候也拿不到） -->
+<style>
+  :root { --body: #e6e4e0; --card: #fbfaf8; --ink: #2f2c2a; --sub: #6b6661; --rose: #e0567a; --dot: rgb(0 0 0 / .08); color-scheme: light; }
+  html.dark { --body: #181716; --card: #2a2826; --ink: #ece8e3; --sub: #b4ada6; --rose: #e3608a; --dot: rgb(255 255 255 / .08); color-scheme: dark; }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--body); color: var(--ink); font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; display: grid; place-items: center;
+    padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); -webkit-tap-highlight-color: transparent; }
+  .card { width: min(380px, 100%); background: var(--card); border-radius: 28px; padding: 32px 24px 24px; text-align: center;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / .04), 0 1px 2px rgb(0 0 0 / .08), 0 10px 30px -12px rgb(0 0 0 / .25); }
+  .logo { font: 700 30px/1 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; letter-spacing: .3em; margin-right: -.3em; color: var(--rose);
+    padding: 22px 0; border-radius: 18px; background-image: radial-gradient(var(--dot) 1.2px, transparent 1.3px); background-size: 8px 8px; }
+  h1 { font-size: 19px; margin: 22px 0 6px; }
+  p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--sub); }
+  button { margin-top: 22px; width: 100%; height: 48px; border: 0; border-radius: 14px; background: var(--rose); color: #fff; font: 700 16px/1 inherit; cursor: pointer; }
+  button:active { filter: brightness(.95); }
+</style>
+<script>
+  // 跟着用户在「外观」里选的浅色 / 深色（存在 localStorage），没选过就跟系统
+  try {
+    const t = JSON.parse(localStorage.getItem('stoat:settings') || '{}').theme
+    if (t === 'dark' || ((!t || t === 'system') && matchMedia('(prefers-color-scheme: dark)').matches)) document.documentElement.classList.add('dark')
+  } catch (e) {}
+  // 网络一回来就自己重新打开：有的浏览器不发 online 事件，再每 5 秒试一下能不能连上
+  addEventListener('online', () => location.reload())
+  setInterval(() => { fetch('/favicon.svg', { cache: 'no-store' }).then((r) => { if (r.ok) location.reload() }, () => {}) }, 5000)
+</script>
+</head>
+<body>
+  <main class="card">
+    <div class="logo" aria-hidden="true">STOAT</div>
+    <h1>连不上服务器</h1>
+    <p>网络好像断了。连上以后会自动打开，也可以点下面重试。</p>
+    <button type="button" onclick="location.reload()">重试</button>
+  </main>
+</body>
+</html>

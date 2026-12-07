@@ -133,7 +133,8 @@ export function StatusBubble({ text, save }: { text: string; save: (t: string) =
     if (await save(t)) setEditing(false)
     setBusy(false)
   }
-  const bubble = 'relative -mt-4 min-w-0 rounded-[14px] bg-card px-3 py-1.5 text-[12.5px] shadow-[0_2px_10px_-4px_rgb(60_50_40/.35)] ring-1 ring-edge'
+  // 手指设备上气泡至少 40 高、字大一点，好点（16 号字的输入框 iPhone 不会放大页面）
+  const bubble = 'relative -mt-4 min-w-0 rounded-[14px] bg-card px-3 py-1.5 text-[12.5px] shadow-[0_2px_10px_-4px_rgb(60_50_40/.35)] ring-1 ring-edge pointer-coarse:flex pointer-coarse:min-h-10 pointer-coarse:items-center pointer-coarse:text-[14px]'
   const tail = <><i className="absolute -left-1 bottom-0 size-2.5 rounded-full bg-card ring-1 ring-edge" /><i className="absolute -left-3 -bottom-1.5 size-1.5 rounded-full bg-card ring-1 ring-edge" /></>
   if (editing) {
     return (
@@ -147,7 +148,7 @@ export function StatusBubble({ text, save }: { text: string; save: (t: string) =
     )
   }
   return (
-    <button onClick={() => setEditing(true)} title={text ? '改状态' : '设置状态'} className={cx(bubble, 'max-w-[170px] text-left hover:ring-rose-line', !text && 'text-faint')}>
+    <button onClick={() => setEditing(true)} title={text ? '改状态' : '设置状态'} className={cx(bubble, 'max-w-[170px] text-left hover:ring-rose-line pointer-coarse:max-w-[200px]', !text && 'text-faint')}>
       {tail}
       <span className="relative line-clamp-2 break-words">{text || <span className="flex items-center gap-1"><Plus size={13} />设置状态</span>}</span>
     </button>

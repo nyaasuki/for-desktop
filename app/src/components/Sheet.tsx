@@ -9,7 +9,16 @@ import { cx } from '../ui'
   手机上的底部面板：长按菜单、服务器菜单、资料卡、下拉选择都用它。
   从底部升起，上面一条小横杠可以往下拖着关；点遮罩、按返回键也关。底部垫了安全区（iPhone 的横条）。
 */
-export function Sheet({ open, onClose, children, label, className }: { open: boolean; onClose: () => void; children: ReactNode; label: string; className?: string }) {
+/** 弹窗（Base UI Dialog）的 onOpenChange 包一层：点到叠在弹窗上面的底部面板时，弹窗当成「点了外面」，这种不关 */
+export function keepOpenForSheet<T extends { reason?: string; event?: Event; cancel?: () => void }>(setOpen: (v: boolean) => void) {
+  return (open: boolean, d?: T) => {
+    if (!open && d?.reason === 'outside-press' && (d.event?.target as Element | null)?.closest?.('[data-phone-ui]')) { d.cancel?.(); return }
+    setOpen(open)
+  }
+}
+
+/** above：叠在弹窗（z-60）上面，比如弹窗里的下拉框 */
+export function Sheet({ open, onClose, children, label, className, above }: { open: boolean; onClose: () => void; children: ReactNode; label: string; className?: string; above?: boolean }) {
   useBackClose(open, onClose)
   const drag = useDragControls()
   useEffect(() => {
@@ -21,7 +30,7 @@ export function Sheet({ open, onClose, children, label, className }: { open: boo
   return createPortal(
     <AnimatePresence>
       {open && (
-        <div key="sheet" data-phone-ui className="fixed inset-x-0 top-0 z-50 flex h-[var(--app-h,100dvh)] flex-col justify-end">
+        <div key="sheet" data-phone-ui className={cx('fixed inset-x-0 top-0 flex h-[var(--app-h,100dvh)] flex-col justify-end', above ? 'z-[70]' : 'z-50')}>
           <motion.div className="absolute inset-0 bg-veil/45" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} onClick={onClose} />
           <motion.div role="dialog" aria-modal="true" aria-label={label}
             initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', stiffness: 420, damping: 40 }}

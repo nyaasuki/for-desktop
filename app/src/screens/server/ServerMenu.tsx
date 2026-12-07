@@ -59,7 +59,7 @@ export function ServerMenu({ serverId, children, tall }: { serverId: string; chi
     </>
   )
 
-  // 手机：从底部升起的面板。上面三个大格子（邀请、全部已读、静音），下面一行一项；服务器设置第一版手机上不放
+  // 手机：从底部升起的面板。上面三个大格子（邀请、全部已读、静音），下面一行一项；服务器设置第一版手机上不做，只放一行提示
   if (phone) return (
     <>
       <button onClick={() => setSheet(true)} className={cx('raised relative w-full', tall ? 'h-[124px]' : 'h-[76px]', 'shrink-0 overflow-hidden rounded-[20px] px-4 text-left outline-none')}>{children}</button>
@@ -102,6 +102,14 @@ export function ServerMenu({ serverId, children, tall }: { serverId: string; chi
         {p.selfRoles && <SheetRow icon={<Sparkles size={20} />} onClick={pick(() => setDlg('roles'))}>频道和身份组</SheetRow>}
         {p.channels && <SheetRow icon={<Plus size={20} />} onClick={pick(() => setDlg('channel'))}>创建频道</SheetRow>}
         {p.channels && <SheetRow icon={<FolderPlus size={20} />} onClick={pick(() => setDlg('category'))}>创建分类</SheetRow>}
+        {/* 服务器设置（身份组权限表、频道权限这些）手机上第一版不做，告诉管理员去电脑上改 */}
+        {p.settings && (
+          <div className="flex h-12 w-full items-center gap-3.5 px-5 text-[15px] text-faint">
+            <span className="grid size-6 shrink-0 place-items-center"><Settings2 size={20} /></span>
+            <span className="min-w-0 flex-1 truncate">服务器设置</span>
+            <span className="shrink-0 text-[12.5px]">请到电脑上操作</span>
+          </div>
+        )}
         <SheetRow icon={<Copy size={20} />} onClick={pick(() => copyText(serverId))}>复制服务器 ID</SheetRow>
         {!p.owner && <SheetRow icon={<LogOut size={20} />} danger onClick={pick(() => setDlg('leave'))}>离开服务器</SheetRow>}
       </Sheet>

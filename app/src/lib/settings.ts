@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { isTauri } from './native'
+import { setThemeColor } from './pwa'
 
 /* 本机设置（不同步到服务器）：界面缩放、紧凑模式、通知开关、语音 */
 
@@ -156,6 +157,7 @@ export const isDark = () => state.theme === 'dark' || (state.theme === 'system' 
 // 一加载就套上主题、强调色，登录页也跟着变（缩放等界面出来再套）
 if (typeof document !== 'undefined') {
   document.documentElement.classList.toggle('dark', isDark())
+  setThemeColor(isDark())
   const a = ACCENTS.find((x) => x.id === state.accent)
   if (a && a.id !== 'rose') { document.documentElement.dataset.accent = a.id; document.documentElement.style.setProperty('--accent', a.hex) }
   document.documentElement.toggleAttribute('data-reduce-motion', state.reduceMotion)
@@ -165,6 +167,7 @@ export function apply() {
   const root = document.documentElement
   root.toggleAttribute('data-compact', state.compact)
   root.classList.toggle('dark', isDark())
+  setThemeColor(isDark())
   // 强调色：不是默认的樱粉就把 --accent 设上，其余几档颜色在 index.css 里从它算出来
   const accent = ACCENTS.find((a) => a.id === state.accent)
   if (accent && accent.id !== 'rose') { root.dataset.accent = accent.id; root.style.setProperty('--accent', accent.hex) }
