@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { createComputed, createRoot, untrack } from 'solid-js'
 import type {
-  Room, LocalTrackPublication, RemoteAudioTrack, RemoteParticipant, RemoteTrackPublication, ScreenShareCaptureOptions, VideoEncoding,
+  Room, LocalTrackPublication, LocalVideoTrack, RemoteAudioTrack, RemoteParticipant, RemoteTrackPublication, ScreenShareCaptureOptions, VideoEncoding,
 } from 'livekit-client'
 import { VoiceParticipant, type Client } from '../../stoat'
 import { errorText } from '../client'
@@ -843,6 +843,8 @@ function wrapDisplayMedia() {
 export async function toggleShare() {
   const r = room
   if (!r || snap.status !== 'connected') return
+  // 正在换编码重发：这时候按共享键是想停，记下来重发完再停（不能当成「没在共享」去弹选择窗）
+  if (republishing) { stopAfterRepublish = true; return }
   if (r.localParticipant.isScreenShareEnabled) {
     await r.localParticipant.setScreenShareEnabled(false).catch(() => {})
     recompute()
@@ -880,7 +882,8 @@ export async function toggleShare() {
     }, publishOptions(choice, q.encoding))
     sounds.streamStart()
     set({ shareSoftware: !choice.hardware })
-    void watchShare(r, choice, q.encoding)
+    const published = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShare)?.track
+    if (published) void watchShare(r, published as LocalVideoTrack, choice, q.encoding)
   } catch (e) {
     // 在选择窗口里点了取消
     if ((e as Error)?.name !== 'NotAllowedError' && (e as Error)?.name !== 'AbortError') set({ error: '共享屏幕失败：' + ((e as Error)?.message ?? '') })
@@ -903,57 +906,93 @@ function publishOptions(choice: CodecChoice, encoding: VideoEncoding) {
   }
 }
 
-// 正在换编码重发：这期间的撤销 / 发布不当成停止 / 开始共享
+// 正在换编码重发：这期间的撤销 / 发布不当成停止 / 开始共享；这期间要停共享就记下来，重发完再停
 let republishing = false
+let stopAfterRepublish = false
+// 编码层开着（有人在看）累计多久还一帧没编出来，就算编码器没起来
 const WATCH_MS = 4000
 
+const encodedFrames = async (sender: RTCRtpSender) => {
+  let frames = 0
+  const stats = await sender.getStats()
+  stats.forEach((x) => { if (x.type === 'outbound-rtp' && x.kind === 'video') frames += (x as RTCOutboundRtpStreamStats).framesEncoded ?? 0 })
+  return frames
+}
+
 /*
-  发布几秒后看一次：
-  - 编码器一帧都没编出来（硬件编码器起不来、档次不对等，原生共享每秒至少补一帧，正常一定有）：去掉档次偏好、改用 VP8 重发；
-  - 实际协商出来的是不是选的那种硬件编码（服务器不支持、被退回别的编码等），不是就在界面上提示软件编码。
+  盯着这一次共享（track 绑定当次发布，停了重开不会串到新的共享上）：
+  - 编码层开着累计 4 秒还一帧没编出来（硬件编码器起不来、档次不对等；原生共享每秒至少补一帧，正常一定有）：
+    去掉档次偏好、改用 VP8 重发。房间开了 dynacast，没人看时服务器会让这边暂停编码（编码层 active = false），
+    那段时间不计时，免得把「没人看」当成「编不出来」；
+  - 编出帧以后，看实际协商出来的是不是选的那种硬件编码（服务器不支持、被退回别的编码等），不是就在界面上提示软件编码。
   控制台记一行结果，方便实机确认（WebView2 的 getStats 不给 encoderImplementation）。
 */
-async function watchShare(r: Room, choice: CodecChoice, encoding: VideoEncoding) {
-  await new Promise((resolve) => setTimeout(resolve, WATCH_MS))
-  const pub = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShare)
-  const track = pub?.track
-  if (room !== r || !track?.sender || track.isMuted) return
-  let frames = 0
-  try {
-    const stats = await track.sender.getStats()
-    stats.forEach((x) => { if (x.type === 'outbound-rtp' && x.kind === 'video') frames += (x as RTCOutboundRtpStreamStats).framesEncoded ?? 0 })
-  } catch {
+async function watchShare(r: Room, track: LocalVideoTrack, choice: CodecChoice, encoding: VideoEncoding) {
+  const current = () => room === r && r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShare)?.track === track
+  let activeMs = 0
+  for (;;) {
+    await new Promise((resolve) => setTimeout(resolve, 1000))
+    if (!current() || !track.sender) return
+    const sender = track.sender
+    let frames: number
+    try { frames = await encodedFrames(sender) } catch { return }
+    if (!current()) return
+    const got = negotiatedCodec(sender)
+    const desc = got ? `${got.mime}${got.profile ? ' ' + got.profile : ''}` : '（还没协商出编码）'
+    if (frames > 0 || choice.codec === 'vp8') {
+      const hw = !!got && isHardware(choice, got)
+      console[hw ? 'info' : 'warn'](`[share] ${desc}，已编 ${frames} 帧，${hw ? '硬件编码' : '软件编码'}`)
+      set({ shareSoftware: !hw })
+      return
+    }
+    const active = sender.getParameters().encodings?.some((e: RTCRtpEncodingParameters) => e.active !== false) ?? true
+    if (!active || track.isMuted) continue
+    activeMs += 1000
+    if (activeMs < WATCH_MS) continue
+    console.warn(`[share] ${desc} 编码层开了 ${WATCH_MS / 1000} 秒一帧都没编出来，改用 VP8 重发`)
+    await republishVp8(r, track, encoding)
     return
   }
-  if (room !== r || r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShare)?.track !== track) return
-  const got = negotiatedCodec(track.sender)
-  const desc = got ? `${got.mime}${got.profile ? ' ' + got.profile : ''}` : '（没协商出编码）'
-  if (frames > 0 || choice.codec === 'vp8') {
-    const hw = !!got && isHardware(choice, got)
-    console[hw ? 'info' : 'warn'](`[share] ${desc}，已编 ${frames} 帧，${hw ? '硬件编码' : '软件编码'}`)
-    set({ shareSoftware: !hw })
-    return
-  }
-  console.warn(`[share] ${desc} 发布 ${WATCH_MS / 1000} 秒一帧都没编出来，改用 VP8 重发`)
+}
+
+async function republishVp8(r: Room, track: LocalVideoTrack, encoding: VideoEncoding) {
   const media = track.mediaStreamTrack
   forgetProfiles(media)
   republishing = true
+  stopAfterRepublish = false
+  let ok = false
   try {
     await r.localParticipant.unpublishTrack(track, false)
-    if (room !== r || media.readyState === 'ended') return
-    await r.localParticipant.publishTrack(media, { source: LK.Track.Source.ScreenShare, ...publishOptions(VP8, encoding) })
+    if (room === r && media.readyState !== 'ended') {
+      await r.localParticipant.publishTrack(media, { source: LK.Track.Source.ScreenShare, ...publishOptions(VP8, encoding) })
+      ok = true
+    }
   } catch (e) {
     console.warn('[share] 改用 VP8 重发失败', e)
-    set({ error: '共享画面发不出去，请停止后重新共享' })
   } finally {
     republishing = false
-    if (room === r) { set({ shareSoftware: true }); recompute() }
   }
+  if (room !== r) { media.stop(); return }
+  if (!ok) {
+    // 发不出去：把抓取、顶部小条和共享声音都停掉，界面回到没在共享
+    media.stop()
+    const a = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShareAudio)
+    if (a?.track) await r.localParticipant.unpublishTrack(a.track).catch(() => {})
+    set({ error: '共享画面发不出去，已停止共享', shareSoftware: false })
+    recompute()
+    healSoon(800)
+    return
+  }
+  set({ shareSoftware: true })
+  recompute()
+  if (stopAfterRepublish) { stopAfterRepublish = false; await stopShare() }
 }
 
 /** 停止共享（顶部小条上点「停止」、被共享的窗口关掉了） */
 export async function stopShare() {
   const r = room
+  // 正在换编码重发：重发完再停
+  if (republishing) { stopAfterRepublish = true; return }
   if (!r || !r.localParticipant.isScreenShareEnabled) return
   await r.localParticipant.setScreenShareEnabled(false).catch(() => {})
   if (room === r) { recompute(); healSoon(800) }

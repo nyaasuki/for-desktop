@@ -16,4 +16,4 @@ export function SoftBadge() {
 /** 按钮提示（悬停时的小气泡）里的短说明 */
 export const SOFT_SHORT = '正在用软件编码'
 /** 面板里的完整说明 */
-export const SOFT_LONG = '共享画面正在用软件编码：这台电脑的显卡编不了，或者硬件编码没起来。会多占一些 CPU，被共享的软件可能变卡。'
+export const SOFT_LONG = '共享画面正在使用软件编码：因为显卡不支持原因，或硬件编码没启动。这将会对本机性能造成影响，占用较多的CPU。'

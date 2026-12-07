@@ -37,12 +37,12 @@ export function software(): CodecChoice {
   return h264 ? { codec: 'h264', hardware: false, profiles: [] } : VP8
 }
 
-async function efficient(mc: MediaCapabilities, contentType: string, q: CodecQuery): Promise<boolean> {
+async function efficient(mc: MediaCapabilities, contentType: string, q: CodecQuery, scalabilityMode?: string): Promise<boolean> {
   try {
     const info = await mc.encodingInfo({
       // 'webrtc' 是较新的类型，TS 的 DOM 定义里可能还没有
       type: 'webrtc' as MediaEncodingType,
-      video: { contentType, width: q.width, height: q.height, framerate: q.framerate, bitrate: q.bitrate },
+      video: { contentType, width: q.width, height: q.height, framerate: q.framerate, bitrate: q.bitrate, ...(scalabilityMode ? { scalabilityMode } : {}) },
     })
     return info.supported && info.powerEfficient
   } catch {
@@ -54,7 +54,9 @@ async function efficient(mc: MediaCapabilities, contentType: string, q: CodecQue
 async function probe(q: CodecQuery): Promise<CodecChoice> {
   const mc = typeof navigator !== 'undefined' ? navigator.mediaCapabilities : undefined
   if (!mc?.encodingInfo) return software()
-  if (q.av1 && (await efficient(mc, 'video/AV1', q))) return { codec: 'av1', hardware: true, profiles: [] }
+  // livekit-client（2.26.2）共享屏幕用 AV1 时强制 scalabilityMode L1T3（一层空间、三层时间）。按同样的参数问，
+  // 不然硬件只支持不分层时会说「省电」，实际发布时却悄悄走软件 AV1
+  if (q.av1 && (await efficient(mc, 'video/AV1', q, 'L1T3'))) return { codec: 'av1', hardware: true, profiles: [] }
   const profiles: string[] = []
   for (const profile of H264_PROFILES) {
     if (await efficient(mc, `video/H264;level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=${profile}`, q)) profiles.push(profile.slice(0, 4))
