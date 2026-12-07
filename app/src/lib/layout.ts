@@ -3,7 +3,7 @@ import { isTauri } from './native'
 
 /*
   三档宽度（见手机网页版设计方案）：
-    phone   窄于 700：列表页 + 聊天页两层，底部标签栏
+    phone   窄于 700：列表页 + 聊天页两层，底部标签栏（平板布局做好前暂时是窄于 940，见 phoneQ）
     tablet  700–1099：电脑布局，右侧面板点了才滑出（阶段 4）
     desktop 1100 以上：和桌面客户端一样
   布局只看窗口宽度；长按还是右键看输入方式（touch = 主要指针是手指），两件事分开判断。
@@ -12,7 +12,8 @@ import { isTauri } from './native'
 
 export type Size = 'phone' | 'tablet' | 'desktop'
 
-const phoneQ = typeof matchMedia !== 'undefined' ? matchMedia('(max-width: 699.98px)') : null
+// 平板布局（阶段 4）做好以前，940 以下（手机横屏、iPad 竖屏、窄浏览器窗口）都先用手机布局：电脑布局按最小 940 设计，再窄就不能用
+const phoneQ = typeof matchMedia !== 'undefined' ? matchMedia('(max-width: 939.98px)') : null
 const tabletQ = typeof matchMedia !== 'undefined' ? matchMedia('(max-width: 1099.98px)') : null
 const touchQ = typeof matchMedia !== 'undefined' ? matchMedia('(pointer: coarse)') : null
 
@@ -58,11 +59,19 @@ export const isTouch = () => touch
 if (!isTauri && typeof window !== 'undefined' && window.visualViewport) {
   const vv = window.visualViewport
   const fit = () => {
-    document.documentElement.style.setProperty('--app-h', `${Math.round(vv.height)}px`)
+    // 双指放大页面时 visualViewport 会变小，那不是键盘，不跟着变
+    if (Math.abs(vv.scale - 1) > 0.01) return
+    // 「界面大小」不是 100% 时网页端用 CSS zoom（lib/settings.ts），根元素的像素会再乘一次缩放，这里先除掉
+    const zoom = parseFloat(document.documentElement.style.zoom || '1') || 1
+    const h = `${Math.round(vv.height / zoom)}px`
+    // 值没变不写（写 style 会触发下面的 MutationObserver，又回到这里）
+    if (document.documentElement.style.getPropertyValue('--app-h') !== h) document.documentElement.style.setProperty('--app-h', h)
     // iOS 会把整页往上滚来露出输入框；页面本身不滚，滚回去
     if (window.scrollY) window.scrollTo(0, 0)
   }
   vv.addEventListener('resize', fit)
   vv.addEventListener('scroll', fit)
+  // 改了「界面大小」（html 的 style.zoom）也要重算
+  new MutationObserver(fit).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
   fit()
 }

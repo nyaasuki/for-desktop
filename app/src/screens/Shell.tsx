@@ -44,7 +44,7 @@ import { bindShortcuts } from '../lib/shortcuts'
 import { useNavHistory } from '../lib/history'
 import { onMessageLink, openInvite, openMessageLink } from '../lib/invite'
 import { FRIENDS, HOME, currentRoute, mobilePath, parseRoute, pathOf, type MobilePage, type MobileTab, type Place, type Route } from '../lib/route'
-import { consumedPop } from '../lib/backstack'
+import { consumedPop, takeOver } from '../lib/backstack'
 import { usePhone } from '../lib/layout'
 import { PageHead } from '../components/PhonePage'
 import { MobileInbox, MobileMe, MobileSettings, TabBar } from './mobile/MobileShell'
@@ -176,7 +176,7 @@ export function Shell() {
   const [switchOpen, setSwitchOpen] = useState(false)
   // 手机：聊天页上的频道没了（被删、没权限），回到列表页
   // （直接查 c.channels：currentExists 是订阅来的，刚点进新频道的那一轮还是旧值）
-  useEffect(() => { if (phone && mPage === 'chat' && server !== HOME && !(current && c.channels.get(current))) setMPage('list') }, [phone, mPage, server, current, currentExists, c])
+  useEffect(() => { if (phone && mPage === 'chat' && server !== HOME && !(current && c.channels.get(current))) { address.correct(); setMPage('list') } }, [phone, mPage, server, current, currentExists, c]) // eslint-disable-line react-hooks/exhaustive-deps
   // 点了消息链接：切到那个频道（Chat 打开后自己跳到那条消息）
   useEffect(() => onMessageLink((l) => { if (l.sid) open(l.sid, l.cid, 'chat'); else nav.openDm(l.cid) }), []) // eslint-disable-line react-hooks/exhaustive-deps
   // Alt ↑↓ 切频道、Alt Shift ↑↓ 跳未读、Esc 标为已读、Ctrl Shift M/D 语音（lib/shortcuts.ts）
@@ -263,7 +263,13 @@ export function Shell() {
             </div>
           </div>
         ) : mTab === 'inbox' ? <MobileInbox /> : <MobileMe openPage={setMSettings} />}
-        <TabBar tab={mTab} setTab={(t) => { if (t === 'chats' && mTab === 'chats') setMPage('list'); setMTab(t) }} />
+        <TabBar tab={mTab} setTab={(t) => {
+          // 切标签只改写当前这条历史（不然来回点几次，返回键要按好几下才退得出去）；点「聊天」总是回到列表页
+          const page = t === 'chats' ? 'list' : mPage
+          if (t !== mTab || page !== mPage) address.correct()
+          setMPage(page)
+          setMTab(t)
+        }} />
         <AnimatePresence initial={false}>
           {chatOpen && (
             <motion.div key="chat" initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', stiffness: 420, damping: 42 }}
@@ -324,7 +330,7 @@ export function Shell() {
         <div className="flex min-w-0 flex-1 rounded-tl-[26px] bg-shell pr-3">
           <aside className="flex w-[252px] shrink-0 flex-col gap-3 px-3 pt-2 pb-3">
             {server === HOME ? <DmList active={channel[HOME]} setActive={(id) => setChannel((m) => ({ ...m, [HOME]: id }))} />
-              : <ChannelList key={server} serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} />}
+              : <ChannelList key={server} serverId={server} active={channel[server]} setActive={(id, view, auto) => { if (auto) address.correct(); open(server, id, view) }} />}
             <OverlayFeed />
             <VoiceCard onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} openSettings={() => { setSettingsPage('voice'); setSettingsOpen(true) }} />
             <UserCard openSettings={(page) => { setSettingsPage(page); setSettingsOpen(true) }} />
@@ -347,7 +353,8 @@ export function Shell() {
 /* ---------- 频道列表 ---------- */
 
 export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
-  serverId: string; active?: string; setActive: (id: string, view?: 'stage' | 'chat') => void
+  /** auto：没选过或选的频道没了，自动选第一个（地址只改写，不新记历史） */
+  serverId: string; active?: string; setActive: (id: string, view?: 'stage' | 'chat', auto?: boolean) => void
   /** 手机列表页：行高 44、字大一号，不能拖动排序，不自动选第一个频道（选了就会进聊天页），服务器卡片下面多一个搜索框 */
   phone?: boolean; onSearch?: () => void
 }) {
@@ -389,7 +396,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
   useEffect(() => {
     if (phone || !data || (active && data.cats.some((k) => k.channels.some((ch) => ch.id === active)))) return
     const first = data.cats.flatMap((k) => k.channels).find((ch) => !ch.voice)
-    if (first) setActive(first.id)
+    if (first) setActive(first.id, undefined, true)
   }, [data, active, setActive, phone])
 
   // 有人的语音频道（按列表顺序），给「N 人在语音中」小胶囊用
@@ -621,6 +628,8 @@ function useWebAddress(route: Route, path: string, fill: boolean, resolve: (r: R
     fixing.current = false
     const depth = (history.state?.d as number | undefined) ?? 0
     if (replace) history.replaceState({ d: depth }, '', path)
+    // 刚关掉的面板那条历史还没退（同一轮里关面板、换地址）：直接占用它，不然这次记的会被那次后退冲掉
+    else if (takeOver()) history.replaceState({ d: depth + 1 }, '', path)
     else history.pushState({ d: depth + 1 }, '', path)
   }, [path, fill])
   useEffect(() => {

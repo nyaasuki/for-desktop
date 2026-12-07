@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { LayoutGroup, motion } from 'motion/react'
 import { cx, spring } from '../ui'
+import { usePhone } from '../lib/layout'
 
 /* 设置页、服务器设置、频道权限共用的小控件：开关、分段选择、一行设置、一组设置、按钮和输入框样式 */
 
@@ -30,10 +31,11 @@ export function Seg<T extends string | number>({ value, set, options, id }: { va
 }
 
 export function Row({ title, desc, children }: { title: string; desc?: ReactNode; children?: ReactNode }) {
+  const phone = usePhone()
   return (
-    // 窄的时候（手机）右边的控件放不下就换到下一行，文字不被挤成一字一行
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-2.5 py-3.5">
-      <div className="min-w-0 flex-1 basis-[180px]">
+    // 手机上右边的控件放不下就换到下一行，文字不被挤成一字一行（电脑上照旧一行）
+    <div className={cx('flex items-center gap-x-6 py-3.5', phone && 'flex-wrap gap-y-2.5')}>
+      <div className={cx('min-w-0 flex-1', phone && 'basis-[180px]')}>
         <div className="text-[14px] font-semibold">{title}</div>
         {desc && <div className="mt-0.5 text-[12.5px] leading-relaxed text-faint">{desc}</div>}
       </div>

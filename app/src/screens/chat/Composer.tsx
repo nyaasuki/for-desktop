@@ -323,7 +323,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
                 className={cx('flex w-full items-center gap-2.5 rounded-[12px] px-2.5 text-left', phone ? 'h-11 text-[15px]' : 'h-10 text-[13.5px]', i === sel ? 'bg-rose-soft text-rose-deep' : 'text-ink')}>
                 {s.icon}
                 <span className="min-w-0 flex-1 truncate font-semibold">{s.label}</span>
-                {s.sub && <span className="shrink-0 font-mono text-[11px] text-faint">{s.sub}</span>}
+                {s.sub && <span className="max-w-[45%] min-w-0 shrink truncate font-mono text-[11px] text-faint">{s.sub}</span>}
               </button>
             ))}
           </motion.div>
@@ -372,7 +372,8 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
                   if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) { e.preventDefault(); choose(suggestions[sel]); return }
                   if (e.key === 'Escape') { e.preventDefault(); setDismissed(`${trigger!.start}${trigger!.kind}`); return }
                 }
-                if (e.key === 'Enter' && !e.shiftKey && !touch) { e.preventDefault(); send(); return }
+                // 手指输入回车换行；接了实体键盘的平板可以用 Ctrl + 回车发送
+                if (e.key === 'Enter' && !e.shiftKey && (!touch || e.ctrlKey || e.metaKey)) { e.preventDefault(); send(); return }
                 if ((e.ctrlKey || e.metaKey) && !e.altKey) {
                   const k = e.key.toLowerCase()
                   const mark = !e.shiftKey ? { b: '**', i: '*', e: '`' }[k] : k === 'x' ? '~~' : undefined

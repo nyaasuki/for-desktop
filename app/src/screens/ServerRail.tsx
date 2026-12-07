@@ -40,7 +40,7 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
   const [wideRaw, setWideRaw] = useState(() => localStorage.getItem('stoat:rail-wide') === '1')
   const wide = wideRaw && !phone
   const setWide = (v: boolean) => { setWideRaw(v); localStorage.setItem('stoat:rail-wide', v ? '1' : '0') }
-  const cell = wide ? 'w-full justify-start gap-3 pl-4 pr-3 flex items-center' : cx(phone ? 'w-[68px] h-12' : 'w-[76px] touch-none', 'grid place-items-center')
+  const cell = wide ? 'w-full justify-start gap-3 pl-4 pr-3 flex items-center touch-none' : cx(phone ? 'w-[68px] h-12' : 'w-[76px] touch-none', 'grid place-items-center')
 
   /* ---------- 拖动 ---------- */
   // 每个能拖、能放的格子按显示顺序登记（展开的文件夹里的服务器带 parent）

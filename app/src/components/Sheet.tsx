@@ -20,13 +20,13 @@ export function Sheet({ open, onClose, children, label, className }: { open: boo
   return createPortal(
     <AnimatePresence>
       {open && (
-        <div key="sheet" className="fixed inset-0 z-50 flex flex-col justify-end">
+        <div key="sheet" data-phone-ui className="fixed inset-x-0 top-0 z-50 flex h-[var(--app-h,100dvh)] flex-col justify-end">
           <motion.div className="absolute inset-0 bg-veil/45" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} onClick={onClose} />
           <motion.div role="dialog" aria-modal="true" aria-label={label}
             initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', stiffness: 420, damping: 40 }}
             drag="y" dragControls={drag} dragListener={false} dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.7 }}
             onDragEnd={(_, i) => { if (i.offset.y > 90 || i.velocity.y > 600) onClose() }}
-            className={cx('relative flex max-h-[88dvh] flex-col overflow-hidden rounded-t-[26px] bg-surface shadow-[0_-10px_40px_-10px_rgb(0_0_0/.3)]', className)}>
+            className={cx('relative flex max-h-[88%] flex-col overflow-hidden rounded-t-[26px] bg-surface shadow-[0_-10px_40px_-10px_rgb(0_0_0/.3)]', className)}>
             <div onPointerDown={(e) => drag.start(e)} className="grid h-6 shrink-0 touch-none place-items-center"><span className="h-1 w-9 rounded-full bg-dim" /></div>
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 8px)' }}>{children}</div>
           </motion.div>

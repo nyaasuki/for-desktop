@@ -30,19 +30,40 @@ if (isWeb && typeof window !== 'undefined') {
 /** 刚才那次 popstate 是不是关面板用掉的（Shell 用来跳过） */
 export const consumedPop = () => consumed
 
+/*
+  面板自己关掉时要退掉它那条历史，但不能马上退：history.back() 是异步的，同一轮里紧接着如果又有一次 pushState
+  （换成另一个面板，或者 Shell 换了地址），会被这次后退冲掉，历史就错位了。
+  所以先记成「待退」，这一轮的 effect 都跑完再看：那条历史还在最上面才退。
+  同一轮里有人要新记一条历史（takeOver），就直接把待退的那条让给它（replaceState），不退也不再新记。
+*/
+const pending = new Set<number>()
+
+/** 当前这条历史是某个刚关掉、还没退掉的面板的：交给调用的人改写（返回 true），不再退它 */
+export function takeOver(): boolean {
+  const cur = history.state?.overlay as number | undefined
+  if (cur === undefined || !pending.has(cur)) return false
+  pending.delete(cur)
+  return true
+}
+
 function push(close: () => void): number {
   const id = ++seq
   stack.push({ id, close, path: location.pathname })
-  history.pushState({ ...(history.state ?? {}), overlay: id }, '')
+  const state = { ...(history.state ?? {}), overlay: id }
+  if (takeOver()) history.replaceState(state, '')
+  else history.pushState(state, '')
   return id
 }
 
 function drop(id: number) {
   const i = stack.findIndex((e) => e.id === id)
   if (i < 0) return // 已经被返回键关掉了
-  const [e] = stack.splice(i, 1)
-  // 期间换了页面（面板里点了个频道）：那条历史已经不在最上面，不去动它
-  if (i === stack.length && location.pathname === e.path && history.state?.overlay === id) { selfBack++; history.back() }
+  stack.splice(i, 1)
+  pending.add(id)
+  setTimeout(() => {
+    if (!pending.delete(id)) return // 被新面板或新地址接手了
+    if (history.state?.overlay === id) { selfBack++; history.back() }
+  }, 0)
 }
 
 /** 面板开着时占一条历史，返回键关掉它。只在手机布局的网页端生效 */

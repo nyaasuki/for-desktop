@@ -215,6 +215,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
 function MessageList({ channelId, title, kind }: { channelId: string; title: string; kind: 'dm' | 'group' | 'voice' | 'text' | 'notes' }) {
   const { client } = useClient()
   const c = client!
+  const phone = usePhone()
   const list = useMessages(c, channelId)
   const { ids, loading, atStart, loadingOlder, loadOlder } = list
   setSelectOrder(ids)
@@ -387,10 +388,11 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
       <AnimatePresence>
         {newCount > 0 && dividerAbove && !bannerOff && (
           <motion.div key="new" role="status" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={spring}
-            className="absolute top-2 left-1/2 z-10 flex h-9 -translate-x-1/2 items-center gap-1 rounded-full bg-rose pr-1 pl-4 text-[12.5px] font-semibold text-white shadow-[0_6px_18px_-6px_color-mix(in_srgb,var(--color-rose)_60%,transparent)]">
-            <span className="mr-2 whitespace-nowrap">{newCount}{ids[0] && lastRead && ids[0] > lastRead && !atStart ? '+' : ''} 条新消息{newSince ? `，从 ${newSince.toTimeString().slice(0, 5)} 起` : ''}</span>
-            <button onClick={() => { setBannerOff(true); if (unreadFrom) void chat.jumpTo(unreadFrom) }} className="h-7 rounded-full px-3 hover:bg-white/15">跳过去</button>
-            <button onClick={() => { setBannerOff(true); void c.channels.get(channelId)?.ack() }} className="h-7 rounded-full bg-white/20 px-3 hover:bg-white/30">标为已读</button>
+            className={cx('absolute top-2 left-1/2 z-10 flex max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-1 rounded-full bg-rose pr-1 pl-4 font-semibold whitespace-nowrap text-white shadow-[0_6px_18px_-6px_color-mix(in_srgb,var(--color-rose)_60%,transparent)]', phone ? 'h-11 text-[13.5px]' : 'h-9 text-[12.5px]')}>
+            {/* 手机上放不下「从几点起」，只说条数；按钮不换行、不被挤 */}
+            <span className="mr-2 min-w-0 truncate">{newCount}{ids[0] && lastRead && ids[0] > lastRead && !atStart ? '+' : ''} 条新消息{newSince && !phone ? `，从 ${newSince.toTimeString().slice(0, 5)} 起` : ''}</span>
+            <button onClick={() => { setBannerOff(true); if (unreadFrom) void chat.jumpTo(unreadFrom) }} className={cx('shrink-0 rounded-full px-3 hover:bg-white/15', phone ? 'h-9' : 'h-7')}>跳过去</button>
+            <button onClick={() => { setBannerOff(true); void c.channels.get(channelId)?.ack() }} className={cx('shrink-0 rounded-full bg-white/20 px-3 hover:bg-white/30', phone ? 'h-9' : 'h-7')}>标为已读</button>
           </motion.div>
         )}
         {!atBottom && !loading && (
@@ -459,7 +461,7 @@ function Welcome({ title, kind }: { title: string; kind: string }) {
     <div className="relative mx-4 mt-5 mb-2 overflow-hidden rounded-[20px] px-5 py-5">
       <div className="dots-ink fade-l absolute inset-0" />
       <div className="relative">
-        <div className="text-[30px] leading-none font-extrabold tracking-tight text-rose">{kind === 'dm' ? '@' : kind === 'group' || kind === 'notes' ? '' : '#'}{title}</div>
+        <div className="text-[30px] leading-none font-extrabold tracking-tight [overflow-wrap:anywhere] text-rose">{kind === 'dm' ? '@' : kind === 'group' || kind === 'notes' ? '' : '#'}{title}</div>
         <div className="mt-2 text-[13px] text-sub">{kind === 'dm' ? `这是你和 ${title} 私信的开始。` : kind === 'group' ? '这是群聊的开始。' : kind === 'notes' ? '只有你自己能看见的对话，不会有人回复哦' : '频道从这里开始。'}</div>
       </div>
     </div>

@@ -171,7 +171,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
                   : <span className="truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span>}
                 <UserBadges ids={v.badges} size={15} />
                 {v.bot && <span className="rounded-md bg-blue-soft px-1.5 font-mono text-[10px] font-bold text-blue">BOT</span>}
-                <span title={fullTime(v.at)} className="font-mono text-[10.5px] leading-none text-faint">{dayLabel(v.at, true)}{clock(v.at)}</span>
+                <span title={fullTime(v.at)} className="shrink-0 font-mono text-[10.5px] leading-none whitespace-nowrap text-faint">{dayLabel(v.at, true)}{clock(v.at)}</span>
                 {v.pinned && <Pinned />}
               </div>
             )}

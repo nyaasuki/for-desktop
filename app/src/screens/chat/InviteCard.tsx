@@ -81,7 +81,7 @@ export function InviteJoin() {
     <Dialog.Root open={!!code} onOpenChange={(v) => { if (!v) openInvite(null) }}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim/45 backdrop-blur-[4px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 z-40 w-[420px] -translate-x-1/2 -translate-y-1/2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+        <Dialog.Popup className="fixed top-1/2 left-1/2 z-40 w-[420px] max-w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <Dialog.Title className="sr-only">服务器邀请</Dialog.Title>
           {code && <InviteCard code={code} big onDone={() => openInvite(null)} />}
           <Dialog.Close aria-label="关闭" className="absolute top-2 right-2 grid size-8 place-items-center rounded-[10px] bg-card/80 text-sub hover:text-ink"><X size={16} /></Dialog.Close>
