@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { VolumeX } from 'lucide-react'
 import { getSettings, setSettings, useSettings } from '../../lib/settings'
-import { useTouch } from '../../lib/layout'
+import { usePhone } from '../../lib/layout'
 import { useLongPress } from '../../lib/longpress'
 import { Sheet } from '../../components/Sheet'
 import { cx } from '../../ui'
@@ -11,7 +11,8 @@ import { cx } from '../../ui'
 
 export function PersonMenu({ id, name, disabled, children, className }: { id: string; name: string; disabled?: boolean; children: ReactNode; className?: string }) {
   const s = useSettings()
-  const touch = useTouch()
+  // 缩减版的长按面板只在手机布局用；触屏的电脑布局（iPad 横屏、Windows 平板）照旧用完整的右键菜单（长按也能打开）
+  const touch = usePhone()
   const [sheet, setSheet] = useState(false)
   const press = useLongPress(() => setSheet(true), touch && !disabled)
   if (disabled) return <div className={className}>{children}</div>

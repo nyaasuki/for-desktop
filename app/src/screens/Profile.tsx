@@ -93,7 +93,7 @@ export function ProfileCard({ userId, serverId, close, full }: { userId: string;
   const solid = d.colour && !d.colour.includes('gradient') ? d.colour : undefined
 
   return (
-    <div className={cx('flex flex-col overflow-hidden', full ? 'w-full' : 'max-h-[min(640px,var(--available-height,100vh))] w-[320px] rounded-[24px]')}>
+    <div className={cx('flex flex-col overflow-hidden', full ? 'max-h-[calc(var(--app-h,100dvh)*0.88-32px-env(safe-area-inset-bottom))] w-full' : 'max-h-[min(640px,var(--available-height,100vh))] w-[320px] rounded-[24px]')}>
      <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="relative h-[92px] bg-cover bg-center" style={profile?.banner ? { backgroundImage: `url("${profile.banner}")` } : { background: tintFor(d.id) }}>
         {!profile?.banner && <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" />}
@@ -129,8 +129,8 @@ export function ProfileCard({ userId, serverId, close, full }: { userId: string;
             close?.()
             if (live.server) nav.openChannel(live.server, live.id, 'stage'); else nav.openDm(live.id)
             if (v.channelId !== live.id || v.status === 'idle') void joinVoice(c, live.id)
-          }} className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-[11px] bg-rose-soft text-[13px] font-semibold text-rose-deep hover:bg-rose-hover disabled:opacity-50">
-            <Tv size={15} />观看直播{d.live.server && d.live.name && <span className="font-normal opacity-75">· {d.live.name}</span>}
+          }} className="mt-3 flex h-9 w-full items-center justify-center gap-2 rounded-[11px] bg-rose-soft px-3 text-[13px] font-semibold text-rose-deep hover:bg-rose-hover disabled:opacity-50">
+            <Tv size={15} className="shrink-0" /><span className="shrink-0">观看直播</span>{d.live.server && d.live.name && <span className="min-w-0 truncate font-normal opacity-75">· {d.live.name}</span>}
           </button>
         )}
 

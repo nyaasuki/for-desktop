@@ -12,7 +12,7 @@ import { useOnce } from '../../lib/lazy'
 import { Switch } from '../../components/form'
 import { NotifyItems, NotifySheetRows, menuItem as item, menuPopup as popup } from './NotifyMenu'
 import { LongPressSheet, SheetRow } from '../../components/Sheet'
-import { useTouch } from '../../lib/layout'
+import { usePhone } from '../../lib/layout'
 import { cropImage, imageSize } from '../../components/Crop'
 
 const ChannelPerms = lazy(() => import('./ChannelPerms').then((m) => ({ default: m.ChannelPerms })))
@@ -44,7 +44,8 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
   const fileRef = useRef<HTMLInputElement>(null)
   useEffect(() => { if (dlg === 'edit' && ch) { setName(ch.name); setDesc(ch.desc); setMature(ch.mature); setIcon(undefined) } }, [dlg]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (icon) URL.revokeObjectURL(icon.url) }, [icon])
-  const touch = useTouch()
+  // 缩减版的长按面板只在手机布局用；触屏的电脑布局（iPad 横屏、Windows 平板）照旧用完整的右键菜单（长按也能打开）
+  const touch = usePhone()
   if (!ch) return <>{children}</>
   const channel = () => c.channels.get(channelId)!
   return (
@@ -142,7 +143,7 @@ export function CategoryMenu({ serverId, categoryId, title, children }: { server
   const [name, setName] = useState(title)
   useEffect(() => { if (dlg === 'rename') setName(title) }, [dlg, title])
   // 手机上不管理分类
-  const touch = useTouch()
+  const touch = usePhone()
   if (!manage || touch) return <>{children}</>
   const server = () => c.servers.get(serverId)!
   const cats = () => server().categories ?? []

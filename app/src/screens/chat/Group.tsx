@@ -9,7 +9,7 @@ import { Avatar, cx } from '../../ui'
 import { Confirm, Field, FormDialog, copyText, input } from '../server/dialogs'
 import { NotifyItems, NotifySheetRows, menuItem, menuPopup } from '../server/NotifyMenu'
 import { LongPressSheet, SheetRow } from '../../components/Sheet'
-import { useTouch } from '../../lib/layout'
+import { usePhone } from '../../lib/layout'
 import { useOnce } from '../../lib/lazy'
 import { openReport } from '../Report'
 import { cropImage, imageSize } from '../../components/Crop'
@@ -158,7 +158,8 @@ export function DmMenu({ channelId, name, children }: { channelId: string; name:
   const [dlg, setDlg] = useState<'' | 'settings' | 'add' | 'leave'>('')
   const mounted = useOnce(dlg !== '')
   const set = (k: typeof dlg) => (v: boolean) => setDlg(v ? k : '')
-  const touch = useTouch()
+  // 缩减版的长按面板只在手机布局用；触屏的电脑布局（iPad 横屏、Windows 平板）照旧用完整的右键菜单（长按也能打开）
+  const touch = usePhone()
   return (
     <>
       {touch ? (

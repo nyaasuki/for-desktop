@@ -4,7 +4,7 @@ import { Bell, BellOff, CheckCheck, Copy, FolderPlus, LogOut, Plus, Settings2, S
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { cx } from '../../ui'
-import { Confirm, CreateCategory, CreateChannel, InviteDialog } from './dialogs'
+import { Confirm, CreateCategory, CreateChannel, InviteDialog, copyText } from './dialogs'
 import { canOpenSettings, type ServerPage } from './perms'
 import { useOnce } from '../../lib/lazy'
 import { muteUntil, serverFlag, serverLevel, serverMuted, setLevel, setMute, setServerFlag, untilText, type Level, type ServerFlag } from '../../lib/notifyPrefs'
@@ -73,7 +73,7 @@ export function ServerMenu({ serverId, children, tall }: { serverId: string; chi
             {info.count != null && <div className="mt-0.5 font-mono text-[12px] text-faint">{info.count} 个频道</div>}
           </div>
         </div>
-        <div className="grid grid-cols-3 gap-2 px-4 pb-2">
+        <div className={cx('grid gap-2 px-4 pb-2', p.invite ? 'grid-cols-3' : 'grid-cols-2')}>
           {[
             p.invite && { k: 'invite', icon: <UserPlus size={22} />, label: '邀请好友', on: pick(() => setDlg('invite')), rose: true },
             { k: 'ack', icon: <CheckCheck size={22} />, label: '全部已读', on: pick(() => { c.servers.get(serverId)?.ack().catch(() => {}) }) },
@@ -102,7 +102,7 @@ export function ServerMenu({ serverId, children, tall }: { serverId: string; chi
         {p.selfRoles && <SheetRow icon={<Sparkles size={20} />} onClick={pick(() => setDlg('roles'))}>频道和身份组</SheetRow>}
         {p.channels && <SheetRow icon={<Plus size={20} />} onClick={pick(() => setDlg('channel'))}>创建频道</SheetRow>}
         {p.channels && <SheetRow icon={<FolderPlus size={20} />} onClick={pick(() => setDlg('category'))}>创建分类</SheetRow>}
-        <SheetRow icon={<Copy size={20} />} onClick={pick(() => { void navigator.clipboard?.writeText(serverId) })}>复制服务器 ID</SheetRow>
+        <SheetRow icon={<Copy size={20} />} onClick={pick(() => copyText(serverId))}>复制服务器 ID</SheetRow>
         {!p.owner && <SheetRow icon={<LogOut size={20} />} danger onClick={pick(() => setDlg('leave'))}>离开服务器</SheetRow>}
       </Sheet>
       {dialogs}

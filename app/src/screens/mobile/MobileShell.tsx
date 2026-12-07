@@ -85,7 +85,7 @@ export function MobileInbox() {
           !unread.length ? <div className="lcd mt-2 rounded-[18px] px-4 py-10 text-center text-[14px] text-faint">没有未读的频道</div> : (
             <section className="raised rounded-[18px] p-1.5">
               {unread.map((r) => (
-                <button key={r.id} onClick={() => (r.sid ? nav.openChannel(r.sid, r.id) : nav.openDm(r.id))} className="flex h-14 w-full items-center gap-3 rounded-[14px] px-2.5 text-left active:bg-black/[0.04]">
+                <button key={r.id} onClick={() => (r.sid ? nav.openChannel(r.sid, r.id, 'chat') : nav.openDm(r.id))} className="flex h-14 w-full items-center gap-3 rounded-[14px] px-2.5 text-left active:bg-black/[0.04]">
                   <span className="grid size-9 shrink-0 place-items-center rounded-[12px] bg-rose-soft text-rose">{r.sid ? <Hash size={18} /> : <MessageCircle size={18} />}</span>
                   <span className="min-w-0 flex-1 leading-tight">
                     <span className="block truncate text-[15px] font-semibold">{r.name}</span>
@@ -116,7 +116,7 @@ export function MobileInbox() {
   )
 }
 
-/** 有未读的频道和私信（静音的不算），服务器按列表顺序 */
+/** 有未读的频道和私信（静音的不算），按服务器名字排，私信、群聊在一起 */
 function useUnreadRows() {
   const { client } = useClient()
   const c = client!

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { AudioLines, ChevronDown, ChevronRight, Ellipsis, HeadphoneOff, Headphones, Mic, MicOff, PhoneOff, Settings2, SwitchCamera, TriangleAlert, Volume2, X } from 'lucide-react'
 import { useClient } from '../../lib/client'
-import { setSettings, useSettings } from '../../lib/settings'
+import { noDfn, setSettings, useSettings } from '../../lib/settings'
+import { useTouch } from '../../lib/layout'
 import { useSnapshot } from '../../lib/solid'
 import { clearVoiceError, joinVoice, leaveVoice, micAnalyser, toggleDeafen, toggleMute, useVoice } from '../../lib/voice/voice'
 import { useWatchRequest } from '../../lib/voice/watch'
@@ -29,7 +30,7 @@ function useCall() {
   const v = useVoice()
   const ch = useSnapshot(() => {
     const x = v.channelId ? c.channels.get(v.channelId) : undefined
-    return x ? { id: x.id, name: x.type === 'DirectMessage' ? (x.recipient?.displayName ?? '私信') : x.name, server: x.type === 'DirectMessage' ? '私信通话' : x.type === 'Group' ? '群通话' : x.server?.name, count: x.voiceParticipants.size } : null
+    return x ? { id: x.id, name: x.type === 'DirectMessage' ? (x.recipient?.displayName ?? '私信') : x.name, server: x.type === 'DirectMessage' ? '私信通话' : x.type === 'Group' ? '群通话' : x.server?.name } : null
   }, [v.channelId])
   return { v, ch: v.status !== 'idle' ? ch : null }
 }
@@ -93,8 +94,18 @@ export function PhoneCallStrip({ channelId, onOpen }: { channelId: string; onOpe
   const { v, ch } = useCall()
   const now = useNow()
   const show = !!ch && ch.id !== channelId
+  // 没在通话里、语音出了错（接听失败、被移出、断线）：同一个位置显示一行红字
+  const err = !ch && v.error
   return (
     <AnimatePresence initial={false}>
+      {err && (
+        <motion.div key="err" initial={{ height: 0 }} animate={{ height: 'auto' }} exit={{ height: 0 }} transition={{ duration: 0.18 }} className="shrink-0 overflow-hidden bg-rose-soft">
+          <div className="flex items-start gap-2 py-2 pr-1 pl-4 text-[13px] text-rose-deep">
+            <TriangleAlert size={16} className="mt-px shrink-0" /><span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{v.error}</span>
+            <button aria-label="知道了" onClick={clearVoiceError} className="-my-2 grid size-9 shrink-0 place-items-center"><X size={16} /></button>
+          </div>
+        </motion.div>
+      )}
       {show && (
         <motion.button key="strip" initial={{ height: 0 }} animate={{ height: 36 }} exit={{ height: 0 }} transition={{ duration: 0.18 }}
           onClick={() => onOpen(ch.id)} className={cx('flex w-full shrink-0 items-center gap-2 overflow-hidden px-4 text-left text-[13px] font-semibold text-white', v.status === 'reconnecting' ? 'bg-amber' : 'bg-mint')}>
@@ -161,6 +172,12 @@ export function PhoneVoiceStage({ channelId, serverId, onBack, onChat, openSetti
             </div>
             <div className="relative mt-4 max-w-full text-center text-[15px] font-bold [overflow-wrap:anywhere]">{ppl.length ? `${ppl.slice(0, 3).map((p) => p.name).join('、')}${ppl.length > 3 ? ` 等 ${ppl.length} 人` : ''}在聊` : '现在没人'}</div>
             {otherName && <div className="relative mt-1 max-w-full truncate text-[13px] text-sub">加入后会离开「{otherName}」</div>}
+            {v.error && v.status === 'idle' && (
+              <div className="relative mt-3 flex max-w-full items-start gap-1.5 text-[13px] text-rose-deep">
+                <TriangleAlert size={16} className="mt-px shrink-0" /><span className="min-w-0 [overflow-wrap:anywhere]">{v.error}</span>
+                <button aria-label="知道了" onClick={clearVoiceError} className="-my-2 -mr-2 grid size-9 shrink-0 place-items-center text-faint"><X size={16} /></button>
+              </div>
+            )}
             <motion.button whileTap={{ scale: 0.96 }} transition={spring} onClick={() => joinVoice(c, channelId)} disabled={v.status === 'connecting'}
               className="relative mt-5 flex h-12 items-center gap-2 rounded-[15px] bg-rose px-7 text-[15px] font-bold text-white disabled:opacity-60">
               <Volume2 size={20} />{v.status === 'connecting' && v.channelId === channelId ? '连接中…' : '加入语音'}
@@ -171,7 +188,7 @@ export function PhoneVoiceStage({ channelId, serverId, onBack, onChat, openSetti
         <LayoutGroup>
           <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-3 pb-2">
             {fp && (
-              <div className="relative aspect-video w-full shrink-0">
+              <div className="relative aspect-video max-h-[calc(var(--app-h,100dvh)-190px)] w-full shrink-0">
                 <Tile p={fp} me={fp.id === meId} speaking={v.speaking.includes(fp.id)} live={streamers.includes(fp.id)} focused onClick={() => setFocus(null)} />
               </div>
             )}
@@ -206,6 +223,7 @@ export function PhoneVoiceStage({ channelId, serverId, onBack, onChat, openSetti
 function CallHint() {
   const v = useVoice()
   const s = useSettings()
+  const touch = useTouch()
   const text = v.error ?? v.notice
   if (text) {
     return (
@@ -215,7 +233,9 @@ function CallHint() {
       </div>
     )
   }
-  const bits = [!v.canSpeak ? '只能听' : s.noise === 'off' ? '降噪关闭' : '系统降噪', wakeLockSupported ? '屏幕保持常亮' : '']
+  const nr = s.noise === 'off' ? '降噪关闭' : s.noise === 'browser' ? '系统降噪' : v.dfn === 'failed' ? 'DeepFilterNet 没启动' : 'DeepFilterNet 降噪'
+  // 屏幕常亮只在手指设备的浏览器上申请（见 lib/voice/wakeLock.ts）
+  const bits = [!v.canSpeak ? '只能听' : nr, wakeLockSupported && touch ? '屏幕保持常亮' : '']
   return <div className="mb-2 truncate text-center font-mono text-[11px] text-faint">{bits.filter(Boolean).join(' · ')}</div>
 }
 
@@ -240,8 +260,8 @@ function CallOptions({ open, onClose, openSettings }: { open: boolean; onClose: 
       <div className="px-5 pb-1 text-[17px] font-bold">通话选项</div>
       <label className="mx-3 flex min-h-[52px] items-center gap-3.5 rounded-[14px] px-3">
         <span className="grid size-6 shrink-0 place-items-center text-sub"><AudioLines size={20} /></span>
-        <span className="min-w-0 flex-1 leading-tight"><span className="block text-[15px]">降噪</span><span className="block truncate text-[12px] text-faint">用手机系统自带的降噪</span></span>
-        <Switch on={nr} set={(x) => setSettings({ noise: x ? 'browser' : 'off' })} label="降噪" />
+        <span className="min-w-0 flex-1 leading-tight"><span className="block text-[15px]">降噪</span><span className="block truncate text-[12px] text-faint">{s.noise === 'deepfilter' ? 'DeepFilterNet' : noDfn ? '用手机系统自带的降噪' : '浏览器自带的降噪'}</span></span>
+        <Switch on={nr} set={(x) => setSettings({ noise: x ? (noDfn ? 'browser' : 'deepfilter') : 'off' })} label="降噪" />
       </label>
       {v.camera && cams.length > 1 && <SheetRow icon={<SwitchCamera size={20} />} onClick={flip}>切换摄像头</SheetRow>}
       <div className="mx-3 flex min-h-[52px] items-center gap-3.5 rounded-[14px] px-3">

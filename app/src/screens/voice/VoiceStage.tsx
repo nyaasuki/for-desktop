@@ -80,8 +80,8 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
       </div>
       {showStream && !compact && (focused || screen) && (
         <button aria-label="全屏" onClick={(e) => { e.stopPropagation(); box.current?.requestFullscreen().catch(() => {}) }}
-          className="absolute top-3 right-3 grid size-8 place-items-center rounded-lg bg-shade/40 text-white opacity-0 backdrop-blur transition-opacity group-hover:opacity-100">
-          <Maximize2 size={15} />
+          className="absolute top-3 right-3 grid size-8 place-items-center rounded-lg bg-shade/40 text-white opacity-0 backdrop-blur transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100">
+          <Maximize2 size={16} />
         </button>
       )}
       </PersonMenu>

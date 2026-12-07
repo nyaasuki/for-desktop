@@ -50,7 +50,7 @@ export function Confirm({ open, setOpen, title, desc, action, danger = true, dis
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className={backdrop} />
         <AlertDialog.Popup className={cx(popup, 'w-[440px]')}>
-          <AlertDialog.Title className="text-[17px] font-bold">{title}</AlertDialog.Title>
+          <AlertDialog.Title className="text-[17px] font-bold [overflow-wrap:anywhere]">{title}</AlertDialog.Title>
           {desc && <AlertDialog.Description className="mt-1 text-[13px] leading-relaxed text-sub">{desc}</AlertDialog.Description>}
           {children}
           {err && <div className="mt-3 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
@@ -80,7 +80,7 @@ export function FormDialog({ open, setOpen, title, desc, action, disabled, onSub
         <Dialog.Backdrop className={backdrop} />
         {/* 内容多（比如身份组很多）时中间滚动，按钮始终在窗口里 */}
         <Dialog.Popup className={cx(popup, 'flex max-h-[90vh] flex-col')} style={{ width }}>
-          <Dialog.Title className="shrink-0 text-[17px] font-bold">{title}</Dialog.Title>
+          <Dialog.Title className="shrink-0 text-[17px] font-bold [overflow-wrap:anywhere]">{title}</Dialog.Title>
           {desc && <Dialog.Description className="mt-1 shrink-0 text-[13px] leading-relaxed text-sub">{desc}</Dialog.Description>}
           <form className="mt-4 flex min-h-0 flex-col" onSubmit={async (e) => { e.preventDefault(); if (!disabled && !busy && await run(onSubmit)) setOpen(false) }}>
             <div className="-mx-1 min-h-0 overflow-y-auto px-1">{children}</div>

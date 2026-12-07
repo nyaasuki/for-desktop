@@ -6,10 +6,9 @@ import { useSnapshot } from '../../lib/solid'
 import { channelOwnLevel, muteUntil, serverFlag, serverLevel, setLevel, setMute, setServerFlag, untilText, channelMutedOnly, serverMuted, type Level, type ServerFlag } from '../../lib/notifyPrefs'
 import { copyText } from './dialogs'
 import { openReport } from '../Report'
-import { SheetLabel, SheetRow } from '../../components/Sheet'
+import { LongPressSheet, SheetLabel, SheetRow } from '../../components/Sheet'
 import { cx } from '../../ui'
-import { LongPressSheet } from '../../components/Sheet'
-import { useTouch } from '../../lib/layout'
+import { usePhone } from '../../lib/layout'
 import { createFolder, entries, folderOf, folders, move, placeInFolder, setOrder } from '../../lib/ordering'
 
 /*
@@ -134,7 +133,8 @@ export function ServerRailMenu({ serverId, children }: { serverId: string; child
   const name = useSnapshot(() => c.servers.get(serverId)?.name ?? '', [serverId])
   const known = () => c.servers.toList().map((s) => s.id)
   const own = useSnapshot(() => c.servers.get(serverId)?.ownerId === c.user?.id, [serverId])
-  const touch = useTouch()
+  // 缩减版的长按面板只在手机布局用；触屏的电脑布局（iPad 横屏、Windows 平板）照旧用完整的右键菜单（长按也能打开）
+  const touch = usePhone()
   // 文件夹列表；mine 是它现在在的文件夹，after 是移出来后放在那个文件夹后面
   const box = useSnapshot(() => {
     const ids = known()
