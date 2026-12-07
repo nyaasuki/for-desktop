@@ -167,6 +167,8 @@ if (typeof document !== 'undefined') {
   const a = ACCENTS.find((x) => x.id === state.accent)
   if (a && a.id !== 'rose') { document.documentElement.dataset.accent = a.id; document.documentElement.style.setProperty('--accent', a.hex) }
   document.documentElement.toggleAttribute('data-reduce-motion', state.reduceMotion)
+  // 网页端的界面大小（CSS zoom）也一加载就套上：选手机 / 平板 / 电脑布局要按放大后的宽度算，晚了会先按没放大的档排一遍
+  if (!isTauri && windowLabel() !== 'sharebar' && state.scale !== 100) document.documentElement.style.zoom = String(state.scale / 100)
 }
 
 export function apply() {

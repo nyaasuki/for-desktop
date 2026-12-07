@@ -23,7 +23,7 @@ import { discard, restore, retry, useOutbox } from './outbox'
 import { EphemeralItem } from './Ephemeral'
 import { useEphemeral } from '../../lib/ephemeral'
 import { ChatContext, useChat, type ChatCtx } from './context'
-import { usePhone, useSize } from '../../lib/layout'
+import { useNarrowLayout, usePhone, useSize } from '../../lib/layout'
 import { isWeb } from '../../lib/native'
 import { SideDrawer } from '../../components/SideDrawer'
 import { PhonePage } from '../../components/PhonePage'
@@ -120,7 +120,9 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
     return () => window.removeEventListener('keydown', onKey)
   }, [])
   useEffect(() => { localStorage.setItem('stoat:members', showMembers ? '1' : '0') }, [showMembers])
-  const drawer = useSize() === 'tablet' && isWeb
+  // 桌面版平时成员栏在旁边；界面大小调大、排版宽度窄于 940 时也改抽屉（不然输入框被挤没）
+  const narrowLayout = useNarrowLayout()
+  const drawer = useSize() === 'tablet' && (isWeb || narrowLayout)
 
   if (!head) return <main className="flex-1" />
   const title = head.kind === 'dm' ? '@' + head.name : head.kind === 'group' || head.kind === 'notes' ? head.name : '#' + head.name

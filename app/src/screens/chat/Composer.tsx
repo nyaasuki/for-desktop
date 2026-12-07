@@ -72,10 +72,13 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   const phone = usePhone()
   // 输入框的宽度：占位字「给 #频道 发消息」放不下时只写「发消息」（窄窗口、成员栏开着时）
   const [box, setBox] = useState<{ w: number; font: string }>({ w: 0, font: '' })
+  // 输入框窄到不够打字（界面大小 150% 的最小窗口这种）时收起「提及」键，@ 照样能直接打。
+  // 收起后输入框会宽 40 左右，所以收和放用不同的线（110 / 160），免得来回跳
+  const [tight, setTight] = useState(false)
   useEffect(() => {
     const el = ref.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => { const cs = getComputedStyle(el); setBox({ w: el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), font: cs.font }) })
+    const ro = new ResizeObserver(() => { const cs = getComputedStyle(el); const w = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); setBox({ w, font: cs.font || `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}` }); setTight((t) => (t ? w < 160 : w < 110)) })
     ro.observe(el)
     return () => ro.disconnect()
   }, [canSend])
@@ -574,7 +577,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
           {text.length > maxLen && canUpload && (
             <button onClick={asFile} title="消息超过字数上限，改成一个 .txt 文件发出去" className="self-center rounded-[9px] bg-rose-soft px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-rose-deep hover:brightness-95">改成文件发送</button>
           )}
-          {!phone && <Key label="提及" size={36} onClick={() => { const el = ref.current; const a = el?.selectionStart ?? text.length; insertAt(a, el?.selectionEnd ?? a, (a && !/\s$/.test(text.slice(0, a)) ? ' ' : '') + '@') }}><AtSign size={18} /></Key>}
+          {!phone && !tight && <Key label="提及" size={36} onClick={() => { const el = ref.current; const a = el?.selectionStart ?? text.length; insertAt(a, el?.selectionEnd ?? a, (a && !/\s$/.test(text.slice(0, a)) ? ' ' : '') + '@') }}><AtSign size={18} /></Key>}
           {phone ? (
             <>
               <Key label="表情" size={ks} on={emojiOpen} onClick={() => setEmojiOpen(true)}><Smile size={is} /></Key>

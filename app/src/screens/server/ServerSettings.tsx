@@ -193,7 +193,7 @@ function Roles({ serverId }: { serverId: string }) {
   return (
     <div className="flex gap-5">
       {/* 身份组多的时候名单自己滚动、停在顶上，右边的权限往下翻时名单不跟着翻走 */}
-      <div className="sticky top-0 max-h-[calc(min(700px,var(--app-h,100vh)*0.9)-110px)] w-[200px] shrink-0 max-[939.98px]:w-[150px] max-[939.98px]:max-h-[calc(min(900px,var(--app-h,100vh)-32px)-110px)] self-start overflow-y-auto">
+      <div className="sticky top-0 max-h-[calc(min(700px,var(--app-h,100vh)*0.9)-110px)] w-[200px] shrink-0 narrow:w-[150px] narrow:max-h-[calc(min(900px,var(--app-h,100vh)-32px)-110px)] self-start overflow-y-auto">
         {data.canRole && <button onClick={create} className="mb-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-[11px] bg-rose text-[13px] font-semibold text-white"><Plus size={15} />新建身份组</button>}
         <LayoutGroup id="roles">
           {[...data.roles, { id: 'default', name: '@所有人', colour: '#8a847e' }].map((r) => (
@@ -607,10 +607,10 @@ export function ServerSettings({ serverId, open, setOpen, page, setPage }: { ser
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim/55 backdrop-blur-[6px] transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 z-40 flex h-[min(700px,90%)] w-[min(1000px,94%)] max-[939.98px]:h-[min(900px,calc(100%-32px))] max-[939.98px]:w-[min(1000px,calc(100%-32px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[30px] bg-shell shadow-[0_30px_80px_-24px_rgb(60_50_40/.5)] ring-1 ring-black/5 outline-none transition-[scale,opacity] duration-250 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+        <Dialog.Popup className="fixed top-1/2 left-1/2 z-40 flex h-[min(700px,90%)] w-[min(1000px,94%)] narrow:h-[min(900px,calc(100%-32px))] narrow:w-[min(1000px,calc(100%-32px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[30px] bg-shell shadow-[0_30px_80px_-24px_rgb(60_50_40/.5)] ring-1 ring-black/5 outline-none transition-[scale,opacity] duration-250 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <Dialog.Title className="sr-only">服务器设置</Dialog.Title>
           {/* 窄于 940（网页端平板竖屏）左栏收窄，右边内容多留点地方 */}
-          <nav className="flex w-[232px] shrink-0 flex-col gap-1 overflow-y-auto p-4 max-[939.98px]:w-[176px] max-[939.98px]:p-3">
+          <nav className="flex w-[232px] shrink-0 flex-col gap-1 overflow-y-auto p-4 narrow:w-[176px] narrow:p-3">
             <div className="mb-3 flex items-center gap-2.5 px-2 pt-1">
               <span className="grid size-9 shrink-0 place-items-center overflow-hidden rounded-[12px] bg-rose-soft font-bold text-rose-deep">{s.icon ? <img src={s.icon} alt="" className="size-full object-cover" /> : [...s.name][0]}</span>
               <div className="min-w-0 leading-tight"><div className="truncate text-[14px] font-bold">{s.name}</div><div className="font-mono text-[10.5px] text-faint">服务器设置</div></div>
