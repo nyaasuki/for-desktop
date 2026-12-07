@@ -243,3 +243,13 @@ html.dark[data-accent="sky"], html.dark[data-accent="violet"] { --color-music: #
 /* 裁剪窗口的缩放滑块（components/Crop.tsx） */
 .crop-range { appearance: none; border-radius: 999px; background: var(--color-rose-pale); outline: none; }
 .crop-range::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; border-radius: 999px; background: var(--color-rose); box-shadow: 0 0 0 3px var(--color-paper), 0 1px 4px rgb(0 0 0 / .25); cursor: pointer; }
+
+/* 直播画面控制条上的音量条：深色半透明底上的白条，--p 是填充到的百分比 */
+.stream-range { appearance: none; height: 16px; background: transparent; outline: none; cursor: pointer; }
+.stream-range::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: linear-gradient(to right, #fff var(--p), rgb(255 255 255 / .28) var(--p)); }
+.stream-range::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 999px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .35); transition: scale .15s; }
+.stream-range:hover::-webkit-slider-thumb, .stream-range:focus-visible::-webkit-slider-thumb { scale: 1.17; }
+.stream-range:focus-visible::-webkit-slider-runnable-track { outline: 2px solid rgb(255 255 255 / .6); outline-offset: 3px; }
+.stream-range::-moz-range-track { height: 4px; border-radius: 999px; background: rgb(255 255 255 / .28); }
+.stream-range::-moz-range-progress { height: 4px; border-radius: 999px; background: #fff; }
+.stream-range::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 999px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .35); }

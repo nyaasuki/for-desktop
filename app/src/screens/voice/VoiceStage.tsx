@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
-import { AudioLines, HeadphoneOff, Headphones, Maximize2, Mic, Minimize2, MicOff, MonitorUp, MonitorX, PhoneOff, Video, VideoOff, Volume2, VolumeX } from 'lucide-react'
+import { AudioLines, HeadphoneOff, Headphones, Maximize2, Mic, Minimize2, MicOff, MonitorUp, MonitorX, PhoneOff, Video, VideoOff, Volume1, Volume2, VolumeOff, VolumeX } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { noDfn, setSettings, useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
 import { joinVoice, leaveVoice, micAnalyser, toggleDeafen, toggleCamera, toggleMute, toggleShare, useVoice, watchVideo, type VideoKind } from '../../lib/voice/voice'
 import { useWatchRequest } from '../../lib/voice/watch'
+import { useStreamSound } from '../../lib/voice/streamSound'
 import { usePhone } from '../../lib/layout'
 import { DotTwinkle } from '../../components/DotTwinkle'
 import { Avatar, DotWave, Key, Live, Roll, clock, cx, soft, spring, useNow } from '../../ui'
@@ -64,14 +65,51 @@ function useFullscreen(ref: React.RefObject<HTMLElement | null>) {
   return full
 }
 
+/** 浏览器能不能让元素全屏（iPhone 的 Safari 不能，全屏键就不显示） */
+const canFullscreen = typeof document !== 'undefined' && !!document.fullscreenEnabled
+
+/** 控制条上的方块按钮：32 框配 16 的图标 */
+const ctlKey = 'grid size-8 shrink-0 place-items-center rounded-lg text-white'
+/** 控制条平时藏着，鼠标移到画面上、键盘移进来时出现；手指设备一直显示 */
+const ctlHover = 'opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 has-focus-visible:opacity-100 pointer-coarse:opacity-100'
+
+/*
+  观众调直播声音（右下角，和全屏键排在一起）：
+  - 关着（默认）：一个「声音关着」的小键一直显示，点一下打开；这时那一路声音不订阅、不下载
+  - 开着：鼠标移上来才出现，音量条 + 百分比，0–200%，双击音量条回到 100%；画面太窄时只留开关，音量去右键 / 长按菜单里调
+  - 直播的人没带声音：键变灰，提示「没有共享声音」，也是移上来才出现
+*/
+function StreamSound({ id, name, has }: { id: string; name: string; has: boolean }) {
+  const { on, vol, toggle, setVol } = useStreamSound(id)
+  if (!has) return (
+    <span title="对方没有共享声音" className={cx(ctlKey, ctlHover, 'bg-shade/45 text-white/55 backdrop-blur')}><VolumeOff size={16} /></span>
+  )
+  if (!on) return (
+    <button aria-label="打开直播声音" title="直播声音关着，点击打开" onClick={toggle} className={cx(ctlKey, 'bg-shade/45 backdrop-blur hover:bg-shade/60')}><VolumeX size={16} /></button>
+  )
+  const Icon = vol === 0 ? VolumeX : vol < 0.5 ? Volume1 : Volume2
+  return (
+    <div className={cx('flex h-8 min-w-0 items-center rounded-lg bg-shade/45 text-white backdrop-blur', ctlHover)}>
+      <button aria-label="关闭直播声音" title="关闭直播声音" onClick={toggle} className={cx(ctlKey, 'hover:bg-white/10')}><Icon size={16} /></button>
+      <input type="range" aria-label={`${name} 的直播音量`} min={0} max={2} step={0.01} value={vol} title="双击回到 100%"
+        onChange={(e) => setVol(+e.target.value)} onDoubleClick={() => setVol(1)}
+        style={{ '--p': `${(vol / 2) * 100}%` } as React.CSSProperties} className="stream-range ml-0.5 w-[84px] @max-[300px]:hidden" />
+      <span className="w-[42px] shrink-0 pr-2.5 text-right font-mono text-[10.5px] text-white/85 tabular-nums @max-[300px]:hidden">{Math.round(vol * 100)}%</span>
+    </div>
+  )
+}
+
 export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: VoicePerson; speaking: boolean; live?: boolean; focused?: boolean; compact?: boolean; onClick?: () => void; me?: boolean }) {
   // 放大的卡片优先放屏幕共享；没共享、开着摄像头就放摄像头
   const screen = !!live && !!focused
   const cam = !screen && !!p.cam
   const showStream = screen || cam
   const localMuted = !!useSettings().userMutes[p.id]
+  const hasSound = useVoice().streamAudio.includes(p.id)
   const box = useRef<HTMLDivElement>(null)
-  const canFull = showStream && !compact && (!!focused || screen)
+  const canFull = canFullscreen && showStream && !compact && (!!focused || screen)
+  // 放大看别人的直播时才有声音控制（自己的直播自己不收听）
+  const sound = screen && !compact && !me
   const full = useFullscreen(box)
   // 全屏中这张卡片不再该全屏（画面停了、换成看别人）：退出全屏，免得把一张小卡片撑满屏幕
   useEffect(() => { if (full && !canFull) document.exitFullscreen().catch(() => {}) }, [full, canFull])
@@ -87,7 +125,7 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
           <Avatar id={p.id} name={p.name} src={p.avatar} size={compact ? 44 : 76} speaking={speaking} />
         </div>
       )}
-      <div className="absolute inset-x-2.5 bottom-2.5 flex items-center gap-1.5">
+      <div className="@container absolute inset-x-3 bottom-3 flex items-center gap-1.5">
         <span className={cx('flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-semibold', showStream ? 'bg-shade/45 text-white backdrop-blur' : 'bg-paper/80 text-ink')}>
           <span className="truncate">{p.name}</span>
           {p.micOff && <MicOff size={12} className="shrink-0 text-rose" />}
@@ -96,13 +134,19 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
         </span>
         {live && <Live solid={showStream} />}
         {cam && !live && <span className="grid size-6 place-items-center rounded-lg bg-shade/45 text-white backdrop-blur"><Video size={12} /></span>}
+        {(sound || canFull) && (
+          // 控制条上的点击、拖动不算点画面（不会取消放大），长按也不弹菜单
+          <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+            {sound && <StreamSound id={p.id} name={p.name} has={hasSound} />}
+            {canFull && (
+              <button aria-label={full ? '退出全屏' : '全屏'} title={full ? '退出全屏（Esc）' : '全屏'} onClick={toggleFull}
+                className={cx(ctlKey, ctlHover, 'bg-shade/45 backdrop-blur hover:bg-shade/60')}>
+                {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              </button>
+            )}
+          </div>
+        )}
       </div>
-      {canFull && (
-        <button aria-label={full ? '退出全屏' : '全屏'} title={full ? '退出全屏（Esc）' : '全屏'} onClick={(e) => { e.stopPropagation(); toggleFull() }} onDoubleClick={(e) => e.stopPropagation()}
-          className="absolute top-3 right-3 grid size-8 place-items-center rounded-lg bg-shade/40 text-white opacity-0 backdrop-blur transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100">
-          {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-        </button>
-      )}
       </PersonMenu>
     </motion.div>
   )

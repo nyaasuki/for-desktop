@@ -52,6 +52,8 @@ export type VoiceSnap = {
   micOff: string[]
   /** 在共享屏幕的人 */
   streams: string[]
+  /** 共享屏幕时带着声音（发了 ScreenShareAudio）的人 */
+  streamAudio: string[]
   /** 开着摄像头的人（包括自己） */
   cams: string[]
   /** 这个频道里能不能说话（没有 Speak 权限就只能听） */
@@ -63,7 +65,7 @@ export type VoiceSnap = {
 }
 
 // channelId、since、error 也要写出来：set() 是合并，不写的话挂断后还留着上一次的
-const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, notice: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, shareSoftware: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], cams: [], canSpeak: true, canVideo: true, canListen: true }
+const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, notice: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, shareSoftware: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], streamAudio: [], cams: [], canSpeak: true, canVideo: true, canListen: true }
 
 /*
   LiveKit 的库很大（占了主包一半），只在第一次进语音时才加载，启动更快。
@@ -324,9 +326,9 @@ function bindRoom(r: Room) {
   r.on(LK.RoomEvent.ParticipantDisconnected, (p) => { if (!live()) return; dropFilled(p.identity); dropMeter(p.identity); recompute(); sounds.someoneLeft() })
   r.on(LK.RoomEvent.TrackPublished, (pub, p) => {
     if (!live()) return
-    if (pub.kind === LK.Track.Kind.Audio) pub.setSubscribed(snap.canListen)
+    if (pub.kind === LK.Track.Kind.Audio) pub.setSubscribed(wantAudio(pub, p.identity))
     if (pub.source === LK.Track.Source.ScreenShare) sounds.streamStart()
-    recompute(); void p
+    recompute()
   })
   r.on(LK.RoomEvent.TrackUnpublished, (pub) => { if (!live()) return; if (pub.source === LK.Track.Source.ScreenShare) sounds.streamEnd(); recompute() })
   r.on(LK.RoomEvent.TrackMuted, () => live() && recompute())
@@ -419,9 +421,18 @@ export function camError(e: unknown) {
   return '摄像头打不开'
 }
 
-/** 订阅（或者没有 Listen 权限时退订）一个人的声音 */
+/*
+  直播的声音（ScreenShareAudio）是单独的一路：观众默认不收听，要在直播画面的控制条（或右键菜单）里按直播者打开。
+  关着时连这一路都不订阅，不下载、省流量，也不影响听这个人说话。
+*/
+function wantAudio(pub: RemoteTrackPublication, identity: string) {
+  if (!snap.canListen) return false
+  return pub.source !== LK.Track.Source.ScreenShareAudio || !!getSettings().streamSound[identity]
+}
+
+/** 订阅（或者没有 Listen 权限、直播声音关着时退订）一个人的声音 */
 function subscribeAudio(p: RemoteParticipant) {
-  p.trackPublications.forEach((pub) => { if (pub.kind === LK.Track.Kind.Audio) (pub as RemoteTrackPublication).setSubscribed(snap.canListen) })
+  p.trackPublications.forEach((pub) => { if (pub.kind === LK.Track.Kind.Audio) (pub as RemoteTrackPublication).setSubscribed(wantAudio(pub as RemoteTrackPublication, p.identity)) })
 }
 
 function recompute() {
@@ -432,6 +443,7 @@ function recompute() {
   set({
     micOff: [...remotes.filter((p) => !p.isMicrophoneEnabled).map((p) => p.identity), ...(snap.micLive ? [] : [lp.identity || myId])],
     streams: [...(lp.isScreenShareEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => p.getTrackPublication(LK.Track.Source.ScreenShare)).map((p) => p.identity)],
+    streamAudio: remotes.filter((p) => p.getTrackPublication(LK.Track.Source.ScreenShareAudio)).map((p) => p.identity),
     sharing: lp.isScreenShareEnabled,
     ...(lp.isScreenShareEnabled || republishing ? {} : { shareSoftware: false }),
     cams: [...(lp.isCameraEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => { const c = p.getTrackPublication(LK.Track.Source.Camera); return c && !c.isMuted }).map((p) => p.identity)],
@@ -478,6 +490,8 @@ function heal() {
     if (snap.canListen) {
       for (const p of r.remoteParticipants.values()) {
         for (const pub of p.audioTrackPublications.values()) {
+          // 关着的直播声音：不订阅，订阅着的退掉（在别处改了设置、重连后又被订上之类）
+          if (!wantAudio(pub, p.identity)) { if (pub.isSubscribed) pub.setSubscribed(false); continue }
           const t = pub.track
           if (t && t.mediaStreamTrack.readyState !== 'ended') {
             // 订阅上了但没挂到元素上（极少见）：挂上
@@ -486,7 +500,7 @@ function heal() {
           }
           if (!missing.has(pub.trackSid)) { nowMissing.add(pub.trackSid); continue }
           // 连着两次都没有声音：重新订阅一次（轨道已经停了的先退订再订）
-          if (t) { pub.setSubscribed(false); setTimeout(() => room === r && snap.canListen && pub.setSubscribed(true), 300) }
+          if (t) { pub.setSubscribed(false); setTimeout(() => room === r && wantAudio(pub, p.identity) && pub.setSubscribed(true), 300) }
           else pub.setSubscribed(true)
         }
       }
@@ -667,14 +681,16 @@ function tickSpeaking() {
 
 /* ---------- 音量、设备 ---------- */
 
-function volumeFor(id: string, s = getSettings()) {
-  if (snap.deafened || s.userMutes[id]) return 0
+/** 说话声音按「每个人的音量」和本机静音；直播声音单独按「直播音量」（本机静音这个人只静他说话，直播声音有自己的开关） */
+function volumeFor(id: string, stream: boolean, s = getSettings()) {
+  if (snap.deafened) return 0
+  if (stream) return s.outputVolume * (s.streamVolumes[id] ?? 1)
+  if (s.userMutes[id]) return 0
   return s.outputVolume * (s.userVolumes[id] ?? 1)
 }
 
 function applyVolume(p: RemoteParticipant) {
-  const v = volumeFor(p.identity)
-  p.audioTrackPublications.forEach((pub) => (pub.track as RemoteAudioTrack | undefined)?.setVolume(v))
+  p.audioTrackPublications.forEach((pub) => (pub.track as RemoteAudioTrack | undefined)?.setVolume(volumeFor(p.identity, pub.source === LK.Track.Source.ScreenShareAudio)))
 }
 
 function applyVolumes() {
@@ -697,7 +713,8 @@ subscribeSettings(() => {
   const prev = last
   last = s
   if (!room) return
-  if (s.outputVolume !== prev.outputVolume || s.userVolumes !== prev.userVolumes || s.userMutes !== prev.userMutes) applyVolumes()
+  if (s.outputVolume !== prev.outputVolume || s.userVolumes !== prev.userVolumes || s.userMutes !== prev.userMutes || s.streamVolumes !== prev.streamVolumes) applyVolumes()
+  if (s.streamSound !== prev.streamSound) room.remoteParticipants.forEach(subscribeAudio)
   if (s.inputVolume !== prev.inputVolume) processor?.setGain(s.inputVolume)
   if (s.speakerId !== prev.speakerId) room.switchActiveDevice('audiooutput', s.speakerId || 'default').catch(() => {})
   const mic = room.localParticipant.getTrackPublication(LK.Track.Source.Microphone)?.audioTrack
