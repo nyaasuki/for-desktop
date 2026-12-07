@@ -7,6 +7,7 @@ import { resetMentionReasons } from './mentionCount'
 import { resetOrdering } from './ordering'
 import { resetOnboarded } from './onboarded'
 import { resetMemberRoles } from './memberRoles'
+import { expireBeforeConnect, resetPresenceExpiry } from './presence'
 import { resetOutbox } from '../screens/chat/outbox'
 import { resetEphemeral, watchEphemeral } from './ephemeral'
 import { apiUrl, DEFAULT_INSTANCE, getInstance, getSession, setInstance, setSession, storedInstance, type StoredSession } from './session'
@@ -134,7 +135,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
 
   /** 退出登录、会话失效时清掉跟账号有关的本地状态 */
   const teardown = useCallback(() => {
-    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOnboarded(); resetOutbox(); resetMemberRoles(); resetEphemeral()
+    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOnboarded(); resetOutbox(); resetMemberRoles(); resetPresenceExpiry(); resetEphemeral()
     pending.current = null
     // 还在等的启动检查、登录结果都作废
     gen.current++
@@ -178,6 +179,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     let tries = 0
     let timer: ReturnType<typeof setTimeout> | undefined
     let starting = false
+    let expiryChecked = false
     const start = async () => {
       clearTimeout(timer)
       if (!c.options.autoReconnect || starting) return
@@ -185,6 +187,9 @@ export function ClientProvider({ children }: { children: ReactNode }) {
       try {
         await c.initConfig()
         // 等配置的时候回了登录页、退出了或换了账号（这个客户端已经被丢掉）：不要再连
+        if (!c.options.autoReconnect) return
+        // 在线状态的持续时间在关着的时候到期了：连上之前先改回在线（只第一次连的时候，最多等 4 秒）
+        if (!expiryChecked) { expiryChecked = true; await expireBeforeConnect(c).catch(() => {}) }
         if (!c.options.autoReconnect) return
         setError(null)
         c.connect()
