@@ -57,6 +57,8 @@ import { bindUnreadCounts, unreadCount } from '../lib/unreadCount'
 import { warmSounds } from '../lib/sounds'
 import { mentionCount, resolveMentionReasons } from '../lib/mentionCount'
 import { CategoryMenu, ChannelMenu } from './server/ChannelMenu'
+import { setAppBadge } from '../lib/pwa'
+import { InstallBanner } from './mobile/Install'
 import { DropLine, useChannelDrag } from './server/channelDrag'
 
 /*
@@ -160,8 +162,10 @@ export function Shell() {
     setBadge(!taskbarBadge ? 0 : badge || (inVoice ? -2 : 0), tip)
     // 网页端没有任务栏角标：未读数写在标签页标题上
     if (isWeb) document.title = taskbarBadge && badge ? `(${badge > 99 ? '99+' : badge}) Stoat` : 'Stoat'
+    // 装成 App 以后图标角上也显示
+    setAppBadge(taskbarBadge ? badge : 0)
   }, [badge, inVoice, taskbarBadge])
-  useEffect(() => () => { if (isWeb) document.title = 'Stoat' }, [])
+  useEffect(() => () => { if (isWeb) { document.title = 'Stoat'; setAppBadge(0) } }, [])
   useEffect(() => () => setBadge(0, 'Stoat'), [])
   const open = (sid: string, id: string, view?: 'stage' | 'chat') => {
     setServer(sid)
@@ -264,6 +268,7 @@ export function Shell() {
           <div className="flex min-h-0 flex-1 pt-[env(safe-area-inset-top)]">
             <ServerRail phone servers={servers} active={server} setActive={setServer} homeBadge={dmMentions} />
             <div className="flex min-w-0 flex-1 flex-col rounded-tl-[26px] bg-shell px-3 pt-3">
+              <InstallBanner />
               {server === HOME ? <DmList phone active={channel[HOME]} setActive={(id) => open(HOME, id)} />
                 : <ChannelList key={server} phone serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} onSearch={() => setSwitchOpen(true)} />}
             </div>

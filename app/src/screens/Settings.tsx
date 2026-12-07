@@ -22,6 +22,9 @@ import { UpdateBlock } from './Update'
 import { Avatar, StatusIcon, Tip, cx, presenceText, spring, type Presence } from '../ui'
 import { setPresence as savePresence } from '../lib/presence'
 import { cropImage, imageSize } from '../components/Crop'
+import { usePhone, useTouch } from '../lib/layout'
+import { isStandalone } from '../lib/pwa'
+import { useInstallAction } from './mobile/Install'
 
 /*
   设置窗口：左边分组导航，右边内容（和原型同一个样子）。
@@ -73,6 +76,7 @@ function Account() {
   const [bannerPct, setBannerPct] = useState<number | null>(null)
   const bannerRef = useRef<HTMLInputElement>(null)
   useEffect(() => { c.user?.fetchProfile().then((p) => { setBio(p.content ?? ''); setBanner(p.bannerURL) }).catch(() => setBio('')) }, [c])
+  const phone = usePhone()
   if (!me) return null
 
   const run = async (fn: () => Promise<unknown>, ok = '已保存') => {
@@ -121,8 +125,8 @@ function Account() {
         <div className="group/bn relative h-[110px] bg-rose-pale bg-cover bg-center" style={banner ? { backgroundImage: `url("${banner}")` } : undefined}>
           {!banner && <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" />}
           {banner && <div className="absolute inset-x-0 bottom-0 h-1/2 bg-gradient-to-t from-shade/50 to-transparent" />}
-          <span className={cx('absolute right-4 bottom-2.5 left-[120px] truncate text-right font-mono text-[11px]', banner ? 'text-white/75' : 'text-rose-deep/70')}>资料背景 · 推荐 {imageSize('background')} · 6 MB 以内</span>
-          <div className="absolute top-3 right-3 flex gap-2 opacity-0 transition-opacity group-hover/bn:opacity-100 focus-within:opacity-100">
+          <span className={cx('absolute right-4 bottom-2.5 left-[120px] truncate text-right font-mono text-[11px]', banner ? 'text-white/75' : 'text-rose-deep/70')}>{phone ? `背景推荐 ${imageSize('background')}` : `资料背景 · 推荐 ${imageSize('background')} · 6 MB 以内`}</span>
+          <div className="absolute top-3 right-3 flex gap-2 opacity-0 transition-opacity group-hover/bn:opacity-100 focus-within:opacity-100 pointer-coarse:opacity-100">
             {banner && <button disabled={saving} onClick={dropBanner} className="h-8 rounded-[10px] bg-shade/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-shade/60">移除背景</button>}
             <button disabled={saving} onClick={() => bannerRef.current?.click()} className="flex h-8 items-center gap-1.5 rounded-[10px] bg-shade/45 px-3 text-[12.5px] font-semibold text-white backdrop-blur hover:bg-shade/60">
               <ImagePlus size={14} />{bannerPct !== null ? `${bannerPct}%` : banner ? '换背景图' : '加背景图'}
@@ -136,24 +140,27 @@ function Account() {
             <span className="absolute inset-1 grid place-items-center rounded-full bg-shade/45 text-white opacity-0 transition-opacity group-hover/av:opacity-100">
               {avatarPct !== null ? <span className="font-mono text-[12px] font-bold">{avatarPct}%</span> : <Camera size={20} />}
             </span>
+            {/* 手指设备没有悬停：右下角常驻一个小相机，看得出头像能点 */}
+            <span className="absolute right-0 bottom-0 hidden size-7 place-items-center rounded-full bg-surface text-sub shadow-[0_1px_4px_rgb(0_0_0/.2)] pointer-coarse:grid"><Camera size={14} /></span>
           </button>
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { pickAvatar(e.target.files?.[0]); e.target.value = '' }} />
           <div className="min-w-0 flex-1 pb-1">
             <div className="truncate text-[19px] font-bold text-rose-deep">{me.name}</div>
-            <div className="truncate font-mono text-[12px] text-faint">{me.username}#{me.disc}<span className="ml-2 text-[11px] text-faint/80">· 头像推荐 {imageSize('avatar')}</span></div>
+            <div className="truncate font-mono text-[12px] text-faint">{me.username}#{me.disc}{!phone && <span className="ml-2 text-[11px] text-faint/80">· 头像推荐 {imageSize('avatar')}</span>}</div>
           </div>
           {me.avatar && <button disabled={saving} onClick={() => run(() => c.user!.edit({ remove: ['Avatar'] } as never), '已移除头像')} className={cx(btn, 'mb-1')}>移除头像</button>}
         </div>
       </div>
 
-      <Block title="在线状态">
+      {/* 手机上「我」页面顶上就有在线状态（带持续时间），这里不再放一份 */}
+      {!phone && <Block title="在线状态">
         <div className="py-3.5">
           <Seg id="presence" value={me.presence} set={setPresence} options={(['Online', 'Idle', 'Focus', 'Busy', 'Invisible'] as Presence[]).map((p) => ({ v: p, label: <><StatusIcon p={p} size={10} />{p === 'Invisible' ? '隐身' : presenceText[p]}</> }))} />
         </div>
-      </Block>
+      </Block>}
 
       <Block title="个人资料">
-        <div className="grid grid-cols-2 gap-4 py-3.5">
+        <div className={cx('grid gap-4 py-3.5', phone ? 'grid-cols-1' : 'grid-cols-2')}>
           <label className="block"><div className="mb-1.5 text-[13px] font-semibold text-sub">昵称</div>
             <input className={field} value={display} maxLength={32} placeholder={me.username} onChange={(e) => setDisplay(e.target.value)} /></label>
           <label className="block"><div className="mb-1.5 text-[13px] font-semibold text-sub">状态文字</div>
@@ -167,13 +174,14 @@ function Account() {
       </Block>
 
       <div className="mb-8 flex items-center gap-3">
-        <button disabled={saving || (!dirty && bio === null)} onClick={save} className="h-10 rounded-[12px] bg-rose px-5 text-[13.5px] font-bold text-white hover:brightness-105 disabled:opacity-50">保存资料</button>
+        <button disabled={saving || (!dirty && bio === null)} onClick={save} className={cx('rounded-[12px] bg-rose px-5 font-bold text-white hover:brightness-105 disabled:opacity-50', phone ? 'h-11 text-[15px]' : 'h-10 text-[13.5px]')}>保存资料</button>
         <AnimatePresence>{msg && <motion.span initial={{ opacity: 0, x: -6 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} className={cx('text-[13px] font-semibold', msg.ok ? 'text-mint' : 'text-rose-deep')}>{msg.text}</motion.span>}</AnimatePresence>
       </div>
 
-      <button onClick={() => logout()} className="flex h-10 items-center gap-2 rounded-[12px] px-4 text-[13.5px] font-semibold text-rose-deep ring-1 ring-rose-line hover:bg-rose-soft">
+      {/* 手机上「我」页面最下面有退出登录 */}
+      {!phone && <button onClick={() => logout()} className="flex h-10 items-center gap-2 rounded-[12px] px-4 text-[13.5px] font-semibold text-rose-deep ring-1 ring-rose-line hover:bg-rose-soft">
         <LogOut size={16} />退出登录
-      </button>
+      </button>}
     </>
   )
 }
@@ -192,6 +200,8 @@ function Sessions() {
   const load = () => c.sessions.fetch().then((s) => setList([...s].sort((a, b) => Number(b.current) - Number(a.current) || +when(b) - +when(a)))).catch((e) => { console.error('读取登录设备失败', e); setErr(errorText(e)) })
   useEffect(() => { load() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 网页端可能是手机、平板，不一定是电脑
+  const here = isWeb ? '这台设备' : '这台电脑'
   const icon = (name: string) => /手机|Android|iOS|iPhone/i.test(name) ? <Smartphone size={18} /> : /桌面|Desktop|Windows|mac/i.test(name) ? <Monitor size={18} /> : <Laptop size={18} />
   return (
     <>
@@ -202,7 +212,7 @@ function Sessions() {
           <Block title={`共 ${list.length} 个设备`}>
             {list.map((s) => (
               <Row key={s.id} title={s.name || '未命名设备'} desc={<span className="flex items-center gap-1.5">{icon(s.name)}登录于 {relative(when(s))}</span>}>
-                {s.current ? <span className="rounded-md bg-mint-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-mint">这台电脑</span>
+                {s.current ? <span className="shrink-0 rounded-md bg-mint-soft px-2 py-0.5 font-mono text-[11px] font-semibold text-mint">{here}</span>
                   : <button onClick={() => setAsk({ target: s })} className="h-9 rounded-[11px] px-3.5 text-[13px] font-semibold text-rose-deep hover:bg-rose-soft">退出</button>}
               </Row>
             ))}
@@ -211,7 +221,7 @@ function Sessions() {
         </>
       )}
       <ConfirmIdentity open={!!ask} onClose={() => setAsk(null)}
-        what={ask?.target === 'others' ? '退出除这台电脑以外的所有设备' : `退出「${(ask?.target as Session | undefined)?.name ?? ''}」`}
+        what={ask?.target === 'others' ? `退出除${here}以外的所有设备` : `退出「${(ask?.target as Session | undefined)?.name ?? ''}」`}
         onTicket={async (ticket) => {
           if (ask?.target === 'others') await c.sessions.deleteAll(ticket, false)
           else if (ask?.target) await ask.target.delete(ticket)
@@ -225,6 +235,7 @@ function Sessions() {
 
 function Notify() {
   const s = useSettings()
+  const touch = useTouch(), phone = usePhone()
   const [perm, setPerm] = useState<boolean | null>(null)
   useEffect(() => { if (!isTauri && 'Notification' in window) setPerm(Notification.permission === 'granted') }, [])
   return (
@@ -240,15 +251,17 @@ function Notify() {
         {/* 桌面版这个开关在「窗口和启动」里（任务栏角标）；网页端没有那一页，放这里 */}
         {isWeb && <Row title="标签页标题显示未读数" desc="浏览器标签页上显示「(3) Stoat」：@ 我、私信和有未读的频道"><Switch label="标签页未读数" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} /></Row>}
       </Block>
-      <div className="flex items-center gap-3">
-        <button className={btn} onClick={async () => {
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <button className={cx(btn, 'pointer-coarse:h-10')} onClick={async () => {
           if ((isTauri && !s.notifyNative) || isWeb) { if (isWeb) { const ok = await ensurePermission(); setPerm(ok) } show('Stoat 测试通知', '能看到这条，说明通知没问题', undefined, { who: 'Stoat', authorId: 'stoat', where: '测试通知' }); return }
           const ok = await ensurePermission(); setPerm(ok); if (ok) show('Stoat 测试通知', '能看到这条，说明通知没问题'); else ding()
         }}>发一条测试通知</button>
-        {perm === false && <span className="text-[12.5px] text-rose-deep">{isWeb ? '浏览器没允许通知：点地址栏左边的图标，把「通知」改成允许' : '系统没允许通知，去系统设置里打开 Stoat 的通知权限'}</span>}
+        {perm === false && <span className="text-[12.5px] text-rose-deep">{!isWeb ? '系统没允许通知，去系统设置里打开 Stoat 的通知权限' : touch ? '浏览器没允许通知：在浏览器的网站设置里把「通知」改成允许' : '浏览器没允许通知：点地址栏左边的图标，把「通知」改成允许'}</span>}
       </div>
       <p className="mt-6 text-[12.5px] leading-relaxed text-faint">{isWeb
-        ? '正在看的频道不会弹通知；在频道列表里静音的频道也不会。页面开着时通知显示在页面右上角；切到别的标签页或窗口时用浏览器的系统通知（要先允许）。关掉标签页就收不到了。'
+        ? phone
+          ? '正在看的频道不会弹通知；在频道列表里静音的频道也不会。页面开着时通知从顶上滑下来；切到别的 App 或锁屏以后，浏览器一般收不到新消息，回来时再看未读。'
+          : '正在看的频道不会弹通知；在频道列表里静音的频道也不会。页面开着时通知显示在页面右上角；切到别的标签页或窗口时用浏览器的系统通知（要先允许）。关掉标签页就收不到了。'
         : '正在看的频道不会弹通知；在频道列表里静音的频道也不会；全屏玩游戏、演示的时候也不弹（只响提示音）。'}</p>
     </>
   )
@@ -296,6 +309,7 @@ function DesktopSettings() {
 
 function Look() {
   const s = useSettings()
+  const phone = usePhone(), touch = useTouch()
   return (
     <>
       <Block title="主题">
@@ -305,13 +319,13 @@ function Look() {
       </Block>
       <Block title="强调色">
         <Row title="颜色" desc="按钮、未读、@ 提醒、说话波纹都用这个颜色">
-          <div role="radiogroup" aria-label="强调色" className="flex shrink-0 gap-2">
+          <div role="radiogroup" aria-label="强调色" className={cx('flex shrink-0', phone ? 'w-full justify-between' : 'gap-2')}>
             {ACCENTS.map((a) => (
               <Tip key={a.id} label={a.name}>
                 <button role="radio" aria-checked={s.accent === a.id} aria-label={a.name} onClick={() => setSettings({ accent: a.id })}
-                  className={cx('grid size-8 place-items-center rounded-full text-white ring-offset-2 ring-offset-card transition-shadow', s.accent === a.id ? 'ring-2 ring-ink/40' : 'hover:ring-2 hover:ring-ink/15')}
+                  className={cx('grid place-items-center rounded-full text-white ring-offset-2 ring-offset-card transition-shadow', phone ? 'size-10' : 'size-8', s.accent === a.id ? 'ring-2 ring-ink/40' : 'hover:ring-2 hover:ring-ink/15')}
                   style={{ background: a.hex }}>
-                  {s.accent === a.id && <Check size={16} strokeWidth={2.6} />}
+                  {s.accent === a.id && <Check size={phone ? 20 : 16} strokeWidth={2.6} />}
                 </button>
               </Tip>
             ))}
@@ -319,7 +333,7 @@ function Look() {
         </Row>
       </Block>
       <Block title="缩放">
-        <Row title="界面大小" desc="也可以用 Ctrl + 加号 / 减号 调，Ctrl + 0 恢复">
+        <Row title="界面大小" desc={touch ? '整个界面一起放大缩小' : '也可以用 Ctrl + 加号 / 减号 调，Ctrl + 0 恢复'}>
           <Seg id="scale" value={s.scale} set={(v) => setSettings({ scale: v })} options={SCALES.map((v) => ({ v, label: v + '%' }))} />
         </Row>
       </Block>
@@ -401,9 +415,12 @@ function About() {
   const [tauri, setTauri] = useState<string | null>(null)
   useEffect(() => { if (isTauri) import('@tauri-apps/api/app').then((a) => a.getTauriVersion()).then(setTauri).catch(() => {}) }, [])
   const server = client?.configuration as { revolt?: string; build?: { semver?: string } } | undefined
+  // 电脑浏览器上装成 App 的入口（手机上在「我」页面里）
+  const inst = useInstallAction()
+  const phone = usePhone()
   const rows: [string, string][] = [
     ['客户端版本', 'v' + __APP_VERSION__],
-    ['运行环境', isTauri ? `Tauri ${tauri ?? ''}` : import.meta.env.DEV ? '浏览器（开发模式）' : '网页版'],
+    ['运行环境', isTauri ? `Tauri ${tauri ?? ''}` : import.meta.env.DEV ? '浏览器（开发模式）' : isStandalone() ? '网页版（已装成 App）' : '网页版'],
     ['服务器', instance.replace(/^https?:\/\//, '')],
     ['服务器版本', server?.build?.semver || server?.revolt || '未知'],
   ]
@@ -418,6 +435,12 @@ function About() {
       </div>
       {/* 网页端刷新就是最新版，没有更新可管 */}
       {!isWeb && <UpdateBlock />}
+      {isWeb && !phone && inst.can && <Block title="装成 App">
+        {inst.how === 'ios'
+          ? <Row title="装到主屏幕" desc="从主屏幕的图标打开，没有地址栏，用起来和 App 一样"><button className={btn} onClick={inst.run}>怎么装</button></Row>
+          : <Row title="装到电脑上" desc="从桌面或开始菜单的图标打开，单独一个窗口，没有地址栏"><button className={btn} onClick={inst.run}>安装</button></Row>}
+      </Block>}
+      {inst.sheet}
       <Block title="版本">
         {rows.map(([k, v]) => <Row key={k} title={k}><span className="font-mono text-[12.5px] text-sub">{v}</span></Row>)}
       </Block>

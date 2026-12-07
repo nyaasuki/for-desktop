@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useState, type ReactNode } from 'react'
-import { AtSign, Award, Bell, Bot, Check, CheckCheck, ChevronLeft, ChevronRight, Globe, Hash, Info, Laptop, LogOut, MessageCircle, MessagesSquare, Mic, Palette, Pencil, ShieldCheck, User } from 'lucide-react'
+import { AtSign, Award, Bell, Bot, Check, CheckCheck, ChevronLeft, ChevronRight, Download, Globe, Hash, Info, Laptop, LogOut, MessageCircle, MessagesSquare, Mic, Palette, Pencil, ShieldCheck, User } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { UserBadges } from '../../lib/badges'
@@ -14,6 +14,7 @@ import { unreadCount } from '../../lib/unreadCount'
 import { useNav } from '../../lib/nav'
 import { PRESENCES, StatusBubble, myPresence } from '../MeCard'
 import type { MobileTab } from '../../lib/route'
+import { useInstallAction } from './Install'
 
 /*
   手机布局的几块：底部标签栏、「提醒」标签、「我」标签、整页设置。
@@ -189,6 +190,7 @@ export function MobileMe({ openPage }: { openPage: (page: string) => void }) {
   const [durFor, setDurFor] = useState<Presence | null>(null)
   const until = useSnapshot(() => (me ? presenceUntil(me.presence) : undefined), [me?.presence])
   const [err, setErr] = useState('')
+  const inst = useInstallAction()
   const run = async (f: () => Promise<unknown>) => { setErr(''); try { await f(); return true } catch (e) { setErr(errorText(e)); return false } }
   if (!me) return null
   const pick = async (p: Presence, ms?: number) => { if (await run(() => savePresence(c, p, ms))) { setPresenceOpen(false); setDurFor(null) } }
@@ -220,6 +222,8 @@ export function MobileMe({ openPage }: { openPage: (page: string) => void }) {
       </Group>
       {ITEMS.map((g, i) => (
         <Group key={i}>
+          {/* 最后一组（关于）前面放「装到主屏幕」：已经装好、或者浏览器不支持就不出现 */}
+          {i === ITEMS.length - 1 && inst.can && <Item icon={<Download size={20} />} label="装到主屏幕" onClick={inst.run} />}
           {g.map((it) => (
             <Item key={it.id} icon={it.icon} label={it.label} onClick={() => openPage(it.id)}
               right={it.id === 'look' ? <span className="flex shrink-0 items-center gap-1 text-[14px] text-sub">{look}<ChevronRight size={18} className="text-faint" /></span> : undefined} />
@@ -227,6 +231,7 @@ export function MobileMe({ openPage }: { openPage: (page: string) => void }) {
         </Group>
       ))}
       <Group><Item icon={<LogOut size={20} />} label="退出登录" danger onClick={logout} /></Group>
+      {inst.sheet}
 
       <Sheet open={presenceOpen} onClose={() => { setPresenceOpen(false); setDurFor(null) }} label="在线状态">
         {durFor ? (

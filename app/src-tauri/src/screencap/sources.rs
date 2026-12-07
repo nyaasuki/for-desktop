@@ -294,7 +294,19 @@ fn app_info(pid: u32) -> (Option<String>, Option<String>) {
     let wide: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
     let name = file_description(PCWSTR(wide.as_ptr()))
         .or_else(|| Path::new(&path).file_stem().map(|s| s.to_string_lossy().into_owned()));
-    (name, app_icon(&wide))
+    (name, app_icon(&wide, 32))
+}
+
+/// 程序的说明文字（版本信息里的 FileDescription，比如「Google Chrome」）。背景音乐来源列表也用
+pub(crate) fn describe(path: &str) -> Option<String> {
+    let wide: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+    file_description(PCWSTR(wide.as_ptr())).map(|s| s.trim().to_owned())
+}
+
+/// 程序图标，size×size 的 PNG data URL。背景音乐来源列表也用
+pub(crate) fn icon_of(path: &str, size: u32) -> Option<String> {
+    let wide: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+    app_icon(&wide, size)
 }
 
 fn file_description(path: PCWSTR) -> Option<String> {
@@ -340,33 +352,34 @@ fn version_value(data: &[u8], key: PCWSTR, unit: usize) -> Option<&[u8]> {
     data.get(offset..offset.checked_add((len as usize).checked_mul(unit)?)?)
 }
 
-fn app_icon(path: &[u16]) -> Option<String> {
+fn app_icon(path: &[u16], size: u32) -> Option<String> {
     let mut filename = [0u16; 260];
     filename.get_mut(..path.len())?.copy_from_slice(path);
     let mut icons = [HICON::default()];
     // SAFETY: 路径以 NUL 结尾，提供了一个可写的图标槽位。
-    unsafe { PrivateExtractIconsW(&filename, 0, 32, 32, Some(&mut icons), None, 0) };
+    unsafe { PrivateExtractIconsW(&filename, 0, size as i32, size as i32, Some(&mut icons), None, 0) };
     let icon = icons[0];
     if icon.is_invalid() {
         return None;
     }
-    let rgba = icon_pixels(icon);
+    let rgba = icon_pixels(icon, size);
     // SAFETY: PrivateExtractIconsW 交给调用方销毁的图标，绘制已经结束。
     let _ = unsafe { DestroyIcon(icon) };
     let mut png = Vec::new();
     PngEncoder::new(&mut png)
-        .write_image(&rgba?, 32, 32, ExtendedColorType::Rgba8)
+        .write_image(&rgba?, size, size, ExtendedColorType::Rgba8)
         .ok()?;
     Some(format!("data:image/png;base64,{}", STANDARD.encode(png)))
 }
 
-fn icon_pixels(icon: HICON) -> Option<Vec<u8>> {
-    const BYTES: usize = 32 * 32 * 4;
+fn icon_pixels(icon: HICON, size: u32) -> Option<Vec<u8>> {
+    let bytes = (size * size * 4) as usize;
+    let side = size as i32;
     let info = BITMAPINFO {
         bmiHeader: BITMAPINFOHEADER {
             biSize: size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: 32,
-            biHeight: -32,
+            biWidth: side,
+            biHeight: -side,
             biPlanes: 1,
             biBitCount: 32,
             ..Default::default()
@@ -374,7 +387,7 @@ fn icon_pixels(icon: HICON) -> Option<Vec<u8>> {
         ..Default::default()
     };
     let mut bits = ptr::null_mut();
-    // SAFETY: 创建 32×32 BGRA DIB，选入本地 DC。每次读像素前 GdiFlush 完成绘制，最后恢复 DC 再释放。
+    // SAFETY: 创建 size×size BGRA DIB，选入本地 DC。每次读像素前 GdiFlush 完成绘制，最后恢复 DC 再释放。
     unsafe {
         let dc = CreateCompatibleDC(None);
         if dc.is_invalid() {
@@ -388,15 +401,15 @@ fn icon_pixels(icon: HICON) -> Option<Vec<u8>> {
                     .then(|| {
                         let bits = bits.cast::<u8>();
                         // 黑、白底各画一次，旧式 AND 掩码图标也能还原透明度。
-                        bits.write_bytes(0, BYTES);
-                        DrawIconEx(dc, 0, 0, icon, 32, 32, 0, None, DI_NORMAL).ok()?;
+                        bits.write_bytes(0, bytes);
+                        DrawIconEx(dc, 0, 0, icon, side, side, 0, None, DI_NORMAL).ok()?;
                         GdiFlush().ok().ok()?;
-                        let black = std::slice::from_raw_parts(bits, BYTES).to_vec();
-                        bits.write_bytes(255, BYTES);
-                        DrawIconEx(dc, 0, 0, icon, 32, 32, 0, None, DI_NORMAL).ok()?;
+                        let black = std::slice::from_raw_parts(bits, bytes).to_vec();
+                        bits.write_bytes(255, bytes);
+                        DrawIconEx(dc, 0, 0, icon, side, side, 0, None, DI_NORMAL).ok()?;
                         GdiFlush().ok().ok()?;
-                        let white = std::slice::from_raw_parts(bits, BYTES);
-                        let mut out = Vec::with_capacity(BYTES);
+                        let white = std::slice::from_raw_parts(bits, bytes);
+                        let mut out = Vec::with_capacity(bytes);
                         for (b, w) in black.chunks_exact(4).zip(white.chunks_exact(4)) {
                             let alpha = 255 - w[1].saturating_sub(b[1]);
                             for channel in [b[2], b[1], b[0]] {

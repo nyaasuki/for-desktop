@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { isTauri } from './native'
+import { setThemeColor } from './pwa'
 
 /* 本机设置（不同步到服务器）：界面缩放、紧凑模式、通知开关、语音 */
 
@@ -147,6 +148,9 @@ export function useSettings(): Settings {
 
 export const SCALES = [80, 90, 100, 110, 125, 150]
 
+/** 当前是哪个窗口（主窗口、共享小条、通知……）；浏览器里没有 */
+const windowLabel = () => (globalThis as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } }).__TAURI_INTERNALS__?.metadata?.currentWindow?.label
+
 /** 把主题、缩放和紧凑模式应用到界面上。桌面版用 WebView 自己的缩放（文字更清楚），浏览器里用 CSS zoom */
 const darkQuery = typeof matchMedia !== 'undefined' ? matchMedia('(prefers-color-scheme: dark)') : null
 darkQuery?.addEventListener('change', () => { if (state.theme === 'system') apply() })
@@ -155,6 +159,7 @@ export const isDark = () => state.theme === 'dark' || (state.theme === 'system' 
 // 一加载就套上主题、强调色，登录页也跟着变（缩放等界面出来再套）
 if (typeof document !== 'undefined') {
   document.documentElement.classList.toggle('dark', isDark())
+  setThemeColor(isDark())
   const a = ACCENTS.find((x) => x.id === state.accent)
   if (a && a.id !== 'rose') { document.documentElement.dataset.accent = a.id; document.documentElement.style.setProperty('--accent', a.hex) }
   document.documentElement.toggleAttribute('data-reduce-motion', state.reduceMotion)
@@ -164,6 +169,7 @@ export function apply() {
   const root = document.documentElement
   root.toggleAttribute('data-compact', state.compact)
   root.classList.toggle('dark', isDark())
+  setThemeColor(isDark())
   // 强调色：不是默认的樱粉就把 --accent 设上，其余几档颜色在 index.css 里从它算出来
   const accent = ACCENTS.find((a) => a.id === state.accent)
   if (accent && accent.id !== 'rose') { root.dataset.accent = accent.id; root.style.setProperty('--accent', accent.hex) }
@@ -171,6 +177,8 @@ export function apply() {
   root.style.setProperty('--msg-size', `${state.fontSize}px`)
   root.toggleAttribute('data-reduce-motion', state.reduceMotion)
   const f = state.scale / 100
+  // 共享小条的窗口大小是固定的（按 100% 排好的），界面缩放不套到它上面，不然展开的小条会超出窗口
+  if (windowLabel() === 'sharebar') return
   if (isTauri) {
     import('@tauri-apps/api/webview').then(({ getCurrentWebview }) => getCurrentWebview().setZoom(f)).catch(() => { document.documentElement.style.zoom = String(f) })
   } else {
