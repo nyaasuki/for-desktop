@@ -1053,7 +1053,7 @@ onShareHold((hold) => {
   const r = room
   const pub = r?.localParticipant.getTrackPublication(LK.Track.Source.ScreenShare) as LocalTrackPublication | undefined
   if (!r || !pub?.track || pub.isMuted === hold) return
-  void (hold ? pub.mute() : pub.unmute()).catch((e) => console.warn('[share] 静音信号', e)).finally(() => { if (room === r) recompute() })
+  return (hold ? pub.mute() : pub.unmute()).catch((e) => console.warn('[share] 静音信号', e)).finally(() => { if (room === r) recompute() })
 })
 
 /* ---------- 摄像头 ---------- */

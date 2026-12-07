@@ -93,10 +93,12 @@ export const onShareStop = (f: (reason?: 'timeout') => void) => { stopper = f }
 
 /**
   多窗口顺序切换换窗口的那一下（关了的窗口定格、等着换下一个，约 1 秒）：voice.ts 把共享画面轨道设成静音，
-  观众那边就在画面上叠「正在切换窗口…」的点阵（服务器不让发数据消息，借轨道静音这个信号）；新窗口的第一帧送出去后取消静音
+  观众那边就在画面上叠「正在切换窗口…」的点阵（服务器不让发数据消息，借轨道静音这个信号）；新窗口的第一帧送出去后取消静音。
+  返回的 Promise 在静音 / 取消静音真正生效后结束
 */
-let holder: (hold: boolean) => void = () => {}
-export const onShareHold = (f: (hold: boolean) => void) => { holder = f }
+type Holder = (hold: boolean) => Promise<unknown> | void
+let holder: Holder = () => {}
+export const onShareHold = (f: Holder) => { holder = f }
 
 /** 多窗口顺序切换：都关了以后等多久自动停（和 Rust 的 chain::WAIT_STOP 一样） */
 const WAIT_STOP = 5 * 60_000
@@ -193,13 +195,25 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
       return false
     }
   }
-  // 换好窗口了、等新窗口的第一帧送出去再取消静音（观众那边点阵这时才收起，不会露出静音时的黑帧）
+  // 换好窗口了、等新窗口的第一帧到了再取消静音，取消后把那帧重送一次（观众那边点阵这时才收起，不会露出静音时的黑帧）
   let unholdOnFrame = false
   let holdAt = 0
   let unholdTimer: ReturnType<typeof setTimeout> | undefined
+  let holdGen = 0
+  /*
+    取消静音。静音期间送进去的帧对端收到的是黑帧，所以取消静音生效后马上把最新一帧再送一次：
+    画面不动的窗口不会再等 1 秒的保底帧，观众点阵收起后不会黑一下（Fable 复核 bb766f7 发现的）
+  */
+  const release = () => {
+    const g = holdGen
+    void Promise.resolve(holder(false)).then(() => {
+      if (ended || waiting || g !== holdGen || !latest) return
+      push(latest.f, latest.f.ts_us + Math.round((performance.now() - latest.at) * 1000))
+    })
+  }
   const receive = (f: Frame) => {
     latest = { f, at: performance.now() }
-    if (push(f) && unholdOnFrame) { unholdOnFrame = false; holder(false) }
+    if (push(f) && unholdOnFrame) { unholdOnFrame = false; release() }
   }
   /*
     保底帧：共享一个不动的窗口时，Windows 只在画面变化时才给新帧，2 秒都可能一帧没有，
@@ -269,6 +283,7 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
     if (e.state === 'hold') {
       // 之后收到的帧都是新窗口的：旧窗口的最后一帧不再重发
       latest = null
+      holdGen++
       holdAt = performance.now()
       unholdOnFrame = false
       clearTimeout(unholdTimer)
@@ -289,11 +304,11 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
     }
     stopWaiting()
     // 新窗口的帧可能比这个事件先到（已经送出去了）就马上取消静音，不然等下一帧；画面不动的窗口最多等 2 秒
-    if (latest && latest.at > holdAt) holder(false)
+    if (latest && latest.at > holdAt) release()
     else {
       unholdOnFrame = true
       clearTimeout(unholdTimer)
-      unholdTimer = setTimeout(() => { if (unholdOnFrame) { unholdOnFrame = false; holder(false) } }, 2000)
+      unholdTimer = setTimeout(() => { if (unholdOnFrame) { unholdOnFrame = false; release() } }, 2000)
     }
     const entry = e.index === null ? undefined : chain[e.index]
     if (e.pid) void audio?.retarget?.(e.pid)
