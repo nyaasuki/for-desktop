@@ -1,7 +1,9 @@
 //! WebView2 对象归 UI 线程，抓取线程只持有可写映射。每代三个槽位按帧号轮换。
+//! 每帧在显卡上转成 NV12（亮度 + 交错色度，1.5 字节每像素）写进共享内存，页面直接当 NV12 的 VideoFrame 用，
+//! 浏览器不用再在 CPU 上转色。读回延迟一帧（见 gpu::Nv12）。
 
 use super::{
-    gpu::{Graphics, Mapped, Size},
+    gpu::{Graphics, Mapped, Nv12, Size},
     sources::{Status, Target},
     wgc::{Capture, Next, Rate},
     Frame,
@@ -208,6 +210,7 @@ impl Output {
             }
         }
         let mut rate = Rate::for_capture(settings.fps, capture.paced);
+        let mut nv12: Option<Nv12> = None;
         while !self.stopped.load(Ordering::Acquire) {
             let next = match capture.next(&graphics) {
                 Ok(next) => next,
@@ -215,7 +218,13 @@ impl Output {
                 Err(error) => return Err(format!("抓取画面失败：{error}")),
             };
             let sample = match next {
-                Next::Idle => continue,
+                Next::Idle => {
+                    // 一阵没新帧（画面不动、窗口最小化、帧池刚重建）：把还没读的那帧发出去，不让最后一帧卡在显卡里
+                    if let Some(nv12) = nv12.as_mut() {
+                        self.send_all(&graphics, nv12, &ring, gen, &mut seq)?;
+                    }
+                    continue;
+                }
                 Next::Closed => return Ok(Some(EndReason::Closed)),
                 Next::Frame(sample) => sample,
             };
@@ -223,34 +232,71 @@ impl Output {
                 continue;
             }
             let output = fit(sample.size);
-            if output != size {
-                size = output;
-                gen += 1;
-                let Some(new_ring) = self.buffers(gen, size)? else {
-                    return Ok(None);
-                };
-                ring = new_ring;
+            if nv12.as_ref().map_or(true, |nv12| (nv12.input, nv12.size) != (sample.size, output)) {
+                // 尺寸变了：先把旧尺寸还没读的帧按旧的共享内存发完，再换
+                if let Some(old) = nv12.as_mut() {
+                    self.send_all(&graphics, old, &ring, gen, &mut seq)?;
+                }
+                if output != size {
+                    size = output;
+                    gen += 1;
+                    let Some(new_ring) = self.buffers(gen, size)? else {
+                        return Ok(None);
+                    };
+                    ring = new_ring;
+                }
+                nv12 = Some(Nv12::new(&graphics, sample.size, output).map_err(|error| format!("创建 NV12 纹理失败：{error}"))?);
             }
-            let mapped = capture
-                .read(&graphics, &sample, size)
-                .map_err(|error| format!("读回捕获纹理失败：{error}"))?;
-            let slot = (seq % SLOTS as u64) as usize;
-            if !self.stopped.load(Ordering::Acquire) && ring.write(slot, &mapped) {
-                self.frames
-                    .send(Frame {
-                        slot,
-                        gen,
-                        seq,
-                        width: size.width,
-                        height: size.height,
-                        stride: size.stride(),
-                        ts_us: sample.ts_us,
-                    })
-                    .map_err(|error| error.to_string())?;
-                seq += 1;
+            let Some(current) = nv12.as_mut() else { continue };
+            if current.unread() >= 2 {
+                self.send_oldest(&graphics, current, &ring, gen, &mut seq)?;
+            }
+            let texture = sample.texture().map_err(|error| format!("取捕获纹理失败：{error}"))?;
+            current
+                .stage(&graphics, &texture, sample.ts_us)
+                .map_err(|error| format!("转换捕获画面失败：{error}"))?;
+            // stage 已把用到这帧纹理的命令提交给显卡，可以归还了
+            drop(texture);
+            drop(sample);
+            // 两套都有了：发上一帧（显卡早就做完了，不用等）
+            if current.unread() >= 2 {
+                self.send_oldest(&graphics, current, &ring, gen, &mut seq)?;
             }
         }
         Ok(None)
+    }
+
+    fn send_all(&self, graphics: &Graphics, nv12: &mut Nv12, ring: &Mapping, gen: u64, seq: &mut u64) -> Result<(), String> {
+        while nv12.unread() > 0 {
+            self.send_oldest(graphics, nv12, ring, gen, seq)?;
+        }
+        Ok(())
+    }
+
+    fn send_oldest(&self, graphics: &Graphics, nv12: &mut Nv12, ring: &Mapping, gen: u64, seq: &mut u64) -> Result<(), String> {
+        let size = nv12.size;
+        let Some((luma, chroma, ts_us)) = nv12
+            .read_oldest(graphics)
+            .map_err(|error| format!("读回捕获纹理失败：{error}"))?
+        else {
+            return Ok(());
+        };
+        let slot = (*seq % SLOTS as u64) as usize;
+        if !self.stopped.load(Ordering::Acquire) && ring.write(slot, &luma, &chroma) {
+            self.frames
+                .send(Frame {
+                    slot,
+                    gen,
+                    seq: *seq,
+                    width: size.width,
+                    height: size.height,
+                    stride: size.width as usize,
+                    ts_us,
+                })
+                .map_err(|error| error.to_string())?;
+            *seq += 1;
+        }
+        Ok(())
     }
 
     fn buffers(&self, gen: u64, size: Size) -> Result<Option<Arc<Mapping>>, String> {
@@ -306,8 +352,9 @@ struct Mapping {
 }
 
 impl Mapping {
-    fn write(&self, slot: usize, frame: &Mapped<'_>) -> bool {
-        if frame.size != self.size {
+    /// NV12：亮度 width×height，紧跟交错色度（每行 width 字节，height/2 行）
+    fn write(&self, slot: usize, luma: &Mapped<'_>, chroma: &Mapped<'_>) -> bool {
+        if luma.size != self.size || luma.row != self.size.width as usize || chroma.row != luma.row {
             return false;
         }
         let guard = self.addresses.lock().unwrap_or_else(|error| error.into_inner());
@@ -315,10 +362,12 @@ impl Mapping {
             return false;
         };
         let pointer = address as *mut u8;
-        let stride = frame.size.stride();
-        for (y, row) in frame.rows().enumerate() {
-            // SAFETY: 当前映射按 stride × height 创建，锁保证 UI 线程在整帧写完前不能关闭映射。
-            unsafe { ptr::copy_nonoverlapping(row.as_ptr(), pointer.add(y * stride), stride) };
+        let row = luma.row;
+        let rows = luma.rows().chain(chroma.rows()).enumerate();
+        for (y, line) in rows {
+            // SAFETY: 映射按 nv12_bytes = width×height×3/2 创建：亮度 height 行 + 色度 height/2 行，每行 width 字节，
+            // 两个平面的行宽已核对等于 width；锁保证 UI 线程在整帧写完前不能关闭映射。
+            unsafe { ptr::copy_nonoverlapping(line.as_ptr(), pointer.add(y * row), row) };
         }
         true
     }
@@ -361,7 +410,7 @@ impl Posted {
             // SAFETY: UI 线程创建并投递指定大小的只读共享缓冲区，附加数据为 NUL 结尾的 JSON。
             unsafe {
                 let buffer = SharedBuffer(
-                    env.CreateSharedBuffer(size.bytes() as u64)
+                    env.CreateSharedBuffer(size.nv12_bytes() as u64)
                         .map_err(|error| error.to_string())?,
                 );
                 let mut pointer = ptr::null_mut();

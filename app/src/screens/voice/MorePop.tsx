@@ -5,6 +5,7 @@ import { toggleCamera, toggleShare, useVoice } from '../../lib/voice/voice'
 import { bgmSupported, clearBgmError, listBgmSources, setBgmVolume, sourceName, startBgm, stopBgm, useBgm, type BgmSource } from '../../lib/voice/bgm'
 import { cx, tintFor } from '../../ui'
 import { Pop } from './AudioPop'
+import { SOFT_LONG } from './SoftBadge'
 
 /* 通话卡上「⋯」更多（摄像头、共享屏幕）和「♪」背景音乐的悬停面板 */
 
@@ -16,7 +17,8 @@ export function MorePop({ trigger }: { trigger: ReactElement }) {
       <Row icon={v.camera ? <Video size={16} /> : <VideoOff size={16} />} on={v.camera} title="摄像头"
         desc={!v.canVideo ? '这里不能开摄像头' : v.camera ? '开着，别人能看到你' : '关着'} disabled={!v.canVideo && !v.camera} onClick={() => void toggleCamera()} />
       <Row icon={<MonitorUp size={16} />} on={v.sharing} title="共享屏幕"
-        desc={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? `共享中${s.shareAudio ? ' · 含声音' : ''}` : '整个屏幕或一个窗口'} disabled={!v.canVideo && !v.sharing} onClick={() => void toggleShare()} />
+        desc={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? `共享中${s.shareAudio ? ' · 含声音' : ''}${v.shareSoftware ? ' · 软件编码' : ''}` : '整个屏幕或一个窗口'} disabled={!v.canVideo && !v.sharing} onClick={() => void toggleShare()} />
+      {v.sharing && v.shareSoftware && <div className="mt-1 flex items-start gap-1.5 rounded-[10px] bg-warn-soft px-2.5 py-1.5 text-[11.5px] leading-relaxed text-warn"><TriangleAlert size={13} className="mt-[3px] shrink-0" /><span className="min-w-0 flex-1">{SOFT_LONG}</span></div>}
     </Pop>
   )
 }

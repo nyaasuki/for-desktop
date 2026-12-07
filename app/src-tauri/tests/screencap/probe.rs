@@ -168,7 +168,9 @@ fn desktop_probe() -> ProbeResult {
     let graphics = Graphics::new()?;
     super::gpu::probe_scale(&graphics, false)?;
     super::gpu::probe_scale(&graphics, true)?;
-    println!("GPU 2×2 均值缩放（先拷 / 直接采样）与 BGRA 行读回校验通过");
+    super::gpu::probe_nv12(&graphics, false)?;
+    super::gpu::probe_nv12(&graphics, true)?;
+    println!("GPU 2×2 均值缩放（先拷 / 直接采样）、BGRA 行读回与 NV12 转色校验通过");
     for id in [&window, &screen] {
         let data = thumbnail(&graphics, id, 320).map_err(|error| format!("截不到缩略图 {id}：{error}"))?;
         let jpeg = data.strip_prefix("data:image/jpeg;base64,").ok_or("缩略图不是 JPEG")?;

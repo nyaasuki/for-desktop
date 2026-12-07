@@ -11,6 +11,7 @@ import { Avatar, DotWave, Key, Live, Roll, clock, cx, soft, spring, useNow } fro
 import { useVoicePeople, type VoicePerson } from './people'
 import { PersonMenu } from './PersonMenu'
 import { StageChat } from './StageChat'
+import { SOFT_SHORT, SoftBadge } from './SoftBadge'
 
 /*
   语音频道的主画面：
@@ -176,7 +177,7 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
               <Key label={v.muted || v.deafened ? '取消静音' : '静音'} on={v.muted || v.deafened} led={v.muted || v.deafened} onClick={toggleMute} size={40}>{v.muted || v.deafened ? <MicOff size={18} /> : <Mic size={18} />}</Key>
               <Key label={v.deafened ? '开启声音' : '关闭声音'} on={v.deafened} led={v.deafened} onClick={toggleDeafen} size={40}>{v.deafened ? <HeadphoneOff size={18} /> : <Headphones size={18} />}</Key>
               <CamKey size={40} />
-              <Key label={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? '停止共享' : '共享屏幕'} on={v.sharing} led={v.sharing} onClick={toggleShare} size={40} disabled={!v.canVideo && !v.sharing} className="disabled:opacity-40">{v.sharing ? <MonitorX size={18} /> : <MonitorUp size={18} />}</Key>
+              <Key label={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? (v.shareSoftware ? `停止共享（${SOFT_SHORT}）` : '停止共享') : '共享屏幕'} on={v.sharing} led={v.sharing && !v.shareSoftware} onClick={toggleShare} size={40} disabled={!v.canVideo && !v.sharing} className="disabled:opacity-40">{v.sharing ? <MonitorX size={18} /> : <MonitorUp size={18} />}{v.sharing && v.shareSoftware && <SoftBadge />}</Key>
               <Key label={nrOn ? (s.noise === 'browser' ? '降噪：系统自带（点击关闭）' : '降噪：DeepFilterNet（点击关闭）') : '降噪已关闭（点击开启）'} on={nrOn} onClick={() => setSettings({ noise: nrOn ? 'off' : 'deepfilter' })} size={40}><AudioLines size={18} /></Key>
               <span className="mx-1 h-6 w-px bg-edge" />
               <motion.button whileTap={{ scale: 0.95 }} transition={spring} onClick={leaveVoice}

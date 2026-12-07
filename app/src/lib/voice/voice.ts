@@ -9,7 +9,7 @@ import { isTauri } from '../native'
 import { getSettings, setSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
 import { chooseShare, nativeShareAvailable, onShareStop, setChoice } from './nativeShare'
 import { VoiceProcessor, type DfnState } from './processor'
-import { negotiatedCodec, preferProfiles, shareCodec } from './shareCodec'
+import { VP8, forgetProfiles, isHardware, negotiatedCodec, preferProfiles, shareCodec, type CodecChoice } from './shareCodec'
 import { setCueContext, sounds } from './sounds'
 import { fitStream, videoLimit, type VideoLimit } from './videoLimit'
 
@@ -38,6 +38,8 @@ export type VoiceSnap = {
   /** 麦克风现在真的在发声音 */
   micLive: boolean
   sharing: boolean
+  /** 自己在共享，但用的是软件编码（没有硬件编码、协商不上或硬件编码器起不来），界面上给个感叹号 */
+  shareSoftware: boolean
   /** 自己的摄像头开着 */
   camera: boolean
   dfn: DfnState
@@ -59,7 +61,7 @@ export type VoiceSnap = {
 }
 
 // channelId、since、error 也要写出来：set() 是合并，不写的话挂断后还留着上一次的
-const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], cams: [], canSpeak: true, canVideo: true, canListen: true }
+const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, shareSoftware: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], cams: [], canSpeak: true, canVideo: true, canListen: true }
 
 /*
   LiveKit 的库很大（占了主包一半），只在第一次进语音时才加载，启动更快。
@@ -342,7 +344,8 @@ function bindRoom(r: Room) {
   })
   r.on(LK.RoomEvent.LocalTrackUnpublished, (pub) => {
     if (!live()) return
-    if (pub.source === LK.Track.Source.ScreenShare) {
+    // 换编码重发（watchShare）时的那一下撤销不算停共享
+    if (pub.source === LK.Track.Source.ScreenShare && !republishing) {
       // 在系统的共享条上点了「停止共享」：把系统声音也一起停掉
       const a = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShareAudio)
       if (a?.track) r.localParticipant.unpublishTrack(a.track).catch(() => {})
@@ -421,6 +424,7 @@ function recompute() {
     micOff: [...remotes.filter((p) => !p.isMicrophoneEnabled).map((p) => p.identity), ...(snap.micLive ? [] : [lp.identity || myId])],
     streams: [...(lp.isScreenShareEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => p.getTrackPublication(LK.Track.Source.ScreenShare)).map((p) => p.identity)],
     sharing: lp.isScreenShareEnabled,
+    ...(lp.isScreenShareEnabled || republishing ? {} : { shareSoftware: false }),
     cams: [...(lp.isCameraEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => { const c = p.getTrackPublication(LK.Track.Source.Camera); return c && !c.isMuted }).map((p) => p.identity)],
     camera: lp.isCameraEnabled,
   })
@@ -810,15 +814,15 @@ export async function toggleShare() {
   }
   const s = getSettings()
   const q = quality(s.shareQuality)
-  // 有显卡 H.264 硬件编码就用它，不和被共享的软件抢 CPU（见 shareCodec.ts）
-  const { codec, profiles } = await shareCodec({
+  // 优先显卡硬件编码（AV1 > H.264），不和被共享的软件抢 CPU（见 shareCodec.ts）
+  const choice = await shareCodec({
     width: q.capture?.width ?? 1920, height: q.capture?.height ?? 1080,
     framerate: q.capture?.frameRate ?? 30, bitrate: q.encoding.maxBitrate,
   })
   if (room !== r || snap.status !== 'connected' || r.localParticipant.isScreenShareEnabled) { setChoice(null); return }
   wrapDisplayMedia()
   shareLimit = limit
-  shareProfiles = profiles
+  shareProfiles = choice.profiles
   try {
     sharePublishedAt = Date.now()
     await r.localParticipant.setScreenShareEnabled(true, {
@@ -827,14 +831,10 @@ export async function toggleShare() {
       contentHint: q.hint,
       selfBrowserSurface: 'exclude',
       systemAudio: s.shareAudio ? 'include' : 'exclude',
-    }, {
-      screenShareEncoding: q.encoding,
-      videoCodec: codec,
-      // 只编一路：联播会再编一路半尺寸的画面，CPU 开销多一半
-      simulcast: false,
-    })
+    }, publishOptions(choice, q.encoding))
     sounds.streamStart()
-    if (codec === 'h264') checkShareCodec(r, profiles)
+    set({ shareSoftware: !choice.hardware })
+    void watchShare(r, choice, q.encoding)
   } catch (e) {
     // 在选择窗口里点了取消
     if ((e as Error)?.name !== 'NotAllowedError' && (e as Error)?.name !== 'AbortError') set({ error: '共享屏幕失败：' + ((e as Error)?.message ?? '') })
@@ -846,15 +846,63 @@ export async function toggleShare() {
   recompute()
 }
 
-/** 协商完后在控制台记一行实际用的编码和档次：实机确认有没有走硬件 H.264（WebView2 的 getStats 不给 encoderImplementation） */
-function checkShareCodec(r: Room, profiles: string[]) {
-  setTimeout(() => {
-    const sender = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShare)?.track?.sender
-    const got = negotiatedCodec(sender)
-    if (!got) return
-    const hw = got.mime.toLowerCase() === 'video/h264' && !!got.profile && profiles.includes(got.profile)
-    console[hw ? 'info' : 'warn'](`[share] 协商出 ${got.mime}${got.profile ? ' ' + got.profile : ''}，走硬件的档次 ${profiles.join('/')}${hw ? '' : '（没对上，可能是软件编码）'}`)
-  }, 3000)
+function publishOptions(choice: CodecChoice, encoding: VideoEncoding) {
+  return {
+    screenShareEncoding: encoding,
+    videoCodec: choice.codec,
+    // 只编一路：联播会再编一路半尺寸的画面，CPU 开销多一半
+    simulcast: false,
+    // AV1 有观众解不了（比如老 iPhone 的 Safari）时，服务器会让这边再编一路 VP8 给他；没人需要就不编
+    backupCodec: choice.codec === 'av1' ? { codec: 'vp8' as const } : false,
+  }
+}
+
+// 正在换编码重发：这期间的撤销 / 发布不当成停止 / 开始共享
+let republishing = false
+const WATCH_MS = 4000
+
+/*
+  发布几秒后看一次：
+  - 编码器一帧都没编出来（硬件编码器起不来、档次不对等，原生共享每秒至少补一帧，正常一定有）：去掉档次偏好、改用 VP8 重发；
+  - 实际协商出来的是不是选的那种硬件编码（服务器不支持、被退回别的编码等），不是就在界面上提示软件编码。
+  控制台记一行结果，方便实机确认（WebView2 的 getStats 不给 encoderImplementation）。
+*/
+async function watchShare(r: Room, choice: CodecChoice, encoding: VideoEncoding) {
+  await new Promise((resolve) => setTimeout(resolve, WATCH_MS))
+  const pub = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShare)
+  const track = pub?.track
+  if (room !== r || !track?.sender || track.isMuted) return
+  let frames = 0
+  try {
+    const stats = await track.sender.getStats()
+    stats.forEach((x) => { if (x.type === 'outbound-rtp' && x.kind === 'video') frames += (x as RTCOutboundRtpStreamStats).framesEncoded ?? 0 })
+  } catch {
+    return
+  }
+  if (room !== r || r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShare)?.track !== track) return
+  const got = negotiatedCodec(track.sender)
+  const desc = got ? `${got.mime}${got.profile ? ' ' + got.profile : ''}` : '（没协商出编码）'
+  if (frames > 0 || choice.codec === 'vp8') {
+    const hw = !!got && isHardware(choice, got)
+    console[hw ? 'info' : 'warn'](`[share] ${desc}，已编 ${frames} 帧，${hw ? '硬件编码' : '软件编码'}`)
+    set({ shareSoftware: !hw })
+    return
+  }
+  console.warn(`[share] ${desc} 发布 ${WATCH_MS / 1000} 秒一帧都没编出来，改用 VP8 重发`)
+  const media = track.mediaStreamTrack
+  forgetProfiles(media)
+  republishing = true
+  try {
+    await r.localParticipant.unpublishTrack(track, false)
+    if (room !== r || media.readyState === 'ended') return
+    await r.localParticipant.publishTrack(media, { source: LK.Track.Source.ScreenShare, ...publishOptions(VP8, encoding) })
+  } catch (e) {
+    console.warn('[share] 改用 VP8 重发失败', e)
+    set({ error: '共享画面发不出去，请停止后重新共享' })
+  } finally {
+    republishing = false
+    if (room === r) { set({ shareSoftware: true }); recompute() }
+  }
 }
 
 /** 停止共享（顶部小条上点「停止」、被共享的窗口关掉了） */

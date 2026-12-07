@@ -10,6 +10,7 @@ import { isWeb } from '../../lib/native'
 import { DotWave, Key, Marquee, Roll, clock, cx, soft, useNow } from '../../ui'
 import { MicPop, SpeakerPop } from './AudioPop'
 import { BgmPop, MorePop } from './MorePop'
+import { SOFT_SHORT, SoftBadge } from './SoftBadge'
 
 /* 左下角的通话卡：连接状态、降噪状态、自己的声音波形、频道名，下面一排静音 / 关闭声音 / 背景音乐 / 更多（摄像头、共享屏幕）/ 断开 */
 
@@ -66,7 +67,10 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
                   <Music2 size={18} />
                 </Key>} />}
               <MorePop trigger={
-                <Key tip={false} label="更多" led={v.camera || v.sharing} size={36}><Ellipsis size={18} /></Key>} />
+                <Key tip={false} label={v.sharing && v.shareSoftware ? `更多（${SOFT_SHORT}）` : '更多'} led={v.camera || (v.sharing && !v.shareSoftware)} size={36}>
+                  <Ellipsis size={18} />
+                  {v.sharing && v.shareSoftware && <SoftBadge />}
+                </Key>} />
               <Key label="断开" tone="rose" onClick={leaveVoice} size={36}><PhoneOff size={18} /></Key>
             </div>
             {v.error && <div className="mt-2 flex items-start gap-1.5 px-1 text-[11.5px] text-rose-deep"><TriangleAlert size={13} className="mt-px shrink-0" /><span className="flex-1">{v.error}</span><button aria-label="知道了" onClick={clearVoiceError}><X size={13} /></button></div>}

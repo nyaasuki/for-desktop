@@ -11,6 +11,7 @@ import { loop } from '../../lib/sounds'
 import { getSettings } from '../../lib/settings'
 import { PersonMenu } from './PersonMenu'
 import { CamKey, Tile } from './VoiceStage'
+import { SOFT_SHORT, SoftBadge } from './SoftBadge'
 
 /*
   私信、群聊里的通话：放在聊天标题下面的一块，消息照样在下面看和发。
@@ -115,7 +116,7 @@ export function DmCall({ channelId }: { channelId: string }) {
                   <Key label={v.muted || v.deafened ? '取消静音' : '静音'} on={v.muted || v.deafened} led={v.muted || v.deafened} onClick={toggleMute} size={36}>{v.muted || v.deafened ? <MicOff size={16} /> : <Mic size={16} />}</Key>
                   <Key label={v.deafened ? '开启声音' : '关闭声音'} on={v.deafened} led={v.deafened} onClick={toggleDeafen} size={36}>{v.deafened ? <HeadphoneOff size={16} /> : <Headphones size={16} />}</Key>
                   <CamKey size={36} icon={16} />
-                  <Key label={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? '停止共享' : '共享屏幕'} on={v.sharing} led={v.sharing} onClick={toggleShare} size={36} disabled={!v.canVideo && !v.sharing} className="disabled:opacity-40">{v.sharing ? <MonitorX size={16} /> : <MonitorUp size={16} />}</Key>
+                  <Key label={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? (v.shareSoftware ? `停止共享（${SOFT_SHORT}）` : '停止共享') : '共享屏幕'} on={v.sharing} led={v.sharing && !v.shareSoftware} onClick={toggleShare} size={36} disabled={!v.canVideo && !v.sharing} className="disabled:opacity-40">{v.sharing ? <MonitorX size={16} /> : <MonitorUp size={16} />}{v.sharing && v.shareSoftware && <SoftBadge />}</Key>
                   <motion.button whileTap={{ scale: 0.95 }} transition={spring} onClick={leaveVoice}
                     className="ml-1 flex h-9 items-center gap-1.5 rounded-[11px] bg-rose px-3.5 text-[13px] font-semibold text-white hover:brightness-105">
                     <PhoneOff size={15} />挂断

@@ -21,7 +21,7 @@ use windows::{
     },
     Win32::{
         Foundation::{E_FAIL, HWND},
-        Graphics::Gdi::HMONITOR,
+        Graphics::{Direct3D11::ID3D11Texture2D, Gdi::HMONITOR},
         System::WinRT::{Direct3D11::IDirect3DDxgiInterfaceAccess, Graphics::Capture::IGraphicsCaptureItemInterop},
     },
 };
@@ -41,6 +41,15 @@ pub(super) struct Sample {
     frame: Direct3D11CaptureFrame,
     pub(super) size: Size,
     pub(super) ts_us: u64,
+}
+
+impl Sample {
+    /// 这一帧的纹理（帧池里的，和 Graphics 同一个设备）。用它的绘制要在 Sample drop（归还帧）之前提交
+    pub(super) fn texture(&self) -> Result<ID3D11Texture2D> {
+        let access: IDirect3DDxgiInterfaceAccess = self.frame.Surface()?.cast()?;
+        // SAFETY: 帧与 D3D11 设备来自同一个帧池，获取其仍保有的纹理接口。
+        unsafe { access.GetInterface() }
+    }
 }
 
 impl Drop for Sample {
@@ -194,9 +203,7 @@ impl Capture {
     }
 
     pub(super) fn read<'a>(&'a mut self, graphics: &'a Graphics, sample: &Sample, output: Size) -> Result<Mapped<'a>> {
-        let access: IDirect3DDxgiInterfaceAccess = sample.frame.Surface()?.cast()?;
-        // SAFETY: 帧与 D3D11 设备来自同一个帧池，获取其仍保有的纹理接口。
-        let texture = unsafe { access.GetInterface()? };
+        let texture = sample.texture()?;
         if self
             .readback
             .as_ref()
