@@ -5,7 +5,7 @@ import { useClient } from '../../lib/client'
 import { useNav } from '../../lib/nav'
 import { useSnapshot } from '../../lib/solid'
 import { joinVoice, useVoice } from '../../lib/voice/voice'
-import { useBgm } from '../../lib/voice/bgm'
+import { useBgmAudible } from '../../lib/voice/bgm'
 import { useSettings } from '../../lib/settings'
 import { Avatar, Live, MusicMark, clock, cx, soft, spring, useNow, Marquee } from '../../ui'
 import { inCall, useVoicePeople, type VoicePerson } from './people'
@@ -62,12 +62,12 @@ export function VoiceChannel({ id, name, serverId, active }: { id: string; name:
   const { client } = useClient()
   const c = client!
   const v = useVoice()
-  const bgm = useBgm()
+  const bgmOn = useBgmAudible()
   const mine = v.channelId === id && v.status !== 'idle'
   const server = useVoicePeople(id, serverId)
   const meId = c.user?.id
   // 自己在的频道：自己的麦克风、关闭声音按本机状态显示，比服务器推送快
-  const ppl = mine ? inCall(server, v, meId, bgm.on && !bgm.held) : server
+  const ppl = mine ? inCall(server, v, meId, bgmOn) : server
   const busy = ppl.length > 0
   // 语音频道里也能发文字：有没看过的消息时名字加粗，和文字频道一样（任务栏未读数也算它）；自己在里面时另加小点
   const unread = useSnapshot(() => { const ch = c.channels.get(id); return !!ch && ch.unread && !ch.muted }, [id])

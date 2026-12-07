@@ -5,7 +5,7 @@ import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { joinVoice, leaveVoice, toggleDeafen, toggleMute, toggleShare, useVoice } from '../../lib/voice/voice'
 import { useWatchRequest } from '../../lib/voice/watch'
-import { useBgm } from '../../lib/voice/bgm'
+import { useBgmAudible } from '../../lib/voice/bgm'
 import { Avatar, Key, Live, MusicMark, clock, cx, soft, spring, useNow } from '../../ui'
 import { inCall, useVoicePeople, type VoicePerson } from './people'
 import { loop } from '../../lib/sounds'
@@ -37,14 +37,14 @@ export function DmCall({ channelId }: { channelId: string }) {
       me: { id: meId, name: c.user?.displayName ?? '我', avatar: c.user?.avatar ? c.user.avatarURL : undefined },
     }
   }, [channelId, meId])
-  const bgm = useBgm()
+  const bgmOn = useBgmAudible()
   const s = useSettings()
   const joined = v.channelId === channelId && v.status !== 'idle'
   const remote = useVoicePeople(channelId)
   // 刚连上时服务器的「加入」事件可能还没到，先把自己放进去
   const base: VoicePerson[] = joined && !remote.some((p) => p.id === meId)
     ? [...remote, { ...info.me, micOff: false, deaf: false, live: false, joinedAt: v.since ?? Date.now() }] : remote
-  const ppl = joined ? inCall(base, v, meId, bgm.on && !bgm.held) : base
+  const ppl = joined ? inCall(base, v, meId, bgmOn) : base
   const waiting = joined && ppl.length <= 1
   // 打出去、对方还没进来：放去电铃声（最多 30 秒，有人进来或挂断就停）
   const dialing = waiting && v.status === 'connected'

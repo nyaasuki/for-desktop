@@ -9,7 +9,7 @@ import { useWatchRequest } from '../../lib/voice/watch'
 import { useStreamSound } from '../../lib/voice/streamSound'
 import { usePhone } from '../../lib/layout'
 import { DotTwinkle } from '../../components/DotTwinkle'
-import { useBgm } from '../../lib/voice/bgm'
+import { useBgmAudible } from '../../lib/voice/bgm'
 import { Avatar, DotWave, Key, Live, MusicMark, Roll, clock, cx, soft, spring, useNow } from '../../ui'
 import { inCall, useVoicePeople, type VoicePerson } from './people'
 import { PersonMenu } from './PersonMenu'
@@ -205,7 +205,7 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
   const { client } = useClient()
   const c = client!
   const v = useVoice()
-  const bgm = useBgm()
+  const bgmOn = useBgmAudible()
   const s = useSettings()
   const now = useNow()
   const meId = c.user?.id ?? ''
@@ -213,7 +213,7 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
   const otherName = useSnapshot(() => (v.channelId && v.channelId !== channelId ? c.channels.get(v.channelId)?.name : undefined), [v.channelId, channelId])
   const joined = v.channelId === channelId && v.status !== 'idle'
   const server = useVoicePeople(channelId, serverId)
-  const ppl = joined ? inCall(server, v, meId, bgm.on && !bgm.held) : server
+  const ppl = joined ? inCall(server, v, meId, bgmOn) : server
   const start = ppl.length ? Math.min(...ppl.map((p) => p.joinedAt)) : now
 
   const streamers = joined ? ppl.filter((p) => v.streams.includes(p.id)).map((p) => p.id) : []

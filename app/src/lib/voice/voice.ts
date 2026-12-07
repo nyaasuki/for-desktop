@@ -438,6 +438,8 @@ export function camError(e: unknown) {
 */
 function wantAudio(pub: RemoteTrackPublication, identity: string) {
   if (!snap.canListen) return false
+  // 「不听他的背景音乐」也一样：不订阅（他的音符还在，变成灰色划线的）
+  if (isBgm(pub) && getSettings().musicMutes[identity]) return false
   return pub.source !== LK.Track.Source.ScreenShareAudio || snap.streamOn.includes(identity)
 }
 
@@ -704,16 +706,21 @@ function tickSpeaking() {
 
 /* ---------- 音量、设备 ---------- */
 
-/** 说话声音按「每个人的音量」和本机静音；直播声音单独按「直播音量」（本机静音这个人只静他说话，直播声音有自己的开关） */
-function volumeFor(id: string, stream: boolean, s = getSettings()) {
+type AudioKind = 'voice' | 'stream' | 'music'
+const audioKind = (pub: RemoteTrackPublication): AudioKind => pub.source === LK.Track.Source.ScreenShareAudio ? 'stream' : isBgm(pub) ? 'music' : 'voice'
+
+/** 说话声音按「每个人的音量」和本机静音；直播声音单独按「直播音量」（本机静音这个人只静他说话，直播声音有自己的开关）；
+    背景音乐按「每个人的背景音乐音量」，本机静音这个人、或者单独不听他的背景音乐时都没声 */
+function volumeFor(id: string, kind: AudioKind, s = getSettings()) {
   if (snap.deafened) return 0
-  if (stream) return s.outputVolume * (s.streamVolumes[id] ?? 1)
+  if (kind === 'stream') return s.outputVolume * (s.streamVolumes[id] ?? 1)
   if (s.userMutes[id]) return 0
+  if (kind === 'music') return s.musicMutes[id] ? 0 : s.outputVolume * (s.musicVolumes[id] ?? 1)
   return s.outputVolume * (s.userVolumes[id] ?? 1)
 }
 
 function applyVolume(p: RemoteParticipant) {
-  p.audioTrackPublications.forEach((pub) => (pub.track as RemoteAudioTrack | undefined)?.setVolume(volumeFor(p.identity, pub.source === LK.Track.Source.ScreenShareAudio)))
+  p.audioTrackPublications.forEach((pub) => (pub.track as RemoteAudioTrack | undefined)?.setVolume(volumeFor(p.identity, audioKind(pub))))
 }
 
 function applyVolumes() {
@@ -736,7 +743,15 @@ subscribeSettings(() => {
   const prev = last
   last = s
   if (!room) return
-  if (s.outputVolume !== prev.outputVolume || s.userVolumes !== prev.userVolumes || s.userMutes !== prev.userMutes || s.streamVolumes !== prev.streamVolumes) applyVolumes()
+  if (s.outputVolume !== prev.outputVolume || s.userVolumes !== prev.userVolumes || s.userMutes !== prev.userMutes || s.streamVolumes !== prev.streamVolumes || s.musicVolumes !== prev.musicVolumes || s.musicMutes !== prev.musicMutes) applyVolumes()
+  // 不听 / 重新听某人的背景音乐：退订或重新订阅他的那一路
+  if (s.musicMutes !== prev.musicMutes) {
+    for (const id of new Set([...Object.keys(s.musicMutes), ...Object.keys(prev.musicMutes)])) {
+      if (!!s.musicMutes[id] === !!prev.musicMutes[id]) continue
+      const p = room.remoteParticipants.get(id)
+      if (p) subscribeAudio(p)
+    }
+  }
   if (s.inputVolume !== prev.inputVolume) processor?.setGain(s.inputVolume)
   if (s.speakerId !== prev.speakerId) room.switchActiveDevice('audiooutput', s.speakerId || 'default').catch(() => {})
   const mic = room.localParticipant.getTrackPublication(LK.Track.Source.Microphone)?.audioTrack

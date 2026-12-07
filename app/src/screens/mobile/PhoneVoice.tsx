@@ -11,7 +11,7 @@ import { wakeLockSupported } from '../../lib/voice/wakeLock'
 import { Sheet, SheetRow } from '../../components/Sheet'
 import { Switch } from '../../components/form'
 import { Avatar, DotWave, Key, Roll, clock, cx, spring, useNow } from '../../ui'
-import { useBgm } from '../../lib/voice/bgm'
+import { useBgmAudible } from '../../lib/voice/bgm'
 import { inCall, useVoicePeople } from '../voice/people'
 import { StageChat } from '../voice/StageChat'
 import { CamKey, Tile } from '../voice/VoiceStage'
@@ -127,14 +127,14 @@ export function PhoneVoiceStage({ channelId, serverId, onBack, onChat, openSetti
   const { client } = useClient()
   const c = client!
   const v = useVoice()
-  const bgm = useBgm()
+  const bgmOn = useBgmAudible()
   const now = useNow()
   const meId = c.user?.id ?? ''
   const name = useSnapshot(() => c.channels.get(channelId)?.name ?? '', [channelId])
   const otherName = useSnapshot(() => (v.channelId && v.channelId !== channelId ? c.channels.get(v.channelId)?.name : undefined), [v.channelId, channelId])
   const joined = v.channelId === channelId && v.status !== 'idle'
   const server = useVoicePeople(channelId, serverId)
-  const ppl = joined ? inCall(server, v, meId, bgm.on && !bgm.held) : server
+  const ppl = joined ? inCall(server, v, meId, bgmOn) : server
   const start = ppl.length ? Math.min(...ppl.map((p) => p.joinedAt)) : now
   const streamers = joined ? ppl.filter((p) => v.streams.includes(p.id)).map((p) => p.id) : []
   const visual = joined ? ppl.filter((p) => p.live || p.cam).map((p) => p.id) : []
