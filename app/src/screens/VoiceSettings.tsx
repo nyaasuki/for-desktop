@@ -125,7 +125,7 @@ function CamTest() {
         {note && <span className="text-[12px] text-rose-deep">{note}</span>}
       </div>
       {on && (
-        <div className="lcd relative mt-3 aspect-video w-[360px] overflow-hidden rounded-[16px]">
+        <div className="lcd relative mt-3 aspect-video w-[360px] max-w-full overflow-hidden rounded-[16px]">
           <video ref={ref} aria-label="摄像头预览" autoPlay playsInline muted className="absolute inset-0 size-full -scale-x-100 object-cover" />
         </div>
       )}
@@ -161,6 +161,8 @@ export function VoiceSettings() {
   // 手机上：下拉框和滑块占满一行；选不了输出设备（跟着系统走）、没有键盘（按键说话）、不能共享屏幕，这几项不显示
   const phone = usePhone()
   const selW = phone ? 'w-full' : 'w-[260px] shrink-0'
+  // 摄像头设备选择和预览：手机上一直有；电脑上打开了「通话里显示摄像头」才有
+  const cam = phone || s.camera
   return (
     <>
       <Block title="设备">
@@ -204,19 +206,21 @@ export function VoiceSettings() {
       </Block>}
 
       <Block title="摄像头">
-        <Row title="通话里显示摄像头" desc="打开后通话里有摄像头按钮，通话卡上的共享屏幕收进「⋯ 更多」"><Switch label="通话里显示摄像头" on={s.camera} set={(x) => setSettings({ camera: x })} /></Row>
-        {s.camera && <Row title="摄像头" desc={d.needCamPerm ? <>还没有摄像头权限，看不到设备名。<button className="text-link hover:underline" onClick={d.askCam}>允许</button></> : '在语音频道和通话里点摄像头按钮打开，别人就能看到你'}>
+        {/* 手机布局里摄像头键一直在（手机不能共享屏幕），这个开关只管电脑 */}
+        {!phone && <Row title="通话里显示摄像头" desc="打开后通话里有摄像头按钮，通话卡上的共享屏幕收进「⋯ 更多」"><Switch label="通话里显示摄像头" on={s.camera} set={(x) => setSettings({ camera: x })} /></Row>}
+        {cam && <Row title="摄像头" desc={d.needCamPerm ? <>还没有摄像头权限，看不到设备名。<button className="text-link hover:underline" onClick={d.askCam}>允许</button></> : '在语音频道和通话里点摄像头按钮打开，别人就能看到你'}>
           <Select label="摄像头" value={s.camId} onChange={(v) => setSettings({ camId: v })} className={selW}
             options={[{ value: '', label: '系统默认' }, ...d.cams.map((m) => ({ value: m.id, label: m.label }))]} />
         </Row>}
-        {s.camera && <CamTest />}
+        {cam && <CamTest />}
       </Block>
 
       {!phone && <Block title="屏幕共享">
-        <Row title="清晰度" desc="看文字、代码选「原画」；打游戏、看视频选 1080p">
+        <Row title="清晰度">
           <Seg<ShareQuality> id="share" value={s.shareQuality} set={(x) => setSettings({ shareQuality: x })} options={shareQualities.map((q) => ({ v: q.id, label: q.label }))} />
         </Row>
-        <Row title="同时共享声音" desc={isTauri ? '共享窗口时只发那个程序的声音，共享整个屏幕时发电脑上的所有声音（都不含语音里别人的声音）' : '浏览器选择共享内容时勾上「分享音频」才有声音；Chrome、Edge 只能带标签页或整个屏幕的声音'}><Switch label="共享声音" on={s.shareAudio} set={(x) => setSettings({ shareAudio: x })} /></Row>
+        <Row title="同时共享声音" desc="允许共享窗口或屏幕的声音"><Switch label="共享声音" on={s.shareAudio} set={(x) => setSettings({ shareAudio: x })} /></Row>
+        <Row title="用 AV1 编码（实验性）" desc="启用 AV1 编码模式，该模式可以增加清晰度，但对于不支持的显卡会造成卡顿"><Switch label="用 AV1 编码" on={s.shareAv1} set={(x) => setSettings({ shareAv1: x })} /></Row>
       </Block>}
 
       <Block title="提示音">

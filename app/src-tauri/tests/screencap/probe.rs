@@ -89,7 +89,7 @@ fn cpu_time() -> ProbeResult<Duration> {
 }
 
 fn measure(graphics: &Graphics, capture: &mut Capture, name: &str, fps: u32) -> ProbeResult {
-    let mut limit = Rate::new(fps);
+    let mut limit = Rate::for_capture(fps, capture.paced);
     let (mut count, mut last, mut size) = (0, None, Size { width: 0, height: 0 });
     let mut pixels = Vec::new();
     let (start, cpu) = (Instant::now(), cpu_time()?);
@@ -118,10 +118,11 @@ fn measure(graphics: &Graphics, capture: &mut Capture, name: &str, fps: u32) -> 
     let actual = f64::from(count) / elapsed;
     let cpu = (cpu_time()? - cpu).as_secs_f64() / elapsed * 100.0;
     println!(
-        "{name}: {actual:.1}/{fps} fps, {}×{}, stride {}, CPU {cpu:.1}%（单核口径）",
+        "{name}: {actual:.1}/{fps} fps, {}×{}, stride {}, CPU {cpu:.1}%（单核口径），系统限速 {}",
         size.width,
         size.height,
-        size.stride()
+        size.stride(),
+        if capture.paced { "已生效" } else { "未生效（老系统）" }
     );
     if actual < f64::from(fps) * 0.7 || actual > f64::from(fps) * 1.1 {
         return Err(format!("{name} 的帧率超出验收范围").into());
@@ -165,8 +166,11 @@ fn desktop_probe() -> ProbeResult {
         thread::sleep(Duration::from_millis(50));
     };
     let graphics = Graphics::new()?;
-    super::gpu::probe_scale(&graphics)?;
-    println!("GPU 2×2 均值缩放与 BGRA 行读回校验通过");
+    super::gpu::probe_scale(&graphics, false)?;
+    super::gpu::probe_scale(&graphics, true)?;
+    super::gpu::probe_nv12(&graphics, false)?;
+    super::gpu::probe_nv12(&graphics, true)?;
+    println!("GPU 2×2 均值缩放（先拷 / 直接采样）、BGRA 行读回与 NV12 转色校验通过");
     for id in [&window, &screen] {
         let data = thumbnail(&graphics, id, 320).map_err(|error| format!("截不到缩略图 {id}：{error}"))?;
         let jpeg = data.strip_prefix("data:image/jpeg;base64,").ok_or("缩略图不是 JPEG")?;
@@ -178,10 +182,10 @@ fn desktop_probe() -> ProbeResult {
     }
     let window = sources::resolve(&window).ok_or("找不到探针窗口")?;
     let screen = sources::resolve(&screen).ok_or("找不到主屏幕")?;
-    let mut screen_capture = Capture::open(&graphics, screen, Some(true))?;
+    let mut screen_capture = Capture::open(&graphics, screen, Some(true), Some(5))?;
     measure(&graphics, &mut screen_capture, "屏幕", 5)?;
     drop(screen_capture);
-    let mut window_capture = Capture::open(&graphics, window, Some(false))?;
+    let mut window_capture = Capture::open(&graphics, window, Some(false), Some(30))?;
     measure(&graphics, &mut window_capture, "窗口", 30)?;
     let Target::Window { handle, .. } = window else {
         return Err("探针目标不是窗口".into());

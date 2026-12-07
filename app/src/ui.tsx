@@ -98,7 +98,8 @@ export function RingAvatar(p: AvatarProps & { size: number }) {
 
 
 
-export function Tip({ label, side = 'top', children }: { label: string; side?: 'top' | 'right' | 'bottom' | 'left'; children: ReactNode }) {
+/** detail：标题下再加一段提醒（黄字、限宽换行），比如共享键上的「正在用软件编码」说明 */
+export function Tip({ label, detail, side = 'top', children }: { label: string; detail?: string; side?: 'top' | 'right' | 'bottom' | 'left'; children: ReactNode }) {
   // 手指点的设备没有悬停：不弹提示（按钮本身有 aria-label）
   if (isTouch()) return <span className="inline-flex">{children}</span>
   return (
@@ -106,8 +107,9 @@ export function Tip({ label, side = 'top', children }: { label: string; side?: '
       <Tooltip.Trigger render={<span className="inline-flex" />}>{children}</Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Positioner side={side} sideOffset={10} className="z-[80]">
-          <Tooltip.Popup className="raised origin-[var(--transform-origin)] rounded-xl px-3 py-1.5 text-[13px] font-semibold text-sub transition-[scale,opacity] duration-200 ease-[cubic-bezier(.2,.9,.3,1.3)] data-starting-style:scale-75 data-starting-style:opacity-0 data-ending-style:scale-90 data-ending-style:opacity-0">
+          <Tooltip.Popup className={cx('raised origin-[var(--transform-origin)] rounded-xl px-3 text-[13px] font-semibold text-sub transition-[scale,opacity] duration-200 ease-[cubic-bezier(.2,.9,.3,1.3)] data-starting-style:scale-75 data-starting-style:opacity-0 data-ending-style:scale-90 data-ending-style:opacity-0', detail ? 'w-max max-w-[min(260px,calc(100vw-24px))] py-2' : 'py-1.5')}>
             {label}
+            {detail && <p className="mt-1 text-[12px] leading-relaxed font-normal text-warn">{detail}</p>}
           </Tooltip.Popup>
         </Tooltip.Positioner>
       </Tooltip.Portal>
@@ -121,13 +123,16 @@ type KeyProps = {
   label: string; on?: boolean; led?: boolean; tone?: 'rose'; size?: number; side?: 'top' | 'bottom' | 'right' | 'left'; children: ReactNode; className?: string
   /** false：不显示悬停提示（按键自己会弹出面板时用，免得提示和面板叠在一起） */
   tip?: boolean
+  /** 悬停提示里标题下的提醒文字；读屏也会念（aria-description） */
+  detail?: string
   ref?: Ref<HTMLButtonElement>
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'className' | 'style' | 'onDrag' | 'onDragStart' | 'onDragEnd' | 'onAnimationStart'>
-export function Key({ label, on, led, tone, size = 34, side, tip = true, children, className, ...rest }: KeyProps) {
+export function Key({ label, on, led, tone, size = 34, side, tip = true, detail, children, className, ...rest }: KeyProps) {
   const button = (
       <motion.button
         {...rest}
         aria-label={label}
+        aria-description={detail}
         aria-pressed={on}
         whileTap={{ scale: 0.93 }}
         transition={spring}
@@ -139,7 +144,7 @@ export function Key({ label, on, led, tone, size = 34, side, tip = true, childre
         {led && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-rose" />}
       </motion.button>
   )
-  return tip ? <Tip label={label} side={side}>{button}</Tip> : button
+  return tip ? <Tip label={label} detail={detail} side={side}>{button}</Tip> : button
 }
 
 /** 刻字式分组标题：文字 + 细线 */

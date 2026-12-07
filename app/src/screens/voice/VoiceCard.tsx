@@ -10,6 +10,7 @@ import { isWeb } from '../../lib/native'
 import { DotWave, Key, Marquee, Roll, clock, cx, soft, useNow } from '../../ui'
 import { MicPop, SpeakerPop } from './AudioPop'
 import { BgmPop, MorePop } from './MorePop'
+import { SOFT_LONG, SOFT_SHORT, SoftBadge } from './SoftBadge'
 
 /* 左下角的通话卡：连接状态、降噪状态、自己的声音波形、频道名，下面一排静音 / 关闭声音 / 背景音乐 / 共享屏幕 / 断开。
    设置里打开了「通话里显示摄像头」时，共享屏幕换成「⋯ 更多」（摄像头、共享屏幕） */
@@ -68,11 +69,15 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
                 </Key>} />}
               {s.camera || v.camera ? (
                 <MorePop trigger={
-                  <Key tip={false} label="更多" led={v.camera || v.sharing} size={36}><Ellipsis size={18} /></Key>} />
+                  <Key tip={false} label={v.sharing && v.shareSoftware ? `更多（${SOFT_SHORT}）` : '更多'} led={!(v.sharing && v.shareSoftware) && (v.camera || v.sharing)} size={36}>
+                    <Ellipsis size={18} />
+                    {v.sharing && v.shareSoftware && <SoftBadge />}
+                  </Key>} />
               ) : (
-                <Key label={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? '停止共享' : '共享屏幕'} on={v.sharing} led={v.sharing}
+                <Key label={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? '停止共享' : '共享屏幕'} detail={v.sharing && v.shareSoftware ? SOFT_LONG : undefined} on={v.sharing} led={v.sharing && !v.shareSoftware}
                   onClick={() => void toggleShare()} size={36} disabled={!v.canVideo && !v.sharing} className="disabled:opacity-40">
                   {v.sharing ? <MonitorX size={18} /> : <MonitorUp size={18} />}
+                  {v.sharing && v.shareSoftware && <SoftBadge />}
                 </Key>
               )}
               <Key label="断开" tone="rose" onClick={leaveVoice} size={36}><PhoneOff size={18} /></Key>

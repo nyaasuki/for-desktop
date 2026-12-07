@@ -97,7 +97,7 @@ fn thumbnail(graphics: &gpu::Graphics, id: &str, max_w: u32) -> Result<String, S
     if target.status() != sources::Status::Ready {
         return Err("缩略图源不可用".into());
     }
-    let mut capture = wgc::Capture::open(graphics, target, None).map_err(|e| format!("启动缩略图抓取失败：{e}"))?;
+    let mut capture = wgc::Capture::open(graphics, target, None, None).map_err(|e| format!("启动缩略图抓取失败：{e}"))?;
     let until = Instant::now() + Duration::from_millis(750);
     while Instant::now() < until {
         match capture.next(graphics).map_err(|e| format!("获取缩略图失败：{e}"))? {
@@ -133,6 +133,8 @@ pub async fn share_start(
     fps: u32,
     max_w: u32,
     max_h: u32,
+    // 像素总量上限（服务器的视频画面限制，超了会被移出语音）；None / 0 = 不限
+    max_pixels: Option<u64>,
     cursor: bool,
     on_frame: Channel<Frame>,
 ) -> Result<u64, String> {
@@ -149,6 +151,7 @@ pub async fn share_start(
                 fps,
                 max_w,
                 max_h,
+                max_pixels: max_pixels.unwrap_or(0),
                 cursor,
             },
             on_frame,
@@ -157,7 +160,7 @@ pub async fn share_start(
     }
     #[cfg(not(windows))]
     {
-        let _ = (app, id, fps, max_w, max_h, cursor, on_frame);
+        let _ = (app, id, fps, max_w, max_h, max_pixels, cursor, on_frame);
         Err("只支持 Windows".into())
     }
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Select } from '../components/Select'
 import { AnimatePresence, motion } from 'motion/react'
-import { Bot as BotIcon, Camera, ChevronDown, Copy, Eye, EyeOff, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { BookOpen, Bot as BotIcon, Camera, Check, ChevronDown, Copy, ExternalLink, Eye, EyeOff, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { Block, Row, Switch, btn, field } from '../components/form'
 import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
@@ -10,11 +10,46 @@ import { uploadFile } from '../lib/upload'
 import { Avatar, cx, soft } from '../ui'
 import { Confirm, Field, FormDialog, copyText, input } from './server/dialogs'
 import { cropImage, imageSize } from '../components/Crop'
+import { openExternal } from '../lib/native'
+import { usePhone } from '../lib/layout'
 
 /*
   设置 → 我的机器人：建机器人、拿令牌、改名字 / 头像 / 公开、加到服务器、删除。
   令牌就是机器人的密码，默认遮住，点了才显示。
+  顶上放开发者文档入口：文档跟服务器同域名，挂在 /developers/（人看的教程）和 /developers/llm.md（给 AI 的纯文本版），
+  地址按当前连着的服务器拼，用系统浏览器打开。
 */
+
+/** 当前服务器的开发者文档地址。连的是别人的服务器、没挂文档时会打开 404，这里不预先检查 */
+const docsUrl = (instance: string) => instance.replace(/\/+$/, '') + '/developers/'
+
+function DocsCard() {
+  const { instance } = useClient()
+  const phone = usePhone()
+  const [copied, setCopied] = useState(false)
+  const human = docsUrl(instance)
+  const ai = human + 'llm.md'
+  const show = (u: string) => u.replace(/^https?:\/\//, '')
+  const copy = () => { copyText(ai); setCopied(true); setTimeout(() => setCopied(false), 1500) }
+  return (
+    <div className="raised mb-5 overflow-hidden rounded-[18px]">
+      <div className="flex items-center gap-3 px-4 py-3">
+        {/* 手机上图标和地址都不放，让说明文字有地方排（320 宽时挤成一列四五个字） */}
+        {!phone && <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-rose-soft text-rose"><BookOpen size={18} /></span>}
+        <div className="min-w-0 flex-1">
+          <div className="text-[14px] font-bold">开发者文档</div>
+          <div className="text-[12.5px] leading-relaxed text-faint">怎么用令牌连上服务器、收发消息、做斜杠命令和「仅你可见」的回复，带完整例子。</div>
+        </div>
+        <button onClick={() => void openExternal(human)} title={human} className={cx(btn, 'flex items-center gap-1.5')}><ExternalLink size={14} />打开</button>
+      </div>
+      <div className="flex items-center gap-2 border-t border-line px-4 py-2.5">
+        <span className="shrink-0 text-[12.5px] font-semibold text-sub">给 AI 看的版本</span>
+        {phone ? <span className="flex-1" /> : <code title={ai} className="min-w-0 flex-1 truncate font-mono text-[11.5px] text-faint">{show(ai)}</code>}
+        <button onClick={copy} aria-label="复制给 AI 看的文档地址" className={cx(btn, 'flex min-w-[96px] items-center justify-center gap-1.5')}>{copied ? <Check size={14} /> : <Copy size={14} />}{copied ? '已复制' : '复制地址'}</button>
+      </div>
+    </div>
+  )
+}
 
 export function Bots() {
   const { client } = useClient()
@@ -38,6 +73,7 @@ export function Bots() {
       <p className="mb-5 text-[13px] leading-relaxed text-sub">
         机器人可以用 API 收发消息、管理服务器，跟网页端的「我的机器人」是同一个东西。每个机器人有一个令牌，相当于它的密码，别发给别人。
       </p>
+      <DocsCard />
       <div className="mb-5 flex items-center gap-3">
         <button onClick={() => setCreating(true)} className="flex h-10 items-center gap-2 rounded-[12px] bg-rose px-4 text-[13.5px] font-bold text-white hover:brightness-105"><Plus size={16} />创建机器人</button>
         {err && <span className="text-[13px] font-semibold text-rose-deep">{err}</span>}

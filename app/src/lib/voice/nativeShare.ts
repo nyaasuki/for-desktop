@@ -1,5 +1,6 @@
 import { isTauri } from '../native'
 import type { ShareChoice, ShareSource } from '../../screens/voice/SharePicker'
+import { frameSizes } from './videoLimit'
 
 /*
   我们自己的屏幕共享（只在 Windows 桌面版）：
@@ -74,8 +75,10 @@ export function answerPicker(c: ShareChoice | null) {
 
 /* ---------- 选好的来源交给 getDisplayMedia ---------- */
 
-let chosen: ShareChoice | null = null
-export const setChoice = (c: ShareChoice | null) => { chosen = c }
+/** maxPixels：服务器允许的画面像素总量（0 = 不限），抓的时候就按它缩，见 videoLimit.ts */
+type Chosen = ShareChoice & { maxPixels?: number }
+let chosen: Chosen | null = null
+export const setChoice = (c: ShareChoice | null, maxPixels = 0) => { chosen = c && { ...c, maxPixels } }
 export function takeChoice() { const c = chosen; chosen = null; return c }
 
 /** 共享停了（界面上点停止、顶部小条点停止、被共享的窗口关了）时调的，由 voice.ts 注册 */
@@ -119,7 +122,7 @@ const FPS = { low: 30, high: 30, text: 5 } as const
 const SIZE = { low: [1280, 720], high: [1920, 1080], text: [3840, 2160] } as const
 
 /** 按选好的来源开始抓，返回给 getDisplayMedia 的流（第一帧到了才返回，LiveKit 发布前要知道画面大小） */
-export async function captureStream(c: ShareChoice): Promise<MediaStream> {
+export async function captureStream(c: Chosen): Promise<MediaStream> {
   listenBuffers()
   const src = c.source as NativeSource
   const gen = new Gen!({ kind: 'video' })
@@ -143,10 +146,16 @@ export async function captureStream(c: ShareChoice): Promise<MediaStream> {
     // 时间戳必须一直往前走（重发的帧在原时间上往后推）
     ts = Math.max(ts, lastTs + 1)
     try {
-      const frame = new VideoFrame(new Uint8Array(buf, 0, f.stride * f.height), {
-        format: 'BGRX', codedWidth: f.width, codedHeight: f.height, timestamp: ts, layout: [{ offset: 0, stride: f.stride }],
+      // Rust 在显卡上转好的 NV12：亮度 stride×height，后面紧跟交错色度（height/2 行），浏览器不用再转色。
+      // 颜色按 BT.601 有限范围算的（和以前浏览器自己把 BGRA 转 I420 时一样）
+      const luma = f.stride * f.height
+      const frame = new VideoFrame(new Uint8Array(buf, 0, luma + luma / 2), {
+        format: 'NV12', codedWidth: f.width, codedHeight: f.height, timestamp: ts,
+        layout: [{ offset: 0, stride: f.stride }, { offset: luma, stride: f.stride }],
+        colorSpace: { matrix: 'smpte170m', primaries: 'smpte170m', transfer: 'smpte170m', fullRange: false },
       })
       writer.write(frame).catch(() => frame.close())
+      frameSizes.set(gen, { width: f.width, height: f.height })
       lastTs = ts
       sentAt = performance.now()
       first?.(); first = undefined
@@ -181,7 +190,7 @@ export async function captureStream(c: ShareChoice): Promise<MediaStream> {
 
   try {
     const [fw, fh] = SIZE[c.quality]
-    session = await invoke<number>('share_start', { id: src.id, fps: FPS[c.quality], maxW: fw, maxH: fh, cursor: true, onFrame: ch })
+    session = await invoke<number>('share_start', { id: src.id, fps: FPS[c.quality], maxW: fw, maxH: fh, maxPixels: c.maxPixels || null, cursor: true, onFrame: ch })
     pending.splice(0).forEach((f) => receive(f))
     const { listen } = await import('@tauri-apps/api/event')
     const un = await listen<{ session: number; reason: string }>('share-ended', (e) => { if (e.payload.session === session) { stop(); stopper() } })
