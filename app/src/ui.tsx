@@ -54,14 +54,21 @@ export function Avatar({ id, name, src, size = 36, presence, speaking }: AvatarP
   const g = presence && size >= 26 ? badgeGeom(size) : null
   const mask = g ? `radial-gradient(circle at ${g.c}px ${g.c}px, transparent ${g.r - 0.5}px, #000 ${g.r + 0.5}px)` : undefined
   const style = mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined
+  const pad = Math.ceil((size + 4) * 0.28) + 2
+  const ringMask = g ? `radial-gradient(circle at ${pad + g.c}px ${pad + g.c}px, transparent ${g.r - 0.5}px, #000 ${g.r + 0.5}px)` : undefined
   return (
     <div className="relative shrink-0" style={{ width: size, height: size }}>
       <AnimatePresence>
         {speaking && (
-          <motion.div key="ripple" className="pointer-events-none absolute inset-0" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
-            <span className="ripple" />
-            <span className="ripple" style={{ animationDelay: '0.6s' }} />
-            <span className="absolute -inset-[2px] rounded-full ring-[1.5px] ring-rose" />
+          // 有状态角标时说话光圈也要在缺口处挖掉，不然粉圈会从缺口里划过去。
+          // 波纹会放大到 1.55 倍，外层放大 pad 留出地方，遮罩圆心跟着挪 pad
+          <motion.div key="ripple" className="pointer-events-none absolute" style={{ inset: -pad, ...(ringMask ? { maskImage: ringMask, WebkitMaskImage: ringMask } : {}) }}
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
+            <div className="absolute" style={{ inset: pad }}>
+              <span className="ripple" />
+              <span className="ripple" style={{ animationDelay: '0.6s' }} />
+              <span className="absolute -inset-[2px] rounded-full ring-[1.5px] ring-rose" />
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
