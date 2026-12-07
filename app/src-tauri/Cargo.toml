@@ -1,6 +1,6 @@
 [package]
 name = "stoat-next"
-version = "0.2.5"
+version = "0.2.6"
 description = "Stoat 桌面客户端（原生界面版）"
 edition = "2021"
 rust-version = "1.80"
