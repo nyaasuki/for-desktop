@@ -50,7 +50,8 @@ export async function setPresence(c: Client, p: Presence, ms?: number) {
   const timed = !!ms && p !== 'Online'
   if (timed) await store.commit({ until: Date.now() + ms, presence: p })
   await c.user!.edit({ status: { presence: p } } as never)
-  if (!timed && store.get().until) { store.update(() => ({})); store.flush() }
+  // 不看本机记录：本机的可能是旧的空记录，服务器上还留着别的设备设的到期时间
+  if (!timed) { store.update(() => ({})); store.flush() }
 }
 
 const readExpiry = async (c: Client): Promise<Expiry> => {
@@ -112,9 +113,9 @@ export function bindPresenceExpiry(c: Client) {
     })
     return d
   })
-  // 断线期间别的设备推来的改动收不到：每次重连都重拉（第一次连上时 bind 已经拉过）
-  let first = true
-  const onReady = () => { if (first) { first = false; return } store.refresh() }
+  // 断线期间别的设备推来的改动收不到：每次重连都重拉。
+  // 这里挂上时第一次 ready 已经过去了（Shell 在 ready 之后才挂载），所以每次收到都是重连
+  const onReady = () => store.refresh()
   const onVisible = () => { if (document.visibilityState === 'visible') run() }
   c.on('ready', onReady)
   window.addEventListener('focus', run)
