@@ -169,7 +169,7 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
           {p.deaf && <HeadphoneOff size={12} className="shrink-0 text-rose" />}
           {localMuted && <span title="你在本机把他静音了"><VolumeX size={12} className="shrink-0 text-rose" /></span>}
           {/* 放大的那张：音符跟在名字条里（右上角可能是声音控制条）。压在画面上时用亮一档的颜色 */}
-          {p.music && focused && <span title={musicTip} className="flex shrink-0"><MusicMark size={12} off={musicOff} className={musicCls} /></span>}
+          {p.music && focused && <span title={musicTip} className="flex shrink-0"><MusicMark size={12} off={musicOff} color={musicCls} /></span>}
         </span>
         {live && <Live solid={showStream} />}
         {cam && !live && <span className="grid size-6 place-items-center rounded-lg bg-shade/45 text-white backdrop-blur"><Video size={12} /></span>}
@@ -178,7 +178,7 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
           24 的方块放 12 的音符，差 12 居中不偏；离边 12，和名字条对称 */}
       {p.music && !focused && (
         <span title={musicTip} className={cx('absolute top-3 right-3 grid size-6 place-items-center rounded-lg', showStream ? 'bg-shade/45 backdrop-blur' : 'bg-paper/80')}>
-          <MusicMark size={12} off={musicOff} className={musicCls} />
+          <MusicMark size={12} off={musicOff} color={musicCls} />
         </span>
       )}
       {hasCtl && (

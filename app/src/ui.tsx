@@ -260,12 +260,13 @@ export function Live({ solid }: { solid?: boolean }) {
 
 /**
   正在放背景音乐的标记：和通话卡上「背景音乐」键同一个音符，颜色用背景音乐自己的（点阵频谱里垫的那层也是这个颜色）。
-  不会动：只表示「开着」，不代表这一刻真有声音。off = 你在本机关掉了他的背景音乐，音符变灰、划一道
+  不会动：只表示「开着」，不代表这一刻真有声音。off = 你在本机关掉了他的背景音乐，音符变灰、划一道。
+  color 给了就整个替换默认颜色（不和默认颜色类叠在一起，免得靠 CSS 先后顺序决定谁赢）
 */
-export function MusicMark({ size = 14, off, className }: { size?: number; off?: boolean; className?: string }) {
+export function MusicMark({ size = 14, off, color }: { size?: number; off?: boolean; color?: string }) {
   return (
     <svg aria-hidden viewBox="0 0 24 24" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"
-      className={cx('shrink-0', off ? 'text-faint' : 'text-(--color-music)', className)}>
+      className={cx('shrink-0', color ?? (off ? 'text-faint' : 'text-(--color-music)'))}>
       <circle cx="8" cy="18" r="4" /><path d="M12 18V2l7 4" />
       {off && <path d="m3 3 18 18" />}
     </svg>

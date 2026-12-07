@@ -26,6 +26,8 @@ export function PersonMenu({ id, name, disabled, children, className }: { id: st
   const mOff = !!s.musicMutes[id]
   const setMVol = (v: number) => setSettings({ musicVolumes: { ...getSettings().musicVolumes, [id]: v } })
   const toggleMusic = () => setSettings({ musicMutes: { ...getSettings().musicMutes, [id]: !mOff } })
+  // 关掉过他的背景音乐时，他没在放也留着这一段，随时能改回来（不然要等他再放歌才找得到入口）
+  const showMusic = playing || mOff
   if (disabled) return <div className={className}>{children}</div>
   const vol = s.userVolumes[id] ?? 1
   const muted = !!s.userMutes[id]
@@ -37,14 +39,14 @@ export function PersonMenu({ id, name, disabled, children, className }: { id: st
       <Sheet open={sheet} onClose={() => setSheet(false)} label={name}>
         <div className="truncate px-5 pb-2 text-[17px] font-bold">{name}</div>
         <div className="well mx-4 rounded-[16px] px-4 py-3.5">
-          <div className="mb-2 flex items-center justify-between text-[13px] text-sub"><span>{streaming || playing ? '说话音量' : '音量'}</span><span className="font-mono tabular-nums">{Math.round(vol * 100)}%</span></div>
+          <div className="mb-2 flex items-center justify-between text-[13px] text-sub"><span>{streaming || showMusic ? '说话音量' : '音量'}</span><span className="font-mono tabular-nums">{Math.round(vol * 100)}%</span></div>
           <input type="range" aria-label={`${name} 的音量`} min={0} max={2} step={0.05} value={vol} disabled={muted}
             onChange={(e) => setVol(+e.target.value)} className="h-2 w-full accent-[var(--color-rose)] disabled:opacity-40" />
         </div>
         <button onClick={toggleMute} className={cx('mt-1 flex h-12 w-full items-center gap-3.5 px-5 text-left text-[15px] active:bg-black/[0.04]', muted ? 'text-rose-deep' : 'text-ink')}>
           <span className="grid size-6 shrink-0 place-items-center"><VolumeX size={20} /></span>{muted ? '取消本机静音' : '在本机静音'}
         </button>
-        {playing && (
+        {showMusic && (
           <>
             <div className="well mx-4 mt-2 rounded-[16px] px-4 py-3.5">
               <div className="mb-2 flex items-center justify-between text-[13px] text-sub"><span>背景音乐音量</span><span className="font-mono tabular-nums">{mOff ? '关' : `${Math.round(mVol * 100)}%`}</span></div>
@@ -52,7 +54,7 @@ export function PersonMenu({ id, name, disabled, children, className }: { id: st
                 onChange={(e) => setMVol(+e.target.value)} className="h-2 w-full accent-[var(--color-rose)] disabled:opacity-40" />
             </div>
             <button onClick={toggleMusic} className={cx('mt-1 flex h-12 w-full items-center gap-3.5 px-5 text-left text-[15px] active:bg-black/[0.04]', mOff ? 'text-(--color-music)' : 'text-ink')}>
-              <span className="grid size-6 shrink-0 place-items-center"><MusicMark size={20} off={!mOff} className="text-current" /></span>{mOff ? '重新听他的背景音乐' : '不听他的背景音乐'}
+              <span className="grid size-6 shrink-0 place-items-center"><MusicMark size={20} off={!mOff} color="text-current" /></span>{mOff ? '重新听他的背景音乐' : '不听他的背景音乐'}
             </button>
           </>
         )}
@@ -79,7 +81,7 @@ export function PersonMenu({ id, name, disabled, children, className }: { id: st
           <ContextMenu.Popup className="raised w-60 origin-[var(--transform-origin)] rounded-[18px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
             <div className="truncate px-2.5 pt-1.5 pb-2 text-[13.5px] leading-5 font-bold">{name}</div>
             <div className="well rounded-[13px] px-3 py-2.5">
-              <div className="mb-1.5 flex items-center justify-between font-mono text-[11px] leading-4 text-faint"><span>{streaming || playing ? '说话音量' : '音量'}</span><span className="tabular-nums">{Math.round(vol * 100)}%</span></div>
+              <div className="mb-1.5 flex items-center justify-between font-mono text-[11px] leading-4 text-faint"><span>{streaming || showMusic ? '说话音量' : '音量'}</span><span className="tabular-nums">{Math.round(vol * 100)}%</span></div>
               <input type="range" aria-label={`${name} 的音量`} min={0} max={2} step={0.01} value={vol} disabled={muted}
                 onChange={(e) => setVol(+e.target.value)} onDoubleClick={() => setVol(1)} className="h-1.5 w-full cursor-pointer accent-[var(--color-rose)] disabled:opacity-40" />
             </div>
@@ -87,7 +89,7 @@ export function PersonMenu({ id, name, disabled, children, className }: { id: st
               className={cx('mt-1.5 flex h-9 cursor-default items-center gap-2.5 rounded-xl px-2.5 text-[13.5px] outline-none select-none data-highlighted:bg-rose-soft data-highlighted:text-rose-deep', muted ? 'text-rose-deep' : 'text-ink')}>
               <VolumeX size={16} />{muted ? '取消本机静音' : '在本机静音'}
             </ContextMenu.Item>
-            {playing && (
+            {showMusic && (
               <>
                 <div className="well mt-1.5 rounded-[13px] px-3 py-2.5">
                   <div className="mb-1.5 flex items-center justify-between font-mono text-[11px] leading-4 text-faint"><span>背景音乐音量</span><span className="tabular-nums">{mOff ? '关' : `${Math.round(mVol * 100)}%`}</span></div>
@@ -96,7 +98,7 @@ export function PersonMenu({ id, name, disabled, children, className }: { id: st
                 </div>
                 <ContextMenu.Item closeOnClick={false} onClick={toggleMusic}
                   className={cx('mt-1.5 flex h-9 cursor-default items-center gap-2.5 rounded-xl px-2.5 text-[13.5px] outline-none select-none data-highlighted:bg-rose-soft data-highlighted:text-rose-deep', mOff ? 'text-(--color-music)' : 'text-ink')}>
-                  <MusicMark size={16} off={!mOff} className="text-current" />{mOff ? '重新听他的背景音乐' : '不听他的背景音乐'}
+                  <MusicMark size={16} off={!mOff} color="text-current" />{mOff ? '重新听他的背景音乐' : '不听他的背景音乐'}
                 </ContextMenu.Item>
               </>
             )}

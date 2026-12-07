@@ -153,7 +153,8 @@ async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
     })
     live = { id, ctx, gain, track, lk, room, analyser }
     setSettings({ bgmExe: src.exe })
-    set({ on: true, starting: false, held })
+    // 发布要几百毫秒，这期间可能开 / 停了带系统声音的共享：按现在的状态记，applyGain 会把静音也对上
+    set({ on: true, starting: false, held: heldNow() })
     applyGain()
   } catch (e) {
     if (id !== undefined) invoke('bgm_stop', { id }).catch(() => {})
