@@ -52,6 +52,37 @@ impl Size {
         }
     }
 
+    /// 再等比缩到像素总量不超过 max（0 = 不限）；先 fit 再调这个
+    pub(super) fn cap_pixels(self, max: u64, even: bool) -> Self {
+        let (w, h) = (u64::from(self.width), u64::from(self.height));
+        if max == 0 || w * h <= max {
+            return self;
+        }
+        let scale = (max as f64 / (w * h) as f64).sqrt();
+        let step = if even { 2 } else { 1 };
+        let round = |n: u64| {
+            let n = (n as f64 * scale).floor() as u64;
+            if even {
+                (n & !1).max(2)
+            } else {
+                n.max(1)
+            }
+        };
+        let (mut w, mut h) = (round(w), round(h));
+        // 浮点误差兜底：还超就把长的那边再减一点
+        while w * h > max && w > step && h > step {
+            if w >= h {
+                w -= step;
+            } else {
+                h -= step;
+            }
+        }
+        Self {
+            width: w as u32,
+            height: h as u32,
+        }
+    }
+
     pub(super) fn stride(self) -> usize {
         self.width as usize * 4
     }

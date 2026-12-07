@@ -10,6 +10,7 @@ import { getSettings, setSettings, subscribeSettings, type Settings, type ShareQ
 import { chooseShare, nativeShareAvailable, onShareStop, setChoice } from './nativeShare'
 import { VoiceProcessor, type DfnState } from './processor'
 import { setCueContext, sounds } from './sounds'
+import { fitStream, videoLimit, type VideoLimit } from './videoLimit'
 
 /*
   语音通话。整个应用同时只在一个语音频道里，所以这里是模块级的单例，界面用 useVoice() 读快照。
@@ -297,6 +298,8 @@ function bindRoom(r: Room) {
     // 连接过程中失败由 joinVoice 的 catch 报错
     if (!live() || snap.status === 'connecting') return
     const why = reason === LK.DisconnectReason.DUPLICATE_IDENTITY ? '你在别的地方加入了语音，这边断开了'
+      // 刚开始发视频就被移出：多半是服务器嫌画面太大 / 比例不对（见 videoLimit.ts）
+      : reason === LK.DisconnectReason.PARTICIPANT_REMOVED && Date.now() - videoPublishedAt < 15000 ? '共享画面超过服务器允许的大小，被移出了语音'
       : reason === LK.DisconnectReason.PARTICIPANT_REMOVED ? '你被移出了语音频道'
       : reason === LK.DisconnectReason.ROOM_DELETED ? undefined
       : reason === LK.DisconnectReason.CLIENT_INITIATED ? undefined
@@ -304,6 +307,7 @@ function bindRoom(r: Room) {
     disconnect(true)
     if (why) set({ error: why })
   })
+  r.on(LK.RoomEvent.LocalTrackPublished, (pub) => { if (live() && pub.kind === LK.Track.Kind.Video) videoPublishedAt = Date.now() })
   r.on(LK.RoomEvent.ParticipantConnected, (p) => { if (!live()) return; subscribeAudio(p); recompute(); sounds.someoneJoined(); setTimeout(() => live() && fillFromRoom(r), 3000) })
   r.on(LK.RoomEvent.ParticipantDisconnected, (p) => { if (!live()) return; dropFilled(p.identity); dropMeter(p.identity); recompute(); sounds.someoneLeft() })
   r.on(LK.RoomEvent.TrackPublished, (pub, p) => {
@@ -761,6 +765,27 @@ function quality(q: ShareQuality): { capture: ScreenShareCaptureOptions['resolut
 }
 export const shareQualities = Object.entries(QUALITY_LABEL).map(([k, label]) => ({ id: k as ShareQuality, label }))
 
+// 最近一次发布视频的时间：紧接着被移出时，提示里说清是画面超限
+let videoPublishedAt = 0
+/*
+  共享前按服务器的画面限制把流缩好、查好（服务器发现超限会直接把人移出语音，见 videoLimit.ts）。
+  LiveKit 自己调 getDisplayMedia，所以在外面套一层：共享时设好 shareLimit，拿到流先过一遍 fitStream。
+  第一次共享时才套，那时桌面版 sysaudio.ts 的替换早已装好，套在它外面
+*/
+let shareLimit: VideoLimit | null = null
+let displayWrapped = false
+function wrapDisplayMedia() {
+  const md = navigator.mediaDevices
+  if (displayWrapped || !md?.getDisplayMedia) return
+  displayWrapped = true
+  const inner = md.getDisplayMedia.bind(md)
+  md.getDisplayMedia = async (options?: DisplayMediaStreamOptions) => {
+    const stream = await inner(options)
+    if (shareLimit) await fitStream(stream, shareLimit)
+    return stream
+  }
+}
+
 export async function toggleShare() {
   const r = room
   if (!r || snap.status !== 'connected') return
@@ -771,15 +796,18 @@ export async function toggleShare() {
     return
   }
   if (!snap.canVideo) { set({ error: '这里没有共享屏幕的权限' }); return }
+  const limit = videoLimit(cli)
   // 桌面版：先弹我们自己的选择窗，选好的来源由 getDisplayMedia（sysaudio.ts 里替换过的）接走
   if (await nativeShareAvailable()) {
     const c = await chooseShare()
     if (!c || room !== r || snap.status !== 'connected' || r.localParticipant.isScreenShareEnabled) return
     setSettings({ shareQuality: c.quality, shareAudio: c.audio })
-    setChoice(c)
+    setChoice(c, limit.maxPixels)
   }
   const s = getSettings()
   const q = quality(s.shareQuality)
+  wrapDisplayMedia()
+  shareLimit = limit
   try {
     await r.localParticipant.setScreenShareEnabled(true, {
       audio: s.shareAudio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
@@ -794,6 +822,7 @@ export async function toggleShare() {
     if ((e as Error)?.name !== 'NotAllowedError' && (e as Error)?.name !== 'AbortError') set({ error: '共享屏幕失败：' + ((e as Error)?.message ?? '') })
   } finally {
     setChoice(null)
+    shareLimit = null
   }
   recompute()
 }
