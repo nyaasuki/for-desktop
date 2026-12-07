@@ -102,7 +102,7 @@ type ChainEvent = { session: number; index: number | null; total: number; state:
   按最后一帧的大小画（画面尺寸不变，编码器不用重新起），每秒一张
 */
 const ICON_RECT = new Path2D('M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z')
-const ICON_LINES = new Path2D('M10 4v4M2 8h20M6 4v4')
+const ICON_LINES = new Path2D('M14 4v4M18 4v4M2 8h20')
 function drawWaiting(width: number, height: number) {
   const c = new OffscreenCanvas(width, height)
   const g = c.getContext('2d')!
