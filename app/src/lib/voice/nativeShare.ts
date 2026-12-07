@@ -1,5 +1,6 @@
 import { isTauri } from '../native'
 import type { ShareChoice, ShareSource } from '../../screens/voice/SharePicker'
+import { frameSizes } from './videoLimit'
 
 /*
   我们自己的屏幕共享（只在 Windows 桌面版）：
@@ -149,6 +150,7 @@ export async function captureStream(c: Chosen): Promise<MediaStream> {
         format: 'BGRX', codedWidth: f.width, codedHeight: f.height, timestamp: ts, layout: [{ offset: 0, stride: f.stride }],
       })
       writer.write(frame).catch(() => frame.close())
+      frameSizes.set(gen, { width: f.width, height: f.height })
       lastTs = ts
       sentAt = performance.now()
       first?.(); first = undefined
