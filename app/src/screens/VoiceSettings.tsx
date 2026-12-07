@@ -124,7 +124,7 @@ function CamTest() {
         {note && <span className="text-[12px] text-rose-deep">{note}</span>}
       </div>
       {on && (
-        <div className="lcd relative mt-3 aspect-video w-[360px] overflow-hidden rounded-[16px]">
+        <div className="lcd relative mt-3 aspect-video w-[360px] max-w-full overflow-hidden rounded-[16px]">
           <video ref={ref} aria-label="摄像头预览" autoPlay playsInline muted className="absolute inset-0 size-full -scale-x-100 object-cover" />
         </div>
       )}
