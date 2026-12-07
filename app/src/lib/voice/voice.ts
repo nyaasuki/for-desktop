@@ -58,6 +58,8 @@ export type VoiceSnap = {
   streamOn: string[]
   /** 开着摄像头的人（包括自己） */
   cams: string[]
+  /** 正在放背景音乐的人（不包括自己，自己的看 bgm.ts）：发了一条来源是 unknown 的声音轨道、而且没静音 */
+  music: string[]
   /** 这个频道里能不能说话（没有 Speak 权限就只能听） */
   canSpeak: boolean
   /** 这个频道里能不能开摄像头、共享屏幕（Video 权限） */
@@ -67,7 +69,7 @@ export type VoiceSnap = {
 }
 
 // channelId、since、error 也要写出来：set() 是合并，不写的话挂断后还留着上一次的
-const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, notice: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, shareSoftware: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], streamAudio: [], streamOn: [], cams: [], canSpeak: true, canVideo: true, canListen: true }
+const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, notice: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, shareSoftware: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], streamAudio: [], streamOn: [], cams: [], music: [], canSpeak: true, canVideo: true, canListen: true }
 
 /*
   LiveKit 的库很大（占了主包一半），只在第一次进语音时才加载，启动更快。
@@ -461,6 +463,7 @@ function recompute() {
     ...(lp.isScreenShareEnabled || republishing ? {} : { shareSoftware: false }),
     cams: [...(lp.isCameraEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => { const c = p.getTrackPublication(LK.Track.Source.Camera); return c && !c.isMuted }).map((p) => p.identity)],
     camera: lp.isCameraEnabled,
+    music: remotes.filter((p) => [...p.trackPublications.values()].some((pub) => pub.kind === LK.Track.Kind.Audio && pub.source === LK.Track.Source.Unknown && !pub.isMuted)).map((p) => p.identity),
   })
 }
 

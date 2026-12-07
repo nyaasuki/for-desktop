@@ -5,10 +5,11 @@ import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { joinVoice, leaveVoice, toggleDeafen, toggleMute, toggleShare, useVoice } from '../../lib/voice/voice'
 import { useWatchRequest } from '../../lib/voice/watch'
-import { Avatar, Key, Live, clock, cx, soft, spring, useNow } from '../../ui'
-import { useVoicePeople, type VoicePerson } from './people'
+import { useBgm } from '../../lib/voice/bgm'
+import { Avatar, Key, Live, MusicMark, clock, cx, soft, spring, useNow } from '../../ui'
+import { inCall, useVoicePeople, type VoicePerson } from './people'
 import { loop } from '../../lib/sounds'
-import { getSettings } from '../../lib/settings'
+import { getSettings, useSettings } from '../../lib/settings'
 import { PersonMenu } from './PersonMenu'
 import { CamKey, Tile } from './VoiceStage'
 import { SOFT_LONG, SoftBadge } from './SoftBadge'
@@ -36,12 +37,14 @@ export function DmCall({ channelId }: { channelId: string }) {
       me: { id: meId, name: c.user?.displayName ?? '我', avatar: c.user?.avatar ? c.user.avatarURL : undefined },
     }
   }, [channelId, meId])
+  const bgm = useBgm()
+  const s = useSettings()
   const joined = v.channelId === channelId && v.status !== 'idle'
   const remote = useVoicePeople(channelId)
   // 刚连上时服务器的「加入」事件可能还没到，先把自己放进去
   const base: VoicePerson[] = joined && !remote.some((p) => p.id === meId)
     ? [...remote, { ...info.me, micOff: false, deaf: false, live: false, joinedAt: v.since ?? Date.now() }] : remote
-  const ppl = joined ? base.map((p) => p.id === meId ? { ...p, micOff: !v.micLive, deaf: v.deafened, live: v.sharing, cam: v.camera } : { ...p, micOff: v.micOff.includes(p.id) || p.micOff, live: v.streams.includes(p.id), cam: v.cams.includes(p.id) }) : base
+  const ppl = joined ? inCall(base, v, meId, bgm.on && !bgm.held) : base
   const waiting = joined && ppl.length <= 1
   // 打出去、对方还没进来：放去电铃声（最多 30 秒，有人进来或挂断就停）
   const dialing = waiting && v.status === 'connected'
@@ -92,7 +95,13 @@ export function DmCall({ channelId }: { channelId: string }) {
                       <Avatar id={p.id} name={p.name} src={p.avatar} size={fp ? 40 : 56} speaking={joined && v.speaking.includes(p.id)} />
                       {(p.micOff || p.deaf) && (
                         <span className="absolute -right-1 -bottom-1 grid size-5 place-items-center rounded-full bg-surface text-rose shadow-sm">
-                          {p.deaf ? <HeadphoneOff size={11} /> : <MicOff size={11} />}
+                          {p.deaf ? <HeadphoneOff size={12} /> : <MicOff size={12} />}
+                        </span>
+                      )}
+                      {/* 背景音乐：头像右上角的小圆标，和右下角的静音小标对称（20 的圆里放 12 的音符，差 8 居中不偏） */}
+                      {p.music && (
+                        <span title={s.musicMutes[p.id] && p.id !== meId ? '在放背景音乐（你没在听）' : '正在放背景音乐'} className="absolute -top-1 -right-1 grid size-5 place-items-center rounded-full bg-surface shadow-sm">
+                          <MusicMark size={12} off={!!s.musicMutes[p.id] && p.id !== meId} />
                         </span>
                       )}
                     </span>

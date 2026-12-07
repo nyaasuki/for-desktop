@@ -5,8 +5,10 @@ import { useClient } from '../../lib/client'
 import { useNav } from '../../lib/nav'
 import { useSnapshot } from '../../lib/solid'
 import { joinVoice, useVoice } from '../../lib/voice/voice'
-import { Avatar, Live, clock, cx, soft, spring, useNow } from '../../ui'
-import { useVoicePeople, type VoicePerson } from './people'
+import { useBgm } from '../../lib/voice/bgm'
+import { useSettings } from '../../lib/settings'
+import { Avatar, Live, MusicMark, clock, cx, soft, spring, useNow } from '../../ui'
+import { inCall, useVoicePeople, type VoicePerson } from './people'
 import { PersonMenu } from './PersonMenu'
 
 /*
@@ -18,18 +20,23 @@ import { PersonMenu } from './PersonMenu'
 */
 
 function Row({ p, speaking, me }: { p: VoicePerson; speaking: boolean; me?: boolean }) {
+  // 你在本机关掉了他的背景音乐：音符变灰划一道
+  const musicOff = !!useSettings().musicMutes[p.id] && !me
   return (
     <motion.div layout="position" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 32 }} exit={{ opacity: 0, height: 0 }} transition={soft}
       className="flex items-center gap-2.5 rounded-[10px] px-2.5 text-[13px]">
       <Avatar id={p.id} name={p.name} src={p.avatar} size={22} speaking={speaking} />
       <span className={cx('min-w-0 flex-1 truncate transition-colors', speaking ? 'text-ink' : 'text-sub', me && 'font-semibold')}>{p.name}</span>
-      {(p.micOff || p.deaf) && (
-        <span className="flex items-center gap-1.5 text-rose">
-          {p.micOff && <span title="麦克风关着"><MicOff size={13} /></span>}
-          {p.deaf && <span title="关闭了声音"><HeadphoneOff size={13} /></span>}
+      {/* 小图标排成一组（间距 6）：关掉的（麦克风、声音，玫红）在前，在发的（摄像头、背景音乐）在后；LIVE 单独放最右。
+          图标都是 14：行高 32，差 18 是偶数，100% 缩放下落在整像素上（原来 13 会偏半个像素发虚） */}
+      {(p.micOff || p.deaf || p.cam || p.music) && (
+        <span className="flex shrink-0 items-center gap-1.5">
+          {p.micOff && <span title="麦克风关着" className="flex text-rose"><MicOff size={14} /></span>}
+          {p.deaf && <span title="关闭了声音" className="flex text-rose"><HeadphoneOff size={14} /></span>}
+          {p.cam && <span title="开着摄像头" className="flex text-faint"><Video size={14} /></span>}
+          {p.music && <span title={musicOff ? '在放背景音乐（你没在听）' : '正在放背景音乐'} className="flex"><MusicMark size={14} off={musicOff} /></span>}
         </span>
       )}
-      {p.cam && <span title="开着摄像头" className="text-faint"><Video size={13} /></span>}
       {p.live && <Live />}
     </motion.div>
   )
@@ -52,11 +59,12 @@ export function VoiceChannel({ id, name, serverId, active }: { id: string; name:
   const { client } = useClient()
   const c = client!
   const v = useVoice()
+  const bgm = useBgm()
   const mine = v.channelId === id && v.status !== 'idle'
   const server = useVoicePeople(id, serverId)
   const meId = c.user?.id
   // 自己在的频道：自己的麦克风、关闭声音按本机状态显示，比服务器推送快
-  const ppl = mine ? server.map((p) => p.id === meId ? { ...p, micOff: !v.micLive, deaf: v.deafened, live: v.sharing, cam: v.camera } : { ...p, micOff: v.micOff.includes(p.id) || p.micOff, live: v.streams.includes(p.id), cam: v.cams.includes(p.id) }) : server
+  const ppl = mine ? inCall(server, v, meId, bgm.on && !bgm.held) : server
   const busy = ppl.length > 0
   // 语音频道里也能发文字：有没看过的消息时名字加粗，和文字频道一样（任务栏未读数也算它）；自己在里面时另加小点
   const unread = useSnapshot(() => { const ch = c.channels.get(id); return !!ch && ch.unread && !ch.muted }, [id])
