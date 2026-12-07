@@ -48,7 +48,7 @@ export function Stream({ identity, big, kind = 'screen', mirror, fit = 'contain'
           </motion.div>
         )}
       </AnimatePresence>
-      {size && big && kind === 'screen' && <span className="absolute top-3 left-3 rounded-lg bg-shade/45 px-2 py-1 font-mono text-[10.5px] text-white/85 backdrop-blur">{size.w}×{size.h}</span>}
+      {size && big && kind === 'screen' && <span className="absolute top-3 left-3 rounded-lg bg-shade/45 px-2 py-1 font-mono text-[10.5px] text-white/85 backdrop-blur @max-[408px]:flex @max-[408px]:h-8 @max-[408px]:items-center @max-[408px]:py-0">{size.w}×{size.h}</span>}
     </div>
   )
 }
@@ -99,7 +99,7 @@ function useControlsShown() {
 /*
   观众调直播声音（右下角，和全屏键排在一起）：
   - 关着（每次直播都从关开始）：一个「声音关着」的小键，点一下打开；这时那一路声音不订阅、不下载
-  - 开着：音量条 + 百分比，0–200%，双击音量条回到 100%；画面窄（手机竖屏）时整条挪到名字那一行上面（见 Tile）
+  - 开着：音量条 + 百分比，0–200%，双击音量条回到 100%；画面窄（手机竖屏）时整条挪到右上角（见 Tile）
   - 开关键始终是同一个元素、固定在这一条的右端：开关前后位置不跳（连点两下不会点到画面上取消放大），键盘焦点也不丢
   - 直播的人没带声音：键变灰，提示「没有共享声音」；手机上看不到提示，就不显示
   - 什么时候显示见 useControlsShown
@@ -140,6 +140,9 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
   const full = useFullscreen(box)
   const ctl = useControlsShown()
   const hasCtl = sound || canFull
+  const soundOn = useStreamSound(p.id).on
+  // 控制条在右下角时，名字那一行右边让出它的宽度（键 32、音量条整条 172、间距 8，再留 6）
+  const ctlW = hasCtl ? (sound ? (hasSound && soundOn ? 172 : 32) : 0) + (sound && canFull ? 8 : 0) + (canFull ? 32 : 0) + 6 : 0
   // 全屏中这张卡片不再该全屏（画面停了、换成看别人）：退出全屏，免得把一张小卡片撑满屏幕
   useEffect(() => { if (full && !canFull) document.exitFullscreen().catch(() => {}) }, [full, canFull])
   const toggleFull = () => (full ? document.exitFullscreen() : box.current?.requestFullscreen())?.catch(() => {})
@@ -148,13 +151,13 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
       className={cx('group overflow-hidden rounded-[22px] text-left [&:fullscreen]:rounded-none', onClick && !full && 'cursor-pointer', full && hasCtl && !ctl.shown && 'cursor-none',
         showStream ? 'bg-shade' : 'lcd', compact ? 'relative h-[112px] w-[176px] shrink-0' : focused ? 'absolute inset-0' : 'relative size-full min-h-[120px]',
         speaking && !showStream && 'ring-2 ring-rose/70')}>
-      <PersonMenu id={p.id} name={p.name} disabled={me} className="absolute inset-0">
+      <PersonMenu id={p.id} name={p.name} disabled={me} className="@container absolute inset-0">
       {screen ? <Stream identity={p.id} big={!compact} /> : cam ? <Stream identity={p.id} kind="camera" mirror={me} fit={focused ? 'contain' : 'cover'} /> : (
         <div className="absolute inset-0 grid place-items-center">
           <Avatar id={p.id} name={p.name} src={p.avatar} size={compact ? 44 : 76} speaking={speaking} />
         </div>
       )}
-      <div className="@container absolute inset-x-3 bottom-3 flex items-center gap-1.5">
+      <div className="absolute inset-x-3 bottom-3 flex items-center gap-1.5 pr-(--ctlw) @max-[408px]:pr-0" style={{ '--ctlw': `${ctlW}px` } as React.CSSProperties}>
         <span className={cx('flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-semibold', showStream ? 'bg-shade/45 text-white backdrop-blur' : 'bg-paper/80 text-ink')}>
           <span className="truncate">{p.name}</span>
           {p.micOff && <MicOff size={12} className="shrink-0 text-rose" />}
@@ -163,22 +166,22 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
         </span>
         {live && <Live solid={showStream} />}
         {cam && !live && <span className="grid size-6 place-items-center rounded-lg bg-shade/45 text-white backdrop-blur"><Video size={12} /></span>}
-        {hasCtl && (
-          // 控制条上的点击、拖动不算点画面（不会取消放大），长按也不弹菜单
-          <div {...ctl.bar} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
-            className={cx('ml-auto flex min-w-0 shrink-0 items-center gap-2 transition-opacity duration-200 has-focus-visible:opacity-100 pointer-coarse:opacity-100', ctl.shown ? 'opacity-100' : 'opacity-0',
-              // 画面窄（手机竖屏）：控制条单独一行，竖着叠在名字那一行上面（靠右），名字那一行整行留给名字
-              '@max-[384px]:absolute @max-[384px]:right-0 @max-[384px]:bottom-full @max-[384px]:mb-2')}>
-            {sound && <StreamSound id={p.id} name={p.name} has={hasSound} />}
-            {canFull && (
-              <button aria-label={full ? '退出全屏' : '全屏'} title={full ? '退出全屏（Esc）' : '全屏'} onClick={toggleFull}
-                className={cx(ctlKey, 'bg-shade/45 backdrop-blur hover:bg-shade/60')}>
-                {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-              </button>
-            )}
-          </div>
-        )}
       </div>
+      {hasCtl && (
+        // 控制条上的点击、拖动不算点画面（不会取消放大），长按也不弹菜单
+        <div {...ctl.bar} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
+          className={cx('absolute right-3 bottom-3 flex items-center gap-2 transition-opacity duration-200 has-focus-visible:opacity-100 pointer-coarse:opacity-100', ctl.shown ? 'opacity-100' : 'opacity-0',
+            // 画面窄（手机竖屏）：控制条挪到右上角，和左上角的分辨率标签对齐（两边都是 32 高），名字那一行整行留给名字
+            '@max-[408px]:top-3 @max-[408px]:bottom-auto')}>
+          {sound && <StreamSound id={p.id} name={p.name} has={hasSound} />}
+          {canFull && (
+            <button aria-label={full ? '退出全屏' : '全屏'} title={full ? '退出全屏（Esc）' : '全屏'} onClick={toggleFull}
+              className={cx(ctlKey, 'bg-shade/45 backdrop-blur hover:bg-shade/60')}>
+              {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+            </button>
+          )}
+        </div>
+      )}
       </PersonMenu>
     </motion.div>
   )

@@ -454,8 +454,9 @@ function recompute() {
     micOff: [...remotes.filter((p) => !p.isMicrophoneEnabled).map((p) => p.identity), ...(snap.micLive ? [] : [lp.identity || myId])],
     streams: [...(lp.isScreenShareEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => p.getTrackPublication(LK.Track.Source.ScreenShare)).map((p) => p.identity)],
     streamAudio: remotes.filter((p) => p.getTrackPublication(LK.Track.Source.ScreenShareAudio)).map((p) => p.identity),
-    // 停播了（或者离开了）的人：下次再直播又从关开始
-    streamOn: snap.streamOn.filter((id) => remotes.some((p) => p.identity === id && p.getTrackPublication(LK.Track.Source.ScreenShare))),
+    // 停播了（或者离开了）的人：下次再直播又从关开始。画面和声音都没了才算停播：
+    // 直播者那边换编码重发（republishVp8）时画面轨道会撤一下再发，声音轨道没动，不能因此把开关清掉
+    streamOn: snap.streamOn.filter((id) => remotes.some((p) => p.identity === id && (p.getTrackPublication(LK.Track.Source.ScreenShare) || p.getTrackPublication(LK.Track.Source.ScreenShareAudio)))),
     sharing: lp.isScreenShareEnabled,
     ...(lp.isScreenShareEnabled || republishing ? {} : { shareSoftware: false }),
     cams: [...(lp.isCameraEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => { const c = p.getTrackPublication(LK.Track.Source.Camera); return c && !c.isMuted }).map((p) => p.identity)],
