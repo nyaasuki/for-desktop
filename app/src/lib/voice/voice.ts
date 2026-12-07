@@ -836,7 +836,7 @@ export function pushToTalk(down: boolean) {
 
 /* ---------- 屏幕共享 ---------- */
 
-const QUALITY_LABEL: Record<ShareQuality, string> = { low: '720p · 30 帧', high: '1080p · 30 帧', text: '原画 · 5 帧（看文字）' }
+const QUALITY_LABEL: Record<ShareQuality, string> = { low: '720p · 30 帧', high: '1080p · 30 帧', text: '原画5FPS' }
 function quality(q: ShareQuality): { capture: ScreenShareCaptureOptions['resolution']; encoding: VideoEncoding; hint: 'motion' | 'detail' } {
   const P = LK.ScreenSharePresets
   return q === 'low' ? { capture: P.h720fps30.resolution, encoding: P.h720fps30.encoding, hint: 'motion' }
