@@ -99,7 +99,8 @@ function useControlsShown() {
 /*
   观众调直播声音（右下角，和全屏键排在一起）：
   - 关着（每次直播都从关开始）：一个「声音关着」的小键，点一下打开；这时那一路声音不订阅、不下载
-  - 开着：音量条 + 百分比，0–200%，双击音量条回到 100%；画面窄（手机竖屏）时整条挪到右上角（见 Tile）
+  - 开着：音量条 + 百分比，0–200%，双击音量条回到 100%；画面窄（手机竖屏）时整条挪到右上角（见 Tile）；
+    再窄（320 宽的手机）放不下音量条，只留开关，音量去长按菜单里调
   - 开关键始终是同一个元素、固定在这一条的右端：开关前后位置不跳（连点两下不会点到画面上取消放大），键盘焦点也不丢
   - 直播的人没带声音：键变灰，提示「没有共享声音」；手机上看不到提示，就不显示
   - 什么时候显示见 useControlsShown
@@ -116,8 +117,8 @@ function StreamSound({ id, name, has }: { id: string; name: string; has: boolean
         <>
           <input type="range" aria-label={`${name} 的直播音量`} min={0} max={2} step={0.01} value={vol} title="双击回到 100%"
             onChange={(e) => setVol(+e.target.value)} onDoubleClick={() => setVol(1)}
-            style={{ '--p': `${(vol / 2) * 100}%` } as React.CSSProperties} className="stream-range ml-3 w-[84px]" />
-          <span className="w-11 shrink-0 text-right font-mono text-[10.5px] text-white/85 tabular-nums">{Math.round(vol * 100)}%</span>
+            style={{ '--p': `${(vol / 2) * 100}%` } as React.CSSProperties} className="stream-range ml-3 w-[84px] @max-[340px]:hidden" />
+          <span className="w-11 shrink-0 text-right font-mono text-[10.5px] text-white/85 tabular-nums @max-[340px]:hidden">{Math.round(vol * 100)}%</span>
         </>
       )}
       <button aria-label={on ? '关闭直播声音' : '打开直播声音'} title={on ? '关闭直播声音' : '直播声音关着，点击打开'} onClick={toggle}
