@@ -13,6 +13,8 @@ import { EmojiPicker, type Picked } from './EmojiPicker'
 import { useChat } from './context'
 import { nameStyle } from './Message'
 import { enqueue, onRestore } from './outbox'
+import { usePhone, useTouch } from '../../lib/layout'
+import { Sheet } from '../../components/Sheet'
 import { channelCommands, commandError, forgetCommands, runCommand, type ChannelCommand } from '../../lib/commands'
 import { addPending, attachInteraction, dismiss } from '../../lib/ephemeral'
 import { parseCommand, resolveOptions, segAt, TYPE_ZH, type Parsed } from './commandText'
@@ -66,6 +68,10 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   const pendingMarks = useRef<Mark[]>([])
   const prevText = useRef(text)
   const ref = useRef<HTMLTextAreaElement>(null)
+  // 手机：按键大一号、字号 16（iOS 小于 16 会放大页面）；手指输入时回车换行，点按钮发送
+  const phone = usePhone()
+  const touch = useTouch()
+  const ks = phone ? 40 : 36, is = phone ? 20 : 18
   const fileInput = useRef<HTMLInputElement>(null)
   // 老版本服务器的配置里没有 limits，读取会抛错，用默认值
   const limits = (() => { try { return c.limits } catch { return undefined } })()
@@ -472,20 +478,20 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   }
 
   if (!canSend) {
-    return <div className="mx-4 mb-4 grid h-[52px] place-items-center rounded-[18px] bg-black/[0.035] text-[13px] text-faint">{mutedUntil ? `你被禁言了，${mutedUntil} 后才能发言` : '你没有在这个频道发言的权限'}</div>
+    return <div className={cx('grid h-[52px] place-items-center rounded-[18px] bg-black/[0.035] px-3 text-center text-[13px] text-faint', phone ? 'mx-2 mb-[calc(env(safe-area-inset-bottom)+8px)]' : 'mx-4 mb-4')}>{mutedUntil ? `你被禁言了，${mutedUntil} 后才能发言` : '你没有在这个频道发言的权限'}</div>
   }
   return (
-    <div className="relative px-4 pt-1 pb-4">
+    <div className={cx('relative pt-1', phone ? 'px-2 pb-[calc(env(safe-area-inset-bottom)+8px)]' : 'px-4 pb-4')}>
       <AnimatePresence>
         {suggestions.length > 0 && (
           <motion.div key="suggest" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.14 }}
-            className={cx('raised absolute bottom-full left-4 z-20 mb-2 max-h-[min(420px,60vh)] overflow-y-auto rounded-[18px] p-1.5', cmdSuggestions ? 'w-[min(420px,calc(100%-32px))]' : 'w-[340px]')} role="listbox">
+            className={cx('raised absolute bottom-full z-20 mb-2 max-h-[min(420px,60vh)] overflow-y-auto rounded-[18px] p-1.5', phone ? 'inset-x-2' : cmdSuggestions ? 'left-4 w-[min(420px,calc(100%-32px))]' : 'left-4 w-[340px]')} role="listbox">
             <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[10.5px] tracking-wider text-faint">
-              {panelTitle} · {optsList ? 'Tab 或 ↑↓ 选 · 回车直接运行' : '↑↓ 选择 · Tab 或回车确认'} · Esc 关闭
+              {panelTitle}{touch ? ' · 点一下选择' : optsList ? ' · Tab 或 ↑↓ 选 · 回车直接运行 · Esc 关闭' : ' · ↑↓ 选择 · Tab 或回车确认 · Esc 关闭'}
             </div>
             {suggestions.map((s, i) => (
               <button key={s.key} role="option" aria-selected={i === sel} onMouseDown={(e) => { e.preventDefault(); choose(s) }} onMouseEnter={() => setSel(i)}
-                className={cx('flex w-full items-center gap-2.5 rounded-[12px] px-2.5 text-left text-[13.5px]', s.desc ? 'h-12' : 'h-10', i === sel ? 'bg-rose-soft text-rose-deep' : 'text-ink')}>
+                className={cx('flex w-full items-center gap-2.5 rounded-[12px] px-2.5 text-left', phone ? 'text-[15px]' : 'text-[13.5px]', s.desc ? 'h-12' : phone ? 'h-11' : 'h-10', i === sel ? 'bg-rose-soft text-rose-deep' : 'text-ink')}>
                 {s.icon}
                 {s.desc ? (
                   <span className="min-w-0 flex-1 leading-tight">
@@ -516,15 +522,15 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
             </motion.div>
           )}
         </AnimatePresence>
-        <div className="flex items-end gap-1 px-2 py-2">
+        <div className={cx('flex items-end gap-1', phone ? 'px-1.5 py-1.5' : 'px-2 py-2')}>
           {canUpload && (
             <>
               <input ref={fileInput} type="file" multiple hidden aria-hidden onChange={(e) => { addFiles([...(e.target.files ?? [])]); e.target.value = '' }} />
-              <Key label="上传文件（也可以粘贴或拖进来）" size={36} onClick={() => fileInput.current?.click()}><Paperclip size={18} /></Key>
+              <Key label={touch ? '上传文件' : '上传文件（也可以粘贴或拖进来）'} size={ks} onClick={() => fileInput.current?.click()}><Paperclip size={is} /></Key>
             </>
           )}
           <label className="flex min-w-0 flex-1"><span className="sr-only">消息</span>
-            <textarea data-composer ref={ref} rows={1} value={text} placeholder={`给 ${title} 发消息`}
+            <textarea data-composer ref={ref} rows={1} value={text} placeholder={phone ? '发消息' : `给 ${title} 发消息`}
               onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(null); setEnterQueued(false); if (e.target.value.startsWith('/')) setErr(null); if (e.target.value && !e.target.value.startsWith('/')) c.channels.get(channelId)?.startTyping() }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               onPaste={(e) => {
@@ -543,7 +549,8 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
                   if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && sel >= 0)) { e.preventDefault(); choose(suggestions[Math.max(sel, 0)]); return }
                   if (e.key === 'Escape') { e.preventDefault(); setDismissed(pickerQ !== null ? '/' : cmdSuggestions ? `/${caret}` : `${trigger!.start}${trigger!.kind}`); return }
                 }
-                if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); submit(); return }
+                // 手指输入回车换行；接了实体键盘的平板可以用 Ctrl + 回车发送
+                if (e.key === 'Enter' && !e.shiftKey && (!touch || e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); return }
                 if (e.key === 'Tab' && parsed && !e.shiftKey) {
                   // Tab：跳到下一个参数（没有就接上一个还没填的）
                   const next = parsed.segs.find((x) => x.valueStart > caret)
@@ -562,26 +569,36 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
                 if (e.key === 'ArrowUp' && !text && !e.altKey && !e.ctrlKey) { e.preventDefault(); editLast(); return }
                 if (e.key === 'Escape' && chat.replies.length) { e.preventDefault(); chat.setReplies(() => []) }
               }}
-              className="max-h-[40vh] min-h-[36px] flex-1 resize-none bg-transparent px-2 py-[7px] text-[14.5px] leading-[22px] outline-none placeholder:text-faint" />
+              enterKeyHint={touch ? 'enter' : 'send'}
+              className={cx('flex-1 resize-none bg-transparent px-2 leading-[22px] outline-none placeholder:text-faint', phone ? 'max-h-[min(40vh,160px)] min-h-[40px] py-[9px] text-[16px]' : 'max-h-[40vh] min-h-[36px] py-[7px] text-[14.5px]')} />
           </label>
           {text.length > maxLen * 0.9 && <span className={cx('self-center font-mono text-[11px]', text.length > maxLen ? 'text-rose-deep' : 'text-faint')}>{maxLen - text.length}</span>}
           {text.length > maxLen && canUpload && (
             <button onClick={asFile} title="消息超过字数上限，改成一个 .txt 文件发出去" className="self-center rounded-[9px] bg-rose-soft px-2 py-1 text-[12px] font-semibold whitespace-nowrap text-rose-deep hover:brightness-95">改成文件发送</button>
           )}
-          <Key label="提及" size={36} onClick={() => { const el = ref.current; const a = el?.selectionStart ?? text.length; insertAt(a, el?.selectionEnd ?? a, (a && !/\s$/.test(text.slice(0, a)) ? ' ' : '') + '@') }}><AtSign size={18} /></Key>
-          <Popover.Root open={emojiOpen} onOpenChange={setEmojiOpen}>
-            <Popover.Trigger render={<Key label="表情" size={36} on={emojiOpen}><Smile size={18} /></Key>} />
-            <Popover.Portal>
-              <Popover.Positioner side="top" align="end" sideOffset={14}>
-                <Popover.Popup className="raised origin-[var(--transform-origin)] rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0"
-                  finalFocus={ref}>
-                  <EmojiPicker serverId={serverId} onPick={onEmoji} />
-                </Popover.Popup>
-              </Popover.Positioner>
-            </Popover.Portal>
-          </Popover.Root>
+          {!phone && <Key label="提及" size={36} onClick={() => { const el = ref.current; const a = el?.selectionStart ?? text.length; insertAt(a, el?.selectionEnd ?? a, (a && !/\s$/.test(text.slice(0, a)) ? ' ' : '') + '@') }}><AtSign size={18} /></Key>}
+          {phone ? (
+            <>
+              <Key label="表情" size={ks} on={emojiOpen} onClick={() => setEmojiOpen(true)}><Smile size={is} /></Key>
+              <Sheet open={emojiOpen} onClose={() => setEmojiOpen(false)} label="选择表情">
+                <div className="px-3"><EmojiPicker full autoFocus={false} serverId={serverId} onPick={onEmoji} /></div>
+              </Sheet>
+            </>
+          ) : (
+            <Popover.Root open={emojiOpen} onOpenChange={setEmojiOpen}>
+              <Popover.Trigger render={<Key label="表情" size={ks} on={emojiOpen}><Smile size={is} /></Key>} />
+              <Popover.Portal>
+                <Popover.Positioner side="top" align="end" sideOffset={14}>
+                  <Popover.Popup className="raised origin-[var(--transform-origin)] rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0"
+                    finalFocus={ref}>
+                    <EmojiPicker serverId={serverId} onPick={onEmoji} />
+                  </Popover.Popup>
+                </Popover.Positioner>
+              </Popover.Portal>
+            </Popover.Root>
+          )}
           <motion.div animate={{ scale: ready ? 1 : 0.85, opacity: ready ? 1 : 0.45 }} transition={spring}>
-            <Key label={uploading ? '等附件传完' : parsed ? '运行命令（回车）' : '发送（回车）'} tone="rose" size={36} onClick={submit}><ArrowUp size={18} strokeWidth={2.4} /></Key>
+            <Key label={uploading ? '等附件传完' : parsed ? (touch ? '运行命令' : '运行命令（回车）') : touch ? '发送' : '发送（回车）'} tone="rose" size={ks} onClick={submit} onMouseDown={(e) => e.preventDefault()}><ArrowUp size={is} strokeWidth={2.4} /></Key>
           </motion.div>
         </div>
       </motion.div>

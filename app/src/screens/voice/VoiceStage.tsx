@@ -118,7 +118,7 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
   const nrOn = s.noise !== 'off'
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col py-2">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col py-2">
       <div className="raised flex min-h-0 flex-1 flex-col rounded-[26px]">
         <header className="flex h-16 shrink-0 items-center gap-3 px-6">
           <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose"><Volume2 size={18} /></div>

@@ -16,9 +16,9 @@ import { Avatar, RingAvatar, StatusIcon, cx, presenceText, tintFor, type Presenc
 */
 
 /** 自己的状态用的叫法：Invisible 对自己是「隐身」，别人看到的是「离线」 */
-const myPresence = (p: Presence) => (p === 'Invisible' ? '隐身' : presenceText[p])
+export const myPresence = (p: Presence) => (p === 'Invisible' ? '隐身' : presenceText[p])
 
-const PRESENCES: { p: Presence; desc?: string }[] = [
+export const PRESENCES: { p: Presence; desc?: string }[] = [
   { p: 'Online' },
   { p: 'Idle', desc: '看起来不在电脑前' },
   { p: 'Focus', desc: '忙到没时间陪兄弟' },
@@ -120,7 +120,7 @@ function Card({ me, until, openPage, logout }: { me: Me; until?: number; openPag
 }
 
 /** 头像旁边的状态气泡：有状态显示文字，没有显示「+」；点了原地改，回车保存，清空就是去掉 */
-function StatusBubble({ text, save }: { text: string; save: (t: string) => Promise<boolean> }) {
+export function StatusBubble({ text, save }: { text: string; save: (t: string) => Promise<boolean> }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(text)
   const [busy, setBusy] = useState(false)

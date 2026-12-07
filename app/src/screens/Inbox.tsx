@@ -15,13 +15,13 @@ import { Avatar, Roll, cx } from '../ui'
   通知级别设成「不通知」的频道不算。
 */
 
-type Row = { cid: string; sid?: string; where: string; server?: string; dm: boolean; ids: string[] }
+export type MentionRow = { cid: string; sid?: string; where: string; server?: string; dm: boolean; ids: string[] }
 
-export function Inbox() {
+/** 还没看的 @ 我，按频道分组，最新的在前（手机「提醒」标签也用） */
+export function useMentionRows() {
   const { client } = useClient()
   const c = client!
-  const [open, setOpen] = useState(false)
-  const rows = useSnapshot((): Row[] => c.channels
+  return useSnapshot((): MentionRow[] => c.channels
     .map((ch) => ({ ch, ids: mentionIds(c, ch) }))
     .filter((x) => x.ids.length)
     .map(({ ch, ids }) => ({
@@ -31,6 +31,13 @@ export function Inbox() {
       ids: ids.sort().reverse(),
     }))
     .sort((a, b) => (a.ids[0] < b.ids[0] ? 1 : -1)))
+}
+
+export function Inbox() {
+  const { client } = useClient()
+  const c = client!
+  const [open, setOpen] = useState(false)
+  const rows = useMentionRows()
   const total = rows.reduce((n, r) => n + r.ids.length, 0)
 
   return (
@@ -73,7 +80,7 @@ export function Inbox() {
   )
 }
 
-function Mention({ cid, id, onOpen }: { cid: string; id: string; onOpen: () => void }) {
+export function Mention({ cid, id, onOpen, big }: { cid: string; id: string; onOpen: () => void; big?: boolean }) {
   const { client } = useClient()
   const c = client!
   const [missing, setMissing] = useState(false)
@@ -88,14 +95,14 @@ function Mention({ cid, id, onOpen }: { cid: string; id: string; onOpen: () => v
     c.channels.get(cid)?.fetchMessage(id).catch(() => setMissing(true))
   }, [m, missing, cid, id, c])
   return (
-    <button onClick={onOpen} className="flex w-full gap-2.5 rounded-[13px] px-2.5 py-2 text-left hover:bg-black/[0.04]">
-      {m ? <Avatar id={m.author} name={m.name} src={m.avatar} size={30} /> : <span className="size-[30px] shrink-0 animate-pulse rounded-full bg-black/[0.06]" />}
+    <button onClick={onOpen} className={cx('flex w-full gap-2.5 rounded-[13px] px-2.5 text-left hover:bg-black/[0.04]', big ? 'py-2.5' : 'py-2')}>
+      {m ? <Avatar id={m.author} name={m.name} src={m.avatar} size={big ? 36 : 30} /> : <span className={cx('shrink-0 animate-pulse rounded-full bg-black/[0.06]', big ? 'size-9' : 'size-[30px]')} />}
       <div className="min-w-0 flex-1 leading-snug">
         <div className="flex items-baseline gap-2">
-          <span className="truncate text-[13px] font-bold">{m?.name ?? (missing ? '消息已删除' : '加载中…')}</span>
+          <span className={cx('truncate font-bold', big ? 'text-[14.5px]' : 'text-[13px]')}>{m?.name ?? (missing ? '消息已删除' : '加载中…')}</span>
           {m && <span className="shrink-0 font-mono text-[10.5px] text-faint">{when(m.at)}</span>}
         </div>
-        {m && <div className="line-clamp-2 text-[12.5px] text-sub">{m.text}</div>}
+        {m && <div className={cx('line-clamp-2 break-words', big ? 'text-[14px] text-text' : 'text-[12.5px] text-sub')}>{m.text}</div>}
       </div>
     </button>
   )

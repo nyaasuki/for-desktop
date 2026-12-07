@@ -4,6 +4,8 @@ import { isWeb } from './native'
   网页端的地址栏（桌面版不用，窗口里没有地址栏）。地址和旧网页端（for-web）一样，旧链接、邮件里的链接都能直接用：
     /                                  上次看的地方
     /friends                           私信主页的好友页
+    /home                              私信主页（手机上是私信列表页）
+    /inbox、/me                         手机底部的「提醒」「我」标签页（电脑上当成 /）
     /channel/:频道                      私信、群聊（后面可以再跟 /:消息，跳到那条消息）
     /server/:服务器                     服务器（上次在这个服务器看的频道）
     /server/:服务器/channel/:频道[/:消息] 服务器里的频道
@@ -21,6 +23,7 @@ export type Route =
   | { kind: 'place'; place: Place }
   | { kind: 'friends' }
   | { kind: 'home' }
+  | { kind: 'tab'; tab: 'inbox' | 'me' }
   | { kind: 'invite'; code: string }
   | { kind: 'register'; code: string }
   | { kind: 'verify'; token: string }
@@ -44,6 +47,9 @@ export function parseRoute(pathname: string): Route {
   if ((x = m(`/server/${ID}`))) return { kind: 'place', place: { server: x[1] } }
   if ((x = m(`/channel/${ID}(?:/${ID})?`))) return { kind: 'place', place: { server: HOME, channel: x[1], mid: x[2] } }
   if (m('/friends')) return { kind: 'friends' }
+  if (m('/home')) return { kind: 'place', place: { server: HOME } }
+  if (m('/inbox')) return { kind: 'tab', tab: 'inbox' }
+  if (m('/me')) return { kind: 'tab', tab: 'me' }
   if ((x = m(`/invite/${TOKEN}`))) { const v = dec(x[1]); return v === null ? { kind: 'home' } : { kind: 'invite', code: v } }
   if ((x = m(`/login/create/${TOKEN}`))) { const v = dec(x[1]); return v === null ? { kind: 'home' } : { kind: 'register', code: v } }
   if ((x = m(`/login/verify/${TOKEN}`))) { const v = dec(x[1]); return v === null ? { kind: 'home' } : { kind: 'verify', token: v } }
@@ -56,6 +62,18 @@ export function parseRoute(pathname: string): Route {
 export function pathOf(server: string, channel?: string): string {
   if (server === HOME) return !channel || channel === FRIENDS ? '/friends' : `/channel/${channel}`
   return channel ? `/server/${server}/channel/${channel}` : `/server/${server}`
+}
+
+/** 手机布局：在哪个标签页、看的是列表还是聊天 */
+export type MobileTab = 'chats' | 'inbox' | 'me'
+export type MobilePage = 'list' | 'chat'
+
+/** 手机布局的地址：列表页只到服务器，聊天页到频道 */
+export function mobilePath(tab: MobileTab, page: MobilePage, server: string, channel?: string): string {
+  if (tab === 'inbox') return '/inbox'
+  if (tab === 'me') return '/me'
+  if (page === 'list') return server === HOME ? '/home' : `/server/${server}`
+  return pathOf(server, channel)
 }
 
 /** 现在地址栏里的路由（桌面版永远是 home） */

@@ -8,6 +8,7 @@ import { Confirm, CreateCategory, CreateChannel, InviteDialog } from './dialogs'
 import { canOpenSettings, type ServerPage } from './perms'
 import { useOnce } from '../../lib/lazy'
 import { muteUntil, serverFlag, serverLevel, serverMuted, setLevel, setMute, setServerFlag, untilText, type Level, type ServerFlag } from '../../lib/notifyPrefs'
+import { isPhone } from '../../lib/layout'
 
 const SelfRolesDialog = lazy(() => import('./Onboarding').then((m) => ({ default: m.SelfRolesDialog })))
 const ServerSettings = lazy(() => import('./ServerSettings').then((m) => ({ default: m.ServerSettings })))
@@ -51,7 +52,7 @@ export function ServerMenu({ serverId, children, tall }: { serverId: string; chi
             <Popover.Popup className="raised w-[228px] origin-[var(--transform-origin)] rounded-[18px] p-1.5 outline-none transition-[scale,opacity] duration-200 ease-[cubic-bezier(.2,.9,.3,1.2)] data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
               {p.invite && <Popover.Close onClick={() => setDlg('invite')} className={cx(item, 'text-rose-deep hover:bg-rose-soft')}><UserPlus size={16} />邀请好友</Popover.Close>}
               {p.selfRoles && <Popover.Close onClick={() => setDlg('roles')} className={cx(item, 'text-ink hover:bg-black/[0.04]')}><Sparkles size={16} className="text-faint" />频道和身份组</Popover.Close>}
-              {p.settings && <Popover.Close onClick={() => settings('overview')} className={cx(item, 'text-ink hover:bg-black/[0.04]')}><Settings2 size={16} className="text-faint" />服务器设置</Popover.Close>}
+              {p.settings && !isPhone() && <Popover.Close onClick={() => settings('overview')} className={cx(item, 'text-ink hover:bg-black/[0.04]')}><Settings2 size={16} className="text-faint" />服务器设置</Popover.Close>}
               {p.channels && <>
                 <Popover.Close onClick={() => setDlg('channel')} className={cx(item, 'text-ink hover:bg-black/[0.04]')}><Plus size={16} className="text-faint" />创建频道</Popover.Close>
                 <Popover.Close onClick={() => setDlg('category')} className={cx(item, 'text-ink hover:bg-black/[0.04]')}><FolderPlus size={16} className="text-faint" />创建分类</Popover.Close>

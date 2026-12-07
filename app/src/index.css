@@ -115,6 +115,11 @@ html.dark {
 }
 
 html, body, #root { height: 100%; }
+/* 网页端手机：高度跟着键盘变（lib/layout.ts 写 --app-h），点按不闪灰块，页面不回弹 */
+html[data-size="phone"] #root { height: var(--app-h, 100dvh); }
+html[data-size="phone"] body { overscroll-behavior: none; position: fixed; inset: 0; }
+html[data-touch] { -webkit-tap-highlight-color: transparent; }
+@layer base { html[data-touch] button, html[data-touch] a { touch-action: manipulation; } }
 /* 键盘焦点用主题色的细圈。按 Esc 关掉右键菜单后焦点会回到原来的按钮上，浏览器默认是一个黑框。
    放在 base 层，带 outline-none 的输入框照样用自己的样式 */
 @layer base {

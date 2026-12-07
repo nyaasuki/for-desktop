@@ -1,0 +1,49 @@
+import { useEffect, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { AnimatePresence, motion, useDragControls } from 'motion/react'
+import { useBackClose } from '../lib/backstack'
+import { cx } from '../ui'
+
+/*
+  手机上的底部面板：长按菜单、服务器菜单、资料卡、下拉选择都用它。
+  从底部升起，上面一条小横杠可以往下拖着关；点遮罩、按返回键也关。底部垫了安全区（iPhone 的横条）。
+*/
+export function Sheet({ open, onClose, children, label, className }: { open: boolean; onClose: () => void; children: ReactNode; label: string; className?: string }) {
+  useBackClose(open, onClose)
+  const drag = useDragControls()
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open, onClose])
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <div key="sheet" data-phone-ui className="fixed inset-x-0 top-0 z-50 flex h-[var(--app-h,100dvh)] flex-col justify-end">
+          <motion.div className="absolute inset-0 bg-veil/45" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.2 }} onClick={onClose} />
+          <motion.div role="dialog" aria-modal="true" aria-label={label}
+            initial={{ y: '100%' }} animate={{ y: 0 }} exit={{ y: '100%' }} transition={{ type: 'spring', stiffness: 420, damping: 40 }}
+            drag="y" dragControls={drag} dragListener={false} dragConstraints={{ top: 0, bottom: 0 }} dragElastic={{ top: 0, bottom: 0.7 }}
+            onDragEnd={(_, i) => { if (i.offset.y > 90 || i.velocity.y > 600) onClose() }}
+            className={cx('relative flex max-h-[88%] flex-col overflow-hidden rounded-t-[26px] bg-surface shadow-[0_-10px_40px_-10px_rgb(0_0_0/.3)]', className)}>
+            <div onPointerDown={(e) => drag.start(e)} className="grid h-6 shrink-0 touch-none place-items-center"><span className="h-1 w-9 rounded-full bg-dim" /></div>
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" style={{ paddingBottom: 'calc(env(safe-area-inset-bottom) + 8px)' }}>{children}</div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>,
+    document.body,
+  )
+}
+
+/** 面板里的一行：图标 + 文字，48 高 */
+export function SheetRow({ icon, children, danger, right, onClick, disabled }: { icon: ReactNode; children: ReactNode; danger?: boolean; right?: ReactNode; onClick?: () => void; disabled?: boolean }) {
+  return (
+    <button onClick={onClick} disabled={disabled} className={cx('flex h-12 w-full items-center gap-3.5 px-5 text-left text-[15px] active:bg-black/[0.04] disabled:opacity-45', danger ? 'text-rose-deep' : 'text-ink')}>
+      <span className={cx('grid size-6 shrink-0 place-items-center', danger ? 'text-rose-deep' : 'text-sub')}>{icon}</span>
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {right}
+    </button>
+  )
+}
