@@ -122,6 +122,33 @@ async function pump(c: Client, channelId: string) {
   }
 }
 
+/**
+  不进发件箱、直接发一条（资料卡底部私信框用，失败要在卡片上就地显示）。
+  防重复和发件箱一样：失败后先查是不是其实发成了；服务器明确拒绝过的，下次要换新 key（nonce 返回给调用方）。
+*/
+export async function sendNow(c: Client, channelId: string, payload: Payload, nonce: string): Promise<{ ok: true } | { ok: false; error: string; nonce: string }> {
+  const ch = c.channels.get(channelId)
+  if (!ch) return { ok: false, error: '频道不见了', nonce }
+  try {
+    await ch.sendMessage(payload as never, nonce)
+    return { ok: true }
+  } catch (e) {
+    if (await landed(c, channelId, nonce)) return { ok: true }
+    return { ok: false, error: errorText(e), nonce: rejected(e) ? ulid() : nonce }
+  }
+}
+
+/**
+  资料卡私信框按人记的两样东西，卡片关了也留着：没发出去的字、这条用的 nonce。
+  回车后马上关卡片、重开再按回车时还是同一个 nonce，服务器回 409、查到已到达，就不会重复发。
+*/
+export const quickDm = { text: new Map<string, string>(), nonce: new Map<string, string>() }
+export function quickDmNonce(userId: string) {
+  let n = quickDm.nonce.get(userId)
+  if (!n) quickDm.nonce.set(userId, (n = ulid()))
+  return n
+}
+
 export function enqueue(c: Client, x: Omit<Outgoing, 'key' | 'status' | 'nonce' | 'owner'>) {
   watch(c)
   const key = ulid()
@@ -146,6 +173,8 @@ export function resetOutbox() {
   for (const x of old) x.done?.()
   cache.clear()
   sent.clear()
+  quickDm.text.clear()
+  quickDm.nonce.clear()
   emit()
 }
 

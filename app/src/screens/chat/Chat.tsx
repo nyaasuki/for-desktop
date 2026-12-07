@@ -55,10 +55,22 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
       kind: notes ? ('notes' as const) : u ? ('dm' as const) : x.type === 'Group' ? ('group' as const) : x.isVoice ? ('voice' as const) : ('text' as const),
       uid: u?.id, avatar: u?.avatar ? u.avatarURL : undefined, icon: !u && x.icon ? x.iconURL : undefined, activity: activityOf(u), badges: u?.customBadges ?? [], presence: u ? (u.online ? u.presence : 'Invisible') as Presence : undefined,
       canSend: x.havePermission('SendMessage'),
+      // 私信对方不是好友、没屏蔽、不是机器人：能不能发要看有没有共同服务器，本地成员缓存不全，得问服务器
+      askMutual: !!u && !u.bot && (u.relationship === 'None' || u.relationship === 'Incoming' || u.relationship === 'Outgoing'),
       canUpload: x.havePermission('UploadFiles'),
       mature: !!x.mature || !!x.server?.mature,
     }
   }, [channelId])
+  // 私信里本地算出不能发时，先问一次服务器有没有共同服务器（问的时候输入框先照常可用，服务器最后把关）
+  const [mutualAsked, setMutualAsked] = useState<string | null>(null)
+  const uid = head?.uid, askMutual = !!head?.askMutual && !head.canSend
+  useEffect(() => {
+    if (!askMutual || !uid) return
+    let dead = false
+    c.users.get(uid)?.fetchMutual().catch(() => {}).finally(() => { if (!dead) setMutualAsked(channelId) })
+    return () => { dead = true }
+  }, [c, channelId, uid, askMutual])
+  const canSend = !!head && (head.canSend || (head.askMutual && mutualAsked !== channelId))
   // 成人内容频道：每次打开都问一次（不记在本机）
   const [matureOk, setMatureOk] = useState(false)
   const [replies, setReplies] = useState<{ id: string; mention: boolean }[]>([])
@@ -194,7 +206,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
           <MessageList channelId={channelId} title={head.name} kind={head.kind} />
           <Typing channelId={channelId} />
           {selecting ? <SelectBar channelId={channelId} />
-            : <Composer title={title} canSend={head.canSend} canUpload={head.canUpload} />}
+            : <Composer title={title} canSend={canSend} canUpload={head.canUpload} />}
         </div>
       </main>
       {phone ? (

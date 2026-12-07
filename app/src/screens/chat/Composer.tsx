@@ -6,7 +6,7 @@ import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { humanSize, uploadFile } from '../../lib/upload'
 import { codeAwarePaste } from '../../lib/paste'
-import { loadEmoji, searchEmoji, type EmojiItem } from '../../lib/emoji'
+import { customEmojiIds, loadEmoji, searchEmoji, type EmojiItem } from '../../lib/emoji'
 import { plain } from '../../lib/markdown'
 import { Avatar, Key, cx, soft, spring } from '../../ui'
 import { EmojiPicker, type Picked } from './EmojiPicker'
@@ -361,18 +361,6 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   const tooMany = files.length > maxFiles
   const ready = (!!text.trim() || files.some((f) => f.id)) && !uploading && !failed && !tooMany && text.length <= maxLen
 
-  /** 手打完整的 :名字: 也换成自定义表情（补全和表情面板插入的已经换过了）。重名时先用这个服务器的；代码里的不动 */
-  const customEmojiIds = (s: string) => {
-    const byName = new Map<string, string>()
-    for (const e of c.emojis.toList()) {
-      const here = !!serverId && e.parent.type === 'Server' && (e.parent as { id: string }).id === serverId
-      if (here || !byName.has(e.name)) byName.set(e.name, e.id)
-    }
-    if (!byName.size) return s
-    return s.split(/(```[\s\S]*?```|`[^`\n]*`)/).map((part, i) => i % 2 ? part
-      : part.replace(/:([a-z0-9_]{1,32}):/g, (m, n: string) => byName.has(n) ? `:${byName.get(n)}:` : m)).join('')
-  }
-
   // 发送：交给发件箱（outbox.ts），输入框马上清空，可以接着打下一条；失败的留在列表底部，可以重试或放回来
   const send = () => {
     if (!ready) return
@@ -383,7 +371,8 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
       if (raw.slice(m.start, m.start + m.display.length) === m.display) raw = raw.slice(0, m.start) + m.token + raw.slice(m.start + m.display.length)
     }
     let content = raw.trim()
-    content = customEmojiIds(content)
+    // 手打完整的 :名字: 也换成自定义表情（补全和表情面板插入的已经换过了）
+    content = customEmojiIds(c, content, serverId)
     const attachments = files.map((f) => f.id!).filter(Boolean)
     const replies = chat.replies
     const draft: Draft = { text, files, replies, marks: [...marks.current] }
