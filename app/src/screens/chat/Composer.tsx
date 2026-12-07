@@ -71,11 +71,11 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
   // 手机：按键大一号、字号 16（iOS 小于 16 会放大页面）；手指输入时回车换行，点按钮发送
   const phone = usePhone()
   // 输入框的宽度：占位字「给 #频道 发消息」放不下时只写「发消息」（窄窗口、成员栏开着时）
-  const [boxW, setBoxW] = useState(0)
+  const [box, setBox] = useState<{ w: number; font: string }>({ w: 0, font: '' })
   useEffect(() => {
     const el = ref.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(() => setBoxW(el.clientWidth))
+    const ro = new ResizeObserver(() => { const cs = getComputedStyle(el); setBox({ w: el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight), font: cs.font }) })
     ro.observe(el)
     return () => ro.disconnect()
   }, [canSend])
@@ -528,7 +528,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
             </>
           )}
           <label className="flex min-w-0 flex-1"><span className="sr-only">消息</span>
-            <textarea data-composer ref={ref} rows={1} value={text} placeholder={phone ? '发消息' : longHint(title, boxW)}
+            <textarea data-composer ref={ref} rows={1} value={text} placeholder={phone ? '发消息' : longHint(title, box.w, box.font)}
               onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(null); setEnterQueued(false); if (e.target.value.startsWith('/')) setErr(null); if (e.target.value && !e.target.value.startsWith('/')) c.channels.get(channelId)?.startTyping() }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               onPaste={(e) => {
@@ -683,11 +683,15 @@ function CommandBar({ p, seg }: { p: Parsed; seg?: { opt: { name: string } } }) 
   )
 }
 
-/** 输入框占位字：放得下就「给 #频道 发消息」（频道名太长截断），放不下就只写「发消息」。宽度按 14.5px 字号粗估：中文和表情一个字 15，其他 8.5，再留 20 的内边距 */
-function longHint(title: string, boxW: number) {
+/** 输入框占位字：放得下就「给 #频道 发消息」（频道名太长截断），放不下就只写「发消息」。用 canvas 按输入框的字体量宽度；量不了就粗估（中文和表情 15，其他 8.5） */
+let measureCtx: CanvasRenderingContext2D | null | undefined
+function longHint(title: string, boxW: number, font: string) {
   const name = [...title].length > 24 ? [...title].slice(0, 22).join('') + '…' : title
   const full = `给 ${name} 发消息`
-  if (!boxW) return full
-  const w = [...full].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e7f ? 15 : 8.5), 20)
+  if (!font) return full // 还没量到输入框
+  if (measureCtx === undefined) measureCtx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null
+  let w: number
+  if (measureCtx && font) { measureCtx.font = font; w = measureCtx.measureText(full).width + 4 }
+  else w = [...full].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e7f ? 15 : 8.5), 4)
   return w <= boxW ? full : '发消息'
 }
