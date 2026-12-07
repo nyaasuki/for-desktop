@@ -54,6 +54,8 @@ export type VoiceSnap = {
   streams: string[]
   /** 共享屏幕时带着声音（发了 ScreenShareAudio）的人 */
   streamAudio: string[]
+  /** 正在收听谁的直播声音。不记住：每次直播都从关开始，对方停播、自己离开通话就清掉 */
+  streamOn: string[]
   /** 开着摄像头的人（包括自己） */
   cams: string[]
   /** 这个频道里能不能说话（没有 Speak 权限就只能听） */
@@ -65,7 +67,7 @@ export type VoiceSnap = {
 }
 
 // channelId、since、error 也要写出来：set() 是合并，不写的话挂断后还留着上一次的
-const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, notice: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, shareSoftware: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], streamAudio: [], cams: [], canSpeak: true, canVideo: true, canListen: true }
+const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, notice: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, shareSoftware: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], streamAudio: [], streamOn: [], cams: [], canSpeak: true, canVideo: true, canListen: true }
 
 /*
   LiveKit 的库很大（占了主包一半），只在第一次进语音时才加载，启动更快。
@@ -427,7 +429,15 @@ export function camError(e: unknown) {
 */
 function wantAudio(pub: RemoteTrackPublication, identity: string) {
   if (!snap.canListen) return false
-  return pub.source !== LK.Track.Source.ScreenShareAudio || !!getSettings().streamSound[identity]
+  return pub.source !== LK.Track.Source.ScreenShareAudio || snap.streamOn.includes(identity)
+}
+
+/** 开关某人的直播声音（只在这次直播里有效） */
+export function setStreamSound(id: string, on: boolean) {
+  if (on === snap.streamOn.includes(id)) return
+  set({ streamOn: on ? [...snap.streamOn, id] : snap.streamOn.filter((x) => x !== id) })
+  const p = room?.getParticipantByIdentity(id) as RemoteParticipant | undefined
+  if (p) subscribeAudio(p)
 }
 
 /** 订阅（或者没有 Listen 权限、直播声音关着时退订）一个人的声音 */
@@ -444,6 +454,8 @@ function recompute() {
     micOff: [...remotes.filter((p) => !p.isMicrophoneEnabled).map((p) => p.identity), ...(snap.micLive ? [] : [lp.identity || myId])],
     streams: [...(lp.isScreenShareEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => p.getTrackPublication(LK.Track.Source.ScreenShare)).map((p) => p.identity)],
     streamAudio: remotes.filter((p) => p.getTrackPublication(LK.Track.Source.ScreenShareAudio)).map((p) => p.identity),
+    // 停播了（或者离开了）的人：下次再直播又从关开始
+    streamOn: snap.streamOn.filter((id) => remotes.some((p) => p.identity === id && p.getTrackPublication(LK.Track.Source.ScreenShare))),
     sharing: lp.isScreenShareEnabled,
     ...(lp.isScreenShareEnabled || republishing ? {} : { shareSoftware: false }),
     cams: [...(lp.isCameraEnabled ? [lp.identity || myId] : []), ...remotes.filter((p) => { const c = p.getTrackPublication(LK.Track.Source.Camera); return c && !c.isMuted }).map((p) => p.identity)],
@@ -714,7 +726,6 @@ subscribeSettings(() => {
   last = s
   if (!room) return
   if (s.outputVolume !== prev.outputVolume || s.userVolumes !== prev.userVolumes || s.userMutes !== prev.userMutes || s.streamVolumes !== prev.streamVolumes) applyVolumes()
-  if (s.streamSound !== prev.streamSound) room.remoteParticipants.forEach(subscribeAudio)
   if (s.inputVolume !== prev.inputVolume) processor?.setGain(s.inputVolume)
   if (s.speakerId !== prev.speakerId) room.switchActiveDevice('audiooutput', s.speakerId || 'default').catch(() => {})
   const mic = room.localParticipant.getTrackPublication(LK.Track.Source.Microphone)?.audioTrack

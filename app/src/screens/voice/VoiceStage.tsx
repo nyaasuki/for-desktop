@@ -70,31 +70,59 @@ const canFullscreen = typeof document !== 'undefined' && !!document.fullscreenEn
 
 /** 控制条上的方块按钮：32 框配 16 的图标 */
 const ctlKey = 'grid size-8 shrink-0 place-items-center rounded-lg text-white'
-/** 控制条平时藏着，鼠标移到画面上、键盘移进来时出现；手指设备一直显示 */
-const ctlHover = 'opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 has-focus-visible:opacity-100 pointer-coarse:opacity-100'
+/** 鼠标在画面上停住多久后收起控制条 */
+const CTL_IDLE_MS = 2500
+
+/*
+  控制条平时藏着：鼠标在画面上移动时出现，停住 2.5 秒（或移出画面）收起，像视频播放器；鼠标放在控制条上时不收。
+  键盘移进来时也出现；手指设备一直显示。全屏时收起控制条的同时把鼠标指针也藏起来
+*/
+function useControlsShown() {
+  const [shown, setShown] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const over = useRef(false)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const later = () => { clearTimeout(timer.current); timer.current = setTimeout(() => setShown(false), CTL_IDLE_MS) }
+  return {
+    shown,
+    tile: {
+      onPointerMove: (e: React.PointerEvent) => { if (e.pointerType !== 'mouse') return; setShown(true); if (over.current) clearTimeout(timer.current); else later() },
+      onPointerLeave: () => { clearTimeout(timer.current); over.current = false; setShown(false) },
+    },
+    bar: {
+      onPointerEnter: () => { over.current = true; clearTimeout(timer.current) },
+      onPointerLeave: () => { over.current = false; later() },
+    },
+  }
+}
 
 /*
   观众调直播声音（右下角，和全屏键排在一起）：
-  - 关着（默认）：一个「声音关着」的小键一直显示，点一下打开；这时那一路声音不订阅、不下载
-  - 开着：鼠标移上来才出现，音量条 + 百分比，0–200%，双击音量条回到 100%；画面太窄时只留开关，音量去右键 / 长按菜单里调
-  - 直播的人没带声音：键变灰，提示「没有共享声音」，也是移上来才出现
+  - 关着（每次直播都从关开始）：一个「声音关着」的小键，点一下打开；这时那一路声音不订阅、不下载
+  - 开着：音量条 + 百分比，0–200%，双击音量条回到 100%；画面太窄（手机竖屏）时只留开关，音量去右键 / 长按菜单里调，
+    键竖着排到名字那一行上方（见 Tile）
+  - 开关键始终是同一个元素、固定在这一条的右端：开关前后位置不跳（连点两下不会点到画面上取消放大），键盘焦点也不丢
+  - 直播的人没带声音：键变灰，提示「没有共享声音」；手机上看不到提示，就不显示
+  - 什么时候显示见 useControlsShown
 */
 function StreamSound({ id, name, has }: { id: string; name: string; has: boolean }) {
   const { on, vol, toggle, setVol } = useStreamSound(id)
   if (!has) return (
-    <span title="对方没有共享声音" className={cx(ctlKey, ctlHover, 'bg-shade/45 text-white/55 backdrop-blur')}><VolumeOff size={16} /></span>
+    <span title="对方没有共享声音" className={cx(ctlKey, 'bg-shade/45 text-white/55 backdrop-blur pointer-coarse:hidden')}><VolumeOff size={16} /></span>
   )
-  if (!on) return (
-    <button aria-label="打开直播声音" title="直播声音关着，点击打开" onClick={toggle} className={cx(ctlKey, 'bg-shade/45 backdrop-blur hover:bg-shade/60')}><VolumeX size={16} /></button>
-  )
-  const Icon = vol === 0 ? VolumeX : vol < 0.5 ? Volume1 : Volume2
+  const Icon = !on || vol === 0 ? VolumeX : vol < 0.5 ? Volume1 : Volume2
   return (
-    <div className={cx('flex h-8 min-w-0 items-center rounded-lg bg-shade/45 text-white backdrop-blur', ctlHover)}>
-      <button aria-label="关闭直播声音" title="关闭直播声音" onClick={toggle} className={cx(ctlKey, 'hover:bg-white/10')}><Icon size={16} /></button>
-      <input type="range" aria-label={`${name} 的直播音量`} min={0} max={2} step={0.01} value={vol} title="双击回到 100%"
-        onChange={(e) => setVol(+e.target.value)} onDoubleClick={() => setVol(1)}
-        style={{ '--p': `${(vol / 2) * 100}%` } as React.CSSProperties} className="stream-range ml-0.5 w-[84px] @max-[300px]:hidden" />
-      <span className="w-[42px] shrink-0 pr-2.5 text-right font-mono text-[10.5px] text-white/85 tabular-nums @max-[300px]:hidden">{Math.round(vol * 100)}%</span>
+    <div className={cx('flex h-8 min-w-0 items-center rounded-lg bg-shade/45 text-white backdrop-blur')}>
+      {on && (
+        <>
+          <input type="range" aria-label={`${name} 的直播音量`} min={0} max={2} step={0.01} value={vol} title="双击回到 100%"
+            onChange={(e) => setVol(+e.target.value)} onDoubleClick={() => setVol(1)}
+            style={{ '--p': `${(vol / 2) * 100}%` } as React.CSSProperties} className="stream-range ml-3 w-[84px] @max-[384px]:hidden" />
+          <span className="w-11 shrink-0 text-right font-mono text-[10.5px] text-white/85 tabular-nums @max-[384px]:hidden">{Math.round(vol * 100)}%</span>
+        </>
+      )}
+      <button aria-label={on ? '关闭直播声音' : '打开直播声音'} title={on ? '关闭直播声音' : '直播声音关着，点击打开'} onClick={toggle}
+        className={cx(ctlKey, on ? 'hover:bg-white/10' : 'hover:bg-shade/60')}><Icon size={16} /></button>
     </div>
   )
 }
@@ -111,12 +139,14 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
   // 放大看别人的直播时才有声音控制（自己的直播自己不收听）
   const sound = screen && !compact && !me
   const full = useFullscreen(box)
+  const ctl = useControlsShown()
+  const hasCtl = sound || canFull
   // 全屏中这张卡片不再该全屏（画面停了、换成看别人）：退出全屏，免得把一张小卡片撑满屏幕
   useEffect(() => { if (full && !canFull) document.exitFullscreen().catch(() => {}) }, [full, canFull])
   const toggleFull = () => (full ? document.exitFullscreen() : box.current?.requestFullscreen())?.catch(() => {})
   return (
-    <motion.div layout layoutId={'tile-' + p.id} transition={soft} ref={box} onClick={full ? undefined : onClick} role={onClick && !full ? 'button' : undefined}
-      className={cx('group overflow-hidden rounded-[22px] text-left [&:fullscreen]:rounded-none', onClick && !full && 'cursor-pointer',
+    <motion.div layout layoutId={'tile-' + p.id} transition={soft} ref={box} onClick={full ? undefined : onClick} role={onClick && !full ? 'button' : undefined} {...(hasCtl ? ctl.tile : {})}
+      className={cx('group overflow-hidden rounded-[22px] text-left [&:fullscreen]:rounded-none', onClick && !full && 'cursor-pointer', full && hasCtl && !ctl.shown && 'cursor-none',
         showStream ? 'bg-shade' : 'lcd', compact ? 'relative h-[112px] w-[176px] shrink-0' : focused ? 'absolute inset-0' : 'relative size-full min-h-[120px]',
         speaking && !showStream && 'ring-2 ring-rose/70')}>
       <PersonMenu id={p.id} name={p.name} disabled={me} className="absolute inset-0">
@@ -134,13 +164,16 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
         </span>
         {live && <Live solid={showStream} />}
         {cam && !live && <span className="grid size-6 place-items-center rounded-lg bg-shade/45 text-white backdrop-blur"><Video size={12} /></span>}
-        {(sound || canFull) && (
+        {hasCtl && (
           // 控制条上的点击、拖动不算点画面（不会取消放大），长按也不弹菜单
-          <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+          <div {...ctl.bar} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
+            className={cx('ml-auto flex min-w-0 shrink-0 items-center gap-2 transition-opacity duration-200 has-focus-visible:opacity-100 pointer-coarse:opacity-100', ctl.shown ? 'opacity-100' : 'opacity-0',
+              // 画面窄（手机竖屏）：键竖着排在名字那一行的右上方，名字那一行整行留给名字
+              '@max-[384px]:absolute @max-[384px]:right-0 @max-[384px]:bottom-full @max-[384px]:mb-2 @max-[384px]:flex-col-reverse')}>
             {sound && <StreamSound id={p.id} name={p.name} has={hasSound} />}
             {canFull && (
               <button aria-label={full ? '退出全屏' : '全屏'} title={full ? '退出全屏（Esc）' : '全屏'} onClick={toggleFull}
-                className={cx(ctlKey, ctlHover, 'bg-shade/45 backdrop-blur hover:bg-shade/60')}>
+                className={cx(ctlKey, 'bg-shade/45 backdrop-blur hover:bg-shade/60')}>
                 {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
               </button>
             )}

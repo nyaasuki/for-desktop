@@ -71,8 +71,6 @@ export type Settings = {
   userVolumes: Record<string, number>
   /** 在本机静音的人 */
   userMutes: Record<string, boolean>
-  /** 收听谁的直播声音（直播者用户 ID → true）；默认都不收听，在直播画面的控制条里按人打开，记住 */
-  streamSound: Record<string, boolean>
   /** 每个直播者的直播音量（用户 ID → 0..2，默认 1），和他说话的音量分开 */
   streamVolumes: Record<string, number>
   /** 自动识别正在玩的游戏，显示给别人 */
@@ -99,7 +97,7 @@ export type Settings = {
 const DEFAULTS: Settings = {
   theme: 'system', accent: 'rose', fontSize: 14.5, reduceMotion: false, scale: 100, compact: false, notifyDM: true, notifyMention: true, notifyAll: false, notifySound: true, notifyNative: false, bgmVolume: 0.3, bgmExe: '',
   micId: '', speakerId: '', camId: '', camera: false, inputVolume: 1, outputVolume: 1, noise: 'deepfilter', echoCancellation: true, autoGain: true,
-  ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, shareAv1: false, userVolumes: {}, userMutes: {}, streamSound: {}, streamVolumes: {},
+  ptt: false, pttKey: 'Backquote', pttRelease: 200, voiceSounds: true, shareQuality: 'high', shareAudio: true, shareAv1: false, userVolumes: {}, userMutes: {}, streamVolumes: {},
   gameDetect: true, customGames: [], hiddenGames: [],
   overlay: true, overlayCorner: 'ml', overlayOpacity: 0.9, overlaySpeakingOnly: false,
   closeToTray: true, startHidden: true, taskbarBadge: true,
