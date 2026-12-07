@@ -974,11 +974,14 @@ async function republishVp8(r: Room, track: LocalVideoTrack, encoding: VideoEnco
   }
   if (room !== r) { media.stop(); return }
   if (!ok) {
-    // 发不出去：把抓取、顶部小条和共享声音都停掉，界面回到没在共享
+    // 发不出去：把抓取、顶部小条和共享声音都停掉，界面回到没在共享。
+    // 用户本来就点了停止、或者被共享的窗口已经关了（画面轨道已结束），就是正常停止，不报错
+    const wanted = stopAfterRepublish || media.readyState === 'ended'
+    stopAfterRepublish = false
     media.stop()
     const a = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShareAudio)
     if (a?.track) await r.localParticipant.unpublishTrack(a.track).catch(() => {})
-    set({ error: '共享画面发不出去，已停止共享', shareSoftware: false })
+    set(wanted ? { shareSoftware: false } : { error: '共享画面发不出去，已停止共享', shareSoftware: false })
     recompute()
     healSoon(800)
     return
