@@ -156,7 +156,7 @@ pub fn run() {
             sharebar::sharebar_open,
             sharebar::sharebar_close,
             sharebar::sharebar_ready,
-            sharebar::sharebar_resize,
+            sharebar::sharebar_hit,
             sharebar::sharebar_action,
             ptt::ptt_watch,
             ptt::ptt_stop,

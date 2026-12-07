@@ -86,7 +86,7 @@ fn main() {
         "sharebar_open",
         "sharebar_close",
         "sharebar_ready",
-        "sharebar_resize",
+        "sharebar_hit",
         "sharebar_action",
         "ptt_watch",
         "ptt_stop",

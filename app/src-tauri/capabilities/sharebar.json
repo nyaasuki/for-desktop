@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "sharebar",
-  "description": "共享屏幕时顶部的小条：只能收主窗口推过来的共享状态、告诉主窗口自己准备好了、报自己的大小、点「停止」；别的命令都调不了",
+  "description": "共享屏幕时顶部的小条：只能收主窗口推过来的共享状态、告诉主窗口自己准备好了、报能点的区域、点「停止」；别的命令都调不了",
   "windows": [
     "sharebar"
   ],
@@ -9,7 +9,7 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-sharebar-ready",
-    "allow-sharebar-resize",
+    "allow-sharebar-hit",
     "allow-sharebar-action"
   ]
 }

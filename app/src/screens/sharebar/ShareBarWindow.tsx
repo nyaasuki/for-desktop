@@ -1,25 +1,42 @@
-import { StrictMode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { StrictMode, useCallback, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useNow } from '../../ui'
-import { ShareBarView, type ShareBarState } from './ShareBarView'
+import { MORPH_MS, ShareIsland, type IslandSizes, type ShareBarState, type Size } from './ShareBarView'
 // 加载设置模块就会套上和主窗口一样的深浅色、强调色
 import '../../lib/settings'
 
 /*
   共享小条窗口的整个页面：透明底，只听主窗口推过来的 sharebar-state。
   一出来是展开的，3 秒后自己收成小圆点（红点 + 时长），点一下再展开；展开后 3 秒没碰它又收起。
-  窗口大小跟着内容走：量好自己多大告诉 Rust（sharebar_resize），Rust 把窗口摆在屏幕顶部正中。
+  窗口大小固定（Rust 按展开最宽的样子留够，摆在屏幕顶部正中），展开↔收起的伸缩动画全在窗口里做，窗口本身不动。
+  窗口里小条以外的透明地方要让鼠标穿过去：把小条占的区域（含阴影）告诉 Rust（sharebar_hit），Rust 把窗口裁成那一块。
+  变大时先报大区域、等裁好了再开始动画；变小时等动画做完再报小区域。这样区域总盖得住小条，不会把正在变的小条裁掉。
 */
 
 type Pushed = Omit<ShareBarState, 'collapsed'>
 const AUTO_COLLAPSE = 3000
+// 小条四周留给阴影的透明边（CSS 像素）：上 4，左右 10，下 16；回弹多出来的几像素也在这里面
+const PAD = { top: 4, side: 10, bottom: 16 }
+
+const isTauri = () => '__TAURI_INTERNALS__' in window
+
+/** 告诉 Rust 小条现在占哪一块（含阴影），这块以外鼠标穿过去 */
+function hit(z: Size): Promise<unknown> {
+  if (!isTauri()) return Promise.resolve()
+  const width = z.w + PAD.side * 2, height = PAD.top + z.h + PAD.bottom
+  const x = (window.innerWidth - z.w) / 2 - PAD.side
+  return import('@tauri-apps/api/core').then(({ invoke }) => invoke('sharebar_hit', { x, y: 0, width, height })).catch(() => {})
+}
 
 function Root() {
   const [s, setS] = useState<Pushed | null>(() => (window as { __sharebarDemo?: Pushed }).__sharebarDemo ?? null)
   const [collapsed, setCollapsed] = useState(false)
   const [hover, setHover] = useState(false)
   const now = useNow(1000)
-  const box = useRef<HTMLDivElement>(null)
+  // 画出来的样子：展开时要等区域裁大了才变，所以和 collapsed 分开
+  const [shown, setShown] = useState(false)
+  const [sizes, setSizes] = useState<IslandSizes | null>(null)
+  const onSizes = useCallback((z: IslandSizes) => setSizes(z), [])
 
   useEffect(() => {
     let off: (() => void) | undefined
@@ -45,31 +62,27 @@ function Root() {
     return () => clearTimeout(t)
   }, [s, collapsed, hover])
 
-  // 量大小交给 Rust 摆窗口（含阴影的留白）
-  useLayoutEffect(() => {
-    const el = box.current
-    if (!el || !('__TAURI_INTERNALS__' in window)) return
-    let last = ''
-    const send = () => {
-      const r = el.getBoundingClientRect()
-      const key = `${Math.ceil(r.width)}x${Math.ceil(r.height)}`
-      if (key === last) return
-      last = key
-      import('@tauri-apps/api/core').then(({ invoke }) => invoke('sharebar_resize', { width: Math.ceil(r.width), height: Math.ceil(r.height) })).catch(() => {})
+  // 裁能点的区域，和画出来的样子按顺序来（见文件开头）
+  const fw = sizes?.full.w, fh = sizes?.full.h, dw = sizes?.dot.w, dh = sizes?.dot.h
+  useEffect(() => {
+    if (fw == null || fh == null || dw == null || dh == null) return
+    let dead = false
+    if (!collapsed) {
+      hit({ w: fw, h: fh }).then(() => { if (!dead) setShown(false) })
+      return () => { dead = true }
     }
-    const ro = new ResizeObserver(send)
-    ro.observe(el)
-    send()
-    return () => ro.disconnect()
-  }, [s])
+    setShown(true)
+    const t = setTimeout(() => void hit({ w: dw, h: dh }), MORPH_MS + 80)
+    return () => clearTimeout(t)
+  }, [collapsed, fw, fh, dw, dh])
 
   if (!s) return null
   const stop = () => import('@tauri-apps/api/core').then(({ invoke }) => invoke('sharebar_action', { action: 'stop' })).catch(() => {})
   return (
-    // 留白给阴影：左右 10，上 4，下 16。窗口就是这个框的大小，不多占屏幕。
-    // w-max：按内容的完整宽度量，不受当前窗口宽度限制（收起时窗口很窄，展开那一刻不能按窄窗口去挤名字）
-    <div ref={box} className="w-max px-[10px] pt-[4px] pb-[16px]" onMouseEnter={() => setHover(true)} onMouseLeave={() => setHover(false)}>
-      <ShareBarView s={{ ...s, collapsed }} now={now} onStop={stop} onToggle={() => setCollapsed((c) => !c)} />
+    // 小条贴着上边（留 4 给阴影）水平居中；窗口宽度和小条宽度的物理像素都是偶数，居中正好落在整像素上
+    <div className="flex w-full justify-center" style={{ paddingTop: PAD.top }}>
+      <ShareIsland s={{ ...s, collapsed: shown }} now={now} collapsed={shown} onStop={stop} onToggle={() => setCollapsed((c) => !c)}
+        onSizes={onSizes} onHover={setHover} />
     </div>
   )
 }
