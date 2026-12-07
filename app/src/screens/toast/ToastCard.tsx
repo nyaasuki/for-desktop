@@ -42,7 +42,7 @@ export function ToastCard({ t, paused, act }: { t: ToastItem; paused: boolean; a
   const when = timeText(t.at)
   return (
     <div role="alert" onClick={() => act('open')}
-      className="raised relative w-[360px] cursor-pointer overflow-hidden rounded-[18px] p-3 pr-3.5 select-none">
+      className="raised relative w-[min(360px,calc(100vw-24px))] cursor-pointer overflow-hidden rounded-[18px] p-3 pr-3.5 select-none">
       <div className="flex gap-3">
         <div className="relative shrink-0 self-start">
           <Avatar id={t.authorId} name={t.who} src={t.avatar} size={40} />

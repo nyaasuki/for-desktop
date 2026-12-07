@@ -3,3 +3,4 @@ dist/
 *.tsbuildinfo
 # 自己构建用的服务器地址、更新地址（见 stoat.config.example.json）
 stoat.config.json
+dist-web/
