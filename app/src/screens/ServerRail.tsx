@@ -290,7 +290,7 @@ function FolderMenu({ id, name, colour, open, serverIds, onRename, children }: {
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger render={<div />}>{children}</ContextMenu.Trigger>
-      <ContextMenu.Portal>
+      <ContextMenu.Portal className="relative z-50">
         <ContextMenu.Positioner className="z-50 outline-none">
           <ContextMenu.Popup className={menuPopup}>
             <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{name} · {serverIds.length} 个服务器</div>
@@ -300,7 +300,7 @@ function FolderMenu({ id, name, colour, open, serverIds, onRename, children }: {
             <ContextMenu.Item onClick={onRename} className={menuItem}><Pencil size={15} />改名</ContextMenu.Item>
             <ContextMenu.SubmenuRoot>
               <ContextMenu.SubmenuTrigger className={menuItem}><Palette size={15} /><span className="flex-1">颜色</span><ChevronRight size={14} className="text-faint" /></ContextMenu.SubmenuTrigger>
-              <ContextMenu.Portal>
+              <ContextMenu.Portal className="relative z-50">
                 <ContextMenu.Positioner className="z-50 outline-none" sideOffset={6} alignOffset={-6}>
                   <ContextMenu.Popup className={cx(menuPopup, 'min-w-0')}>
                     <div className="grid grid-cols-4 gap-1.5 p-1.5">

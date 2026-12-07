@@ -20,7 +20,8 @@ export function ActiveNow() {
     .map((ch) => ({ id: ch.id, name: ch.name, serverId: ch.serverId, server: ch.server?.name ?? '' })))
   const empty = !gamers.length && !rooms.length
   return (
-    <aside aria-label="正在进行" className="w-[268px] shrink-0 overflow-y-auto px-3 pt-3 pb-4">
+    // 窄于 1040 放不下第三栏（好友页标题栏要 412 宽），收起来，好友列表不被挤；桌面版最小窗口 940 也收
+    <aside aria-label="正在进行" className="w-[268px] shrink-0 overflow-y-auto px-3 pt-3 pb-4 max-[1039.98px]:hidden">
       <Label>正在进行</Label>
       <div className="mt-1 space-y-2.5">
         {gamers.map((p, i) => (

@@ -3,8 +3,10 @@ import { isTauri } from './native'
 
 /*
   三档宽度（见手机网页版设计方案）：
-    phone   窄于 700：列表页 + 聊天页两层，底部标签栏（平板布局做好前暂时是窄于 940，见 phoneQ）
-    tablet  700–1099：电脑布局，右侧面板点了才滑出（阶段 4）
+    phone   窄于 700：列表页 + 聊天页两层，底部标签栏
+            手指设备的屏幕短边不到 500（手机横过来，宽 740–932、高 360–430）也算手机，不然电脑布局挤得没法用。
+            看屏幕短边而不是窗口高度：安卓平板横屏弹出键盘时窗口会变矮，不能因此跳成手机布局；转屏也不改短边
+    tablet  700–1099：电脑布局压窄，成员列表、搜索、置顶这些右侧面板点了才从右边滑出（盖在聊天上面）
     desktop 1100 以上：和桌面客户端一样
   布局只看窗口宽度；长按还是右键看输入方式（touch = 主要指针是手指），两件事分开判断。
   桌面版最小窗口 940，不会进手机布局；保险起见桌面版永远不算 phone。
@@ -12,13 +14,13 @@ import { isTauri } from './native'
 
 export type Size = 'phone' | 'tablet' | 'desktop'
 
-// 平板布局（阶段 4）做好以前，940 以下（手机横屏、iPad 竖屏、窄浏览器窗口）都先用手机布局：电脑布局按最小 940 设计，再窄就不能用
-const phoneQ = typeof matchMedia !== 'undefined' ? matchMedia('(max-width: 939.98px)') : null
+const phoneQ = typeof matchMedia !== 'undefined' ? matchMedia('(max-width: 699.98px)') : null
 const tabletQ = typeof matchMedia !== 'undefined' ? matchMedia('(max-width: 1099.98px)') : null
 const touchQ = typeof matchMedia !== 'undefined' ? matchMedia('(pointer: coarse)') : null
 
+const smallScreen = () => typeof screen !== 'undefined' && Math.min(screen.width, screen.height) < 500
 function read(): Size {
-  if (!isTauri && phoneQ?.matches) return 'phone'
+  if (!isTauri && (phoneQ?.matches || (touchQ?.matches && smallScreen()))) return 'phone'
   return tabletQ?.matches ? 'tablet' : 'desktop'
 }
 let size = read()
@@ -75,3 +77,4 @@ if (!isTauri && typeof window !== 'undefined' && window.visualViewport) {
   new MutationObserver(fit).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
   fit()
 }
+

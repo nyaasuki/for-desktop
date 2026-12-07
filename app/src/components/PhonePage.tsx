@@ -17,7 +17,7 @@ export function PhonePage({ open, onClose, title, sub, right, children, classNam
     <AnimatePresence>
       {open && (
         <motion.div key="page" role="dialog" aria-label={title} initial={{ x: '100%' }} animate={{ x: 0 }} exit={{ x: '100%' }} transition={{ type: 'spring', stiffness: 420, damping: 42 }}
-          className={cx('fixed inset-x-0 top-0 z-40 flex h-[var(--app-h,100dvh)] flex-col bg-surface', className)}>
+          className={cx('safe-x fixed inset-x-0 top-0 z-40 flex h-[var(--app-h,100dvh)] flex-col bg-surface', className)}>
           {title && <PageHead title={title} sub={sub} right={right} onBack={onClose} />}
           {children}
         </motion.div>

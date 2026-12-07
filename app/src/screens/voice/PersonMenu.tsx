@@ -56,7 +56,7 @@ export function PersonMenu({ id, name, disabled, children, className }: { id: st
   return (
     <ContextMenu.Root>
       <ContextMenu.Trigger render={<div className={className} />}>{children}</ContextMenu.Trigger>
-      <ContextMenu.Portal>
+      <ContextMenu.Portal className="relative z-50">
         <ContextMenu.Positioner className="z-50 outline-none">
           <ContextMenu.Popup className="raised w-60 origin-[var(--transform-origin)] rounded-[18px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
             <div className="truncate px-2.5 pt-1.5 pb-2 text-[13.5px] font-bold">{name}</div>

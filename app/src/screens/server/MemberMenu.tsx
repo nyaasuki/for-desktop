@@ -31,7 +31,7 @@ function Sub({ label, icon, children }: { label: string; icon: ReactNode; childr
   return (
     <ContextMenu.SubmenuRoot>
       <ContextMenu.SubmenuTrigger className={menuItem}>{icon}<span className="flex-1">{label}</span><ChevronRight size={14} className="text-faint" /></ContextMenu.SubmenuTrigger>
-      <ContextMenu.Portal>
+      <ContextMenu.Portal className="relative z-50">
         <ContextMenu.Positioner className="z-50 outline-none" sideOffset={6} alignOffset={-6}>
           <ContextMenu.Popup className={cx(menuPopup, 'max-h-[60vh] overflow-y-auto')}>{children}</ContextMenu.Popup>
         </ContextMenu.Positioner>
@@ -85,7 +85,7 @@ export function MemberMenu({ serverId, userId, children }: { serverId: string; u
     <>
       <ContextMenu.Root>
         <ContextMenu.Trigger render={<div />}>{children}</ContextMenu.Trigger>
-        <ContextMenu.Portal>
+        <ContextMenu.Portal className="relative z-50">
           <ContextMenu.Positioner className="z-50 outline-none">
             <ContextMenu.Popup className={menuPopup}>
               <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{p.name}{p.timeout && ` · ${timeoutText(p.timeout)}`}</div>
