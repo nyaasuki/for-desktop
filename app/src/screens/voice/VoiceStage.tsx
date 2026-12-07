@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
-import { AudioLines, HeadphoneOff, Headphones, Maximize2, Mic, MicOff, MonitorUp, MonitorX, PhoneOff, Video, VideoOff, Volume2, VolumeX } from 'lucide-react'
+import { AudioLines, HeadphoneOff, Headphones, Maximize2, Mic, Minimize2, MicOff, MonitorUp, MonitorX, PhoneOff, Video, VideoOff, Volume2, VolumeX } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { noDfn, setSettings, useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
@@ -36,7 +36,7 @@ export function Stream({ identity, big, kind = 'screen', mirror, fit = 'contain'
     return () => { stop(); el.removeEventListener('resize', onSize); el.removeEventListener('loadeddata', onSize) }
   }, [identity, kind])
   return (
-    <div className="absolute inset-0 bg-ink">
+    <div className="absolute inset-0 bg-shade">
       <video ref={ref} autoPlay playsInline muted className={cx('absolute inset-0 size-full transition-opacity duration-500', fit === 'cover' ? 'object-cover' : 'object-contain', mirror && '-scale-x-100', size ? 'opacity-100' : 'opacity-0')} />
       <AnimatePresence>
         {!size && (
@@ -51,6 +51,18 @@ export function Stream({ identity, big, kind = 'screen', mirror, fit = 'contain'
   )
 }
 
+/** 这个元素现在是不是全屏的那个（按 Esc、点「退出全屏」退出时也会跟着变） */
+function useFullscreen(ref: React.RefObject<HTMLElement | null>) {
+  const [full, setFull] = useState(false)
+  useEffect(() => {
+    const on = () => setFull(!!ref.current && document.fullscreenElement === ref.current)
+    on()
+    document.addEventListener('fullscreenchange', on)
+    return () => document.removeEventListener('fullscreenchange', on)
+  }, [ref])
+  return full
+}
+
 export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: VoicePerson; speaking: boolean; live?: boolean; focused?: boolean; compact?: boolean; onClick?: () => void; me?: boolean }) {
   // 放大的卡片优先放屏幕共享；没共享、开着摄像头就放摄像头
   const screen = !!live && !!focused
@@ -58,10 +70,15 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
   const showStream = screen || cam
   const localMuted = !!useSettings().userMutes[p.id]
   const box = useRef<HTMLDivElement>(null)
+  const canFull = showStream && !compact && (!!focused || screen)
+  const full = useFullscreen(box)
+  // 全屏中这张卡片不再该全屏（画面停了、换成看别人）：退出全屏，免得把一张小卡片撑满屏幕
+  useEffect(() => { if (full && !canFull) document.exitFullscreen().catch(() => {}) }, [full, canFull])
+  const toggleFull = () => (full ? document.exitFullscreen() : box.current?.requestFullscreen())?.catch(() => {})
   return (
-    <motion.div layout layoutId={'tile-' + p.id} transition={soft} ref={box} onClick={onClick} role={onClick ? 'button' : undefined}
-      className={cx('group overflow-hidden rounded-[22px] text-left', onClick && 'cursor-pointer',
-        showStream ? 'bg-ink' : 'lcd', compact ? 'relative h-[112px] w-[176px] shrink-0' : focused ? 'absolute inset-0' : 'relative size-full min-h-[120px]',
+    <motion.div layout layoutId={'tile-' + p.id} transition={soft} ref={box} onClick={full ? undefined : onClick} role={onClick && !full ? 'button' : undefined}
+      className={cx('group overflow-hidden rounded-[22px] text-left [&:fullscreen]:rounded-none', onClick && !full && 'cursor-pointer',
+        showStream ? 'bg-shade' : 'lcd', compact ? 'relative h-[112px] w-[176px] shrink-0' : focused ? 'absolute inset-0' : 'relative size-full min-h-[120px]',
         speaking && !showStream && 'ring-2 ring-rose/70')}>
       <PersonMenu id={p.id} name={p.name} disabled={me} className="absolute inset-0">
       {screen ? <Stream identity={p.id} big={!compact} /> : cam ? <Stream identity={p.id} kind="camera" mirror={me} fit={focused ? 'contain' : 'cover'} /> : (
@@ -79,10 +96,10 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
         {live && <Live solid={showStream} />}
         {cam && !live && <span className="grid size-6 place-items-center rounded-lg bg-shade/45 text-white backdrop-blur"><Video size={12} /></span>}
       </div>
-      {showStream && !compact && (focused || screen) && (
-        <button aria-label="全屏" onClick={(e) => { e.stopPropagation(); box.current?.requestFullscreen().catch(() => {}) }}
-          className="absolute top-3 right-3 grid size-8 place-items-center rounded-lg bg-shade/40 text-white opacity-0 backdrop-blur transition-opacity group-hover:opacity-100 pointer-coarse:opacity-100">
-          <Maximize2 size={16} />
+      {canFull && (
+        <button aria-label={full ? '退出全屏' : '全屏'} title={full ? '退出全屏（Esc）' : '全屏'} onClick={(e) => { e.stopPropagation(); toggleFull() }} onDoubleClick={(e) => e.stopPropagation()}
+          className="absolute top-3 right-3 grid size-8 place-items-center rounded-lg bg-shade/40 text-white opacity-0 backdrop-blur transition-opacity group-hover:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100">
+          {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
         </button>
       )}
       </PersonMenu>
