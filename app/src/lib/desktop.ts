@@ -2,7 +2,7 @@ import { isTauri } from './native'
 import { getSettings } from './settings'
 
 /*
-  托盘、关窗口、开机自启、任务栏未读角标（只在桌面版生效，浏览器里都是空操作）。
+  托盘、关窗口、开机自启、任务栏提醒角标（只在桌面版生效，浏览器里都是空操作）。
   关窗口：设置里开了「关闭时缩到托盘」就只隐藏窗口，否则先收尾（清掉「正在玩」）再退出。
   托盘的「退出」会发 quit-requested，同样先收尾再退出。
 */
@@ -50,7 +50,7 @@ export const autostart = {
 }
 
 let lastBadge = ''
-/** 任务栏角标：count 是未读数，0 去掉，-2 小绿点（在语音里），10 以上显示 9+。托盘图标也跟着变 */
+/** 任务栏角标：count 是提醒数（@ 我 + 有未读的私信、群聊），0 去掉，-2 小绿点（在语音里），10 以上显示 9+。托盘图标也跟着变 */
 export function setBadge(count: number, tooltip: string) {
   const key = `${count}|${tooltip}`
   if (!isTauri || key === lastBadge) return

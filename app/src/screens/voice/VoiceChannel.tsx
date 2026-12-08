@@ -69,7 +69,7 @@ export function VoiceChannel({ id, name, serverId, active }: { id: string; name:
   // 自己在的频道：自己的麦克风、关闭声音按本机状态显示，比服务器推送快
   const ppl = mine ? inCall(server, v, meId, bgmOn) : server
   const busy = ppl.length > 0
-  // 语音频道里也能发文字：有没看过的消息时名字加粗，和文字频道一样（任务栏未读数也算它）；自己在里面时另加小点
+  // 语音频道里也能发文字：有没看过的消息时名字加粗，和文字频道一样（只有 @ 我才算进任务栏提醒数）；自己在里面时另加小点
   const unread = useSnapshot(() => { const ch = c.channels.get(id); return !!ch && ch.unread && !ch.muted }, [id])
   const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)

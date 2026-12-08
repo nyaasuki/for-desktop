@@ -97,16 +97,17 @@ export function Shell() {
 
   // 静音的频道不算未读；设成「不通知」的频道不算 @ 我
   const servers = useSnapshot(() => c.servers.toList().map((s) => {
-    const seen = s.channels.filter((ch) => ch.havePermission('ViewChannel'))
+    const seen = s.channels.filter((ch) => ch.havePermission('ViewChannel')).map((ch) => ({ ch, m: mentionCount(c, ch) }))
+    // ch.muted 也包括整个服务器静音
+    const loud = seen.filter(({ ch }) => !ch.muted)
     return {
       id: s.id, name: s.name, icon: s.iconURL, muted: serverMuted(s.id),
-      unread: seen.some((ch) => ch.unread && !ch.muted),
-      mentions: seen.reduce((n, ch) => n + mentionCount(c, ch), 0),
-      // 任务栏角标：每个没静音的频道算 @ 我的条数，没 @ 我但有未读算 1。
-      // ch.muted 也包括整个服务器静音，静音频道里的 @ 不点亮任务栏和托盘
-      badge: seen.filter((ch) => !ch.muted).reduce((n, ch) => n + (mentionCount(c, ch) || (ch.unread ? 1 : 0)), 0),
-      // 任务栏和托盘红点只算 @ 我的条数（没 @ 我的普通未读不点亮）
-      pinged: seen.filter((ch) => !ch.muted).reduce((n, ch) => n + mentionCount(c, ch), 0),
+      unread: loud.some(({ ch }) => ch.unread),
+      mentions: seen.reduce((n, { m }) => n + m, 0),
+      // 手机聊天页返回键上的数：每个没静音的频道算 @ 我的条数，没 @ 我但有未读算 1
+      badge: loud.reduce((n, { ch, m }) => n + (m || (ch.unread ? 1 : 0)), 0),
+      // 任务栏和托盘红点只算没静音频道里 @ 我的条数（没 @ 我的普通未读不点亮）
+      pinged: loud.reduce((n, { m }) => n + m, 0),
     }
   }))
   // 和私信列表一样只算打开着的私信（关掉的私信列表里看不到，来了新消息服务器会重新打开）
@@ -154,7 +155,7 @@ export function Shell() {
   useEffect(() => { if (import.meta.env.DEV) Object.assign(window, { __fakeCall: fakeIncoming }) }, [])
   // 退出前清掉「正在玩」（服务器也会在断线时清，这里让别人马上看到）
   useEffect(() => onBeforeQuit(clearActivity), [])
-  // 任务栏角标和托盘红点只在有人 @ 我时亮：数字 = 服务器里 @ 我的条数 + 有未读的私信和群聊（私信本来就是发给我的，和 @ 我一样算）。
+  // 任务栏角标和托盘红点只在有人 @ 我时亮：数字 = 服务器里 @ 我的条数 + 有未读的私信和群聊（每个会话算 1；私信、群聊本来就是发给我的，和 Discord 一样当 @ 算）。
   // 频道里只是有新消息、没 @ 我的，不亮（频道列表里照样显示未读）。静音的频道和服务器不算。
   // 没人 @ 我、人在语音里显示小绿点；托盘图标跟着变：被 @ 红点，只在语音里绿点
   const { taskbarBadge } = useSettings()
@@ -164,7 +165,7 @@ export function Shell() {
   const vs = useVoice().status
   const inVoice = vs === 'connected' || vs === 'reconnecting'
   useEffect(() => {
-    const tip = ['Stoat', pinged ? `${pinged} 条 @ 我和私信` : '', inVoice ? '语音中' : ''].filter(Boolean).join(' · ')
+    const tip = ['Stoat', pinged ? `${pinged} 个提醒` : '', inVoice ? '语音中' : ''].filter(Boolean).join(' · ')
     setBadge(!taskbarBadge ? 0 : pinged || (inVoice ? -2 : 0), tip)
     // 网页端没有任务栏角标：@ 我的数写在标签页标题上
     if (isWeb) document.title = taskbarBadge && pinged ? `(${pinged > 99 ? '99+' : pinged}) Stoat` : 'Stoat'

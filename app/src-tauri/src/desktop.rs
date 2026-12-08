@@ -296,7 +296,7 @@ const TRAY_NORMAL: [&[u8]; 2] = [include_bytes!("../icons/tray/normal.png"), inc
 const TRAY_UNREAD: [&[u8]; 2] = [include_bytes!("../icons/tray/unread.png"), include_bytes!("../icons/tray/unread-light.png")];
 const TRAY_VOICE: [&[u8]; 2] = [include_bytes!("../icons/tray/voice.png"), include_bytes!("../icons/tray/voice-light.png")];
 
-/// 托盘图标和 Discord 一样：有未读右下角一个红点，只在语音里是绿点；系统是浅色主题时换成深色猫
+/// 托盘图标和 Discord 一样：有提醒（@ 我、私信、群聊）右下角一个红点，只在语音里是绿点；系统是浅色主题时换成深色猫
 fn tray_png(count: i32, light: bool) -> &'static [u8] {
     let set = match count {
         0 => TRAY_NORMAL,
@@ -306,7 +306,7 @@ fn tray_png(count: i32, light: bool) -> &'static [u8] {
     set[light as usize]
 }
 
-/// 任务栏图标右下角的角标：0 去掉，-1 小红点（有未读），-2 小绿点（在语音里），10 以上显示 9+。
+/// 任务栏图标右下角的角标：0 去掉，-1 小红点（没在用），-2 小绿点（在语音里），10 以上显示 9+。
 /// 托盘图标和提示也跟着变。
 #[tauri::command]
 pub fn set_badge(app: AppHandle, count: i32, tooltip: String) -> Result<(), String> {
