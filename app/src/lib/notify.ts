@@ -1,7 +1,8 @@
 import type { Client, Message } from '../stoat'
 import { getSettings } from './settings'
 import { play } from './sounds'
-import { isTauri } from './native'
+import { isTauri, isWeb } from './native'
+import { isPhone } from './layout'
 import { plain } from './markdown'
 import { explicitLevel } from './notifyPrefs'
 import { openMessageLink, type MsgLink } from './invite'
@@ -9,13 +10,18 @@ import { dismissToast, onToastAction, showToast } from './toast'
 
 /*
   系统通知：私信、@ 我（含 @ 我所在的身份组）、可选的全部消息。
-  正在看的那个频道也照样弹（用户 2026-12-08 要的）；自己发的、静音的频道不弹；频道、服务器设成「不通知」的不弹（lib/notifyPrefs）。
+  正在看的那个频道也照样弹（用户 2026-12-08 要的）；只有手机网页版上正开着这个频道的聊天页时只响不弹（卡片会盖住顶栏）。
+  软件不在前台（最小化、收进托盘、切到别的程序）时照样弹，不看焦点。
+  自己发的、静音的频道不弹；频道、服务器设成「不通知」的不弹（lib/notifyPrefs）。
   桌面版默认用客户端自己画的弹出通知（lib/toast.ts，带「已读」「打开」），设置里可以换回 Windows 系统通知；
   两种都会闪一下任务栏。浏览器里用网页通知。
   点通知：把窗口叫出来，跳到那个频道的那条消息（系统通知只有还在屏幕上时点才有效，收进通知中心后点不会回报）。
 */
 
+let activeChannel: string | null = null
+/** 正在看的频道（手机上是聊天整页开着的那个，列表页时为空） */
 export const setActiveChannel = (id: string | null) => {
+  activeChannel = id
   // 打开了那个频道，它的通知卡片就没用了
   if (id) dismissToast(id)
 }
@@ -135,6 +141,11 @@ export function bindNotifications(c: Client) {
       : dm ? s.notifyDM
       : s.notifyAll || (m.mentioned && s.notifyMention)
     if (!want || m.isSuppressed) return
+    // 手机网页版：正开着这个频道、页面在前台，卡片会盖住顶栏的返回和通话键，只响一声
+    if (isWeb && isPhone() && activeChannel === ch.id && document.visibilityState === 'visible' && document.hasFocus()) {
+      if (s.notifySound) ding()
+      return
+    }
     const who = m.username ?? '有人'
     const title = ch.type === 'DirectMessage' ? who : ch.type === 'Group' ? `${who} · ${ch.name}` : `${who} · #${ch.name}（${ch.server?.name ?? ''}）`
     const body = plain(m.content, c, ch.serverId || undefined) || (m.attachments?.length ? '[图片或文件]' : '')
