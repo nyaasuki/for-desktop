@@ -162,7 +162,7 @@ function Account() {
       {!phone && <Block title="在线状态">
         <div className="py-3.5">
           <Seg id="presence" value={me.presence} set={setPresence} options={(['Online', 'Idle', 'Focus', 'Busy', 'Invisible'] as Presence[]).map((p) => ({ v: p, label: <><StatusIcon p={p} size={10} />{p === 'Invisible' ? '隐身' : presenceText[p]}</> }))} />
-          {presenceWait > 0 && <div className="mt-2 truncate text-[12.5px] text-faint">改得有点快，{presenceWait} 秒后自动提交</div>}
+          {presenceWait > 0 && <div className="mt-2 truncate text-[12.5px] leading-[18px] text-faint">改得有点快，{presenceWait} 秒后自动提交</div>}
         </div>
       </Block>}
 

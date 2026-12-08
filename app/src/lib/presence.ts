@@ -89,8 +89,9 @@ export function setPresence(c: Client, p: Presence, ms?: number, onWait?: (ms: n
         if (!base) base = store.get()
         if (!await withRetry(() => store.commit({ until: Date.now() + ms!, presence: p }), stale, onWait)) return false
       }
-      // 用服务器给的原始 status：user.status / user.presence 在 online 为 false 时（没连上、隐身）一律返回 Invisible
-      const now = c.user ? ((c.users.getUnderlyingObject(c.user.id) as { status?: { presence?: Presence | null } | null }).status?.presence ?? 'Online') : undefined
+      // 用 user.presence，不用原始的 status.presence：服务器给自己的用户对象在隐身时不带 presence（只给 online=false），
+      // 原始值是空、会被当成在线；user.presence 在 online 为 false 时算隐身，正好补上
+      const now = c.user?.presence
       if (now !== p && !await withRetry(() => c.user!.edit({ status: { presence: p } } as never), stale, onWait)) return false
     } catch (e) {
       // 已经退出登录（或者又点了别的）就不碰记录：store 可能已经换成别的账号了，后来那次会自己处理
@@ -122,8 +123,11 @@ const readExpiry = async (c: Client): Promise<Expiry> => {
 async function expireNow(c: Client): Promise<Expiry> {
   const e = await readExpiry(c)
   if (!e.until || Date.now() < e.until) return e
-  const me = await c.api.get('/users/@me' as never) as { status?: { presence?: Presence } }
-  if ((me.status?.presence ?? 'Online') === e.presence) await c.api.patch('/users/@me' as never, { status: { presence: 'Online' } } as never)
+  const me = await c.api.get('/users/@me' as never) as { status?: { presence?: Presence | null } | null }
+  // 服务器给自己的用户对象在隐身时不带 presence（和没设过状态一样是空；改成在线过会明确写 Online），
+  // 所以记录是隐身、服务器回来的是空，就算对得上
+  const cur = me.status?.presence ?? undefined
+  if (cur === e.presence || (e.presence === 'Invisible' && cur === undefined)) await c.api.patch('/users/@me' as never, { status: { presence: 'Online' } } as never)
   const again = await readExpiry(c)
   if (again.until !== e.until) return again
   await c.api.post('/sync/settings/set' as never, { timestamp: Date.now(), [KEY]: JSON.stringify({}) } as never)
