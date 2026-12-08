@@ -144,8 +144,11 @@ pub fn parse_key(text: &str) -> Result<VerifyingKey, String> {
 /// 清单里的一个文件
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FileEntry {
-    /// 相对更新服务器的地址：`releases/<ver>/Stoat-Setup-<ver>.exe`
+    /// 相对更新服务器的地址：`releases/<ver>/Stoat-Setup-<ver>.exe`。没有 `url` 时从这里下载（0.2.8 及以前只认它）
     pub path: String,
+    /// 安装程序的完整地址（清单放在自己的服务器上、安装包放在 CDN 上时用）。有就从这里下载；老版本不认这一项，照旧用 `path`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
     pub size: u64,
     pub sha256: String,
 }
@@ -172,6 +175,23 @@ fn safe_path(path: &str) -> bool {
     !path.is_empty() && path.split('/').all(|part| !part.is_empty() && part != "." && part != ".." && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)))
 }
 
+/// 清单里安装程序的完整地址：HTTPS（测试可以是本机的 HTTP），不带用户名、查询参数、#，指向一个 .exe
+fn package_url(text: &str) -> Option<reqwest::Url> {
+    if !text.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return None;
+    }
+    let url = reqwest::Url::parse(text).ok()?;
+    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() || !url.path().ends_with(".exe") {
+        return None;
+    }
+    let loopback = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+    match url.scheme() {
+        "https" => Some(url),
+        "http" if loopback => Some(url),
+        _ => None,
+    }
+}
+
 /// 先核对签名，再读清单、检查内容。只收 `channels` 里的渠道：按 `latest.json` 取来的必须说 stable，按
 /// `latest-dev.json` 取来的必须说 dev，之前存下的必须是现在的渠道收的。stable 配正式版的版本号，dev 配候选版的
 pub fn open_envelope(bytes: &[u8], key: &VerifyingKey, channels: &[Channel]) -> Result<Manifest, String> {
@@ -191,6 +211,9 @@ pub fn open_envelope(bytes: &[u8], key: &VerifyingKey, channels: &[Channel]) -> 
     }
     if !safe_path(&manifest.package.path) || manifest.package.size == 0 || hex_bytes::<32>(&manifest.package.sha256).is_none() || !manifest.package.path.ends_with(".exe") {
         return Err("更新信息里的安装程序不对".into());
+    }
+    if manifest.package.url.as_deref().is_some_and(|url| package_url(url).is_none()) {
+        return Err("更新信息里的安装程序地址不对".into());
     }
     Ok(manifest)
 }
@@ -216,6 +239,18 @@ pub fn join_url(base: &reqwest::Url, path: &str) -> reqwest::Url {
     url.set_query(None);
     let joined = format!("{}/{}", url.path().trim_end_matches('/'), path);
     url.set_path(&joined);
+    url
+}
+
+/// 取清单用的地址：在 `<base>/<path>` 后面加一个每次都不一样的 `?t=`，让 CDN 节点当成新地址去源站拿，
+/// 不会给出节点上缓存着的旧清单。只用在清单上，安装包的地址不加（安装包按版本号分目录，不会变）
+pub fn fresh_url(base: &reqwest::Url, path: &str) -> reqwest::Url {
+    use std::sync::atomic::{AtomicU64, Ordering as Atomic};
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let mut url = join_url(base, path);
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos());
+    let count = COUNT.fetch_add(1, Atomic::Relaxed);
+    url.set_query(Some(&format!("t={nanos:x}-{count:x}")));
     url
 }
 
@@ -643,12 +678,21 @@ impl Updater {
 
     /// 从服务器取一个渠道的清单，清单必须说是这个渠道的
     async fn fetch_manifest(&self, key: &VerifyingKey, channel: Channel) -> Result<(Vec<u8>, Manifest), Unread> {
-        let url = join_url(&self.config.base, channel.file());
         let failed = |message: String| Unread { message, missing: false };
-        let response = tokio::time::timeout(Duration::from_secs(30), self.http.get(url).send())
-            .await
-            .map_err(|_| failed("连不上更新服务器（超时）".into()))?
-            .map_err(|error| failed(reach_error(&error)))?;
+        // 不要缓存：请 CDN 和中间的代理回源站拿最新的清单
+        let get = |url: reqwest::Url| async move {
+            let request = self.http.get(url).header(reqwest::header::CACHE_CONTROL, "no-cache").header(reqwest::header::PRAGMA, "no-cache");
+            tokio::time::timeout(Duration::from_secs(30), request.send())
+                .await
+                .map_err(|_| failed("连不上更新服务器（超时）".into()))?
+                .map_err(|error| failed(reach_error(&error)))
+        };
+        let mut response = get(fresh_url(&self.config.base, channel.file())).await?;
+        // 带 ?t= 的地址被拒（CDN 鉴权、防火墙规则不认参数之类）：用原来不带参数的地址再试一次，
+        // 最坏也只是回到可能拿到旧缓存，不会把检查更新堵死
+        if !response.status().is_success() {
+            response = get(join_url(&self.config.base, channel.file())).await?;
+        }
         let status = response.status().as_u16();
         if !response.status().is_success() {
             return Err(Unread { message: format!("更新服务器没有给出更新信息（HTTP {status}）"), missing: matches!(status, 403 | 404) });
@@ -658,7 +702,6 @@ impl Updater {
             return Err(too_big());
         }
         // 一块一块读，超过上限马上停，不先把整个响应放进内存
-        let mut response = response;
         let mut bytes: Vec<u8> = Vec::new();
         let read = async {
             while let Some(chunk) = response.chunk().await.map_err(|_| failed("读取更新信息失败".into()))? {
@@ -702,7 +745,8 @@ impl Updater {
             state.download_error = None;
         });
 
-        let url = join_url(&self.config.base, &manifest.package.path);
+        // 清单写了完整地址（安装包在 CDN 上）就用它，没写就在更新地址下面按相对路径找
+        let url = manifest.package.url.as_deref().and_then(package_url).unwrap_or_else(|| join_url(&self.config.base, &manifest.package.path));
         let mut outcome: Result<(), Fetch> = Err(Fetch::Retry(String::new()));
         for attempt in 0..=RESUMES {
             if attempt > 0 {
@@ -1115,6 +1159,14 @@ mod tests {
         assert!(refuse(&|value| value["package"]["path"] = "releases/0.2.1/notes.txt".into()));
         assert!(refuse(&|value| value["package"]["sha256"] = "xyz".into()));
         assert!(refuse(&|value| value["package"]["size"] = 0.into()));
+        // 完整地址：和更新地址一样的规矩，还要指向 .exe
+        for bad in ["http://cdn.example/x.exe", "https://user:pw@cdn.example/x.exe", "https://cdn.example/x.exe?a=1", "https://cdn.example/x.exe#y", "https://cdn.example/x.txt", "ftp://cdn.example/x.exe", "releases/0.2.1/Stoat-Setup-0.2.1.exe", "https://cdn.example/a b.exe", ""] {
+            assert!(refuse(&|value| value["package"]["url"] = bad.into()), "{bad}");
+        }
+        assert!(refuse(&|value| value["package"]["url"] = 7.into()));
+        assert!(!refuse(&|value| value["package"]["url"] = "https://cdn.example/stoat/releases/0.2.1/Stoat-Setup-0.2.1.exe".into()));
+        assert!(!refuse(&|value| value["package"]["url"] = "http://127.0.0.1:4000/cdn/Stoat-Setup-0.2.1.exe".into()));
+        assert!(!refuse(&|value| value["package"]["url"] = serde_json::Value::Null), "写 null 等于没写");
         assert!(!refuse(&|_| {}));
     }
 
@@ -1126,6 +1178,11 @@ mod tests {
         let read = open_envelope(fixture, &key, STABLE).unwrap();
         assert_eq!(read.version, "0.2.1");
         assert!(read.notes.contains("自动升级"), "中文和换行都在");
+        assert_eq!(read.package.url, None, "没写完整地址的老格式");
+        // 发布脚本写了安装包完整地址的清单（安装包在 CDN、清单在自己的服务器上）
+        let split = open_envelope(include_bytes!("../tests/fixtures/update-latest-split.json"), &parse_key(include_str!("../tests/fixtures/update-split-key.pub")).unwrap(), STABLE).unwrap();
+        assert_eq!(split.package.url.as_deref(), Some("https://cdn.example/stoat/releases/0.2.9/Stoat-Setup-0.2.9.exe"));
+        assert_eq!(split.package.path, "releases/0.2.9/Stoat-Setup-0.2.9.exe");
     }
 
     #[test]
@@ -1144,6 +1201,10 @@ mod tests {
         assert!(base_url("https://cdn.example/x#y").is_err());
         let base = base_url("https://cdn.example/x/stoat/").unwrap();
         assert_eq!(join_url(&base, "latest.json").as_str(), "https://cdn.example/x/stoat/latest.json");
+        let (one, two) = (fresh_url(&base, "latest.json"), fresh_url(&base, "latest.json"));
+        assert!(one.as_str().starts_with("https://cdn.example/x/stoat/latest.json?t="), "{one}");
+        assert_ne!(one, two, "每次都不一样");
+        assert_eq!(base.query(), None, "配置里的地址不变");
     }
 
     #[test]
@@ -1161,29 +1222,55 @@ mod tests {
         assert_eq!(pick_newer(Ok(found("0.2.0")), Err(unread(false))).unwrap().1.as_deref(), Some("签名不对（测试版）"));
     }
 
+    /// 服务器收到的一个请求：地址（带查询参数），有没有带两个不缓存的头
+    #[derive(Debug, Clone)]
+    struct Seen {
+        target: String,
+        no_cache: bool,
+        pragma: bool,
+    }
+
     /// 一个小小的更新服务器：给文件，支持 Range；`cut` 让第一次下载只给一半就断开
     fn serve(files: Vec<(String, Vec<u8>)>, cut: bool) -> String {
+        serve_logged(files, cut, false).0
+    }
+
+    /// 同上，另外记下收到的每个请求；`refuse_query` 让带查询参数的请求一律回 403（像开了鉴权的 CDN）
+    fn serve_logged(files: Vec<(String, Vec<u8>)>, cut: bool, refuse_query: bool) -> (String, Arc<Mutex<Vec<Seen>>>) {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}/cdn", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
         std::thread::spawn(move || {
             let mut cut = cut;
             for stream in listener.incoming().flatten() {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
-                let path = line.split(' ').nth(1).unwrap_or("").trim_start_matches("/cdn/").to_string();
+                let target = line.split(' ').nth(1).unwrap_or("").to_string();
+                let path = target.split('?').next().unwrap_or("").trim_start_matches("/cdn/").to_string();
                 let mut range = None;
+                let (mut no_cache, mut pragma) = (false, false);
                 loop {
                     let mut header = String::new();
                     if reader.read_line(&mut header).unwrap() <= 2 {
                         break;
                     }
-                    if let Some(value) = header.to_ascii_lowercase().strip_prefix("range: bytes=") {
+                    let header = header.to_ascii_lowercase();
+                    if let Some(value) = header.strip_prefix("range: bytes=") {
                         range = value.trim().trim_end_matches('-').parse::<usize>().ok();
                     }
+                    no_cache |= header.trim() == "cache-control: no-cache";
+                    pragma |= header.trim() == "pragma: no-cache";
                 }
+                let queried = target.contains('?');
+                log.lock().unwrap().push(Seen { target, no_cache, pragma });
                 let mut out = stream;
+                if refuse_query && queried {
+                    let _ = out.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    continue;
+                }
                 let Some((_, body)) = files.iter().find(|(name, _)| *name == path) else {
                     let _ = out.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                     continue;
@@ -1203,7 +1290,7 @@ mod tests {
                 let _ = out.write_all(&body[start..]);
             }
         });
-        address
+        (address, seen)
     }
 
     fn scratch(name: &str) -> PathBuf {
@@ -1228,7 +1315,7 @@ mod tests {
     async fn finds_downloads_resumes_and_keeps_a_newer_version() {
         let body: Vec<u8> = (0..300_000u32).map(|n| (n % 251) as u8).collect();
         let (path, envelope) = package("0.2.1", &body, &key());
-        let base = serve(vec![("latest.json".into(), envelope), (path, body.clone())], true);
+        let (base, seen) = serve_logged(vec![("latest.json".into(), envelope), (path, body.clone())], true, false);
         let data = scratch("download");
         let up = updater(&base, &data, "0.2.0");
         up.check(false).await;
@@ -1250,6 +1337,75 @@ mod tests {
         installed.check(false).await;
         assert_eq!(installed.state().phase, Phase::UpToDate);
         std::fs::remove_dir_all(data).unwrap();
+
+        // 取清单：每次都带不缓存的头和一个不重样的 ?t=，绕过 CDN 节点上的旧缓存；安装包的请求原样不动
+        let seen = seen.lock().unwrap().clone();
+        let manifests: Vec<&Seen> = seen.iter().filter(|seen| seen.target.starts_with("/cdn/latest.json")).collect();
+        assert!(manifests.len() >= 2, "{seen:?}");
+        for request in &manifests {
+            assert!(request.target.starts_with("/cdn/latest.json?t="), "{request:?}");
+            assert!(request.no_cache && request.pragma, "{request:?}");
+        }
+        let targets: std::collections::HashSet<&str> = manifests.iter().map(|seen| seen.target.as_str()).collect();
+        assert_eq!(targets.len(), manifests.len(), "每次的 ?t= 都不一样");
+        let packages: Vec<&Seen> = seen.iter().filter(|seen| seen.target.ends_with(".exe")).collect();
+        assert!(packages.len() >= 2, "断了一次再续传：{seen:?}");
+        for request in &packages {
+            assert_eq!(request.target, "/cdn/releases/0.2.1/Stoat-Setup-0.2.1.exe");
+            assert!(!request.no_cache && !request.pragma, "{request:?}");
+        }
+    }
+
+    /// 清单在自己的服务器上，安装包在别处（CDN）：按清单里的完整地址下载，不去清单服务器找安装包
+    #[tokio::test]
+    async fn the_package_comes_from_the_full_address_in_the_manifest() {
+        let body: Vec<u8> = (0..50_000u32).map(|n| (n % 241) as u8).collect();
+        let path = "releases/0.2.1/Stoat-Setup-0.2.1.exe".to_string();
+        let (cdn, cdn_seen) = serve_logged(vec![(path.clone(), body.clone())], true, false);
+        let mut value = manifest();
+        value["package"] = serde_json::json!({ "path": path, "url": format!("{cdn}/{path}"), "size": body.len(), "sha256": hex(&Sha256::digest(&body)) });
+        let (server, server_seen) = serve_logged(vec![("latest.json".into(), sealed(&value, &key()))], false, false);
+        let data = scratch("full-address");
+        let up = updater(&server, &data, "0.2.0");
+        up.check(false).await;
+        let state = up.state();
+        assert_eq!(state.phase, Phase::Ready, "{state:?}");
+        assert_eq!(std::fs::read(data.join("updates/Stoat-Setup-0.2.1.exe")).unwrap(), body, "断了一次，从 CDN 续传后完整");
+        assert!(up.ready_package().await.is_ok());
+        let server_seen = server_seen.lock().unwrap().clone();
+        assert!(server_seen.iter().all(|seen| seen.target.starts_with("/cdn/latest.json?t=")), "清单服务器只被问了清单：{server_seen:?}");
+        let cdn_seen = cdn_seen.lock().unwrap().clone();
+        assert!(cdn_seen.len() >= 2 && cdn_seen.iter().all(|seen| seen.target == format!("/cdn/{path}") && !seen.no_cache), "{cdn_seen:?}");
+        let _ = std::fs::remove_dir_all(data);
+
+        // 0.2.8 及以前的客户端读同一份清单：它们的 FileEntry 没有 url，也没有 deny_unknown_fields，多出来的 url 被忽略，照旧用 path
+        #[derive(Deserialize)]
+        struct OldEntry {
+            path: String,
+            size: u64,
+        }
+        let old: OldEntry = serde_json::from_value(value["package"].clone()).unwrap();
+        assert_eq!((old.path.as_str(), old.size), (path.as_str(), body.len() as u64));
+    }
+
+    #[tokio::test]
+    async fn a_server_that_refuses_the_query_still_gives_the_manifest() {
+        let body = vec![3u8; 4000];
+        let (path, envelope) = package("0.2.1", &body, &key());
+        let (base, seen) = serve_logged(vec![("latest.json".into(), envelope), (path, body)], false, true);
+        let data = scratch("refuse-query");
+        let up = updater(&base, &data, "0.2.0");
+        up.check(false).await;
+        let state = up.state();
+        assert_eq!(state.offer.as_ref().map(|offer| offer.version.as_str()), Some("0.2.1"), "{state:?}");
+        assert_eq!(state.check_error, None);
+        let seen = seen.lock().unwrap().clone();
+        let manifests: Vec<&str> = seen.iter().filter(|seen| seen.target.starts_with("/cdn/latest.json")).map(|seen| seen.target.as_str()).collect();
+        assert_eq!(manifests.len(), 2, "带参数的被拒，再不带参数取一次：{seen:?}");
+        assert!(manifests[0].starts_with("/cdn/latest.json?t="));
+        assert_eq!(manifests[1], "/cdn/latest.json");
+        assert!(seen.iter().filter(|seen| seen.target.starts_with("/cdn/latest.json")).all(|seen| seen.no_cache && seen.pragma));
+        let _ = std::fs::remove_dir_all(data);
     }
 
     #[tokio::test]

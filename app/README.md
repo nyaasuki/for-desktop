@@ -180,13 +180,16 @@ docker build -f docker/Dockerfile -t stoat-web .        # 镜像：nginx 监听 
 ```json
 {
   "defaultServer": "https://chat.example.com",
-  "updateUrl": "https://cdn.example.com/stoat"
+  "updateUrl": "https://chat.example.com/update",
+  "downloadUrl": "https://cdn.example.com/stoat"
 }
 ```
 
 - `defaultServer`：登录页默认连的服务器（前端构建时由 Vite 编进去）。不写的话登录页让用户自己填
-- `updateUrl`：自动更新从哪取（Rust 构建时由 `src-tauri/build.rs` 编进去）。不写的话这个版本不检查更新，设置 → 关于里会说明
-- 也可以用环境变量 `STOAT_DEFAULT_SERVER`、`STOAT_UPDATE_URL`，优先于文件
+- `updateUrl`：自动更新的清单（`latest.json`、`latest-dev.json`）从哪取（Rust 构建时由 `src-tauri/build.rs` 编进去）。不写的话这个版本不检查更新，设置 → 关于里会说明。
+  放在不缓存的地方（自己的服务器），否则 CDN 节点会给旧清单，要点好几次「检查更新」才看到新版本
+- `downloadUrl`：安装包放在哪（可以是 CDN），只有 `publish.mjs` 用，不编进客户端。和 `updateUrl` 不一样时，清单里写安装包的完整地址，客户端去那里下载；不写就和清单放一起
+- 也可以用环境变量 `STOAT_DEFAULT_SERVER`、`STOAT_UPDATE_URL`、`STOAT_DOWNLOAD_URL`，优先于文件
 - 改了这个文件要重新构建；`publish.mjs` 会核对包里的 Stoat.exe 编进去的更新地址和要上传的地址一致
 
 ## 发布
@@ -206,12 +209,47 @@ node installer/scripts/release-key.mjs   # 写出私钥，并把公钥写进 src
 
 1. 改三处版本号；在 `CHANGELOG.md` 写这个版本的说明（`## [0.2.0]`，候选版可以先写在 `## [未发布]`）
 2. `node installer/scripts/publish.mjs`：核对版本号、密钥和说明，构建，签名，文件摆在 `installer/build/publish/`
-3. 按它打印的顺序上传到 `updateUrl` 对应的位置：先 `releases/<版本>/`，清单（`latest.json` 或 `latest-dev.json`）最后，再刷新清单的 CDN 缓存
+3. 按它打印的顺序上传：先 `releases/<版本>/`，清单（`latest.json` 或 `latest-dev.json`）最后。清单和安装包分开放时：
+   安装包和一份清单传到 `downloadUrl`（CDN，传完刷新清单的缓存，给 0.2.8 及以前只认 CDN 的客户端），最后同一份清单放到 `updateUrl`（服务器，见下面）
 4. 在 GitHub 上发一个 Release，只放说明（`installer/build/release-notes-<版本>.md`），不放安装包
 
 客户端启动 20 秒后检查一次，之后每 6 小时一次；验过签名、核对过大小和 SHA-256 才算下好，标题栏出现「重启更新」。
 只有用新安装程序装的副本能自动更新（程序旁边有 `install-manifest.json`），开发版和旧的 MSI 版只显示有没有新版本。
 运行时设 `STOAT_UPDATE_URL` 环境变量可以临时把更新地址换成别的（测试用）。
+
+### 清单放在自己的服务器上
+
+CDN 缓存清单时不看地址后面的参数、也不理会客户端的「不要缓存」请求头，各节点的缓存还不一样，所以清单放在自己的服务器上，
+安装包留在 CDN。服务器（Stoat 自建版用 Caddy）上给清单开一个不缓存的目录，比如 `https://chat.example.com/update/`：
+
+1. 建目录 `/root/stoat/update/`，在 `compose.override.yml` 的 caddy 服务里只读挂进去：`- ./update:/srv/update:ro`
+2. `Caddyfile` 里站点那一块加（放在转给网页端的规则前面，和 `/developers/` 同一层）：
+
+   ```caddyfile
+   handle_path /update/* {
+       root * /srv/update
+       header Cache-Control "no-cache"
+       file_server
+   }
+   ```
+
+3. 先检查配置：`docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile`（写错了 caddy 起不来，整站打不开）。
+   再 `docker compose up -d caddy`：重建会让所有人断线几秒（聊天和语音信令都经过它），挑没人通话的时候
+4. 放进一份清单后验证。**不能只看 200 和 `Cache-Control: no-cache`**：规则没生效时请求落到网页端，网页端对不认识的路径也回 200、
+   也带 no-cache（回的是 index.html）。要看内容：
+
+   ```sh
+   curl -s  https://chat.example.com/update/latest.json | head -c 60   # 开头是 {  "manifest"，不是 <!doctype html>
+   curl -sI https://chat.example.com/update/latest.json                 # Content-Type: application/json
+   curl -sI https://chat.example.com/update/latest-dev.json             # 没发过候选版时是 404；回 200 说明规则没生效
+   ```
+
+5. 以后每次放清单先传成临时名字再改名（`latest.json.new` → `mv` 成 `latest.json`），免得正好在检查更新的客户端读到半个文件
+
+先把服务器配好、验证通过，再改 `stoat.config.json` 的 `updateUrl` 构建新版本。之后每次发版清单都要放两处：漏了服务器那份，读服务器的新客户端看不到新版；
+漏了 CDN 那份，只认 CDN 的老客户端（0.2.8 及以前）看不到。只要还有人停在老版本，CDN 上的目录就要留着
+
+清单有签名，放在哪都不怕被改；客户端只信清单里写的大小和 SHA-256，安装包从哪下载都一样安全。
 
 ## 目录
 
