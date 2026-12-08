@@ -144,8 +144,11 @@ pub fn parse_key(text: &str) -> Result<VerifyingKey, String> {
 /// 清单里的一个文件
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FileEntry {
-    /// 相对更新服务器的地址：`releases/<ver>/Stoat-Setup-<ver>.exe`
+    /// 相对更新服务器的地址：`releases/<ver>/Stoat-Setup-<ver>.exe`。没有 `url` 时从这里下载（0.2.8 及以前只认它）
     pub path: String,
+    /// 安装程序的完整地址（清单放在自己的服务器上、安装包放在 CDN 上时用）。有就从这里下载；老版本不认这一项，照旧用 `path`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
     pub size: u64,
     pub sha256: String,
 }
@@ -172,6 +175,23 @@ fn safe_path(path: &str) -> bool {
     !path.is_empty() && path.split('/').all(|part| !part.is_empty() && part != "." && part != ".." && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)))
 }
 
+/// 清单里安装程序的完整地址：HTTPS（测试可以是本机的 HTTP），不带用户名、查询参数、#，指向一个 .exe
+fn package_url(text: &str) -> Option<reqwest::Url> {
+    if !text.bytes().all(|byte| byte.is_ascii_graphic()) {
+        return None;
+    }
+    let url = reqwest::Url::parse(text).ok()?;
+    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() || !url.path().ends_with(".exe") {
+        return None;
+    }
+    let loopback = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+    match url.scheme() {
+        "https" => Some(url),
+        "http" if loopback => Some(url),
+        _ => None,
+    }
+}
+
 /// 先核对签名，再读清单、检查内容。只收 `channels` 里的渠道：按 `latest.json` 取来的必须说 stable，按
 /// `latest-dev.json` 取来的必须说 dev，之前存下的必须是现在的渠道收的。stable 配正式版的版本号，dev 配候选版的
 pub fn open_envelope(bytes: &[u8], key: &VerifyingKey, channels: &[Channel]) -> Result<Manifest, String> {
@@ -191,6 +211,9 @@ pub fn open_envelope(bytes: &[u8], key: &VerifyingKey, channels: &[Channel]) -> 
     }
     if !safe_path(&manifest.package.path) || manifest.package.size == 0 || hex_bytes::<32>(&manifest.package.sha256).is_none() || !manifest.package.path.ends_with(".exe") {
         return Err("更新信息里的安装程序不对".into());
+    }
+    if manifest.package.url.as_deref().is_some_and(|url| package_url(url).is_none()) {
+        return Err("更新信息里的安装程序地址不对".into());
     }
     Ok(manifest)
 }
@@ -722,7 +745,8 @@ impl Updater {
             state.download_error = None;
         });
 
-        let url = join_url(&self.config.base, &manifest.package.path);
+        // 清单写了完整地址（安装包在 CDN 上）就用它，没写就在更新地址下面按相对路径找
+        let url = manifest.package.url.as_deref().and_then(package_url).unwrap_or_else(|| join_url(&self.config.base, &manifest.package.path));
         let mut outcome: Result<(), Fetch> = Err(Fetch::Retry(String::new()));
         for attempt in 0..=RESUMES {
             if attempt > 0 {
@@ -1135,6 +1159,14 @@ mod tests {
         assert!(refuse(&|value| value["package"]["path"] = "releases/0.2.1/notes.txt".into()));
         assert!(refuse(&|value| value["package"]["sha256"] = "xyz".into()));
         assert!(refuse(&|value| value["package"]["size"] = 0.into()));
+        // 完整地址：和更新地址一样的规矩，还要指向 .exe
+        for bad in ["http://cdn.example/x.exe", "https://user:pw@cdn.example/x.exe", "https://cdn.example/x.exe?a=1", "https://cdn.example/x.exe#y", "https://cdn.example/x.txt", "ftp://cdn.example/x.exe", "releases/0.2.1/Stoat-Setup-0.2.1.exe", "https://cdn.example/a b.exe", ""] {
+            assert!(refuse(&|value| value["package"]["url"] = bad.into()), "{bad}");
+        }
+        assert!(refuse(&|value| value["package"]["url"] = 7.into()));
+        assert!(!refuse(&|value| value["package"]["url"] = "https://cdn.example/stoat/releases/0.2.1/Stoat-Setup-0.2.1.exe".into()));
+        assert!(!refuse(&|value| value["package"]["url"] = "http://127.0.0.1:4000/cdn/Stoat-Setup-0.2.1.exe".into()));
+        assert!(!refuse(&|value| value["package"]["url"] = serde_json::Value::Null), "写 null 等于没写");
         assert!(!refuse(&|_| {}));
     }
 
@@ -1146,6 +1178,11 @@ mod tests {
         let read = open_envelope(fixture, &key, STABLE).unwrap();
         assert_eq!(read.version, "0.2.1");
         assert!(read.notes.contains("自动升级"), "中文和换行都在");
+        assert_eq!(read.package.url, None, "没写完整地址的老格式");
+        // 发布脚本写了安装包完整地址的清单（安装包在 CDN、清单在自己的服务器上）
+        let split = open_envelope(include_bytes!("../tests/fixtures/update-latest-split.json"), &parse_key(include_str!("../tests/fixtures/update-split-key.pub")).unwrap(), STABLE).unwrap();
+        assert_eq!(split.package.url.as_deref(), Some("https://cdn.example/stoat/releases/0.2.9/Stoat-Setup-0.2.9.exe"));
+        assert_eq!(split.package.path, "releases/0.2.9/Stoat-Setup-0.2.9.exe");
     }
 
     #[test]
@@ -1317,6 +1354,38 @@ mod tests {
             assert_eq!(request.target, "/cdn/releases/0.2.1/Stoat-Setup-0.2.1.exe");
             assert!(!request.no_cache && !request.pragma, "{request:?}");
         }
+    }
+
+    /// 清单在自己的服务器上，安装包在别处（CDN）：按清单里的完整地址下载，不去清单服务器找安装包
+    #[tokio::test]
+    async fn the_package_comes_from_the_full_address_in_the_manifest() {
+        let body: Vec<u8> = (0..50_000u32).map(|n| (n % 241) as u8).collect();
+        let path = "releases/0.2.1/Stoat-Setup-0.2.1.exe".to_string();
+        let (cdn, cdn_seen) = serve_logged(vec![(path.clone(), body.clone())], true, false);
+        let mut value = manifest();
+        value["package"] = serde_json::json!({ "path": path, "url": format!("{cdn}/{path}"), "size": body.len(), "sha256": hex(&Sha256::digest(&body)) });
+        let (server, server_seen) = serve_logged(vec![("latest.json".into(), sealed(&value, &key()))], false, false);
+        let data = scratch("full-address");
+        let up = updater(&server, &data, "0.2.0");
+        up.check(false).await;
+        let state = up.state();
+        assert_eq!(state.phase, Phase::Ready, "{state:?}");
+        assert_eq!(std::fs::read(data.join("updates/Stoat-Setup-0.2.1.exe")).unwrap(), body, "断了一次，从 CDN 续传后完整");
+        assert!(up.ready_package().await.is_ok());
+        let server_seen = server_seen.lock().unwrap().clone();
+        assert!(server_seen.iter().all(|seen| seen.target.starts_with("/cdn/latest.json?t=")), "清单服务器只被问了清单：{server_seen:?}");
+        let cdn_seen = cdn_seen.lock().unwrap().clone();
+        assert!(cdn_seen.len() >= 2 && cdn_seen.iter().all(|seen| seen.target == format!("/cdn/{path}") && !seen.no_cache), "{cdn_seen:?}");
+        let _ = std::fs::remove_dir_all(data);
+
+        // 0.2.8 及以前的客户端读同一份清单：它们的 FileEntry 没有 url，也没有 deny_unknown_fields，多出来的 url 被忽略，照旧用 path
+        #[derive(Deserialize)]
+        struct OldEntry {
+            path: String,
+            size: u64,
+        }
+        let old: OldEntry = serde_json::from_value(value["package"].clone()).unwrap();
+        assert_eq!((old.path.as_str(), old.size), (path.as_str(), body.len() as u64));
     }
 
     #[tokio::test]

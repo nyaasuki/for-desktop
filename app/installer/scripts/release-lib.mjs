@@ -14,7 +14,8 @@
  *   version   "0.2.0"，或者 "0.2.1-rc.1"
  *   date      "2026-12-05"
  *   notes     这个版本在 CHANGELOG.md 里的那一节，Markdown
- *   package   { path, size, sha256 }：安装程序，相对更新服务器的地址
+ *   package   { path, url?, size, sha256 }：安装程序。path 是相对更新地址的路径；url 是完整地址（配了 downloadUrl、
+ *             安装包和清单不在一处时才有）。新客户端有 url 就用 url，0.2.8 及以前的只认 path（多出来的 url 不管）
  */
 
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
@@ -77,11 +78,17 @@ const SAFE_PATH = /^(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/;
 /** 清单，按客户端的标准检查一遍（在上传之前发现错误） */
 export function makeManifest({ version, date, notes, package: pkg }) {
   if (!pkg || !SAFE_PATH.test(pkg.path) || pkg.path.split('/').some((part) => part === '..' || part === '.') || !pkg.path.endsWith('.exe')) throw new Error(`安装程序要是一个相对路径的 .exe，现在是 ${pkg?.path}`);
+  if (pkg.url !== undefined) {
+    let url;
+    try { url = new URL(checkUpdateUrl(pkg.url)); } catch (error) { throw new Error(`安装程序的完整地址不对：${error.message}`); }
+    if (url.href !== pkg.url || !url.pathname.endsWith('.exe')) throw new Error(`安装程序的完整地址要是规范写法、指向 .exe，现在是 ${pkg.url}`);
+  }
   if (!Number.isSafeInteger(pkg.size) || pkg.size <= 0) throw new Error(`安装程序大小不对：${pkg.size}`);
   if (typeof pkg.sha256 !== 'string' || pkg.sha256.length !== 64 || !HEX.test(pkg.sha256)) throw new Error('安装程序的 SHA-256 不对');
   const channel = channelOf(version);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error(`日期要是 YYYY-MM-DD，现在是 ${date}`);
-  return { product: 'stoat', channel, version, date, notes: String(notes ?? ''), package: { path: pkg.path, size: pkg.size, sha256: pkg.sha256 } };
+  const file = pkg.url === undefined ? { path: pkg.path, size: pkg.size, sha256: pkg.sha256 } : { path: pkg.path, url: pkg.url, size: pkg.size, sha256: pkg.sha256 };
+  return { product: 'stoat', channel, version, date, notes: String(notes ?? ''), package: file };
 }
 
 /** latest.json 的内容：清单字符串和对它的签名 */
@@ -214,13 +221,20 @@ export function checkUpdateUrl(raw) {
   return url;
 }
 
-/** 更新地址：环境变量 STOAT_UPDATE_URL，或者 app/stoat.config.json 的 updateUrl（仓库里不写死，见 stoat.config.example.json）。
- *  客户端编译时（src-tauri/build.rs）按同样的顺序取、同样的规矩查。都没有就是空字符串 */
-export function updateUrl() {
-  let value = process.env.STOAT_UPDATE_URL;
+/** 环境变量 `env`，或者 app/stoat.config.json 里的 `name`；按更新地址的规矩查。都没有就是空字符串 */
+function configUrl(env, name) {
+  let value = process.env[env];
   if (value === undefined) {
-    value = readConfig()?.updateUrl;
-    if (value !== undefined && value !== null && typeof value !== 'string') throw new Error('stoat.config.json 里的 updateUrl 要是字符串');
+    value = readConfig()?.[name];
+    if (value !== undefined && value !== null && typeof value !== 'string') throw new Error(`stoat.config.json 里的 ${name} 要是字符串`);
   }
   return value ? checkUpdateUrl(value) : '';
 }
+
+/** 更新地址（清单 latest.json 放在哪）：环境变量 STOAT_UPDATE_URL，或者 app/stoat.config.json 的 updateUrl（仓库里不写死，
+ *  见 stoat.config.example.json）。客户端编译时（src-tauri/build.rs）按同样的顺序取、同样的规矩查。都没有就是空字符串 */
+export const updateUrl = () => configUrl('STOAT_UPDATE_URL', 'updateUrl');
+
+/** 安装包放在哪（只有发布脚本用，不编进客户端）：环境变量 STOAT_DOWNLOAD_URL，或者 stoat.config.json 的 downloadUrl。
+ *  配了而且和更新地址不一样时，清单里写安装包的完整地址，客户端去这里下载；没配就是空字符串，安装包和清单放一起 */
+export const downloadUrl = () => configUrl('STOAT_DOWNLOAD_URL', 'downloadUrl');

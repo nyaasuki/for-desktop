@@ -14,23 +14,29 @@
  *        latest.json（候选版是 latest-dev.json）
  *        releases/<版本>/Stoat-Setup-<版本>.exe
  *        releases/<版本>/CHANGELOG.md
- *   5. 打印上传顺序：先 releases/<版本>/，清单最后，再刷新它的 CDN 缓存
+ *   5. 打印上传顺序：先 releases/<版本>/，清单最后
+ *
+ * 清单和安装包可以分开放（stoat.config.json 里 downloadUrl 和 updateUrl 不一样）：清单放在自己的服务器上（updateUrl，
+ * 不缓存，客户端每次都拿到最新的），安装包放在 CDN 上（downloadUrl），清单里写安装包的完整地址。同一份清单在 CDN 上也放一份，
+ * 给 0.2.8 及以前的客户端（它们编进去的更新地址是 CDN，只认相对路径，多出来的完整地址不管）。
  */
 
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { APP, buildStamp, bundledFile, changelogSection, channelOf, compiledPublicKey, envelope, fileSha256, keyFile, makeManifest, manifestFile, openEnvelope, publicHex, readKey, setupIndex, updateUrl } from './release-lib.mjs';
+import { APP, buildStamp, bundledFile, changelogSection, channelOf, compiledPublicKey, downloadUrl, envelope, fileSha256, keyFile, makeManifest, manifestFile, openEnvelope, publicHex, readKey, setupIndex, updateUrl } from './release-lib.mjs';
 
 const INSTALLER = join(APP, 'installer');
 const BUILD = join(INSTALLER, 'build');
 const OUT = join(BUILD, 'publish');
 const args = process.argv.slice(2);
 const fail = (message) => { console.error(`publish: ${message}`); process.exit(1); };
-// 更新地址不在仓库里：app/stoat.config.json 的 updateUrl 或 STOAT_UPDATE_URL（客户端编译时用同一个）
-let CDN;
-try { CDN = updateUrl(); } catch (error) { fail(error.message); }
-if (!CDN) fail('没配更新地址：在 app/stoat.config.json 里写 updateUrl（照 stoat.config.example.json），或者设 STOAT_UPDATE_URL');
+// 更新地址不在仓库里：app/stoat.config.json 的 updateUrl 或 STOAT_UPDATE_URL（客户端编译时用同一个）。
+// 安装包另放的话是 downloadUrl 或 STOAT_DOWNLOAD_URL（只有这个脚本用）
+let UPDATE, DOWNLOAD;
+try { UPDATE = updateUrl(); DOWNLOAD = downloadUrl(); } catch (error) { fail(error.message); }
+if (!UPDATE) fail('没配更新地址：在 app/stoat.config.json 里写 updateUrl（照 stoat.config.example.json），或者设 STOAT_UPDATE_URL');
+const split = DOWNLOAD !== '' && DOWNLOAD !== UPDATE;
 
 // 1. 版本号三处一致：客户端拿清单里的版本和自己编译时的版本比
 const version = JSON.parse(readFileSync(join(APP, 'package.json'), 'utf8')).version;
@@ -68,15 +74,19 @@ const stamp = buildStamp(client);
 if (!stamp) fail('包里的 Stoat.exe 没有构建标记（太旧的构建）：去掉 --skip-app / --skip-build 重新构建');
 if (stamp.version !== version) fail(`包里的 Stoat.exe 是 ${stamp.version} 编译的，不是 ${version}：重新构建客户端`);
 if (stamp.key !== compiledPublicKey()) fail('包里的 Stoat.exe 编译时用的发布公钥和现在的不一样：重新构建客户端');
-if (stamp.url !== CDN) fail(`包里的 Stoat.exe 编译时的更新地址是「${stamp.url ?? '（没有）'}」，不是 ${CDN}：检查 app/stoat.config.json 后重新构建客户端`);
+if (stamp.url !== UPDATE) fail(`包里的 Stoat.exe 编译时的更新地址是「${stamp.url ?? '（没有）'}」，不是 ${UPDATE}：检查 app/stoat.config.json 后重新构建客户端`);
 
 // 3. 清单
 const base = `releases/${version}`;
-const manifest = makeManifest({ version, date, notes: section.notes, package: { path: `${base}/Stoat-Setup-${version}.exe`, size: statSync(setup).size, sha256: await fileSha256(setup) } });
+const path = `${base}/Stoat-Setup-${version}.exe`;
+let manifest;
+try {
+  manifest = makeManifest({ version, date, notes: section.notes, package: { path, ...(split ? { url: `${DOWNLOAD}/${path}` } : {}), size: statSync(setup).size, sha256: await fileSha256(setup) } });
+} catch (error) { fail(error.message); }
 const latest = envelope(manifest, key);
 // 按客户端的方式读回来，用客户端编译用的公钥
 const opened = openEnvelope(latest, compiledPublicKey());
-if (opened.version !== version || opened.channel !== channel) fail(`${latestName} 读不回来`);
+if (opened.version !== version || opened.channel !== channel || opened.package.url !== manifest.package.url) fail(`${latestName} 读不回来`);
 
 // 4. 摆好
 rmSync(OUT, { recursive: true, force: true });
@@ -96,11 +106,19 @@ Stoat ${version}（${date}，${candidate ? '测试版渠道' : '正式版'}）�
   ${latestName}
   ${manifest.package.path}   ${mb(manifest.package.size)}  sha256 ${manifest.package.sha256}
   ${base}/CHANGELOG.md
+${split ? `
+清单和安装包分开放：清单在 ${UPDATE}/，安装包在 ${DOWNLOAD}/
+（清单里写了安装包的完整地址 ${manifest.package.url}）
 
-按这个顺序上传到 ${CDN}/：
+按这个顺序上传：
+  1. 整个 ${base}/ 文件夹传到 ${DOWNLOAD}/。在浏览器里打开上面那个完整地址，确认能下载。
+  2. ${latestName} 传到 ${DOWNLOAD}/，再刷新 CDN 上它的缓存：给 0.2.8 及以前的客户端（它们只去 CDN 找）。
+  3. 最后把同一个 ${latestName} 放到 ${UPDATE}/（自己的服务器，不缓存）：从这一刻起，${candidate ? '选了测试版的新客户端' : '0.2.9 起的客户端'}马上就会找到 ${version}。${candidate ? '\n     latest.json 不用动：正式版的客户端看不到候选版。' : ''}
+     确认：curl -s ${UPDATE}/${latestName} 里的 version 是 ${version}` : `
+按这个顺序上传到 ${UPDATE}/：
   1. 整个 ${base}/ 文件夹。在浏览器里打开确认能下载。
   2. 最后传 ${latestName}：从它传上去那一刻起，${candidate ? '选了测试版的客户端' : '所有装好的客户端'}就会找到 ${version}。${candidate ? '\n     latest.json 不用动：正式版的客户端看不到候选版。' : ''}
-  3. 刷新 CDN 上 ${latestName} 的缓存。
+  3. 刷新 CDN 上 ${latestName} 的缓存。`}
 ${candidate ? '  4. 候选版不用在 GitHub 上发布。' : `  4. 在版本提交上打标签 v${version} 并推送标签，然后在 GitHub（nyaasuki/for-desktop）上建 release，
      说明贴 ${join(BUILD, `release-notes-${version}.md`)} 的内容。不要挂安装程序。`}
 

@@ -1,0 +1,4 @@
+{
+  "manifest": "{\"product\":\"stoat\",\"channel\":\"stable\",\"version\":\"0.2.9\",\"date\":\"2026-12-08\",\"notes\":\"### 修复\\n\\n- 检查更新不再拿到旧版本\",\"package\":{\"path\":\"releases/0.2.9/Stoat-Setup-0.2.9.exe\",\"url\":\"https://cdn.example/stoat/releases/0.2.9/Stoat-Setup-0.2.9.exe\",\"size\":4321,\"sha256\":\"cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd\"}}",
+  "signature": "5381a2813e662e232df15bf81677543479aa13460bfae32d2a4fa7336de1dbe56a39d08e647e9c79111d0c262f3bc0b7d5b224d52723eecd8cf7e7dc7cdc900d"
+}
