@@ -6,7 +6,8 @@
  * 以前来一块播一块、不留余量，晚到一下就断一下，堆多了又直接扔掉最老的一块，听起来就是一卡一卡的。
  * 现在：
  * - 先攒够 target 帧（背景音乐 200 毫秒，共享屏幕的声音 80 毫秒）再开始播，主线程卡这么久以内都不会断；
- *   断过一次就多攒 20 毫秒，最多到 ceil（300 / 160 毫秒），卡得多的电脑自己找到合适的缓冲；
+ *   因为数据晚到断过一次就多攒 20 毫秒，最多到 ceil（300 / 160 毫秒），卡得多的电脑自己找到合适的缓冲；
+ *   一分钟没再断就降回 20 毫秒。声音自己停了（暂停、切歌、提示音播完）不算；
  *   攒不够但已经 100 毫秒没有新声音了（安静之后的一声提示音），就直接播掉，不扣着；
  * - 快播空了提前 5 毫秒淡出，攒够了再淡入，不会「咔」一声；淡出途中新声音到了就淡回来；
  * - 抓声音的声卡时钟和这里的 AudioContext 时钟会有一点点快慢差：缓冲离 target 不远时原样照搬样本（不变速、不插值，
@@ -42,8 +43,9 @@ class PcmPlayer extends AudioWorkletProcessor {
   private buf = new Float32Array(CAP * 2)
   /** 已经写进来的总帧数（只增不减） */
   private w = 0
-  /** 播到哪一帧（变速时带小数；不变速时是整数，原样照搬） */
-  private r = 0
+  /** 播到哪一帧：整数部分 ri 和小数部分 rf 分开记（合成一个浮点数的话，放上二十分钟帧号变大、小数精度不够，挪不回整数） */
+  private ri = 0
+  private rf = 0
   private playing = false
   /** 当前音量 0–1，淡入淡出都改它 */
   private gain = 0
@@ -53,10 +55,21 @@ class PcmPlayer extends AudioWorkletProcessor {
   private steering = false
   /** 堆太多了，淡出完就跳 */
   private jumping = false
+  /** 这次是安静后直接播掉的短声 */
+  private quietRun = false
   /** 多久没来新声音了（帧） */
   private idle = 0
   private target: number
+  private base: number
   private ceil: number
+  /** 处理过的总帧数，当时钟用 */
+  private clock = 0
+  /** 上次停下是因为播空了（不是安静后播完一声短声）：恢复时看数据是不是一下子补来的 */
+  private afterUnderrun = false
+  /** 停下之后第一块新数据是什么时候来的（clock），-1 = 还没来 */
+  private firstPush = -1
+  /** 多久没因为「数据晚到」断过了（帧），够久就把多攒的慢慢降回去 */
+  private sinceLate = 0
   private max: number
   private underruns = 0
   private jumps = 0
@@ -66,6 +79,7 @@ class PcmPlayer extends AudioWorkletProcessor {
     super(options)
     const o = (options?.processorOptions ?? {}) as PcmOptions
     this.target = Math.max(1024, Math.min(CAP / 4, o.target ?? 9600))
+    this.base = this.target
     this.ceil = Math.max(this.target, Math.min(CAP / 4, o.ceil ?? this.target))
     this.max = Math.max(this.ceil * 2, Math.min(CAP - 4096, o.max ?? 28800))
     this.avg = this.target
@@ -76,6 +90,7 @@ class PcmPlayer extends AudioWorkletProcessor {
     const n = d.length >> 1
     if (n === 0) return
     this.idle = 0
+    if (!this.playing && this.firstPush < 0) this.firstPush = this.clock
     // 一次来得比整个环还多（不会发生，保险）：只留最后一段
     const skip = Math.max(0, n - (CAP - 1))
     for (let i = skip; i < n; i++) {
@@ -85,19 +100,28 @@ class PcmPlayer extends AudioWorkletProcessor {
     }
     this.w += n - skip
     // 写的追上了读的（环满了）：丢最老的
-    if (this.w - this.r > CAP - GUARD - 1) this.r = this.w - (CAP - GUARD - 1)
+    if (this.w - this.ri > CAP - GUARD - 1) { this.ri = this.w - (CAP - GUARD - 1); this.rf = 0 }
   }
 
-  private start(level: number) {
+  private start(level: number, quiet: boolean) {
+    // 断了之后，数据是一下子补来的（主线程卡住积压的，到的速度比实际播放快一倍以上）才说明缓冲不够，多攒 20 毫秒；
+    // 一块一块按正常速度来的是声音自己停了又开始（暂停、切歌、提示音），不加
+    if (this.afterUnderrun && this.firstPush >= 0 && this.clock - this.firstPush < level / 2) {
+      this.target = Math.min(this.ceil, this.target + 960)
+      this.sinceLate = 0
+    }
+    this.afterUnderrun = false
+    this.firstPush = -1
+    this.quietRun = quiet
     this.playing = true
     this.gain = 0
     this.ratio = 1
     this.steering = false
     this.jumping = false
     // 攒的时候可能远超 target（比如一下来了一大堆）：只留 target 那么多
-    if (level > this.target * 1.5) this.r = this.w - this.target
-    this.r = Math.ceil(this.r)
-    this.avg = this.w - this.r
+    if (level > this.target * 1.5) { this.ri = this.w - this.target; this.rf = 0 }
+    if (this.rf > 0) { this.ri += 1; this.rf = 0 }
+    this.avg = this.w - this.ri
   }
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]) {
@@ -105,8 +129,15 @@ class PcmPlayer extends AudioWorkletProcessor {
     const l = out[0]
     const rr = out[1] ?? out[0]
     const frames = l.length
-    let level = this.w - this.r
+    let level = this.w - this.ri - this.rf
     this.idle += frames
+    this.clock += frames
+    // 一分钟没因为数据晚到断过：多攒的降回 20 毫秒（变速会把缓冲慢慢拉下来）
+    this.sinceLate += frames
+    if (this.sinceLate >= sampleRate * 60 && this.target > this.base) {
+      this.target = Math.max(this.base, this.target - 960)
+      this.sinceLate = 0
+    }
 
     this.sinceReport += frames
     if (this.sinceReport >= sampleRate) {
@@ -124,8 +155,8 @@ class PcmPlayer extends AudioWorkletProcessor {
         if (rr !== l) rr.fill(0)
         return true
       }
-      this.start(level)
-      level = this.w - this.r
+      this.start(level, level < this.target)
+      level = this.w - this.ri - this.rf
     }
 
     // 堆太多了：先淡出，淡到 0 再跳到只剩 target
@@ -137,7 +168,7 @@ class PcmPlayer extends AudioWorkletProcessor {
     const off = (this.avg - this.target) / this.target
     if (Math.abs(off) > 0.15) this.steering = true
     else if (Math.abs(off) < 0.05) this.steering = false
-    const frac = this.r - Math.floor(this.r)
+    const frac = this.rf
     if (this.steering) this.ratio = 1 + Math.max(-MAX_SKEW, Math.min(MAX_SKEW, off * MAX_SKEW * 2))
     else if (frac > 0) this.ratio = 1 + Math.min(MAX_SKEW, (1 - frac) / frames)
     else this.ratio = 1
@@ -153,9 +184,9 @@ class PcmPlayer extends AudioWorkletProcessor {
         this.gain = Math.max(0, this.gain - 1 / FADE)
       } else if (this.gain < 1) this.gain = Math.min(1, this.gain + 1 / FADE)
       // 保险：真的没数据了
-      if (this.w - this.r < GUARD) { this.gain = 0; break }
-      const p = Math.floor(this.r)
-      const f = this.r - p
+      if (this.w - this.ri - this.rf < GUARD) { this.gain = 0; break }
+      const p = this.ri
+      const f = this.rf
       const g = this.gain
       if (f === 0) {
         const a = (p & MASK) << 1
@@ -170,11 +201,17 @@ class PcmPlayer extends AudioWorkletProcessor {
         l[i] = cubic(buf[a0], buf[a1], buf[a2], buf[a3], f) * g
         if (rr !== l) rr[i] = cubic(buf[a0 + 1], buf[a1 + 1], buf[a2 + 1], buf[a3 + 1], f) * g
       }
-      this.r += this.ratio
-      // 挪回整数的最后一下，别因为浮点误差差一点点
-      if (!this.steering) {
-        const n = Math.round(this.r)
-        if (Math.abs(this.r - n) < 1e-7) this.r = n
+      if (this.ratio === 1 && this.rf === 0) this.ri += 1
+      else {
+        this.rf += this.ratio
+        const k = Math.floor(this.rf)
+        this.ri += k
+        this.rf -= k
+        // 挪回整数的最后一下，别因为浮点误差差一点点（小数只在 0–1 之间，精度不随播放时长变差）
+        if (!this.steering) {
+          if (this.rf < 1e-9) this.rf = 0
+          else if (this.rf > 1 - 1e-9) { this.ri += 1; this.rf = 0 }
+        }
       }
     }
     for (; i < frames; i++) {
@@ -184,7 +221,8 @@ class PcmPlayer extends AudioWorkletProcessor {
 
     if (this.gain <= 0 && this.jumping) {
       // 淡完了，跳；之后照常淡入
-      this.r = this.w - this.target
+      this.ri = this.w - this.target
+      this.rf = 0
       this.avg = this.target
       this.jumping = false
       this.steering = false
@@ -193,9 +231,10 @@ class PcmPlayer extends AudioWorkletProcessor {
       // 淡完了还是不够：停下重新攒（剩下的几毫秒留着，接上时不缺）
       this.playing = false
       this.underruns++
-      // 这台电脑上主线程会卡这么久：以后多攒 20 毫秒（到 ceil 为止）
-      this.target = Math.min(this.ceil, this.target + 960)
-      if (this.r > this.w) this.r = this.w
+      // 安静后播掉的一声短声，播完停下是正常的；别的停下等恢复时看是不是数据晚到（见 start）
+      this.afterUnderrun = !this.quietRun
+      this.firstPush = -1
+      if (this.w - this.ri - this.rf < 0) { this.ri = this.w; this.rf = 0 }
     }
     return true
   }

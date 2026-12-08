@@ -20,7 +20,8 @@ if (typeof window !== 'undefined') (window as unknown as { __pcmStats: typeof pc
 export function watchPcmStats(kind: 'share' | 'bgm', port: MessagePort, alive: () => boolean) {
   port.onmessage = (e: MessageEvent<PcmStats>) => {
     if (!alive()) return
-    pcmStats[kind] = e.data
+    // 丢声数是随后异步补上的：先带上上一次的，免得每秒有一瞬间是空的
+    pcmStats[kind] = { ...e.data, drops: pcmStats[kind]?.drops }
     invoke<[number, number]>('sysaudio_drops').then((d) => { if (alive() && pcmStats[kind]) pcmStats[kind].drops = d[kind === 'share' ? 0 : 1] }).catch(() => {})
   }
 }
