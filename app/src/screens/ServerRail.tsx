@@ -147,10 +147,10 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
         className={cx('group relative isolate', cell, dim(s.id) && 'opacity-40')}>
         {lineBefore(s.id) && <span className="absolute -top-[5px] left-1/2 h-[3px] w-10 -translate-x-1/2 rounded-full bg-rose" />}
         {on && <Tab />}
-        {!on && s.unread && !s.mentions && <Dot />}
         <motion.div whileHover={{ scale: 1.06 }} transition={spring}
           className={cx('relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-[15px] text-[16px] font-bold ring-1 ring-black/[0.06] transition-[filter,opacity] duration-200',
-            !on && 'opacity-85 saturate-[.6] group-hover:opacity-100 group-hover:saturate-100',
+            !on && (SEL === 'dim' ? 'opacity-60 saturate-[.25] group-hover:opacity-100 group-hover:saturate-100' : 'opacity-85 saturate-[.6] group-hover:opacity-100 group-hover:saturate-100'),
+            on && SEL === 'ring' && 'ring-2 ring-rose ring-offset-2 ring-offset-shell',
             folding(s.id) && 'ring-[3px] ring-rose opacity-100 saturate-100',
             !s.icon && (on ? 'bg-rose-soft text-rose-deep' : 'bg-card text-sub'))}>
           {s.id === HOME ? <MessageCircle size={20} /> : s.icon ? <img src={s.icon} alt="" className="size-full object-cover" draggable={false} /> : [...s.name][0]}
@@ -176,7 +176,6 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
     const members = e.servers.map((id) => info.get(id)).filter((s): s is RailServer => !!s)
     const name = f.name || '文件夹'
     const mentions = members.reduce((n, s) => n + s.mentions, 0)
-    const unread = members.some((s) => s.unread)
     const holds = members.some((s) => s.id === active)
     const open = !f.collapsed
     const head = (
@@ -184,7 +183,6 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
         className={cx('group relative isolate', cell, dim(f.id) && 'opacity-40')}>
         {lineBefore(f.id) && <span className="absolute -top-[5px] left-1/2 h-[3px] w-10 -translate-x-1/2 rounded-full bg-rose" />}
         {!open && holds && <Tab />}
-        {!open && !holds && unread && !mentions && <Dot />}
         <motion.div whileHover={{ scale: 1.06 }} transition={spring}
           style={{ background: tint(f.colour, open ? 22 : 30) }}
           className={cx('relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-[15px] ring-1 ring-black/[0.06]', !f.colour && 'bg-well', folding(f.id) && 'ring-[3px] ring-rose')}>
@@ -270,18 +268,14 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
 }
 
 /** 选中：和右边面板同色的「页签」从左边伸出来，跟面板连成一块（原型的样子），左边带一个主题色小点。按钮带 isolate，-z-10 让它垫在图标和名字下面 */
+// 效果图用：选中怎么加强（ring 图标描边 / dim 没选中的更淡 / bar 页签里一根竖条），定了以后删掉
+export const SEL = (typeof localStorage !== 'undefined' && localStorage.getItem('stoat:rail-sel')) || ''
 function Tab() {
   return (
-    <motion.span layoutId="rail-tab" transition={spring} className="absolute inset-y-0 right-0 left-1 -z-10 rounded-l-[20px] bg-shell">
-      {/* 页签左边一个主题色小点，和未读的圆点在同一条竖线上 */}
-      <span className="absolute top-1/2 left-[3px] size-1.5 -translate-y-1/2 rounded-full bg-rose" />
+    <motion.span layoutId="rail-tab" transition={spring} className={cx('absolute right-0 left-2 -z-10 rounded-l-[20px] bg-shell', SEL === 'ring' ? '-inset-y-1' : 'inset-y-0')}>
+      {SEL === 'bar' && <span className="absolute top-1/2 left-[2px] h-5 w-1 -translate-y-1/2 rounded-full bg-rose" />}
     </motion.span>
   )
-}
-
-/** 有未读、没人 @：左边一个主题色小圆点（有 @ 时只留数字角标，不再点圆点） */
-function Dot() {
-  return <span className="absolute top-1/2 left-[7px] size-1.5 -translate-y-1/2 rounded-full bg-rose" />
 }
 
 function Badge({ n, inline, on }: { n: number; inline?: boolean; on?: boolean }) {
