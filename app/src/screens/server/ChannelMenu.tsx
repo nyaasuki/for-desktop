@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { Camera, CheckCheck, Copy, Eye, Hash, LogIn, Megaphone, Pencil, PhoneOff, Plus, Shield, Trash2, Volume2, Webhook } from 'lucide-react'
+import { Camera, CheckCheck, Copy, Eye, Hash, LogIn, Megaphone, MessagesSquare, Pencil, PhoneOff, Plus, Shield, Trash2, Volume2, Webhook } from 'lucide-react'
 import { joinVoice, leaveVoice, useVoice } from '../../lib/voice/voice'
 import { useNav } from '../../lib/nav'
 import { errorText, useClient } from '../../lib/client'
@@ -27,7 +27,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
   const c = client!
   const ch = useSnapshot(() => {
     const x = c.channels.get(channelId)
-    return x ? { name: x.name ?? '', desc: x.description ?? '', icon: x.icon ? x.iconURL : undefined, mature: !!x.mature, ann: x.isAnnouncement, manage: x.havePermission('ManageChannel'), perms: x.havePermission('ManagePermissions'), hooks: !x.isVoice && x.type === 'TextChannel' && x.havePermission('ManageWebhooks'), voice: x.isVoice, server: x.serverId } : null
+    return x ? { name: x.name ?? '', desc: x.description ?? '', icon: x.icon ? x.iconURL : undefined, mature: !!x.mature, ann: x.isAnnouncement, forum: x.isForum, manage: x.havePermission('ManageChannel'), perms: x.havePermission('ManagePermissions'), hooks: !x.isVoice && x.type === 'TextChannel' && x.havePermission('ManageWebhooks'), voice: x.isVoice, server: x.serverId } : null
   }, [channelId])
   const [dlg, setDlg] = useState<'' | 'edit' | 'perms' | 'hooks' | 'delete'>('')
   const permsMounted = useOnce(dlg === 'perms')
@@ -53,7 +53,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
     <>
       {touch ? (
         // 手机、平板：长按出面板（频道权限、Webhook 这些复杂的页面先不放）
-        <LongPressSheet label={(ch.voice || ch.ann ? '' : '# ') + ch.name} rows={(close) => <>
+        <LongPressSheet label={(ch.voice || ch.ann || ch.forum ? '' : '# ') + ch.name} rows={(close) => <>
           {ch.voice && (inThis
             ? <SheetRow icon={<PhoneOff size={20} />} danger onClick={() => { leaveVoice(); close() }}>断开语音</SheetRow>
             : <SheetRow icon={<LogIn size={20} />} onClick={() => { void joinVoice(c, channelId); close() }}><span className="font-semibold text-rose-deep">加入语音</span></SheetRow>)}
@@ -71,7 +71,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
         <ContextMenu.Portal className="relative z-50">
           <ContextMenu.Positioner className="z-50 outline-none">
             <ContextMenu.Popup className={popup}>
-              <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{ch.voice ? '🔊 ' : ch.ann ? '' : '# '}{ch.name}</div>
+              <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{ch.voice ? '🔊 ' : ch.ann || ch.forum ? '' : '# '}{ch.name}</div>
               {ch.voice && (inThis
                 ? <ContextMenu.Item onClick={() => leaveVoice()} className={cx(item, 'text-rose-deep')}><PhoneOff size={15} />断开语音</ContextMenu.Item>
                 : <ContextMenu.Item onClick={() => { void joinVoice(c, channelId) }} className={cx(item, 'font-semibold text-rose-deep')}><LogIn size={15} />加入语音</ContextMenu.Item>)}
@@ -104,13 +104,13 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
             const shown = icon === null ? undefined : icon ? icon.url : ch.icon
             return (
               <button type="button" onClick={() => fileRef.current?.click()} aria-label="更换频道图标" className="group relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-[16px] bg-rose-soft text-rose ring-1 ring-black/5">
-                {shown ? <img src={shown} alt="" className="size-full object-cover" /> : ch.voice ? <Volume2 size={22} /> : ann ? <Megaphone size={22} /> : <Hash size={22} />}
+                {shown ? <img src={shown} alt="" className="size-full object-cover" /> : ch.voice ? <Volume2 size={22} /> : ch.forum ? <MessagesSquare size={22} /> : ann ? <Megaphone size={22} /> : <Hash size={22} />}
                 <span className="absolute inset-0 grid place-items-center bg-shade/35 text-white opacity-0 transition-opacity group-hover:opacity-100">{pct !== null ? <span className="font-mono text-[11px]">{pct}%</span> : <Camera size={16} />}</span>
               </button>
             )
           })()}
           <div className="min-w-0 flex-1 text-[12px] leading-relaxed text-faint">
-            频道图标，显示在频道列表和标题上，不设就用{ann ? '喇叭' : ' #'}。推荐 {imageSize('icon')}。
+            频道图标，显示在频道列表和标题上，不设就用{ch.forum ? '对话框' : ann ? '喇叭' : ' #'}。推荐 {imageSize('icon')}。
             {(icon ? true : icon === undefined && !!ch.icon) && <button type="button" onClick={() => setIcon(ch.icon ? null : undefined)} className="ml-2 font-semibold text-faint hover:text-rose-deep">去掉图标</button>}
           </div>
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={async (e) => { const pick = e.target.files?.[0]; e.target.value = ''; const f = pick && await cropImage(pick, 'icon'); if (f) setIcon({ file: f, url: URL.createObjectURL(f) }); e.target.value = '' }} />
@@ -125,7 +125,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
             <Switch label="成人内容" on={mature} set={setMature} />
           </div>
         )}
-        {!ch.voice && (
+        {!ch.voice && !ch.forum && (
           <div className="mt-2 rounded-[12px] px-1">
             <div className="flex items-center gap-3">
               <div className="min-w-0 flex-1"><div className="text-[13.5px] font-semibold">公告频道</div><div className="text-[12px] text-faint">图标换成喇叭，新消息默认提醒所有人</div></div>

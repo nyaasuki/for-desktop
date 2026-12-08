@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { ContextMenu } from '@base-ui/react/context-menu'
 import { Popover } from '@base-ui/react/popover'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
-import { BellDot, Check, CheckSquare, Copy, Fingerprint, Forward, Link2, NotebookPen, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, Flag } from 'lucide-react'
+import { BellDot, Check, CheckSquare, CircleCheck, CircleX, Copy, Fingerprint, Forward, Link2, NotebookPen, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, Flag } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
 import { Avatar, Key, cx } from '../../ui'
 import { useSnapshot } from '../../lib/solid'
@@ -19,7 +19,11 @@ import { useBackClose } from '../../lib/backstack'
 
 /* 消息上的操作：右键菜单、鼠标悬停时右上角的小工具条、行内编辑、删除确认 */
 
-export type Perms = { mine: boolean; canReply: boolean; canReact: boolean; canDelete: boolean; canPin: boolean }
+export type Perms = {
+  mine: boolean; canReply: boolean; canReact: boolean; canDelete: boolean; canPin: boolean
+  /** 论坛帖子里：发帖人和能管理消息的人能把一条回复标为答案（mark），已经是答案的能取消（unmark） */
+  answer?: 'mark' | 'unmark'
+}
 
 const QUICK = ['👍', '❤️', '😂', '🎉', '👀']
 const item = 'flex h-9 cursor-default items-center gap-2.5 rounded-xl px-2.5 text-[13.5px] text-ink outline-none select-none transition-colors data-highlighted:bg-rose-soft data-highlighted:text-rose-deep'
@@ -37,6 +41,8 @@ function useActions(id: string) {
     copyLink: () => { const x = m(); if (x) navigator.clipboard.writeText(x.url ?? x.path) },
     copyId: () => navigator.clipboard.writeText(id),
     pinned: () => !!m()?.pinned,
+    /** 帖子：标为答案 / 取消答案 */
+    toggleAnswer: (on: boolean) => { void m()?.channel?.editPost(on ? { answer: id } : { remove_answer: true }).catch(() => {}) },
     inNotes: () => m()?.channel?.type === 'SavedMessages',
     /** 从这条开始标为未读：已读位置挪到它前一条（跳过下一次自动标已读，不然看着它就又已读了） */
     markUnread: () => {
@@ -97,6 +103,8 @@ export function MessageMenu({ id, perms, children, onDelete }: { id: string; per
             {perms.canPin && (a.pinned()
               ? <ContextMenu.Item className={item} onClick={a.togglePin}><PinOff size={15} />取消置顶</ContextMenu.Item>
               : <ContextMenu.Item className={item} onClick={a.togglePin}><Pin size={15} />置顶消息</ContextMenu.Item>)}
+            {perms.answer === 'mark' && <ContextMenu.Item className={item} onClick={() => a.toggleAnswer(true)}><CircleCheck size={15} />标为答案</ContextMenu.Item>}
+            {perms.answer === 'unmark' && <ContextMenu.Item className={item} onClick={() => a.toggleAnswer(false)}><CircleX size={15} />取消答案</ContextMenu.Item>}
             <ContextMenu.Item className={item} onClick={() => openForward(id)}><Forward size={15} />转发</ContextMenu.Item>
             {!a.inNotes() && <ContextMenu.Item className={item} onClick={() => void a.saveToNotes()}><NotebookPen size={15} />存到笔记</ContextMenu.Item>}
             {!a.inNotes() && <ContextMenu.Item className={item} onClick={a.markUnread}><BellDot size={15} />从这里标为未读</ContextMenu.Item>}
@@ -164,6 +172,8 @@ function PressSheet({ id, perms, open, onClose, onDelete }: { id: string; perms:
           {!notes && tile(<NotebookPen size={20} />, '存到笔记', run(a.saveToNotes))}
         </div>
         <div className="mt-1.5">
+          {perms.answer === 'mark' && <SheetRow icon={<CircleCheck size={20} />} onClick={run(() => a.toggleAnswer(true))}>标为答案</SheetRow>}
+          {perms.answer === 'unmark' && <SheetRow icon={<CircleX size={20} />} onClick={run(() => a.toggleAnswer(false))}>取消答案</SheetRow>}
           {perms.mine && <SheetRow icon={<Pencil size={20} />} onClick={run(a.edit)}>编辑消息</SheetRow>}
           {perms.canPin && (a.pinned()
             ? <SheetRow icon={<PinOff size={20} />} onClick={run(a.togglePin)}>取消置顶</SheetRow>

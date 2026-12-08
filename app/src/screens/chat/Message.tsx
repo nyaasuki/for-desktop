@@ -4,7 +4,7 @@ import { ProfilePopover } from '../Profile'
 import { motion, useReducedMotion } from 'motion/react'
 import { inviteCode, inviteCodes } from '../../lib/invite'
 import { InviteCard } from './InviteCard'
-import { Check, FileText, Pin, Reply } from 'lucide-react'
+import { Check, CircleCheck, FileText, Pin, Plus, Reply } from 'lucide-react'
 import { ImageViewer, useDownloadUi } from './Download'
 import type { Client, Message as SMessage } from '../../stoat'
 import { useClient } from '../../lib/client'
@@ -19,6 +19,7 @@ import { SystemLine } from './SystemLine'
 import { clock, nameStyle } from './format'
 export { clock, nameStyle } from './format'
 import { toggleSelect, useIsSelected, useSelecting } from './select'
+import { Chip } from '../forum/parts'
 
 /* 一条消息。所有显示用的字段都在 snapshot 里一次取出来，消息被编辑、加回应时自动刷新。 */
 
@@ -104,7 +105,20 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
     const m = c.messages.get(id)
     const ch = m?.channel
     const mine = !!m && m.authorId === c.user?.id && !m.webhook
-    return { mine, canReply: !!ch?.havePermission('SendMessage'), canReact: !!ch?.havePermission('React'), canDelete: mine || !!ch?.havePermission('ManageMessages'), canPin: !!ch?.havePermission('ManageMessages') }
+    const mod = !!ch?.havePermission('ManageMessages')
+    // 帖子里：第一条（楼主正文）和系统消息不能标为答案
+    const p = ch?.post
+    const answer = p && m && !m.systemMessage && p.first_message !== id && (mod || p.author === c.user?.id) ? (p.answer === id ? 'unmark' as const : 'mark' as const) : undefined
+    return { mine, canReply: !!ch?.havePermission('SendMessage'), canReact: !!ch?.havePermission('React'), canDelete: mine || mod, canPin: mod, answer }
+  }, [id])
+  // 论坛帖子里的消息：楼主标记、答案、第一条下面的默认表情
+  const post = useSnapshot(() => {
+    const m = c.messages.get(id)
+    const p = m?.channel?.post
+    if (!p || !m) return undefined
+    const first = p.first_message === id
+    const dr = first ? m.channel?.postForum?.forum?.default_reaction : undefined
+    return { op: !!m.authorId && m.authorId === p.author, answer: p.answer === id, defaultReaction: dr && !m.reactions.get(dr)?.size ? dr : undefined }
   }, [id])
   const chat = useChat()
   const editing = chat.editing === id
@@ -131,9 +145,11 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
       {v.attachments.length > 0 && <div className="mt-1.5 flex flex-wrap items-start gap-2">{v.attachments.map((a) => <Attachment key={a.id} a={a} mid={id} />)}</div>}
       {v.embeds.map((e, i) => <EmbedView key={i} e={e} />)}
       {v.invites.map((code) => <InviteCard key={code} code={code} />)}
-      {v.reactions.length > 0 && (
+      {(v.reactions.length > 0 || (post?.defaultReaction && perms.canReact)) && (
         <div className="mt-1.5 flex flex-wrap gap-1.5">
           {v.reactions.map((r) => <Reaction key={r.emoji} r={r} onToggle={() => { const m = c.messages.get(id); if (m) (r.mine ? m.unreact(r.emoji) : m.react(r.emoji)).catch(() => {}) }} />)}
+          {/* 论坛设了默认表情：楼主正文下面先摆一个空的，点一下就是 +1 */}
+          {post?.defaultReaction && perms.canReact && <GhostReaction emoji={post.defaultReaction} onClick={() => void c.messages.get(id)?.react(post.defaultReaction!).catch(() => {})} />}
         </div>
       )}
     </MentionMessage.Provider>
@@ -148,7 +164,10 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
           selecting && 'cursor-pointer select-none',
           selected && '!bg-rose-soft/70 shadow-[inset_3px_0_0_var(--color-rose)]',
           grouped ? 'py-0.5' : 'msg-head mt-2 pt-2 pb-1',
-          editing && 'bg-paper/45')}>
+          editing && 'bg-paper/45',
+          // 帖子里被标为答案的回复：薄荷淡底 + 左边一条圆头细线（单独画，不用内阴影，免得顺着圆角弯）
+          post?.answer && 'bg-mint-soft/60 pb-2 hover:bg-mint-soft/80')}>
+          {post?.answer && <i aria-hidden className="pointer-events-none absolute top-3 bottom-3 left-0 w-[3px] rounded-full bg-mint" />}
           {selecting && (
             <span className={cx('mt-2.5 grid size-[18px] shrink-0 place-items-center rounded-md ring-1 transition-colors', selected ? 'bg-rose text-white ring-rose' : 'bg-paper/70 ring-black/15')}>
               {selected && <Check size={12} strokeWidth={3} />}
@@ -170,6 +189,8 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
                   : <span className="truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span>}
                 <UserBadges ids={v.badges} size={15} />
                 {v.bot && <span className="rounded-md bg-blue-soft px-1.5 font-mono text-[10px] font-bold text-blue">BOT</span>}
+                {post?.op && <Chip tone="rose">楼主</Chip>}
+                {post?.answer && <Chip tone="mint"><CircleCheck size={11} />答案</Chip>}
                 <span title={fullTime(v.at)} className="shrink-0 font-mono text-[10.5px] leading-none whitespace-nowrap text-faint">{dayLabel(v.at, true)}{clock(v.at)}</span>
                 {v.pinned && <Pinned />}
               </div>
@@ -231,6 +252,21 @@ function Reaction({ r, onToggle }: { r: { emoji: string; count: number; mine: bo
       {custom ? <img src={`${client?.configuration?.features.autumn.url}/emojis/${r.emoji}`} alt="" className="size-[18px] object-contain" /> : <span>{r.emoji}</span>}
       <span className="font-mono text-[11.5px] font-bold tabular-nums">{r.count}</span>
     </motion.button>
+    </Tip>
+  )
+}
+
+/** 还没人点的默认表情：虚一点的空格子，带个小加号 */
+function GhostReaction({ emoji, onClick }: { emoji: string; onClick: () => void }) {
+  const { client } = useClient()
+  const custom = /^[0-9A-Z]{26}$/.test(emoji)
+  return (
+    <Tip label="点一下回应">
+      <motion.button layout onClick={onClick} aria-label={`回应 ${custom ? '表情' : emoji}`} whileTap={{ scale: 0.9 }} transition={spring}
+        className="flex h-7 items-center gap-1 rounded-[10px] px-2.5 text-[13px] text-faint ring-1 ring-black/[0.06] ring-inset hover:bg-card hover:text-sub">
+        {custom ? <img src={`${client?.configuration?.features.autumn.url}/emojis/${emoji}`} alt="" className="size-[18px] object-contain opacity-70" /> : <span className="opacity-70">{emoji}</span>}
+        <Plus size={12} />
+      </motion.button>
     </Tip>
   )
 }

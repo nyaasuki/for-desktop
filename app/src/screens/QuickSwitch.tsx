@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
-import { CornerDownLeft, Hash, Megaphone, MessageCircle, NotebookPen, Search, Server, User, Volume2 } from 'lucide-react'
+import { CornerDownLeft, Hash, Megaphone, MessageCircle, MessagesSquare, NotebookPen, Search, Server, User, Volume2 } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useNav } from '../lib/nav'
 import { useSnapshot } from '../lib/solid'
@@ -15,7 +15,7 @@ import { useBackClose } from '../lib/backstack'
 
 type Item = {
   key: string
-  kind: 'channel' | 'ann' | 'voice' | 'dm' | 'group' | 'server' | 'friend' | 'notes'
+  kind: 'channel' | 'ann' | 'forum' | 'voice' | 'dm' | 'group' | 'server' | 'friend' | 'notes'
   name: string
   sub?: string
   /** 头像 / 图标 */
@@ -28,8 +28,8 @@ type Item = {
   open: () => void | Promise<void>
 }
 
-const kindIcon = { channel: Hash, ann: Megaphone, voice: Volume2, dm: User, group: MessageCircle, server: Server, friend: User, notes: NotebookPen }
-const kindLabel = { channel: '频道', ann: '公告', voice: '语音', dm: '私信', group: '群聊', server: '服务器', friend: '好友', notes: '笔记' }
+const kindIcon = { channel: Hash, ann: Megaphone, forum: MessagesSquare, voice: Volume2, dm: User, group: MessageCircle, server: Server, friend: User, notes: NotebookPen }
+const kindLabel = { channel: '频道', ann: '公告', forum: '论坛', voice: '语音', dm: '私信', group: '群聊', server: '服务器', friend: '好友', notes: '笔记' }
 
 /** 名字匹配打分：完全相同 > 开头相同 > 词开头 > 包含 > 按顺序包含所有字（模糊）；不匹配返回 -1 */
 export function score(name: string, q: string) {
@@ -69,10 +69,11 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
         out.push({ key: ch.id, kind: 'group', name: ch.name ?? '群聊', sub: `${ch.recipientIds.size} 人`, avatarId: ch.id, avatar: ch.iconURL,
           unread: ch.unread, weight: 2 + (ch.unread ? 3 : 0), open: () => nav.openDm(ch.id) })
       } else if (ch.server && ch.type === 'TextChannel') {
-        if (!ch.havePermission('ViewChannel')) continue
+        // 论坛里的帖子不单独列（进论坛再找）
+        if (ch.isPost || !ch.havePermission('ViewChannel')) continue
         const sid = ch.server.id
         const mentions = mentionCount(c, ch)
-        out.push({ key: ch.id, kind: ch.isVoice ? 'voice' : ch.isAnnouncement ? 'ann' : 'channel', name: ch.name ?? '', sub: ch.server.name,
+        out.push({ key: ch.id, kind: ch.isVoice ? 'voice' : ch.isAnnouncement ? 'ann' : ch.isForum ? 'forum' : 'channel', name: ch.name ?? '', sub: ch.server.name,
           unread: ch.unread && !ch.muted, mentions, weight: (ch.unread && !ch.muted ? 3 : 0) + (mentions ? 5 : 0) + 1, open: () => nav.openChannel(sid, ch.id, ch.isVoice ? 'stage' : undefined) })
       }
     }

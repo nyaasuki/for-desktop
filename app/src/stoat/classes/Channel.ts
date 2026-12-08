@@ -34,6 +34,7 @@ import type { ServerMember } from "./ServerMember.js";
 import type { User } from "./User.js";
 import { VoiceParticipant, VoiceStatus } from "./VoiceParticipant.js";
 import { rawRequest } from "../lib/rawRequest.js";
+import type { ForumSettings, PostInfo } from "../hydration/channel.js";
 
 /**
  * 「从这里标为未读」选的位置，按频道记在本机（重启后还在）。
@@ -581,7 +582,7 @@ export class Channel {
    * Edit a channel
    * @param data Changes
    */
-  async edit(data: DataEditChannel & { announcement?: boolean }) {
+  async edit(data: DataEditChannel & { announcement?: boolean; forum?: ForumSettings }) {
     const channel = await this.#collection.client.api.patch(
       `/channels/${this.id as ""}`,
       data as DataEditChannel, // announcement 是本站自加字段，上游类型里没有
@@ -992,6 +993,106 @@ export class Channel {
    */
   get isAnnouncement(): boolean {
     return !!this.#collection.getUnderlyingObject(this.id).announcement && !this.isVoice;
+  }
+
+  /**
+   * 论坛设置（本站自加）。有就是论坛频道：不能直接发消息，里面是一个个帖子
+   */
+  get forum(): ForumSettings | undefined {
+    const x = this.#collection.getUnderlyingObject(this.id);
+    return x.post || this.isVoice ? undefined : x.forum;
+  }
+
+  get isForum(): boolean {
+    return !!this.forum;
+  }
+
+  /**
+   * 帖子信息（本站自加）。帖子是论坛下面的子频道，不在服务器的频道列表里，权限跟着论坛走
+   */
+  get post(): PostInfo | undefined {
+    return this.#collection.getUnderlyingObject(this.id).post;
+  }
+
+  get isPost(): boolean {
+    return !!this.post;
+  }
+
+  /** 帖子所在的论坛 */
+  get postForum(): Channel | undefined {
+    const forum = this.post?.forum;
+    return forum ? this.#collection.get(forum) : undefined;
+  }
+
+  /**
+   * 拉一页帖子（论坛）。帖子、第一条消息、作者都放进本地缓存
+   */
+  async fetchPosts(options: {
+    sort?: "activity" | "created";
+    tag?: string;
+    query?: string;
+    before?: string;
+    limit?: number;
+    hidden?: boolean;
+  } = {}): Promise<{ pinned: Channel[]; posts: Channel[]; cursor?: string; hidden: number; replies: Record<string, number> }> {
+    const client = this.#collection.client;
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries(options)) if (v !== undefined && v !== "") q.set(k, String(v));
+    const data = await rawRequest<{
+      pinned: APIChannel[];
+      posts: APIChannel[];
+      messages: APIMessage[];
+      users: APIUser[];
+      members: APIMember[];
+      cursor?: string;
+      hidden: number;
+      replies?: Record<string, number>;
+    }>(client.api, "GET", `/channels/${this.id}/posts${q.size ? "?" + q : ""}`);
+    return batch(() => {
+      for (const u of data.users) client.users.getOrCreate(u._id, u);
+      for (const m of data.members) client.serverMembers.getOrCreate(m._id, m);
+      for (const m of data.messages) client.messages.getOrCreate(m._id, m);
+      // 已经在缓存里的帖子也用新拿到的数据更新（标题、标签、最后活动可能变了）
+      const put = (x: APIChannel) => {
+        if (client.channels.has(x._id)) {
+          client.channels.updateUnderlyingObject(x._id, hydrate("channel", x as never, client, false));
+          return client.channels.get(x._id)!;
+        }
+        return client.channels.getOrCreate(x._id, x);
+      };
+      return {
+        pinned: data.pinned.map(put),
+        posts: data.posts.map(put),
+        cursor: data.cursor,
+        hidden: data.hidden,
+        replies: data.replies ?? {},
+      };
+    });
+  }
+
+  /**
+   * 发新帖（论坛）。发完要马上往返回的帖子里发第一条消息，没有第一条的帖子不显示
+   */
+  async createPost(title: string, tags: string[]): Promise<Channel> {
+    const client = this.#collection.client;
+    const data = await rawRequest<APIChannel>(client.api, "POST", `/channels/${this.id}/posts`, { title, tags });
+    return client.channels.getOrCreate(data._id, data);
+  }
+
+  /**
+   * 改帖子：标题、标签、置顶、关闭、标为答案（remove_answer 取消答案）
+   */
+  async editPost(data: {
+    title?: string;
+    tags?: string[];
+    pinned?: boolean;
+    closed?: boolean;
+    answer?: string;
+    remove_answer?: boolean;
+  }): Promise<void> {
+    const client = this.#collection.client;
+    const channel = await rawRequest<APIChannel>(client.api, "PATCH", `/channels/${this.id}/post`, data);
+    client.channels.updateUnderlyingObject(this.id, hydrate("channel", channel as never, client, false));
   }
 
   /**

@@ -62,7 +62,8 @@ const active = (m?: Mute) => !!m && (m.until === undefined || m.until > now())
 export function serverMuted(id: string) { return active(prefs().server_mutes[id]) }
 export function channelMutedOnly(id: string) { return active(prefs().channel_mutes[id]) }
 export function isMuted(ch: Channel): boolean {
-  return (!!ch.serverId && serverMuted(ch.serverId)) || channelMutedOnly(ch.id)
+  // 帖子：论坛静音了，里面的帖子都算静音
+  return (!!ch.serverId && serverMuted(ch.serverId)) || channelMutedOnly(ch.id) || (!!ch.post && channelMutedOnly(ch.post.forum))
 }
 export function muteUntil(kind: 'server' | 'channel', id: string) { return prefs()[`${kind}_mutes`][id]?.until }
 
@@ -70,10 +71,17 @@ export function serverLevel(id: string): Level { return prefs().server[id] ?? 'm
 /** 这个频道自己设的级别（没设是 undefined，跟服务器） */
 export function channelOwnLevel(id: string): Level | undefined { return prefs().channel[id] }
 /** 频道或服务器明确设过的级别；都没设是 undefined（这时由设置里的总开关决定） */
-export function explicitLevel(ch: Channel): Level | undefined {
+export function explicitLevel(ch: Channel, firstOfPost = false): Level | undefined {
   const own = prefs().channel[ch.id]
   if (own) return own
   const sv = ch.serverId ? prefs().server[ch.serverId] : undefined
+  if (ch.post) {
+    // 帖子：自己发的帖子默认关注（全部提醒）；论坛设了「全部」= 有新帖提醒我，只管每帖第一条，别的回复只提醒 @ 我
+    if (ch.post.author === client?.user?.id) return 'all'
+    const f = prefs().channel[ch.post.forum]
+    if (f) return firstOfPost ? f : f === 'all' ? 'mention' : f
+    return sv
+  }
   // 公告频道自己没设过：默认全部消息都提醒，除非整个服务器设了「不通知」，或者设置里三个通知开关全关了
   if (ch.isAnnouncement && sv !== 'none' && !notifyAllOff()) return 'all'
   return sv
@@ -81,6 +89,7 @@ export function explicitLevel(ch: Channel): Level | undefined {
 export function levelFor(ch: Channel): Level {
   const own = prefs().channel[ch.id]
   if (own) return own
+  if (ch.post) return explicitLevel(ch) ?? (ch.serverId ? serverLevel(ch.serverId) : 'mention')
   if (ch.serverId) return annDefault(ch.isAnnouncement, serverLevel(ch.serverId))
   return 'all'
 }
@@ -114,6 +123,20 @@ async function save() {
   dirty = false
   ts = Date.now()
   await client.api.post('/sync/settings/set' as never, { timestamp: ts, [KEY]: JSON.stringify(prefs()) } as never).catch(() => {})
+}
+
+/** 帖子：关注了没有（关注 = 这个帖子的新回复都提醒我） */
+export function isFollowing(ch: Channel) { return !!ch.post && levelFor(ch) === 'all' }
+export function setFollowing(ch: Channel, on: boolean) {
+  if (!ch.post) return
+  const mine = ch.post.author === client?.user?.id
+  setLevel('channel', ch.id, on ? 'all' : mine ? 'mention' : undefined)
+}
+/** 论坛：有新帖提醒我 */
+export function forumBell(ch: Channel) { return prefs().channel[ch.id] === 'all' }
+export function setForumBell(ch: Channel, on: boolean) {
+  const sv = ch.serverId ? prefs().server[ch.serverId] : undefined
+  setLevel('channel', ch.id, on ? 'all' : sv === 'all' ? 'mention' : undefined)
 }
 
 export function setLevel(kind: 'server' | 'channel', id: string, level: Level | undefined) {

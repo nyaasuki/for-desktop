@@ -1,11 +1,13 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
-import { BellOff, ChevronDown, EyeOff, ChevronLeft, ChevronRight, NotebookPen, Hash, Megaphone, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
+import { BellOff, ChevronDown, EyeOff, ChevronLeft, ChevronRight, NotebookPen, Hash, Megaphone, MessagesSquare, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
 import { Ping } from '../components/Ping'
 import { Chat } from './chat/Chat'
+import { Forum } from './forum/Forum'
+import { forumMentions, resolveKnownPost, resolvePost } from '../lib/forum'
 import { useOnce } from '../lib/lazy'
 import { bindNotifications, setActiveChannel } from '../lib/notify'
 import { apply as applySettings, bindZoomKeys, useSettings } from '../lib/settings'
@@ -175,6 +177,11 @@ export function Shell() {
   useEffect(() => () => { if (isWeb) { document.title = 'Stoat'; setAppBadge(0) } }, [])
   useEffect(() => () => setBadge(0, 'Stoat'), [])
   const open = (sid: string, id: string, view?: 'stage' | 'chat') => {
+    // 帖子：切到它的论坛、论坛里打开这个帖子。本地没有的服务器频道先问服务器是不是帖子（不然频道列表会当成「选的频道没了」自动换走）
+    if (sid !== HOME && !c.channels.get(id)) { void resolvePost(c, id).then((to) => go(sid, to, view)); return }
+    go(sid, resolveKnownPost(c, id), view)
+  }
+  const go = (sid: string, id: string, view?: 'stage' | 'chat') => {
     setServer(sid)
     setChannel((m) => ({ ...m, [sid]: id }))
     if (view) setVoiceView((m) => ({ ...m, [id]: view }))
@@ -189,6 +196,7 @@ export function Shell() {
   // 私信、群聊在 SDK 里也算 isVoice（可以发起通话），但默认打开文字聊天；这里只认服务器里的语音频道
   // 退出群聊、频道被删时要跟着刷新，所以这里也订阅
   const currentExists = useSnapshot(() => !!current && !!c.channels.get(current), [current])
+  const currentForum = useSnapshot(() => !!current && !!c.channels.get(current)?.isForum, [current])
   const currentVoice = useSnapshot(() => { const x = current ? c.channels.get(current) : undefined; return !!x?.isVoice && x.type !== 'DirectMessage' && x.type !== 'Group' }, [current])
   const [switchOpen, setSwitchOpen] = useState(false)
   // 手机：聊天页上的频道没了（被删、没权限），回到列表页
@@ -299,6 +307,7 @@ export function Shell() {
                 currentVoice && voiceView[current] !== 'chat'
                   ? <PhoneVoiceStage key={current} channelId={current} serverId={server === HOME ? undefined : server} onBack={back}
                       onChat={() => setVoiceView((m) => ({ ...m, [current]: 'chat' }))} openSettings={() => setMSettings('voice')} />
+                  : currentForum ? <Forum key={current} channelId={current} serverId={server} onBack={back} backCount={badge} />
                   : <Chat key={current} channelId={current} serverId={server === HOME ? undefined : server} onBack={back} backCount={badge}
                       onVoice={currentVoice ? () => setVoiceView((m) => ({ ...m, [current]: 'stage' })) : undefined} />
               ) : null}
@@ -361,6 +370,7 @@ export function Shell() {
           ) : current && currentExists ? (
             currentVoice && voiceView[current] !== 'chat'
               ? <VoiceStage key={current} channelId={current} serverId={server === HOME ? undefined : server} onChat={() => setVoiceView((m) => ({ ...m, [current]: 'chat' }))} />
+              : currentForum ? <Forum key={current} channelId={current} serverId={server} />
               : <Chat key={current} channelId={current} serverId={server === HOME ? undefined : server} onVoice={currentVoice ? () => setVoiceView((m) => ({ ...m, [current]: 'stage' })) : undefined} />
           ) : <Placeholder instance={instance} />}
         </div>
@@ -391,7 +401,9 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
       cats: s.orderedChannels.map((cat) => ({
         id: cat.id, title: cat.title,
         channels: cat.channels.filter(Boolean).map((ch) => ({
-          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, ann: ch.isAnnouncement, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: mentionCount(c, ch), count: ch.unread && !ch.muted ? unreadCount(ch) : 0, inVoice: ch.voiceParticipants.size, voiceUsers: ch.isVoice ? [...ch.voiceParticipants.keys()] : [],
+          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, ann: ch.isAnnouncement, forum: ch.isForum, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id),
+          // 论坛：@ 我的条数算在本地已有的帖子上
+          mentions: ch.isForum ? forumMentions(c, ch.id, (p) => (p.muted ? 0 : mentionCount(c, p))) : mentionCount(c, ch), count: ch.unread && !ch.muted && !ch.isForum ? unreadCount(ch) : 0, inVoice: ch.voiceParticipants.size, voiceUsers: ch.isVoice ? [...ch.voiceParticipants.keys()] : [],
         })),
       })),
     }
@@ -463,7 +475,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
                     {cat.channels.filter((ch) => !hidden(ch)).map((ch) => {
                       const on = active === ch.id
                       const wrap = (node: React.ReactNode) => (
-                        <div key={ch.id} data-ch={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice ? 'voice' : ch.ann ? 'ann' : undefined)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
+                        <div key={ch.id} data-ch={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice ? 'voice' : ch.ann ? 'ann' : ch.forum ? 'forum' : undefined)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
                           {it?.kind === 'channel' && it.before === ch.id && <DropLine className="top-[1px]" />}
                           {node}
                         </div>
@@ -482,7 +494,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
                           </AnimatePresence>
                           {ch.unread && !on && <i className="absolute inset-0 rounded-xl bg-rose/[0.07]" />}
                           {ch.icon ? <img src={ch.icon} alt="" className="relative size-[18px] shrink-0 rounded-[6px] object-cover" />
-                            : <span className={cx('relative', on ? 'text-rose' : 'text-faint')}>{ch.voice ? <Volume2 size={phone ? 18 : 16} /> : ch.ann ? <Megaphone size={phone ? 18 : 16} /> : <Hash size={phone ? 18 : 16} />}</span>}
+                            : <span className={cx('relative', on ? 'text-rose' : 'text-faint')}>{ch.voice ? <Volume2 size={phone ? 18 : 16} /> : ch.ann ? <Megaphone size={phone ? 18 : 16} /> : ch.forum ? <MessagesSquare size={phone ? 18 : 16} /> : <Hash size={phone ? 18 : 16} />}</span>}
                           <span className="relative min-w-0 flex-1 truncate text-left">{ch.name}</span>
                           {ch.inVoice > 0 && <span className="relative font-mono text-[11px] text-mint">{ch.inVoice} 人</span>}
                           {ch.ownMute && <BellOff size={13} className="relative text-faint" aria-label="已静音" />}

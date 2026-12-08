@@ -4,7 +4,7 @@ import { ProfilePopover } from '../Profile'
 import { activityOf } from '../../lib/games'
 import { ActivityLine } from '../../lib/games/ui'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDown, BellRing, ChevronLeft, ChevronRight, Hash, Megaphone, MessageCircle, NotebookPen, Paperclip, Phone, Pin, Search, Users, Volume2, ShieldAlert } from 'lucide-react'
+import { ArrowDown, BellRing, Check, ChevronLeft, ChevronRight, CircleCheck, Hash, Megaphone, MessageCircle, MessagesSquare, NotebookPen, Paperclip, Phone, Pin, Plus, Search, Users, Volume2, ShieldAlert } from 'lucide-react'
 import { SearchPanel } from './SearchPanel'
 import { PinsPanel } from './PinsPanel'
 import { onMessageLink, takeJump } from '../../lib/invite'
@@ -14,9 +14,12 @@ import { SelectBar } from './SelectBar'
 import { setSelectOrder, stopSelect, useSelecting } from './select'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
-import { annDefault, channelOwnLevel, levelFor, serverLevel, setLevel } from '../../lib/notifyPrefs'
+import { annDefault, channelOwnLevel, isFollowing, levelFor, serverLevel, setFollowing, setLevel } from '../../lib/notifyPrefs'
+import { tagsOf } from '../../lib/forum'
+import { PostMenu } from '../forum/PostMenu'
+import { Chip, TagChip } from '../forum/parts'
 import { useMessages } from '../../lib/messages'
-import { Avatar, Key, cx, spring, type Presence } from '../../ui'
+import { Avatar, Key, Label, cx, spring, type Presence } from '../../ui'
 import { MessageItem, dayLabel, sameDay } from './Message'
 import { Members } from './Members'
 import { Composer } from './Composer'
@@ -59,7 +62,9 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
     const notes = x.type === 'SavedMessages'
     return {
       name: notes ? '笔记' : u ? u.displayName : (x.name ?? ''), topic: notes ? '或许是树洞？' : u ? u.statusMessage(() => '') || undefined : x.description,
-      kind: notes ? ('notes' as const) : u ? ('dm' as const) : x.type === 'Group' ? ('group' as const) : x.isVoice ? ('voice' as const) : x.isAnnouncement ? ('ann' as const) : ('text' as const),
+      kind: notes ? ('notes' as const) : u ? ('dm' as const) : x.type === 'Group' ? ('group' as const) : x.isVoice ? ('voice' as const) : x.isAnnouncement ? ('ann' as const) : x.post ? ('post' as const) : ('text' as const),
+      // 论坛里的帖子：标题当名字，头上带返回、关注
+      post: x.post ? { title: x.post.title, forum: x.postForum?.name ?? '', closed: !!x.post.closed, following: isFollowing(x), canModerate: x.havePermission('ManageMessages') } : undefined,
       // 公告频道：头上的小铃铛（新公告提醒我）
       // 静音（频道或整个服务器）时不会弹，铃铛也显示关
       annBell: x.isAnnouncement ? levelFor(x) === 'all' && !x.muted : false,
@@ -81,7 +86,18 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
     c.users.get(uid)?.fetchMutual().catch(() => {}).finally(() => { if (!dead) setMutualAsked(channelId) })
     return () => { dead = true }
   }, [c, channelId, uid, askMutual])
-  const canSend = !!head && (head.canSend || (head.askMutual && mutualAsked !== channelId))
+  // 关闭了的帖子：只有能管理消息的人还能回（服务器也这样拦）
+  const canSend = !!head && (head.canSend || (head.askMutual && mutualAsked !== channelId)) && (!head.post?.closed || head.post.canModerate)
+  // 在帖子里回过话就自动关注（以后的回复都提醒我），自己明确取消过关注的不动
+  useEffect(() => {
+    const on = (e: Event) => {
+      if ((e as CustomEvent).detail !== channelId) return
+      const ch = c.channels.get(channelId)
+      if (ch?.post && channelOwnLevel(channelId) === undefined && !isFollowing(ch)) setFollowing(ch, true)
+    }
+    window.addEventListener('stoat:sent', on)
+    return () => window.removeEventListener('stoat:sent', on)
+  }, [c, channelId])
   // 成人内容频道：每次打开都问一次（不记在本机）
   const [matureOk, setMatureOk] = useState(false)
   const [replies, setReplies] = useState<{ id: string; mention: boolean }[]>([])
@@ -130,7 +146,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
   const drawer = useSize() === 'tablet' && (isWeb || narrowLayout)
 
   if (!head) return <main className="flex-1" />
-  const title = head.kind === 'dm' ? '@' + head.name : head.kind === 'group' || head.kind === 'notes' ? head.name : '#' + head.name
+  const title = head.kind === 'dm' ? '@' + head.name : head.kind === 'group' || head.kind === 'notes' ? head.name : head.post ? head.post.title : '#' + head.name
   const membersAllowed = head.kind !== 'dm' && head.kind !== 'notes'
   if (head.mature && !matureOk) {
     const ok = () => setMatureOk(true)
@@ -181,39 +197,51 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
                 </button>
                 {head.kind === 'dm' ? <span className="ml-1"><Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} /></span>
                   : head.icon ? <img src={head.icon} alt="" className="ml-1 size-9 shrink-0 rounded-xl object-cover" />
-                  : <div className="ml-1 grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : head.kind === 'ann' ? <Megaphone size={18} /> : <Hash size={18} />}</div>}
+                  : <div className="ml-1 grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : head.kind === 'ann' ? <Megaphone size={18} /> : head.kind === 'post' ? <MessagesSquare size={18} /> : <Hash size={18} />}</div>}
                 {/* 点名字看置顶消息（频道详情页之后再做） */}
                 <button onClick={() => openPanel('pins')} className="ml-1.5 flex h-11 min-w-0 flex-1 flex-col justify-center text-left leading-tight">
-                  <span className="flex items-center gap-0.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.name}</span><ChevronRight size={14} className="shrink-0 text-faint" /></span>
-                  {head.activity ? <ActivityLine a={head.activity} className="text-[12px] text-sub" />
+                  <span className="flex items-center gap-0.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.post ? head.post.title : head.name}</span><ChevronRight size={14} className="shrink-0 text-faint" /></span>
+                  {head.post ? <span className="block truncate text-[12px] text-faint">{head.post.forum}</span>
+                    : head.activity ? <ActivityLine a={head.activity} className="text-[12px] text-sub" />
                     : head.topic && <span className="block truncate text-[12px] text-faint">{head.topic}</span>}
                 </button>
                 {onVoice && <Key tip={false} size={40} label="回到语音画面" onClick={onVoice}><Volume2 size={20} /></Key>}
                 {(head.kind === 'dm' || head.kind === 'group') && !inCall && (
                   <Key tip={false} size={40} label={head.kind === 'dm' ? '语音通话' : '发起群通话'} onClick={() => joinVoice(c, channelId)}><Phone size={20} /></Key>
                 )}
-                <Key tip={false} size={40} label="搜索消息" onClick={() => openPanel('search')}><Search size={20} /></Key>
-                {membersAllowed && <Key tip={false} size={40} label="成员" onClick={() => setMembersPage(true)}><Users size={20} /></Key>}
+                {head.post && <Key tip={false} size={40} label={head.post.following ? '已关注（点一下取消）' : '关注这个帖子'} on={head.post.following} onClick={() => { const ch = c.channels.get(channelId); if (ch) setFollowing(ch, !head.post!.following) }}><BellRing size={20} /></Key>}
+                {head.post && <PostMenu postId={channelId} size={40} />}
+                {!head.post && <Key tip={false} size={40} label="搜索消息" onClick={() => openPanel('search')}><Search size={20} /></Key>}
+                {membersAllowed && !head.post && <Key tip={false} size={40} label="成员" onClick={() => setMembersPage(true)}><Users size={20} /></Key>}
               </div>
             </header>
           ) : (
           <header className="flex h-16 shrink-0 items-center gap-3 px-6">
+            {head.post && onBack && <span className="-mr-1 -ml-2"><Key label="回到帖子列表" side="bottom" size={36} onClick={onBack}><ChevronLeft size={20} /></Key></span>}
             {head.kind === 'dm' ? <ProfilePopover userId={head.uid!} side="bottom"><Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} /></ProfilePopover>
               : head.icon ? <img src={head.icon} alt="" className="size-9 shrink-0 rounded-xl object-cover" />
-              : <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : head.kind === 'ann' ? <Megaphone size={18} /> : <Hash size={18} />}</div>}
-            <div className="min-w-0 leading-tight">
-              <div className="flex items-center gap-1.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.name}</span><UserBadges ids={head.badges} /></div>
-              {head.activity ? <ActivityLine a={head.activity} className="text-[12px] text-sub" />
+              : <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : head.kind === 'ann' ? <Megaphone size={18} /> : head.kind === 'post' ? <MessagesSquare size={18} /> : <Hash size={18} />}</div>}
+            <div className={cx('min-w-0 leading-tight', head.post && 'flex-1')}>
+              <div className="flex items-center gap-1.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.post ? head.post.title : head.name}</span><UserBadges ids={head.badges} /></div>
+              {head.post ? <div className="mt-0.5 flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-faint"><span className="truncate">{head.post.forum}</span>{head.post.closed && <><span className="shrink-0">·</span><span className="shrink-0">已关闭</span></>}</div>
+                : head.activity ? <ActivityLine a={head.activity} className="text-[12px] text-sub" />
                 : head.topic && <div className="truncate text-[12px] text-faint">{head.topic}</div>}
             </div>
-            <div className="flex-1" />
+            {!head.post && <div className="flex-1" />}
             {onVoice && <Key label="回到语音画面" side="bottom" onClick={onVoice}><Volume2 size={16} /></Key>}
             {(head.kind === 'dm' || head.kind === 'group') && !inCall && (
               <Key label={head.kind === 'dm' ? '语音通话' : '发起群通话'} side="bottom" onClick={() => joinVoice(c, channelId)}><Phone size={16} /></Key>
             )}
+            {head.post && (
+              <button onClick={() => { const ch = c.channels.get(channelId); if (ch) setFollowing(ch, !head.post!.following) }} aria-pressed={head.post.following}
+                className={cx('flex h-[34px] shrink-0 items-center gap-1.5 rounded-[11px] px-3 text-[12.5px] font-bold whitespace-nowrap transition-colors', head.post.following ? 'pressed text-rose-deep' : 'text-sub hover:bg-black/[0.05] hover:text-ink')}>
+                {head.post.following ? <Check size={15} /> : <Plus size={15} />}{head.post.following ? '已关注' : '关注'}
+              </button>
+            )}
             {head.kind === 'ann' && <Key label={head.annMuted ? '新公告提醒我（静音中，先解除静音）' : head.annBell ? '新公告提醒我（开）' : '新公告提醒我（关）'} side="bottom" on={head.annBell} led={head.annBell} onClick={() => { if (!head.annMuted) toggleAnnBell(c, channelId) }}><BellRing size={16} /></Key>}
             <Key label="置顶消息" side="bottom" on={panel === 'pins'} onClick={() => toggle('pins')}><Pin size={16} /></Key>
             <Key label="搜索消息（Ctrl F）" side="bottom" on={panel === 'search'} onClick={() => toggle('search')}><Search size={16} /></Key>
+            {head.post && <PostMenu postId={channelId} size={34} />}
             {membersAllowed && (drawer
               ? <Key label="成员" side="bottom" on={membersPage} onClick={() => { setPanel(''); setMembersPage((v) => !v) }}><Users size={16} /></Key>
               : <Key label={showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={showMembers && !panel} onClick={() => { setShowMembers(panel ? true : !showMembers); setPanel('') }}><Users size={16} /></Key>
@@ -225,7 +253,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
           <MessageList channelId={channelId} title={head.name} kind={head.kind} />
           <Typing channelId={channelId} />
           {selecting ? <SelectBar channelId={channelId} />
-            : <Composer title={title} canSend={canSend} canUpload={head.canUpload} ann={head.kind === 'ann'} />}
+            : <Composer title={title} canSend={canSend} canUpload={head.canUpload} ann={head.kind === 'ann'} hint={head.post ? '回复这个帖子' : undefined} closed={!!head.post?.closed} />}
         </div>
       </main>
       {phone ? (
@@ -251,7 +279,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
 
 /* ---------- 消息列表 ---------- */
 
-function MessageList({ channelId, title, kind }: { channelId: string; title: string; kind: 'dm' | 'group' | 'voice' | 'text' | 'notes' | 'ann' }) {
+function MessageList({ channelId, title, kind }: { channelId: string; title: string; kind: 'dm' | 'group' | 'voice' | 'text' | 'notes' | 'ann' | 'post' }) {
   const { client } = useClient()
   const c = client!
   const phone = usePhone()
@@ -277,6 +305,10 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
     const m = c.messages.get(id)
     return { id, author: m?.authorId ?? m?.masquerade?.name ?? '', at: m?.createdAt ?? new Date(0), sys: !!m?.systemMessage, reply: !!m?.replyIds?.length, masq: m?.masquerade?.name }
   }), [ids])
+  // 帖子：第一条消息（楼主的正文）下面写「N 条回复」。列表总是从最新连续往上加载，看得到第一条时后面的回复都在
+  const firstOfPost = useSnapshot(() => c.channels.get(channelId)?.post?.first_message, [channelId])
+  const answerId = useSnapshot(() => c.channels.get(channelId)?.post?.answer, [channelId])
+  const replyCount = useMemo(() => { const i = meta.findIndex((x) => x.id === firstOfPost); return i < 0 ? 0 : meta.slice(i + 1).filter((x) => !x.sys).length }, [meta, firstOfPost])
   const unreadFrom = useMemo(() => (lastRead ? meta.find((x) => x.id > lastRead && x.author !== me)?.id : undefined), [meta, lastRead, me])
   // 顶部「N 条新消息」提示：分隔线滚到上面看不见时出现；没加载到分隔线（未读太多）时数字带 +
   const newCount = useMemo(() => (lastRead ? meta.filter((x) => x.id > lastRead && x.author !== me && !x.sys).length : 0), [meta, lastRead, me])
@@ -406,7 +438,8 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
           <div className="flex-1" />
           {loading ? <Skeleton /> : (
             <>
-              {atStart ? <Welcome title={title} kind={kind} /> : <div className="grid h-12 place-items-center font-mono text-[11px] text-faint">{loadingOlder ? '加载更早的消息…' : ''}</div>}
+              {atStart ? (kind === 'post' ? <PostHero channelId={channelId} /> : <Welcome title={title} kind={kind} />) : <div className="grid h-12 place-items-center font-mono text-[11px] text-faint">{loadingOlder ? '加载更早的消息…' : ''}</div>}
+              {kind === 'post' && <PostAnswerBar channelId={channelId} />}
               {list.error && <div className="mx-4 my-2 rounded-xl bg-rose-soft px-3 py-2 text-[13px] text-rose-deep">{list.error} <button className="ml-2 font-bold underline" onClick={list.reload}>重试</button></div>}
               {meta.map((x, i) => {
                 const prev = meta[i - 1]
@@ -415,7 +448,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
                 // 「仅你可见」的按时间插在消息之间
                 const before = ephemeral.filter((e) => e.sort < x.id && (!prev || e.sort > prev.id))
                 // 公告频道每条公告单独一张卡片，不合并
-                const grouped = kind !== 'ann' && !!prev && !before.length && !newDay && !divider && !x.sys && !prev.sys && !x.reply && prev.author === x.author && prev.masq === x.masq && x.at.getTime() - prev.at.getTime() < GROUP_GAP
+                const grouped = kind !== 'ann' && !!prev && !before.length && !newDay && !divider && !x.sys && !prev.sys && !x.reply && prev.id !== firstOfPost && x.id !== answerId && prev.id !== answerId && prev.author === x.author && prev.masq === x.masq && x.at.getTime() - prev.at.getTime() < GROUP_GAP
                 return (
                   <Fragment key={x.id}>
                     {before.map((e) => <EphemeralItem key={e.id} e={e} />)}
@@ -424,6 +457,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
                     {kind === 'ann' && !x.sys
                       ? <div className="raised mx-2 mt-3 rounded-[20px] py-1.5"><MessageItem id={x.id} grouped={false} fresh={!initial.current && !knownIds.current.has(x.id)} /></div>
                       : <MessageItem id={x.id} grouped={grouped} fresh={!initial.current && !knownIds.current.has(x.id)} />}
+                    {kind === 'post' && x.id === firstOfPost && <div className="px-4 pt-3"><Label>{replyCount > 0 ? <><span className="font-mono">{replyCount}</span> 条回复</> : '还没有回复'}</Label></div>}
                   </Fragment>
                 )
               })}
@@ -500,6 +534,54 @@ function UnreadLine() {
     <div data-divider className="flex items-center gap-3 px-5 pt-3 pb-1">
       <span className="h-px flex-1 bg-rose/50" />
       <span className="rounded-md bg-rose px-1.5 py-px font-mono text-[10.5px] font-bold text-white">新消息</span>
+    </div>
+  )
+}
+
+/** 帖子最上面：标签 + 大标题（和频道开头的欢迎一个底子） */
+function PostHero({ channelId }: { channelId: string }) {
+  const { client } = useClient()
+  const c = client!
+  const x = useSnapshot(() => {
+    const ch = c.channels.get(channelId)
+    return { title: ch?.post?.title ?? '', tags: tagsOf(ch?.postForum, ch?.post?.tags), closed: !!ch?.post?.closed, pinned: !!ch?.post?.pinned, forum: ch?.postForum?.name ?? '' }
+  }, [channelId])
+  return (
+    <div className="relative mx-4 mt-5 mb-2 overflow-hidden rounded-[20px] px-5 py-5">
+      <div className="dots-ink fade-l absolute inset-0" />
+      <div className="relative">
+        {(x.tags.length > 0 || x.closed || x.pinned) && (
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            {x.pinned && <Chip tone="rose"><Pin size={10} />置顶</Chip>}
+            {x.closed && <Chip>已关闭</Chip>}
+            {x.tags.map((t) => <TagChip key={t.id} t={t} />)}
+          </div>
+        )}
+        <div className="text-[28px] leading-tight font-extrabold tracking-tight [overflow-wrap:anywhere] text-rose">{x.title}</div>
+        <div className="mt-2 truncate text-[13px] text-sub">发在 {x.forum}</div>
+      </div>
+    </div>
+  )
+}
+
+/** 帖子有答案时：一条点阵小屏，写着谁答的、答了什么，点「跳过去」滚到那条 */
+function PostAnswerBar({ channelId }: { channelId: string }) {
+  const { client } = useClient()
+  const c = client!
+  const chat = useChat()
+  const answer = useSnapshot(() => c.channels.get(channelId)?.post?.answer, [channelId])
+  // 答案那条可能不在已加载的消息里：问一次服务器
+  useEffect(() => { if (answer && !c.messages.has(answer)) void c.messages.fetch(channelId, answer).catch(() => {}) }, [c, channelId, answer])
+  const m = useSnapshot(() => {
+    const x = answer ? c.messages.get(answer) : undefined
+    return x ? { name: x.username ?? '', text: x.contentPlain || (x.attachments?.length ? '[附件]' : '') } : undefined
+  }, [answer])
+  if (!answer) return null
+  return (
+    <div className="lcd mx-4 mb-3 flex h-10 min-w-0 items-center gap-2 rounded-[14px] pr-1 pl-3">
+      <Chip tone="mint"><i className="block size-1.5 shrink-0 rounded-full bg-mint" />答案</Chip>
+      <span className="min-w-0 flex-1 truncate text-[13px] text-text">{m ? <><b>{m.name}</b>：{m.text}</> : <span className="text-faint">加载中…</span>}</span>
+      <button onClick={() => void chat.jumpTo(answer)} className="h-8 shrink-0 rounded-[10px] px-2.5 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05] hover:text-ink">跳过去</button>
     </div>
   )
 }
