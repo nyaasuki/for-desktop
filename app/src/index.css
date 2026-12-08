@@ -124,21 +124,6 @@ html.dark {
 }
 
 html, body, #root { height: 100%; }
-/* 桌面版主窗口的大圆角（lib/frame.ts）：窗口透明，body 裁成圆角矩形，四周留 --frame 的透明边画投影、当拉窗口的边。
-   html 自己要有个「背景」（透明渐变），不然 body 的底色会被提到整个画布上，透明边就不透明了。
-   投影跟着全局加重的那套走（--raised-shadow 的细边 + 一层压在透明边里的柔和投影），透明边只有 12，投影要在 12 以内淡完，不然被窗口边切出硬边。 */
-html.framed { --frame: 12px; --frame-r: 30px; background: linear-gradient(transparent, transparent); }
-html.framed:not(.maximized) body { clip-path: inset(var(--frame) round var(--frame-r)); }
-html.framed:not(.maximized) #root { padding: var(--frame); }
-html.framed:not(.maximized)::before {
-  content: ''; position: fixed; inset: var(--frame); border-radius: var(--frame-r); pointer-events: none;
-  box-shadow: 0 0 0 1px rgb(60 50 40 / 0.1), 0 1px 3px rgb(60 50 40 / 0.14), 0 3px 9px -2px rgb(60 50 40 / 0.3);
-}
-html.framed.dark:not(.maximized)::before { box-shadow: 0 0 0 1px rgb(255 255 255 / 0.07), 0 1px 3px rgb(0 0 0 / 0.4), 0 3px 9px -2px rgb(0 0 0 / 0.6); }
-html[data-edge=n], html[data-edge=s] { cursor: ns-resize; }
-html[data-edge=e], html[data-edge=w] { cursor: ew-resize; }
-html[data-edge=ne], html[data-edge=sw] { cursor: nesw-resize; }
-html[data-edge=nw], html[data-edge=se] { cursor: nwse-resize; }
 /* 网页端手机：高度跟着键盘变（lib/layout.ts 写 --app-h），点按不闪灰块，页面不回弹 */
 html[data-size="phone"] #root { height: var(--app-h, 100dvh); }
 /* 手机横过来时刘海和底部横条在左右两边：手机布局整页和盖在上面的整页 / 底部面板都让开 */

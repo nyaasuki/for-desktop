@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from 'react'
 import { isTauri } from './native'
-import { frameInset } from './frame'
 
 /*
   三档宽度（见手机网页版设计方案）：
@@ -23,8 +22,7 @@ const touchQ = typeof matchMedia !== 'undefined' ? matchMedia('(pointer: coarse)
   桌面版用 WebView 自己的缩放，innerWidth 已经是缩放后的宽度（style.zoom 为空，除以 1）。
 */
 const zoomOf = () => (typeof document !== 'undefined' && parseFloat(document.documentElement.style.zoom || '1')) || 1
-// 桌面版窗口四周有一圈透明边（大圆角，lib/frame.ts），排得下的宽度要减掉它
-const layoutWidth = () => (typeof window !== 'undefined' ? (window.innerWidth - 2 * frameInset()) / zoomOf() : 1280)
+const layoutWidth = () => (typeof window !== 'undefined' ? window.innerWidth / zoomOf() : 1280)
 const smallScreen = () => typeof screen !== 'undefined' && Math.min(screen.width, screen.height) < 500
 function read(): Size {
   const w = layoutWidth()
@@ -59,11 +57,11 @@ const update = () => {
 }
 if (typeof document !== 'undefined') {
   paint()
-  // 窗口大小变了（拉窗口、转屏、折叠屏展开合上）或者界面大小变了（html 的 style.zoom）、窗口最大化 / 还原（html 的 maximized 类，透明边有没有）都重新选
+  // 窗口大小变了（拉窗口、转屏、折叠屏展开合上）或者界面大小变了（html 的 style.zoom）都重新选
   window.addEventListener('resize', update)
   // 双指放大着改了窗口宽度（或 iPad 放大着转屏），上面那次 update 被跳过了；放回 1 倍时 visualViewport 会 resize，补选一次
   window.visualViewport?.addEventListener('resize', update)
-  new MutationObserver(update).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] })
+  new MutationObserver(update).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
 }
 touchQ?.addEventListener('change', update)
 
@@ -101,7 +99,7 @@ if (!isTauri && typeof window !== 'undefined' && window.visualViewport) {
   vv.addEventListener('resize', fit)
   vv.addEventListener('scroll', fit)
   // 改了「界面大小」（html 的 style.zoom）也要重算
-  new MutationObserver(fit).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] })
+  new MutationObserver(fit).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
   fit()
 }
 
