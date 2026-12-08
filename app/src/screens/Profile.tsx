@@ -17,6 +17,7 @@ import { EmojiPicker, type Picked } from './chat/EmojiPicker'
 import { quickDm, quickDmNonce, sendNow } from './chat/outbox'
 import { customEmojiIds } from '../lib/emoji'
 import { usePhone } from '../lib/layout'
+import { uiZoom } from '../lib/settings'
 import { Sheet } from '../components/Sheet'
 
 /*
@@ -93,7 +94,7 @@ export function ProfileCard({ userId, serverId, close, full }: { userId: string;
   const solid = d.colour && !d.colour.includes('gradient') ? d.colour : undefined
 
   return (
-    <div className={cx('flex flex-col overflow-hidden', full ? 'max-h-[calc(var(--app-h,100dvh)*0.88-32px-env(safe-area-inset-bottom))] w-full' : 'max-h-[min(640px,var(--available-height,100vh))] w-[320px] rounded-[24px]')}>
+    <div className={cx('flex flex-col overflow-hidden', full ? 'max-h-[calc(var(--app-h,100dvh)*0.88-32px-env(safe-area-inset-bottom))] w-full' : 'max-h-[min(640px,calc(var(--available-height,100vh)/var(--ui-zoom,1)))] w-[320px] rounded-[24px]')}>
      <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="relative h-[92px] bg-cover bg-center" style={profile?.banner ? { backgroundImage: `url("${profile.banner}")` } : { background: tintFor(d.id) }}>
         {!profile?.banner && <div className="dots-rose fade-l absolute inset-y-0 right-0 w-[70%] opacity-60" />}
@@ -300,7 +301,7 @@ function QuickDm({ userId, name, rel, canDm, serverId, close, full }: { userId: 
           <Popover.Portal>
             {/* 贴在整条输入框上方（多行时不盖住字），不翻到下面去；放不下就把表情格子压矮，搜索框和分类始终看得到 */}
             <Popover.Positioner anchor={barRef} side="top" align="end" sideOffset={8} collisionPadding={12} collisionAvoidance={{ side: 'none' }} className="z-[60]">
-              <Popover.Popup finalFocus={ref} className="raised flex max-h-[var(--available-height)] origin-[var(--transform-origin)] flex-col rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+              <Popover.Popup finalFocus={ref} className="raised flex max-h-[calc(var(--available-height)/var(--ui-zoom,1))] origin-[var(--transform-origin)] flex-col rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
                 <EmojiPicker serverId={serverId} onPick={onEmoji} />
               </Popover.Popup>
             </Popover.Positioner>
@@ -364,7 +365,7 @@ export function ProfilePopover({ userId, serverId, side = 'right', children, cla
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger className={cx('cursor-pointer outline-none focus-visible:ring-2 focus-visible:ring-rose/40', className ?? 'shrink-0 rounded-full')}>{children}</Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner side={side} align="start" sideOffset={12} collisionPadding={12} className="z-50">
+        <Popover.Positioner side={side} align="start" sideOffset={12 * uiZoom()} collisionPadding={12 * uiZoom()} className="z-50">
           <Popover.Popup className="raised origin-[var(--transform-origin)] rounded-[24px] outline-none transition-[scale,opacity] duration-200 ease-[cubic-bezier(.2,.9,.3,1.2)] data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
             <ProfileCard userId={userId} serverId={serverId} close={() => setOpen(false)} />
           </Popover.Popup>

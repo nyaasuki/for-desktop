@@ -17,6 +17,9 @@ pub async fn process_started(exe: String, path: Option<String>) -> Option<u64> {
 /// 一个进程的可执行文件完整路径（覆盖层看前台程序用）
 #[cfg(windows)]
 pub(crate) use imp::full_path;
+/// 盯着一个进程退没退出（背景音乐跟着程序走用）
+#[cfg(windows)]
+pub(crate) use imp::Watch;
 
 #[cfg(windows)]
 mod imp {
@@ -28,8 +31,49 @@ mod imp {
     };
     use windows_sys::Win32::Foundation::FILETIME;
     use windows_sys::Win32::System::Threading::{
-        GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_NAME_WIN32,
+        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
     };
+    use windows_sys::Win32::Foundation::{GetLastError, ERROR_INVALID_PARAMETER, HANDLE, WAIT_OBJECT_0};
+
+    /// 一个进程的句柄，只用来问它退出了没有。拿着句柄，进程号被系统回收给别的程序也不会认错
+    pub struct Watch(HANDLE);
+    // SAFETY: 进程句柄是内核对象的编号，可以在线程之间传递和使用
+    unsafe impl Send for Watch {}
+
+    impl Watch {
+        /// 打不开（进程已经没了、或者权限不够）就是 None
+        pub fn open(pid: u32) -> Option<Self> {
+            // SAFETY: 只要 SYNCHRONIZE 权限，失败返回空句柄
+            let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+            (!h.is_null()).then_some(Self(h))
+        }
+
+        /// 这个进程号现在没有进程（不是权限不够打不开）
+        pub fn missing(pid: u32) -> bool {
+            // SAFETY: 同 open；失败时马上取错误码
+            let h = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
+            if !h.is_null() {
+                // SAFETY: 刚打开的有效句柄
+                unsafe { CloseHandle(h) };
+                return false;
+            }
+            // 没有这个进程时 OpenProcess 报 ERROR_INVALID_PARAMETER（87）
+            unsafe { GetLastError() == ERROR_INVALID_PARAMETER }
+        }
+
+        pub fn exited(&self) -> bool {
+            // SAFETY: self.0 是 open 里拿到的有效句柄，Drop 之前不会关；等 0 毫秒只是查一下
+            unsafe { WaitForSingleObject(self.0, 0) == WAIT_OBJECT_0 }
+        }
+    }
+
+    impl Drop for Watch {
+        fn drop(&mut self) {
+            // SAFETY: 句柄只在这里关一次
+            unsafe { CloseHandle(self.0) };
+        }
+    }
 
     fn wide(s: &[u16]) -> String {
         let end = s.iter().position(|&c| c == 0).unwrap_or(s.len());

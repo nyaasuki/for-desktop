@@ -244,7 +244,7 @@ export function Shell() {
   }
   const hosts = (
     <>
-      {settingsMounted && <Suspense fallback={null}><SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} page={settingsPage} /></Suspense>}
+      {settingsMounted && <Suspense fallback={null}><SettingsDialog open={settingsOpen} setOpen={setSettingsOpen} page={settingsPage} onPage={setSettingsPage} /></Suspense>}
       <IncomingCall />
       <QuickSwitch open={switchOpen} setOpen={setSwitchOpen} openServer={setServer} />
       <InviteJoin />

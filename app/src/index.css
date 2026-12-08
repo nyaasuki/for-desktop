@@ -124,6 +124,22 @@ html[data-size="phone"] #root { height: var(--app-h, 100dvh); }
 html[data-size="phone"] #root { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
 html[data-size="phone"] body { overscroll-behavior: none; position: fixed; inset: 0; }
 html[data-touch] { -webkit-tap-highlight-color: transparent; }
+/*
+  弹出层和界面大小（网页端）：界面大小不是 100% 时 html 有 CSS zoom（lib/settings.ts 同时写 --ui-zoom 和它的倒数 --ui-zoom-inv）。
+  弹出层的定位库量锚点用的是屏幕像素，写回去的位置又被 zoom 放大一次，资料卡、菜单就跑到屏幕外面。
+  这里让弹出层所在的 portal 缩回 1 倍（定位框按屏幕像素摆），定位框里面的内容再放大回界面大小。
+  只管带 data-side 的定位框（Popover / Menu / Tooltip / Select…），对话框不受影响。
+  定位框给内容的 --available-height / --available-width 也是屏幕像素，用的地方要除以 var(--ui-zoom, 1)。
+  portal 贴在左上角（absolute，不用 fixed：fixed 自己是层叠上下文，定位框的 z-50 / z-[90] 出不来，会被设置窗口、抽屉遮罩盖住）：
+  zoom 不是 1 的元素会成为定位框的 offsetParent，它不在 (0, 0) 位置就整个偏了（嵌在对话框里的下拉框）。
+  左右撑满（不然它宽度是 0，提示这类不定宽的弹出层会被挤成一个字一行）。
+  嵌在另一个弹出层 portal 里的 portal（资料卡里的表情面板、状态菜单的二三层）：外层已经缩回 1 倍，自己不再缩。
+  只在放大、而且浏览器的 getBoundingClientRect 按 zoom 返回放大后数值时（html[data-css-zoom]，见 settings.ts 的 cssZoom）生效，
+  100%、桌面版、老 Safari 完全不动
+*/
+html[data-css-zoom] [data-base-ui-portal]:has(> [data-side]) { zoom: var(--ui-zoom-inv); position: absolute; inset: 0 0 auto 0; }
+html[data-css-zoom] [data-base-ui-portal]:has(> [data-side]) > [data-base-ui-portal]:has(> [data-side]) { zoom: 1; }
+html[data-css-zoom] [data-base-ui-portal] > [data-side] > * { zoom: var(--ui-zoom); }
 @layer base { html[data-touch] button, html[data-touch] a { touch-action: manipulation; } }
 /* 手指设备：输入框字号不小于 16（iPhone 点进字号更小的输入框会把整页放大）；
    滑块元素加高到 28，手指好按（原生滑块的轨道还是细的，画在中间） */

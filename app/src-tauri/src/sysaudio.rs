@@ -63,11 +63,20 @@ pub enum Target {
 #[derive(Default)]
 pub struct Bgm(pub SysAudio);
 
+/// 背景音乐跟着程序走：选的那个进程退出了（程序关了、或者浏览器的音频进程重启了），
+/// 就每秒找一次同名程序的声音会话，找到了接着抓，通话里的音轨不断。
+/// notify(None) = 程序没了，正在等；notify(Some(pid)) = 又接上了（换成了这个进程）
+pub struct Follow {
+    pub exe: String,
+    pub notify: Box<dyn Fn(Option<u32>) + Send>,
+}
+
 #[cfg(windows)]
 mod imp {
     use super::*;
     use std::collections::VecDeque;
     use std::sync::mpsc;
+    use std::time::{Duration, Instant};
     use wasapi::{AudioClient, Direction, SampleType, StreamMode, WaveFormat};
 
     /// 20 ms at 48 kHz
@@ -106,13 +115,13 @@ mod imp {
         info.build
     }
 
-    pub fn spawn(channel: Channel<InvokeResponseBody>, running: Arc<AtomicBool>, target: Target) -> Result<(), String> {
+    pub fn spawn(channel: Channel<InvokeResponseBody>, running: Arc<AtomicBool>, target: Target, follow: Option<Follow>) -> Result<(), String> {
         // report set-up errors back to the caller
         let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
         std::thread::Builder::new()
             .name("sysaudio".into())
             .spawn(move || {
-                if let Err(e) = capture(&channel, &running, &ready_tx, target) {
+                if let Err(e) = capture(&channel, &running, &ready_tx, target, follow.as_ref()) {
                     eprintln!("[sysaudio] {e}");
                     let _ = ready_tx.send(Err(e));
                 }
@@ -123,27 +132,16 @@ mod imp {
             .unwrap_or_else(|_| Err("audio capture did not start".into()))
     }
 
-    fn capture(
-        channel: &Channel<InvokeResponseBody>,
-        running: &AtomicBool,
-        ready: &mpsc::Sender<Result<(), String>>,
-        target: Target,
-    ) -> Result<(), String> {
-        let _ = wasapi::initialize_mta().ok();
+    /// 跟着程序走时多久看一次它退没退出、等它重开时多久找一次
+    const FOLLOW_EVERY: Duration = Duration::from_secs(1);
 
-        let format = WaveFormat::new(32, 32, SampleType::Float, 48000, 2, None);
-        let block_align = format.get_blockalign() as usize;
-
-        // 共享屏幕：排除自己的进程树（include_tree = false 是排除模式）；背景音乐：只要那个程序（和它的子进程）的声音
-        let (pid, include) = match target {
-            Target::AllButSelf => (std::process::id(), false),
-            Target::Only(pid) => (pid, true),
-        };
+    /// 建好一个进程回环的抓取（还没开始）
+    fn open(pid: u32, include: bool, format: &WaveFormat) -> Result<(AudioClient, wasapi::Handle, wasapi::AudioCaptureClient), String> {
         let mut client = AudioClient::new_application_loopback_client(pid, include)
             .map_err(|e| format!("could not create loopback client: {e}"))?;
         client
             .initialize_client(
-                &format,
+                format,
                 Direction::Capture,
                 StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 0 },
                 None,
@@ -151,43 +149,173 @@ mod imp {
             .map_err(|e| format!("could not initialise loopback client: {e}"))?;
         let event = client.set_get_eventhandle().map_err(|e| e.to_string())?;
         let capture = client.get_audiocaptureclient().map_err(|e| e.to_string())?;
-        // 启动期间已经被停掉（或者被新的一次顶掉）：不要再开声卡
-        if !running.load(Ordering::SeqCst) {
-            return Err("声音共享已停止".into());
-        }
-        client.start_stream().map_err(|e| e.to_string())?;
-        let _ = ready.send(Ok(()));
+        Ok((client, event, capture))
+    }
 
+    /// 等同名程序重新出声音会话：找到了返回它的进程号；被停掉了返回 None
+    fn wait_for(f: &Follow, running: &AtomicBool) -> Option<u32> {
+        let mut next = Instant::now();
+        while running.load(Ordering::SeqCst) {
+            if Instant::now() >= next {
+                next = Instant::now() + FOLLOW_EVERY;
+                let found = super::imp_bgm::find(&f.exe)
+                    .into_iter()
+                    .find(|&p| crate::procs::Watch::open(p).is_some_and(|w| !w.exited()));
+                if found.is_some() {
+                    return found;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        None
+    }
+
+    fn capture(
+        channel: &Channel<InvokeResponseBody>,
+        running: &AtomicBool,
+        ready: &mpsc::Sender<Result<(), String>>,
+        target: Target,
+        follow: Option<&Follow>,
+    ) -> Result<(), String> {
+        let _ = wasapi::initialize_mta().ok();
+
+        let format = WaveFormat::new(32, 32, SampleType::Float, 48000, 2, None);
+        let block_align = format.get_blockalign() as usize;
         let chunk_bytes = CHUNK_FRAMES * block_align;
         let mut queue: VecDeque<u8> = VecDeque::with_capacity(chunk_bytes * 4);
 
-        while running.load(Ordering::SeqCst) {
-            // no event while nothing is playing: just check the flag again
-            if event.wait_for_event(200).is_err() {
-                continue;
+        // 共享屏幕：排除自己的进程树（include_tree = false 是排除模式）；背景音乐：只要那个程序（和它的子进程）的声音
+        let (mut pid, include) = match target {
+            Target::AllButSelf => (std::process::id(), false),
+            Target::Only(pid) => (pid, true),
+        };
+        // 已经告诉调用方启动成功了（之后出错就只能自己停）
+        let mut started = false;
+        // 上一轮是不是在等程序重开（接上时要通知界面）
+        let mut waited = false;
+
+        'outer: loop {
+            // 跟着程序走：拿着进程句柄看它退没退出。打不开（权限不够）就不跟，和以前一样一直抓这个进程号
+            let watch = follow.and_then(|_| crate::procs::Watch::open(pid));
+            // 已经退出了（断线重连时拿旧进程号重新开始、或者选完程序马上关了）：对着空进程号抓不会报错，只会一直没声音。
+            // 进程号还在但已经换成了别的程序（旧的关了、号被系统回收），也当成关了
+            let gone_already = follow.is_some_and(|f| {
+                let exited = match &watch {
+                    Some(w) => w.exited(),
+                    None => crate::procs::Watch::missing(pid),
+                };
+                let replaced = crate::procs::full_path(pid).is_some_and(|path| {
+                    path.rsplit(['\\', '/']).next().unwrap_or(&path).to_lowercase() != f.exe.to_lowercase()
+                });
+                exited || replaced
+            });
+            if gone_already {
+                let Some(f) = follow else { unreachable!() };
+                eprintln!("[bgm] {} 已经关了，等它重新打开", f.exe);
+                // 先告诉界面「在等」，再告诉调用方启动成功：页面发布音轨前就知道要先静音，别人那边音符不会闪一下
+                if !waited {
+                    waited = true;
+                    (f.notify)(None);
+                }
+                if !started {
+                    started = true;
+                    let _ = ready.send(Ok(()));
+                }
+                match wait_for(f, running) {
+                    Some(p) => {
+                        pid = p;
+                        continue 'outer;
+                    }
+                    None => break 'outer,
+                }
             }
-            loop {
-                match capture.get_next_packet_size() {
-                    Ok(Some(n)) if n > 0 => {
-                        if let Err(e) = capture.read_from_device_to_deque(&mut queue) {
-                            eprintln!("[sysaudio] read failed: {e}");
+            // 程序还开着，回环却建不起来（或者开不了声卡）：没启动过就照实报错（界面显示原因）；
+            // 已经在放了（重新接上那一下失败）就等 1 秒再试，不空转
+            let started_stream = open(pid, include, &format).and_then(|(client, event, capture)| {
+                // 启动期间已经被停掉（或者被新的一次顶掉）：不要再开声卡
+                if !running.load(Ordering::SeqCst) {
+                    return Err("声音共享已停止".to_string());
+                }
+                client.start_stream().map_err(|e| e.to_string())?;
+                Ok((client, event, capture))
+            });
+            let (client, event, capture) = match started_stream {
+                Ok(x) => x,
+                Err(_) if !running.load(Ordering::SeqCst) => {
+                    return if started { Ok(()) } else { Err("声音共享已停止".into()) };
+                }
+                Err(e) if !started => return Err(e),
+                Err(e) => {
+                    eprintln!("[sysaudio] {e}，1 秒后再试");
+                    let until = Instant::now() + FOLLOW_EVERY;
+                    while running.load(Ordering::SeqCst) && Instant::now() < until {
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    continue 'outer;
+                }
+            };
+            if !started {
+                started = true;
+                let _ = ready.send(Ok(()));
+            }
+            if std::mem::take(&mut waited) {
+                if let Some(f) = follow {
+                    (f.notify)(Some(pid));
+                }
+            }
+
+            let mut checked = Instant::now();
+            let mut gone = false;
+            while running.load(Ordering::SeqCst) {
+                // no event while nothing is playing: just check the flag again
+                if event.wait_for_event(200).is_ok() {
+                    loop {
+                        match capture.get_next_packet_size() {
+                            Ok(Some(n)) if n > 0 => {
+                                if let Err(e) = capture.read_from_device_to_deque(&mut queue) {
+                                    eprintln!("[sysaudio] read failed: {e}");
+                                    break;
+                                }
+                            }
+                            _ => break,
+                        }
+                    }
+                    while queue.len() >= chunk_bytes {
+                        let chunk: Vec<u8> = queue.drain(..chunk_bytes).collect();
+                        if channel.send(InvokeResponseBody::Raw(chunk)).is_err() {
+                            // the page went away
+                            running.store(false, Ordering::SeqCst);
                             break;
                         }
                     }
-                    _ => break,
+                }
+                // 选的程序退出了：进程回环不会报错，只是再也没有声音，所以要自己看
+                if let Some(w) = &watch {
+                    if checked.elapsed() >= FOLLOW_EVERY {
+                        checked = Instant::now();
+                        if w.exited() {
+                            gone = true;
+                            break;
+                        }
+                    }
                 }
             }
-            while queue.len() >= chunk_bytes {
-                let chunk: Vec<u8> = queue.drain(..chunk_bytes).collect();
-                if channel.send(InvokeResponseBody::Raw(chunk)).is_err() {
-                    // the page went away
-                    running.store(false, Ordering::SeqCst);
-                    break;
-                }
+
+            let _ = client.stop_stream();
+            if !gone {
+                break;
+            }
+            // 程序关了：剩下不满一块的半截声音丢掉，等同名程序重开
+            queue.clear();
+            let Some(f) = follow else { break };
+            eprintln!("[bgm] {} 退出了，等它重新打开", f.exe);
+            waited = true;
+            (f.notify)(None);
+            match wait_for(f, running) {
+                Some(p) => pid = p,
+                None => break,
             }
         }
-
-        let _ = client.stop_stream();
         Ok(())
     }
 }
@@ -200,7 +328,7 @@ mod imp {
         false
     }
 
-    pub fn spawn(_: Channel<InvokeResponseBody>, _: Arc<AtomicBool>, _: Target) -> Result<(), String> {
+    pub fn spawn(_: Channel<InvokeResponseBody>, _: Arc<AtomicBool>, _: Target, _: Option<Follow>) -> Result<(), String> {
         Err("native system audio capture is only implemented on Windows".into())
     }
 }
@@ -218,10 +346,15 @@ pub async fn sysaudio_start(state: tauri::State<'_, SysAudio>, on_chunk: Channel
         Some(pid) => Target::Only(pid),
         None => Target::AllButSelf,
     };
-    start(&state, on_chunk, target).await
+    start(&state, on_chunk, target, |_| None).await
 }
 
-async fn start(state: &SysAudio, on_chunk: Channel<InvokeResponseBody>, target: Target) -> Result<u64, String> {
+async fn start(
+    state: &SysAudio,
+    on_chunk: Channel<InvokeResponseBody>,
+    target: Target,
+    follow: impl FnOnce(u64) -> Option<Follow>,
+) -> Result<u64, String> {
     // 启动要等声卡回应，放到阻塞线程里
     // 停旧的、登记新的在同一把锁里做，两个同时到的启动不会互相漏停
     let (id, running) = {
@@ -236,8 +369,9 @@ async fn start(state: &SysAudio, on_chunk: Channel<InvokeResponseBody>, target: 
         }
         (id, flag)
     };
+    let follow = follow(id);
     let flag = running.clone();
-    let r = tauri::async_runtime::spawn_blocking(move || imp::spawn(on_chunk, running, target)).await.map_err(|e| e.to_string()).and_then(|r| r);
+    let r = tauri::async_runtime::spawn_blocking(move || imp::spawn(on_chunk, running, target, follow)).await.map_err(|e| e.to_string()).and_then(|r| r);
     if let Err(e) = r {
         // 没启动成功（包括 5 秒超时）：让可能还在慢慢启动的抓取线程一起退出
         flag.store(false, Ordering::SeqCst);
@@ -275,12 +409,35 @@ pub async fn bgm_sources() -> Result<Vec<BgmSource>, String> {
     tauri::async_runtime::spawn_blocking(imp_bgm::sources).await.map_err(|e| e.to_string())?
 }
 
+/// 背景音乐的来源程序关了 / 又接上了，发给主窗口（id 是 bgm_start 返回的编号；pid 为空 = 正在等程序重新打开）
+#[derive(Clone, serde::Serialize)]
+struct BgmSourceEvent {
+    id: u64,
+    pid: Option<u32>,
+}
+
+/// exe：选的程序名。给了就跟着程序走（关了以后同名程序重开自动接上），见 Follow
 #[tauri::command]
-pub async fn bgm_start(state: tauri::State<'_, Bgm>, pid: u32, on_chunk: Channel<InvokeResponseBody>) -> Result<u64, String> {
+pub async fn bgm_start(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, Bgm>,
+    pid: u32,
+    exe: Option<String>,
+    on_chunk: Channel<InvokeResponseBody>,
+) -> Result<u64, String> {
+    use tauri::Emitter;
     if pid == 0 || pid == std::process::id() {
         return Err("不能选这个程序".into());
     }
-    start(&state.0, on_chunk, Target::Only(pid)).await
+    start(&state.0, on_chunk, Target::Only(pid), move |id| {
+        exe.filter(|e| !e.is_empty()).map(|exe| Follow {
+            exe,
+            notify: Box::new(move |pid| {
+                let _ = app.emit_to(crate::desktop::MAIN, "bgm-source", BgmSourceEvent { id, pid });
+            }),
+        })
+    })
+    .await
 }
 
 #[tauri::command]
@@ -327,7 +484,31 @@ mod imp_bgm {
     /// 这些不算「音乐来源」：系统声音、WebView2（Stoat 自己的页面也是它）、音频服务
     const SKIP: &[&str] = &["msedgewebview2.exe", "audiodg.exe", "svchost.exe", "explorer.exe", "shellexperiencehost.exe", "systemsettings.exe"];
 
+    /// 程序名是 exe（不分大小写）、开着声音会话的进程，正在出声的排前面。背景音乐等程序重开时用
+    pub fn find(exe: &str) -> Vec<u32> {
+        let want = exe.to_lowercase();
+        let mut hits: Vec<(bool, u32)> = sessions()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|s| s.exe.to_lowercase() == want)
+            .map(|s| (s.playing, s.pid))
+            .collect();
+        hits.sort_by_key(|h| std::cmp::Reverse(h.0));
+        hits.into_iter().map(|(_, pid)| pid).collect()
+    }
+
     pub fn sources() -> Result<Vec<BgmSource>, String> {
+        let mut out = sessions()?;
+        // 合并完再取名字和图标，同一个程序只取一次
+        for s in out.iter_mut() {
+            (s.name, s.icon) = meta(&s.path);
+        }
+        out.sort_by(|a, b| b.playing.cmp(&a.playing).then_with(|| a.exe.to_lowercase().cmp(&b.exe.to_lowercase())));
+        Ok(out)
+    }
+
+    /// 所有播放设备上开着声音会话的程序，按程序名合并（有声音的那个进程优先）。还没取名字和图标
+    fn sessions() -> Result<Vec<BgmSource>, String> {
         let _ = wasapi::initialize_mta().ok();
         let me = std::process::id();
         let devices = DeviceEnumerator::new().and_then(|e| e.get_device_collection(Direction::Render)).map_err(|e| e.to_string())?;
@@ -364,13 +545,7 @@ mod imp_bgm {
                 }
             }
         }
-        // 合并完再取名字和图标，同一个程序只取一次
-        for s in by_exe.values_mut() {
-            (s.name, s.icon) = meta(&s.path);
-        }
-        let mut out: Vec<BgmSource> = by_exe.into_values().collect();
-        out.sort_by(|a, b| b.playing.cmp(&a.playing).then_with(|| a.exe.to_lowercase().cmp(&b.exe.to_lowercase())));
-        Ok(out)
+        Ok(by_exe.into_values().collect())
     }
 }
 

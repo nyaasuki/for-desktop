@@ -16,12 +16,13 @@ import type { LocalAudioTrack } from 'livekit-client'
 
 /** name 是程序版本信息里的说明（「Google Chrome」），icon 是 48×48 PNG 的 data URL；取不到都是 null */
 export type BgmSource = { pid: number; exe: string; path: string; name?: string | null; icon?: string | null; playing: boolean }
-export type BgmSnap = { on: boolean; starting: boolean; exe: string; pid: number; held: boolean; error?: string }
+/** away：选的程序关了，正在等它（同名程序）重新打开，这期间音轨静音 */
+export type BgmSnap = { on: boolean; starting: boolean; exe: string; pid: number; held: boolean; away: boolean; error?: string }
 
 /** 开发时在浏览器里看界面用：window.__bgm = { sources: [...] }，window.__bgm.set({ on: true, exe }) */
 const dev = import.meta.env.DEV && typeof window !== 'undefined' ? ((window as unknown as { __bgm?: { sources?: BgmSource[] } }).__bgm ??= {}) : null
 
-const OFF: BgmSnap = { on: false, starting: false, exe: '', pid: 0, held: false }
+const OFF: BgmSnap = { on: false, starting: false, exe: '', pid: 0, held: false, away: false }
 let snap: BgmSnap = OFF
 const subs = new Set<() => void>()
 const set = (p: Partial<BgmSnap>) => { snap = { ...snap, ...p }; subs.forEach((f) => f()) }
@@ -30,11 +31,11 @@ export function useBgm() {
   return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => snap)
 }
 
-/** 别人现在听不听得到我的背景音乐（和音轨静不静音一致）：在放、没被带系统声音的共享顶掉、音量不是 0。自己头上的音符按这个显示 */
+/** 别人现在听不听得到我的背景音乐（和音轨静不静音一致）：在放、没被带系统声音的共享顶掉、程序没关、音量不是 0。自己头上的音符按这个显示 */
 export function useBgmAudible() {
   const b = useBgm()
   const vol = useSettings().bgmVolume
-  return b.on && !b.held && vol > 0
+  return b.on && !b.held && !b.away && vol > 0
 }
 
 /** 常见播放器的中文名，列表里好认；别的用程序自己写的说明，再没有就显示程序名 */
@@ -99,10 +100,10 @@ export function setBgmVolume(v: number) {
   applyGain()
 }
 
-/* 大家听不到的时候（共享屏幕带系统声音、或者音量拖到 0）把这条音轨真的静音：
+/* 大家听不到的时候（共享屏幕带系统声音、选的程序关了在等它重开、或者音量拖到 0）把这条音轨真的静音：
    别人那边看到它静音了，音符就消失（不会「有音符没声音」）；服务端也会收到 track_muted，没进频道的人看到的音符一起消失。
    来源是 unknown 的音轨静音只是不发声，不会停掉我们自己的 MediaStreamTrack（livekit-client 只对麦克风这么做） */
-const silentNow = () => snap.held || getSettings().bgmVolume <= 0
+const silentNow = () => snap.held || snap.away || getSettings().bgmVolume <= 0
 
 function applyGain() {
   if (!live) return
@@ -139,7 +140,9 @@ async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
       const f = data instanceof ArrayBuffer ? new Float32Array(data) : new Float32Array(new Uint8Array(data).buffer)
       node.port.postMessage(f, [f.buffer])
     }
-    id = await invoke<number>('bgm_start', { pid: src.pid, onChunk: ch })
+    await listenSource()
+    // 带上程序名：这个程序关了以后同名程序重开，Rust 那边自动接上（见下面的 bgm-source）
+    id = await invoke<number>('bgm_start', { pid: src.pid, exe: src.exe, onChunk: ch })
     const track = dest.stream.getAudioTracks()[0]
     // 进来的路上离开了语音
     if (getRoom() !== room) throw new Error('left')
@@ -147,14 +150,18 @@ async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
     const lk = new LK.LocalAudioTrack(track, undefined, true)
     // 一开始就该静音的（正在带系统声音共享、音量是 0、断线重连时本来就静音着）发布前先静音，免得别人那边音符闪一下
     const held = heldNow()
-    if (held || getSettings().bgmVolume <= 0) await lk.mute()
+    // 启动时程序就已经关了（断线重连拿旧进程号重开）：Rust 在返回编号之前就发了「在等」
+    const away = early.get(id) === null
+    if (held || away || getSettings().bgmVolume <= 0) await lk.mute()
     await room.localParticipant.publishTrack(lk, {
       name: BGM_TRACK, source: LK.Track.Source.Unknown, audioPreset: LK.AudioPresets.musicHighQualityStereo, dtx: false, red: false, forceStereo: true,
     })
     live = { id, ctx, gain, track, lk, room, analyser }
     setSettings({ bgmExe: src.exe })
     // 发布要几百毫秒，这期间可能开 / 停了带系统声音的共享：按现在的状态记，applyGain 会把静音也对上
-    set({ on: true, starting: false, held: heldNow() })
+    const p = early.get(id)
+    early.clear()
+    set({ on: true, starting: false, held: heldNow(), away: p === null, ...(p ? { pid: p } : {}) })
     applyGain()
   } catch (e) {
     if (id !== undefined) invoke('bgm_stop', { id }).catch(() => {})
@@ -176,7 +183,26 @@ async function stop() {
     invoke('bgm_stop', { id: l.id }).catch(() => {})
     l.ctx.close().catch(() => {})
   }
-  if (snap.on || snap.starting) set({ on: false, starting: false })
+  early.clear()
+  if (snap.on || snap.starting || snap.away) set({ on: false, starting: false, away: false })
+}
+
+/*
+  选的程序关了 / 同名程序重开接上了（Rust 的 bgm-source 事件，pid 为空 = 在等）。
+  在等的时候把音轨静音：别人那边音符消失，不会「有音符没声音」；接上后按音量恢复。
+  事件可能比 bgm_start 返回编号来得早，先记在 early 里，start 发布完再对上
+*/
+const early = new Map<number, number | null>()
+let sourceListening: Promise<unknown> | null = null
+/** 开始放之前先订阅好（返回订阅完成），不然程序一开始就关着时 Rust 马上发的「在等」会漏掉 */
+function listenSource() {
+  if (!isTauri) return Promise.resolve()
+  return (sourceListening ??= import('@tauri-apps/api/event').then(({ listen }) => listen<{ id: number; pid: number | null }>('bgm-source', (e) => {
+    const { id, pid } = e.payload
+    if (!live || live.id !== id) { early.set(id, pid); return }
+    set(pid === null ? { away: true } : { away: false, pid })
+    applyGain()
+  })).catch(() => { sourceListening = null }))
 }
 
 /** 共享屏幕带系统声音时，系统声音里已经有音乐了 */

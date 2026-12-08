@@ -55,9 +55,15 @@ export function waitScreen(width: number, height: number, why: WaitWhy, step: bo
   const [title, sub] = WAIT_TEXT[why]
   const [ar, ag, ab] = accent()
   const rgba = (a: number) => `rgba(${ar},${ag},${ab},${a.toFixed(3)})`
-  // 按高度定比例（810 高时图标底 96、标题 34、小字 26）；很窄很高的画面再按宽度封顶，小字不贴边
-  const u = Math.min(height / 810, width / 1440)
-  const cx = width / 2, cy = height / 2
+  /*
+    按高度定比例（810 高时图标底 96、标题 34、小字 26）；很窄很高的画面再按宽度封顶，小字不贴边。
+    封顶按宽 ÷ 480：最宽的一行字（10 个字 × 26）最多占画面宽的 54%，竖屏、窄画面里小字也不会小到看不清
+  */
+  const u = Math.min(height / 810, width / 480)
+  const cx = width / 2
+  // 整组内容以前按画面正中排，下面多了一排小点、上面没跟着让，看起来偏下（1080p 上边空 417、下边空 324）。
+  // 整体上移 32u：只看亮的图标线条、字和小点时上下几乎一样（差 3u），把很淡的方块外框算进去时略偏上
+  const cy = height / 2 - 32 * u
   const box = 96 * u
   const boxY = cy - 122 * u
   const iconCy = boxY + box / 2
@@ -74,7 +80,8 @@ export function waitScreen(width: number, height: number, why: WaitWhy, step: bo
   const reach = Math.hypot(width / 2, height / 2)
   for (let y = (height % pitch) / 2; y < height; y += pitch) {
     for (let x = (width % pitch) / 2; x < width; x += pitch) {
-      const d = Math.hypot(x - cx, y - cy) / reach
+      // 点阵的渐隐还是以画面正中为圆心
+      const d = Math.hypot(x - cx, y - height / 2) / reach
       const a = 0.075 * Math.max(0, 1 - d * 1.15) ** 1.6
       if (a < 0.006) continue
       s.fillStyle = `rgba(255,255,255,${a.toFixed(3)})`

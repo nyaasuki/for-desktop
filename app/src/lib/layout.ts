@@ -59,6 +59,8 @@ if (typeof document !== 'undefined') {
   paint()
   // 窗口大小变了（拉窗口、转屏、折叠屏展开合上）或者界面大小变了（html 的 style.zoom）都重新选
   window.addEventListener('resize', update)
+  // 双指放大着改了窗口宽度（或 iPad 放大着转屏），上面那次 update 被跳过了；放回 1 倍时 visualViewport 会 resize，补选一次
+  window.visualViewport?.addEventListener('resize', update)
   new MutationObserver(update).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] })
 }
 touchQ?.addEventListener('change', update)

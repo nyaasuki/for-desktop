@@ -460,10 +460,15 @@ export function SettingsBody({ page }: { page: string }) {
   return page === 'account' ? <Account /> : page === 'badges' ? <BadgeSettings /> : page === 'security' ? <Security /> : page === 'sessions' ? <Sessions /> : page === 'bots' ? <Bots /> : page === 'voice' ? <VoiceSettings /> : page === 'games' ? <GameSettings /> : page === 'notify' ? <Notify /> : page === 'desktop' ? <DesktopSettings /> : page === 'look' ? <Look /> : page === 'lang' ? <Lang /> : page === 'keys' ? <Keys /> : <About />
 }
 
-export function SettingsDialog({ open, setOpen, page: start }: { open: boolean; setOpen: (v: boolean) => void; page?: string }) {
-  const [page, setPage] = useState(start && !(isWeb && DESKTOP_ONLY.has(start)) ? start : 'account')
+/**
+  onPage：换页时告诉 Shell。网页端在设置里改界面大小、正好跨进 / 跨出手机档时，Shell 换了一棵界面树，
+  这个窗口会重新挂一次；Shell 记着当前页再传回 page，就不会跳回「我的账号」
+*/
+export function SettingsDialog({ open, setOpen, page: start, onPage }: { open: boolean; setOpen: (v: boolean) => void; page?: string; onPage?: (p: string) => void }) {
+  const [page, setShown] = useState(start && !(isWeb && DESKTOP_ONLY.has(start)) ? start : 'account')
+  const setPage = (p: string) => { setShown(p); onPage?.(p) }
   // 从别处点进来指定了页面（比如个人卡片的「编辑个人资料」）就跳过去；网页端没有的页面不跳
-  useEffect(() => { if (open && start && !(isWeb && DESKTOP_ONLY.has(start))) setPage(start) }, [open, start])
+  useEffect(() => { if (open && start && !(isWeb && DESKTOP_ONLY.has(start))) setShown(start) }, [open, start])
   const title = nav.flatMap((g) => g.items).find((i) => i.id === page)?.label ?? ''
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
