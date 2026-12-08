@@ -219,6 +219,18 @@ pub fn join_url(base: &reqwest::Url, path: &str) -> reqwest::Url {
     url
 }
 
+/// 取清单用的地址：在 `<base>/<path>` 后面加一个每次都不一样的 `?t=`，让 CDN 节点当成新地址去源站拿，
+/// 不会给出节点上缓存着的旧清单。只用在清单上，安装包的地址不加（安装包按版本号分目录，不会变）
+pub fn fresh_url(base: &reqwest::Url, path: &str) -> reqwest::Url {
+    use std::sync::atomic::{AtomicU64, Ordering as Atomic};
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let mut url = join_url(base, path);
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos());
+    let count = COUNT.fetch_add(1, Atomic::Relaxed);
+    url.set_query(Some(&format!("t={nanos:x}{count:x}")));
+    url
+}
+
 /// 文件的 SHA-256，十六进制
 pub fn file_sha256(path: &Path) -> std::io::Result<String> {
     reader_sha256(&mut std::fs::File::open(path)?)
@@ -643,9 +655,11 @@ impl Updater {
 
     /// 从服务器取一个渠道的清单，清单必须说是这个渠道的
     async fn fetch_manifest(&self, key: &VerifyingKey, channel: Channel) -> Result<(Vec<u8>, Manifest), Unread> {
-        let url = join_url(&self.config.base, channel.file());
+        let url = fresh_url(&self.config.base, channel.file());
         let failed = |message: String| Unread { message, missing: false };
-        let response = tokio::time::timeout(Duration::from_secs(30), self.http.get(url).send())
+        // 不要缓存：请 CDN 和中间的代理回源站拿最新的清单
+        let request = self.http.get(url).header(reqwest::header::CACHE_CONTROL, "no-cache").header(reqwest::header::PRAGMA, "no-cache");
+        let response = tokio::time::timeout(Duration::from_secs(30), request.send())
             .await
             .map_err(|_| failed("连不上更新服务器（超时）".into()))?
             .map_err(|error| failed(reach_error(&error)))?;
@@ -1144,6 +1158,10 @@ mod tests {
         assert!(base_url("https://cdn.example/x#y").is_err());
         let base = base_url("https://cdn.example/x/stoat/").unwrap();
         assert_eq!(join_url(&base, "latest.json").as_str(), "https://cdn.example/x/stoat/latest.json");
+        let (one, two) = (fresh_url(&base, "latest.json"), fresh_url(&base, "latest.json"));
+        assert!(one.as_str().starts_with("https://cdn.example/x/stoat/latest.json?t="), "{one}");
+        assert_ne!(one, two, "每次都不一样");
+        assert_eq!(base.query(), None, "配置里的地址不变");
     }
 
     #[test]
@@ -1161,28 +1179,49 @@ mod tests {
         assert_eq!(pick_newer(Ok(found("0.2.0")), Err(unread(false))).unwrap().1.as_deref(), Some("签名不对（测试版）"));
     }
 
+    /// 服务器收到的一个请求：地址（带查询参数），有没有带两个不缓存的头
+    #[derive(Debug, Clone)]
+    struct Seen {
+        target: String,
+        no_cache: bool,
+        pragma: bool,
+    }
+
     /// 一个小小的更新服务器：给文件，支持 Range；`cut` 让第一次下载只给一半就断开
     fn serve(files: Vec<(String, Vec<u8>)>, cut: bool) -> String {
+        serve_logged(files, cut).0
+    }
+
+    /// 同上，另外记下收到的每个请求
+    fn serve_logged(files: Vec<(String, Vec<u8>)>, cut: bool) -> (String, Arc<Mutex<Vec<Seen>>>) {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}/cdn", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
         std::thread::spawn(move || {
             let mut cut = cut;
             for stream in listener.incoming().flatten() {
                 let mut reader = BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
-                let path = line.split(' ').nth(1).unwrap_or("").trim_start_matches("/cdn/").to_string();
+                let target = line.split(' ').nth(1).unwrap_or("").to_string();
+                let path = target.split('?').next().unwrap_or("").trim_start_matches("/cdn/").to_string();
                 let mut range = None;
+                let (mut no_cache, mut pragma) = (false, false);
                 loop {
                     let mut header = String::new();
                     if reader.read_line(&mut header).unwrap() <= 2 {
                         break;
                     }
-                    if let Some(value) = header.to_ascii_lowercase().strip_prefix("range: bytes=") {
+                    let header = header.to_ascii_lowercase();
+                    if let Some(value) = header.strip_prefix("range: bytes=") {
                         range = value.trim().trim_end_matches('-').parse::<usize>().ok();
                     }
+                    no_cache |= header.trim() == "cache-control: no-cache";
+                    pragma |= header.trim() == "pragma: no-cache";
                 }
+                log.lock().unwrap().push(Seen { target, no_cache, pragma });
                 let mut out = stream;
                 let Some((_, body)) = files.iter().find(|(name, _)| *name == path) else {
                     let _ = out.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
@@ -1203,7 +1242,7 @@ mod tests {
                 let _ = out.write_all(&body[start..]);
             }
         });
-        address
+        (address, seen)
     }
 
     fn scratch(name: &str) -> PathBuf {
@@ -1228,7 +1267,7 @@ mod tests {
     async fn finds_downloads_resumes_and_keeps_a_newer_version() {
         let body: Vec<u8> = (0..300_000u32).map(|n| (n % 251) as u8).collect();
         let (path, envelope) = package("0.2.1", &body, &key());
-        let base = serve(vec![("latest.json".into(), envelope), (path, body.clone())], true);
+        let (base, seen) = serve_logged(vec![("latest.json".into(), envelope), (path, body.clone())], true);
         let data = scratch("download");
         let up = updater(&base, &data, "0.2.0");
         up.check(false).await;
@@ -1250,6 +1289,23 @@ mod tests {
         installed.check(false).await;
         assert_eq!(installed.state().phase, Phase::UpToDate);
         std::fs::remove_dir_all(data).unwrap();
+
+        // 取清单：每次都带不缓存的头和一个不重样的 ?t=，绕过 CDN 节点上的旧缓存；安装包的请求原样不动
+        let seen = seen.lock().unwrap().clone();
+        let manifests: Vec<&Seen> = seen.iter().filter(|seen| seen.target.starts_with("/cdn/latest.json")).collect();
+        assert!(manifests.len() >= 2, "{seen:?}");
+        for request in &manifests {
+            assert!(request.target.starts_with("/cdn/latest.json?t="), "{request:?}");
+            assert!(request.no_cache && request.pragma, "{request:?}");
+        }
+        let targets: std::collections::HashSet<&str> = manifests.iter().map(|seen| seen.target.as_str()).collect();
+        assert_eq!(targets.len(), manifests.len(), "每次的 ?t= 都不一样");
+        let packages: Vec<&Seen> = seen.iter().filter(|seen| seen.target.ends_with(".exe")).collect();
+        assert!(packages.len() >= 2, "断了一次再续传：{seen:?}");
+        for request in &packages {
+            assert_eq!(request.target, "/cdn/releases/0.2.1/Stoat-Setup-0.2.1.exe");
+            assert!(!request.no_cache && !request.pragma, "{request:?}");
+        }
     }
 
     #[tokio::test]
