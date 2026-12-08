@@ -6,7 +6,7 @@ import { setThemeColor } from './pwa'
 
 /** 降噪：关闭 / 浏览器自带 / DeepFilterNet（默认） */
 export type NoiseMode = 'off' | 'browser' | 'deepfilter'
-/** 屏幕共享清晰度：720p 30 帧 / 1080p 30 帧 / 原画 5 帧（选择窗里叫「原画5FPS」） */
+/** 屏幕共享清晰度：720p 30 帧 / 1080p 30 帧 / 原画 5 帧（选择窗里叫「原画·5FPS」） */
 export type ShareQuality = 'low' | 'high' | 'text'
 
 /** 多窗口顺序切换里记着的一项：认窗口用程序完整路径（小写）+ 窗口类名，标题只在同程序有好几个窗口时用来挑。不存窗口句柄（关了再开会变） */

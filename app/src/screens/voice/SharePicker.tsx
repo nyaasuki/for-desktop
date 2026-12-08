@@ -52,7 +52,7 @@ type Tab = 'window' | 'screen' | 'chain'
 const QUALITY: { v: ShareQuality; label: string }[] = [
   { v: 'low', label: '720p' },
   { v: 'high', label: '1080p' },
-  { v: 'text', label: '原画5FPS' },
+  { v: 'text', label: '原画·5FPS' },
 ]
 
 export function SharePickerView({ sources, quality, audio, audioSupported = true, onPick, onCancel, initialTab = 'window', initialId, initialChain }: {
