@@ -102,7 +102,7 @@ export type Settings = {
   closeToTray: boolean
   /** 开机自启时只待在托盘里，不弹窗口 */
   startHidden: boolean
-  /** 任务栏图标上显示未读数 / 红点（未读）/ 绿点（语音中） */
+  /** 任务栏图标上显示提醒数（@ 我、私信、群聊）/ 绿点（语音中）；托盘红点。网页端是标签页标题和 PWA 角标 */
   taskbarBadge: boolean
 }
 
