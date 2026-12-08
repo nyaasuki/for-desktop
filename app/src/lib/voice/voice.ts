@@ -341,9 +341,16 @@ function bindRoom(r: Room) {
     if (!live()) return
     if (pub.kind === LK.Track.Kind.Audio) pub.setSubscribed(wantAudio(pub, p.identity))
     if (pub.source === LK.Track.Source.ScreenShare) sounds.streamStart()
+    if (isBgm(pub)) sounds.bgmStart()
     recompute()
   })
-  r.on(LK.RoomEvent.TrackUnpublished, (pub) => { if (!live()) return; if (pub.source === LK.Track.Source.ScreenShare) sounds.streamEnd(); recompute() })
+  r.on(LK.RoomEvent.TrackUnpublished, (pub, p) => {
+    if (!live()) return
+    if (pub.source === LK.Track.Source.ScreenShare) sounds.streamEnd()
+    // 他离开频道时音轨也跟着撤掉，那时已经响了离开的声音（人已经从房间里删掉了），不再叠一个
+    if (isBgm(pub) && r.remoteParticipants.has(p.identity)) sounds.bgmEnd()
+    recompute()
+  })
   r.on(LK.RoomEvent.TrackMuted, () => live() && recompute())
   r.on(LK.RoomEvent.TrackUnmuted, () => live() && recompute())
   r.on(LK.RoomEvent.TrackSubscribed, (track, pub, p) => {

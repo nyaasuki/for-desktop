@@ -3,6 +3,7 @@ import { isTauri } from '../native'
 import { getSettings, setSettings, useSettings } from '../settings'
 import { BGM_TRACK, getRoom, getVoice, subscribeVoice } from './voice'
 import { nativeSystemAudioSupported } from './sysaudio'
+import { sounds } from './sounds'
 import workletUrl from './pcmWorklet.ts?worker&url'
 import type { LocalAudioTrack } from 'livekit-client'
 
@@ -75,8 +76,9 @@ export function startBgm(src: Pick<BgmSource, 'pid' | 'exe'>) {
   return (busy = busy.then(() => start(src)))
 }
 
-export function stopBgm() {
-  return (busy = busy.then(stop))
+/** sound：响「背景音乐关了」的提示音（自己点停、没权限了）；离开频道时已经有离开的声音，不叠 */
+export function stopBgm(sound = true) {
+  return (busy = busy.then(() => stop(sound)))
 }
 
 /** 按键上点一下：在放就停；没在放就放上次选的那个程序（找不到就返回 false，让面板自己弹出来选） */
@@ -114,7 +116,9 @@ function applyGain() {
 }
 
 async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
-  await stop()
+  // 换来源、断线重连重新发布时本来就在放：不响「开始」
+  const wasOn = snap.on
+  await stop(false)
   const room = getRoom()
   if (!room || getVoice().status !== 'connected') { set({ error: '先进语音频道' }); return }
   // 服务端只给同时能说话和开视频的人放行背景音乐这条音轨
@@ -163,6 +167,7 @@ async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
     early.clear()
     set({ on: true, starting: false, held: heldNow(), away: p === null, ...(p ? { pid: p } : {}) })
     applyGain()
+    if (!wasOn) sounds.bgmStart()
   } catch (e) {
     if (id !== undefined) invoke('bgm_stop', { id }).catch(() => {})
     ctx.close().catch(() => {})
@@ -173,10 +178,11 @@ async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
   }
 }
 
-async function stop() {
+async function stop(sound = false) {
   const l = live
   live = null
   if (l) {
+    if (sound) sounds.bgmEnd()
     const room = getRoom()
     if (room) await room.localParticipant.unpublishTrack(l.lk).catch(() => {})
     l.track.stop()
@@ -214,7 +220,10 @@ export function clearBgmError() { if (snap.error) set({ error: undefined }) }
 let lastChannel: string | undefined
 subscribeVoice(() => {
   const v = getVoice()
-  if ((v.status === 'idle' || v.channelId !== lastChannel || !v.canSpeak || !v.canVideo) && (snap.on || snap.starting)) void stopBgm()
+  if ((v.status === 'idle' || v.channelId !== lastChannel || !v.canSpeak || !v.canVideo) && (snap.on || snap.starting)) {
+    // 离开、换频道：有离开的声音了；还在频道里但没了说话 / 视频权限：响一下让人知道背景音乐停了
+    void stopBgm(v.status !== 'idle' && v.channelId === lastChannel)
+  }
   lastChannel = v.channelId
   // 断线重连换了一个新的房间：音轨跟着旧房间没了，在新房间里重新放
   if (snap.on && live && v.status === 'connected' && getRoom() && getRoom() !== live.room) void startBgm({ pid: snap.pid, exe: snap.exe })
