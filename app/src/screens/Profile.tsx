@@ -4,7 +4,7 @@ import { ArrowUp, Ban, CalendarDays, Check, Clock, Smile, Tv, UserPlus } from 'l
 import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { useNav } from '../lib/nav'
-import { Markdown } from '../lib/markdown'
+import { Markdown, MentionMessage } from '../lib/markdown'
 import { UserBadges } from '../lib/badges'
 import { activityOf } from '../lib/games'
 import { ActivityCard } from '../lib/games/ui'
@@ -137,7 +137,7 @@ export function ProfileCard({ userId, serverId, close, full }: { userId: string;
 
         {profile?.content && (
           <Section title="简介">
-            <div className={cx('overflow-y-auto leading-relaxed text-sub [overflow-wrap:anywhere]', full ? 'text-[14px]' : 'max-h-40 text-[13px]')}><Markdown text={profile.content} /></div>
+            <div className={cx('overflow-y-auto leading-relaxed text-sub [overflow-wrap:anywhere]', full ? 'text-[14px]' : 'max-h-40 text-[13px]')}><MentionMessage.Provider value={'profile:' + userId}><Markdown text={profile.content} /></MentionMessage.Provider></div>
           </Section>
         )}
         {d.roles.length > 0 && (

@@ -376,6 +376,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
     if (!(el instanceof HTMLElement) || !scroller) return false
     stick.current = false
     scroller.scrollTop = Math.max(0, el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - scroller.clientHeight / 3)
+    stick.current = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40
     el.removeAttribute('data-flash'); void el.offsetWidth; el.setAttribute('data-flash', '')
     setTimeout(() => el.removeAttribute('data-flash'), 2000)
     return true

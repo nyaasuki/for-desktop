@@ -115,7 +115,9 @@ export function Shell() {
   useEffect(() => { if (server !== HOME && servers.length && !servers.some((s) => s.id === server)) { address.correct(); setServer(HOME) } }, [servers, server]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { localStorage.setItem('stoat:last-server', server) }, [server])
   useEffect(() => { localStorage.setItem('stoat:last-channel', JSON.stringify(channel)) }, [channel])
-  useEffect(() => { setActiveChannel(channel[server] ?? null) }, [channel, server])
+  // 手机上只有聊天整页盖在最上面时才算「正在看」（列表页、提醒、我 都不算）
+  const viewing = phone ? (mTab === 'chats' && mPage === 'chat' ? channel[server] : undefined) : channel[server]
+  useEffect(() => { setActiveChannel(viewing ?? null) }, [viewing])
   useEffect(() => bindNotifyPrefs(c), [c])
   // 屏蔽了 @所有人 / 身份组提及的服务器：上线前就在的未读 @ 要拉消息看是为什么提到我
   const flagKey = useSnapshot(() => JSON.stringify(allServerFlags()))

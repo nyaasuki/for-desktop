@@ -9,7 +9,7 @@ import { ImageViewer, useDownloadUi } from './Download'
 import type { Client, Message as SMessage } from '../../stoat'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
-import { Markdown, plain } from '../../lib/markdown'
+import { Markdown, MentionMessage, plain } from '../../lib/markdown'
 import { openExternal, safeExternal } from '../../lib/native'
 import { Avatar, Tip, cx, spring } from '../../ui'
 import { DeleteDialog, EditBox, HoverBar, MessageMenu, type Perms } from './Actions'
@@ -56,7 +56,6 @@ function view(c: Client, m: SMessage) {
     content: m.content,
     edited: m.editedAt,
     at: m.createdAt,
-    mentioned: m.mentioned,
     replyIds: m.replyIds ?? [],
     system: !!m.systemMessage,
     pinned: m.pinned,
@@ -121,8 +120,9 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
   // 系统消息（有人加入、置顶之类）单独一种样子
   if (v.system) return <SystemLine id={id} />
 
+  // MentionMessage 包住整个消息体（正文、消息卡片），提到我的「@」按消息只跳一次
   const body = (
-    <>
+    <MentionMessage.Provider value={id}>
       {editing ? <EditBox id={id} initial={v.content} onDeleteAsk={() => setConfirm(true)} /> : v.content && (
         <div className="msg-text leading-relaxed text-text">
           <Markdown text={v.content} after={v.edited && <span title={'编辑于 ' + fullTime(v.edited)} className="ml-1.5 align-baseline font-mono text-[10.5px] text-faint">(已编辑)</span>} />
@@ -136,7 +136,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
           {v.reactions.map((r) => <Reaction key={r.emoji} r={r} onToggle={() => { const m = c.messages.get(id); if (m) (r.mine ? m.unreact(r.emoji) : m.react(r.emoji)).catch(() => {}) }} />)}
         </div>
       )}
-    </>
+    </MentionMessage.Provider>
   )
 
   return (
@@ -148,8 +148,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
           selecting && 'cursor-pointer select-none',
           selected && '!bg-rose-soft/70 shadow-[inset_3px_0_0_var(--color-rose)]',
           grouped ? 'py-0.5' : 'msg-head mt-2 pt-2 pb-1',
-          editing && 'bg-paper/45',
-          v.mentioned && 'bg-rose-soft/50 shadow-[inset_3px_0_0_var(--color-rose)] hover:bg-rose-soft/70')}>
+          editing && 'bg-paper/45')}>
           {selecting && (
             <span className={cx('mt-2.5 grid size-[18px] shrink-0 place-items-center rounded-md ring-1 transition-colors', selected ? 'bg-rose text-white ring-rose' : 'bg-paper/70 ring-black/15')}>
               {selected && <Check size={12} strokeWidth={3} />}

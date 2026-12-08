@@ -1,4 +1,4 @@
-import { Fragment, cloneElement, isValidElement, useContext, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, cloneElement, createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Client } from '../stoat'
 import { ChatContext } from '../screens/chat/context'
 import { Check, Copy } from 'lucide-react'
@@ -162,7 +162,7 @@ function inline(text: string, depth = 0): ReactNode[] {
       case 'user': out.push(<UserMention key={k} id={g} />); break
       case 'role': out.push(<RoleMention key={k} id={g} />); break
       case 'channel': out.push(<ChannelMention key={k} id={g} />); break
-      case 'mass': out.push(<span key={k} className={pill} title={'@' + g}>@{g === 'everyone' ? '所有人' : '在线'}</span>); break
+      case 'mass': out.push(<MassMention key={k} kind={g} />); break
       case 'emoji': out.push(<CustomEmoji key={k} id={g} />); break
       case 'time': out.push(<Timestamp key={k} unix={Number(m[1])} fmt={m[2]} raw={m[0]} />); break
       case 'mlink': out.push(<Link key={k} href={m[2]}>{inline(m[1], depth + 1)}</Link>); break
@@ -202,12 +202,60 @@ function Spoiler({ children }: { children: ReactNode }) {
   )
 }
 
-const pill = 'rounded-md bg-rose-soft px-1 font-semibold text-rose-deep'
+// 提及名牌：半透明底，落在悬停、多选选中等任何底色上都自然；被提到的消息整行不再另外高亮
+const pill = 'rounded-md bg-rose/15 px-1 font-semibold text-rose-deep'
+
+/* 提到自己的名牌：第一次完整出现在屏幕上时，「@」轻轻跳两下（只播一次，减少动态效果时不播，样式见 index.css .mention-hop） */
+/** 名牌所在消息的 id（Message.tsx 提供）。按消息记「跳过了」，切频道回来消息重新渲染也不会再跳；重启客户端后才会再跳 */
+export const MentionMessage = createContext<string | null>(null)
+const playedAt = new Map<string, number>()
+const playedEl = new WeakSet<Element>()
+const reduced = () => document.documentElement.hasAttribute('data-reduce-motion') || matchMedia('(prefers-reduced-motion: reduce)').matches
+const hopIO = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((es) => {
+  const now = performance.now()
+  for (const e of es) {
+    if (!e.isIntersecting) continue
+    hopIO!.unobserve(e.target)
+    const mid = (e.target as HTMLElement).dataset.hopMid
+    if (mid) {
+      // 同一条消息里的几个名牌一起出现时都跳；这条消息跳过一秒以上就不再跳
+      const t = playedAt.get(mid)
+      if (t !== undefined && now - t > 1000) continue
+      if (t === undefined) playedAt.set(mid, now)
+    } else {
+      if (playedEl.has(e.target)) continue
+      playedEl.add(e.target)
+    }
+    // 开着减少动态效果：记成跳过了但不播，之后关掉开关也不会补跳
+    if (reduced()) continue
+    const el = e.target
+    el.setAttribute('data-hop', '')
+    // 跳完把标记去掉，名牌回到和没跳过的一模一样
+    el.addEventListener('animationend', () => el.removeAttribute('data-hop'), { once: true })
+  }
+}, { threshold: 1 })
+
+function MePill({ label, className = pill, style, title }: { label: string; className?: string; style?: CSSProperties; title?: string }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const mid = useContext(MentionMessage)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || !hopIO) return
+    // 早就跳过的消息不用再观察
+    if (mid && playedAt.has(mid) && performance.now() - playedAt.get(mid)! > 1000) return
+    hopIO.observe(el)
+    return () => hopIO.unobserve(el)
+  }, [mid])
+  // 「@」单独做成 inline-block 才能动；和名字第一个字绑在一起不换行，免得 @ 落在行尾
+  const [first = '', ...rest] = [...label]
+  return <span ref={ref} title={title} style={style} data-hop-mid={mid ?? undefined} className={cx(className, 'mention-hop')}><span className="whitespace-nowrap"><span className="mention-at">@</span>{first}</span>{rest.join('')}</span>
+}
 
 function UserMention({ id }: { id: string }) {
   const { client } = useClient()
   const serverId = useContext(ChatContext)?.serverId
   const name = useSnapshot(() => (serverId && client?.serverMembers.getByKey({ server: serverId, user: id })?.nickname) || client?.users.get(id)?.displayName, [id, serverId])
+  if (id === client?.user?.id) return <MePill label={name ?? '未知用户'} />
   return <span className={pill}>@{name ?? '未知用户'}</span>
 }
 
@@ -216,11 +264,23 @@ function RoleMention({ id }: { id: string }) {
   const role = useSnapshot(() => {
     for (const s of client?.servers.toList() ?? []) {
       const r = s.roles?.get(id)
-      if (r) return { name: r.name, colour: r.colour }
+      // mine：我有这个身份组，且没在这个服务器的通知设置里屏蔽身份组提及
+      if (r) return { name: r.name, colour: r.colour, mine: r.assigned && !client?.options.mentionSuppressed?.(s.id, 'roles') }
     }
     return null
   }, [id])
-  return <span className={pill} style={role?.colour && !role.colour.includes('gradient') ? { color: role.colour, background: 'color-mix(in srgb, var(--color-ink) 6%, transparent)' } : undefined}>@{role?.name ?? '未知身份组'}</span>
+  const style = role?.colour && !role.colour.includes('gradient') ? { color: role.colour, background: 'color-mix(in srgb, var(--color-ink) 6%, transparent)' } : undefined
+  if (role?.mine) return <MePill label={role.name} style={style} />
+  return <span className={pill} style={style}>@{role?.name ?? '未知身份组'}</span>
+}
+
+/** @所有人 / @在线：也算提到自己，除非这个服务器的通知设置屏蔽了它们 */
+function MassMention({ kind }: { kind: string }) {
+  const { client } = useClient()
+  const serverId = useContext(ChatContext)?.serverId
+  const label = kind === 'everyone' ? '所有人' : '在线'
+  const off = useSnapshot(() => !!serverId && !!client?.options.mentionSuppressed?.(serverId, 'everyone'), [serverId])
+  return off ? <span className={pill} title={'@' + kind}>@{label}</span> : <MePill label={label} title={'@' + kind} />
 }
 
 function ChannelMention({ id }: { id: string }) {
