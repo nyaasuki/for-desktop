@@ -1,4 +1,4 @@
-import { Fragment, cloneElement, isValidElement, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { Fragment, cloneElement, createContext, isValidElement, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { Client } from '../stoat'
 import { ChatContext } from '../screens/chat/context'
 import { Check, Copy } from 'lucide-react'
@@ -206,25 +206,43 @@ function Spoiler({ children }: { children: ReactNode }) {
 const pill = 'rounded-md bg-rose/15 px-1 font-semibold text-rose-deep'
 
 /* 提到自己的名牌：第一次完整出现在屏幕上时，「@」轻轻跳两下（只播一次，减少动态效果时不播，样式见 index.css .mention-hop） */
-const played = new WeakSet<Element>()
+/** 名牌所在消息的 id（Message.tsx 提供）。按消息记「跳过了」，切频道回来消息重新渲染也不会再跳；重启客户端后才会再跳 */
+export const MentionMessage = createContext<string | null>(null)
+const playedAt = new Map<string, number>()
+const playedEl = new WeakSet<Element>()
 const hopIO = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((es) => {
+  const now = performance.now()
   for (const e of es) {
-    if (!e.isIntersecting || played.has(e.target)) continue
-    played.add(e.target); e.target.setAttribute('data-hop', ''); hopIO!.unobserve(e.target)
+    if (!e.isIntersecting) continue
+    hopIO!.unobserve(e.target)
+    const mid = (e.target as HTMLElement).dataset.hopMid
+    if (mid) {
+      // 同一条消息里的几个名牌一起出现时都跳；这条消息跳过一秒以上就不再跳
+      const t = playedAt.get(mid)
+      if (t !== undefined && now - t > 1000) continue
+      if (t === undefined) playedAt.set(mid, now)
+    } else {
+      if (playedEl.has(e.target)) continue
+      playedEl.add(e.target)
+    }
+    e.target.setAttribute('data-hop', '')
   }
 }, { threshold: 1 })
 
 function MePill({ label, className = pill, style, title }: { label: string; className?: string; style?: CSSProperties; title?: string }) {
   const ref = useRef<HTMLSpanElement>(null)
+  const mid = useContext(MentionMessage)
   useEffect(() => {
     const el = ref.current
     if (!el || !hopIO) return
+    // 早就跳过的消息不用再观察
+    if (mid && playedAt.has(mid) && performance.now() - playedAt.get(mid)! > 1000) return
     hopIO.observe(el)
     return () => hopIO.unobserve(el)
-  }, [])
+  }, [mid])
   // 「@」单独做成 inline-block 才能动；和名字第一个字绑在一起不换行，免得 @ 落在行尾
   const [first = '', ...rest] = [...label]
-  return <span ref={ref} title={title} style={style} className={cx(className, 'mention-hop')}><span className="whitespace-nowrap"><span className="mention-at">@</span>{first}</span>{rest.join('')}</span>
+  return <span ref={ref} title={title} style={style} data-hop-mid={mid ?? undefined} className={cx(className, 'mention-hop')}><span className="whitespace-nowrap"><span className="mention-at">@</span>{first}</span>{rest.join('')}</span>
 }
 
 function UserMention({ id }: { id: string }) {
