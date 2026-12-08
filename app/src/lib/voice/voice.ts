@@ -5,6 +5,7 @@ import type {
 } from 'livekit-client'
 import { VoiceParticipant, type Client } from '../../stoat'
 import { errorText } from '../client'
+import { rawResponse } from '../../stoat/lib/rawRequest'
 import { isTauri, isWeb } from '../native'
 import { getSettings, setSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
 import { chooseShare, nativeShareAvailable, onShareHold, onShareStop, setChoice } from './nativeShare'
@@ -168,6 +169,7 @@ export async function joinVoice(c: Client, channelId: string) {
   cli = c
   set({ ...IDLE, muted: snap.muted, deafened: snap.deafened, status: 'connecting', channelId, ...permsOf(c, channelId) })
   watchPerms(c, channelId)
+  watchDeaf(c, channelId)
 
   try {
     const node = await pickNode(nodes)
@@ -192,6 +194,7 @@ export async function joinVoice(c: Client, channelId: string) {
     if (mine !== attempt || room !== r) { r.disconnect(); return }
 
     set({ status: 'connected', since: Date.now() })
+    syncDeaf()
     r.startAudio().catch(() => {})
     startWatch()
     // 提示音从现在起走通话那一路；它刚开始出声，先让它稳一会儿（开麦克风的这段时间正好）
@@ -264,6 +267,8 @@ function disconnect(withSound: boolean) {
   filled.clear()
   unwatchPerms?.()
   unwatchPerms = null
+  unwatchDeaf?.()
+  unwatchDeaf = null
   clearTimeout(releaseTimer)
   stopWatch()
   // 麦克风队列跟着房间走：旧房间还卡在等设备的操作不会挡住新房间
@@ -285,6 +290,92 @@ function disconnect(withSound: boolean) {
   }
 }
 
+/* ---------- 让别人看到「关闭了声音」 ---------- */
+
+/*
+  服务器记着每个人听不听得到（is_receiving），频道列表、语音页的耳机图标都看它；
+  每次进房（包括断线重进）服务器都从「听得到」开始。本机关闭声音的状态和服务器记的不一样时
+  报一次：PATCH /channels/{id}/voice_state（本站服务端自加）。进房、重连、点按钮、
+  服务器推来的状态变了都走这里，所以晚进的人、没进频道的人看到的也是对的。
+  服务器太旧没有这个接口时记住，这次通话不再问（只是别人看不到，自己照样关闭声音）。
+*/
+let unwatchDeaf: (() => void) | null = null
+let deafTimer: ReturnType<typeof setTimeout> | undefined
+let deafSending = false
+let deafRetries = 0
+let deafUnsupported = false
+
+function watchDeaf(c: Client, channelId: string) {
+  unwatchDeaf?.()
+  clearTimeout(deafTimer)
+  deafUnsupported = false
+  deafRetries = 0
+  unwatchDeaf = createRoot((dispose) => {
+    createComputed(() => {
+      // 跟着服务器推来的自己那一条走：加入事件到了、断线重连后重新下发、别处改了，都再对一次
+      c.channels.get(channelId)?.voiceParticipants.get(c.user?.id ?? '')?.isReceiving()
+      untrack(() => syncDeaf())
+    })
+    return dispose
+  })
+}
+
+/** 自己点了关闭 / 开启声音：重新给几次重试机会 */
+function deafChanged() {
+  deafRetries = 0
+  syncDeaf()
+}
+
+/** 稍等一下再报：连点几下只报最后的状态 */
+function syncDeaf(delay = 250) {
+  clearTimeout(deafTimer)
+  deafTimer = setTimeout(() => void sendDeaf(), delay)
+}
+
+async function sendDeaf() {
+  const c = cli
+  const channelId = snap.channelId
+  if (!c || !channelId || deafUnsupported || deafSending) return
+  // 还没连上时服务器那边还没有这个人；连上以后加入事件一到，上面的 watchDeaf 会再叫
+  if (snap.status !== 'connected') return
+  const me = c.channels.get(channelId)?.voiceParticipants.get(c.user?.id ?? '')
+  if (!me) return
+  const want = !snap.deafened
+  if (me.isReceiving() === want) return
+  deafSending = true
+  const mine = attempt
+  let again = false
+  try {
+    const r = await rawResponse(c.api, 'PATCH', `/channels/${channelId}/voice_state`, { is_receiving: want })
+    if (mine !== attempt) return
+    if (r.ok) {
+      deafRetries = 0
+      // 服务器已经记上了；推送可能晚到，先在本地写上，免得这期间又报一次
+      me.update({ is_receiving: want })
+    } else if (r.status === 404 && !hasErrorType(r.text)) {
+      deafUnsupported = true
+    } else {
+      // 限流、网关报错、服务器那边刚好还没记上这个人（NotConnected）：过一会儿再试，最多几次
+      again = true
+    }
+  } catch {
+    again = mine === attempt
+  } finally {
+    deafSending = false
+  }
+  if (mine !== attempt) return
+  if (again) {
+    if (deafRetries < 5) syncDeaf(2000 * 2 ** deafRetries++)
+  } else {
+    // 发的这段时间又点了一下：按现在的状态再对一次（一样就什么都不发）
+    syncDeaf(0)
+  }
+}
+
+function hasErrorType(text: string) {
+  try { return !!(JSON.parse(text) as { type?: string })?.type } catch { return false }
+}
+
 /* ---------- 房间事件 ---------- */
 
 /*
@@ -300,6 +391,7 @@ function fillFromRoom(r: Room) {
     filled.add(p.identity)
     ch.voiceParticipants.set(p.identity, new VoiceParticipant(cli, {
       id: p.identity, joined_at: (p.joinedAt ?? new Date()).getTime(),
+      // 听不听得到 LiveKit 这边看不出来，先当听得到；服务器的状态推过来会改对
       is_receiving: true, is_publishing: p.isMicrophoneEnabled, screensharing: p.isScreenShareEnabled, camera: p.isCameraEnabled,
     }))
   }
@@ -315,7 +407,7 @@ function bindRoom(r: Room) {
   r.on(LK.RoomEvent.Reconnecting, () => live() && set({ status: 'reconnecting' }))
   // 重连好了按现在的状态重新对一次麦克风（重连期间松开了按键说话、点了静音，都在这里补上）
   // 再过一会儿自愈一次：重连后补订阅别人的声音、叫醒挂起的播放、检查麦克风（重连时缓存的事件这时也都发完了）
-  r.on(LK.RoomEvent.Reconnected, () => { if (live()) { set({ status: 'connected' }); recompute(); void syncMic(); healSoon(1000) } })
+  r.on(LK.RoomEvent.Reconnected, () => { if (live()) { set({ status: 'connected' }); syncDeaf(); recompute(); void syncMic(); healSoon(1000) } })
   r.on(LK.RoomEvent.Disconnected, (reason) => {
     // 连接过程中失败由 joinVoice 的 catch 报错
     if (!live() || snap.status === 'connecting') return
@@ -839,7 +931,7 @@ function syncMic() {
 
 export function toggleMute() {
   // 关闭声音时点麦克风：等于同时打开声音和麦克风
-  if (snap.deafened) { set({ deafened: false, muted: false }); applyVolumes(); return healAfter(afterMic(sounds.undeafen)) }
+  if (snap.deafened) { set({ deafened: false, muted: false }); applyVolumes(); deafChanged(); return healAfter(afterMic(sounds.undeafen)) }
   set({ muted: !snap.muted })
   const done = afterMic(snap.muted ? sounds.mute : sounds.unmute)
   return snap.muted ? done : healAfter(done)
@@ -848,6 +940,7 @@ export function toggleMute() {
 export function toggleDeafen() {
   set({ deafened: !snap.deafened })
   applyVolumes()
+  deafChanged()
   const done = afterMic(snap.deafened ? sounds.deafen : sounds.undeafen)
   return snap.deafened ? done : healAfter(done)
 }
