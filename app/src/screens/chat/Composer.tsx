@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
-import { ArrowUp, AtSign, FileText, Hash, Paperclip, Reply, Shield, Smile, SquareSlash, X } from 'lucide-react'
+import { ArrowUp, AtSign, FileText, Hash, Lock, Paperclip, Reply, Shield, Smile, SquareSlash, X } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { humanSize, uploadFile } from '../../lib/upload'
@@ -50,7 +50,7 @@ const saveDrafts = () => {
 }
 const K_MAX = 5
 
-export function Composer({ title, canSend, canUpload }: { title: string; canSend: boolean; canUpload: boolean }) {
+export function Composer({ title, canSend, canUpload, ann = false }: { title: string; canSend: boolean; canUpload: boolean; ann?: boolean }) {
   const { client } = useClient()
   const c = client!
   const chat = useChat()
@@ -478,6 +478,15 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
     if (mine) chat.setEditing(mine.id)
   }
 
+  if (!canSend && ann && !mutedUntil) {
+    // 公告频道的普通成员：点阵小屏上的一行只读提示
+    return (
+      <div className={cx('lcd flex h-[52px] items-center justify-center gap-2 rounded-[18px] px-4 text-[13px]', phone ? 'mx-2 mb-[calc(env(safe-area-inset-bottom)+8px)]' : 'mx-4 mb-4')}>
+        <Lock size={14} className="shrink-0 text-faint" />
+        <span className="engrave min-w-0 truncate font-semibold">{phone ? '只读 · 你可以给公告点表情' : '只读 · 公告频道只有管理员能发言，你可以给公告点表情'}</span>
+      </div>
+    )
+  }
   if (!canSend) {
     return <div className={cx('grid h-[52px] place-items-center rounded-[18px] bg-black/[0.035] px-3 text-center text-[13px] text-faint', phone ? 'mx-2 mb-[calc(env(safe-area-inset-bottom)+8px)]' : 'mx-4 mb-4')}>{mutedUntil ? `你被禁言了，${mutedUntil} 后才能发言` : '你没有在这个频道发言的权限'}</div>
   }
@@ -531,7 +540,7 @@ export function Composer({ title, canSend, canUpload }: { title: string; canSend
             </>
           )}
           <label className="flex min-w-0 flex-1"><span className="sr-only">消息</span>
-            <textarea data-composer ref={ref} rows={1} value={text} placeholder={phone ? '发消息' : longHint(title, box.w, box.font)}
+            <textarea data-composer ref={ref} rows={1} value={text} placeholder={phone ? (ann ? '发公告' : '发消息') : longHint(title, box.w, box.font, ann)}
               onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(null); setEnterQueued(false); if (e.target.value.startsWith('/')) setErr(null); if (e.target.value && !e.target.value.startsWith('/')) c.channels.get(channelId)?.startTyping() }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               onPaste={(e) => {
@@ -688,13 +697,13 @@ function CommandBar({ p, seg }: { p: Parsed; seg?: { opt: { name: string } } }) 
 
 /** 输入框占位字：放得下就「给 #频道 发消息」（频道名太长截断），放不下就只写「发消息」。用 canvas 按输入框的字体量宽度；量不了就粗估（中文和表情 15，其他 8.5） */
 let measureCtx: CanvasRenderingContext2D | null | undefined
-function longHint(title: string, boxW: number, font: string) {
+function longHint(title: string, boxW: number, font: string, ann = false) {
   const name = [...title].length > 24 ? [...title].slice(0, 22).join('') + '…' : title
-  const full = `给 ${name} 发消息`
+  const full = ann ? '发一条公告（会提醒所有成员）' : `给 ${name} 发消息`
   if (!font) return full // 还没量到输入框
   if (measureCtx === undefined) measureCtx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null
   let w: number
   if (measureCtx && font) { measureCtx.font = font; w = measureCtx.measureText(full).width + 4 }
   else w = [...full].reduce((n, ch) => n + (ch.charCodeAt(0) > 0x2e7f ? 15 : 8.5), 4)
-  return w <= boxW ? full : '发消息'
+  return w <= boxW ? full : ann ? '发公告' : '发消息'
 }

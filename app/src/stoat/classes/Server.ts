@@ -491,10 +491,10 @@ export class Server {
    * @param data Channel create route data
    * @returns The newly-created channel
    */
-  async createChannel(data: DataCreateServerChannel): Promise<Channel> {
+  async createChannel(data: DataCreateServerChannel & { announcement?: boolean }): Promise<Channel> {
     const channel = await this.#collection.client.api.post(
       `/servers/${this.id as ""}/channels`,
-      data,
+      data as DataCreateServerChannel, // announcement 是本站自加字段
     );
 
     return this.#collection.client.channels.getOrCreate(channel._id, channel);

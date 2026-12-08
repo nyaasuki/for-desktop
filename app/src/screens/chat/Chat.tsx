@@ -4,7 +4,7 @@ import { ProfilePopover } from '../Profile'
 import { activityOf } from '../../lib/games'
 import { ActivityLine } from '../../lib/games/ui'
 import { AnimatePresence, motion } from 'motion/react'
-import { ArrowDown, ChevronLeft, ChevronRight, Hash, MessageCircle, NotebookPen, Paperclip, Phone, Pin, Search, Users, Volume2, ShieldAlert } from 'lucide-react'
+import { ArrowDown, BellRing, ChevronLeft, ChevronRight, Hash, Megaphone, MessageCircle, NotebookPen, Paperclip, Phone, Pin, Search, Users, Volume2, ShieldAlert } from 'lucide-react'
 import { SearchPanel } from './SearchPanel'
 import { PinsPanel } from './PinsPanel'
 import { onMessageLink, takeJump } from '../../lib/invite'
@@ -14,6 +14,7 @@ import { SelectBar } from './SelectBar'
 import { setSelectOrder, stopSelect, useSelecting } from './select'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
+import { annDefault, channelOwnLevel, levelFor, serverLevel, setLevel } from '../../lib/notifyPrefs'
 import { useMessages } from '../../lib/messages'
 import { Avatar, Key, cx, spring, type Presence } from '../../ui'
 import { MessageItem, dayLabel, sameDay } from './Message'
@@ -58,7 +59,9 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
     const notes = x.type === 'SavedMessages'
     return {
       name: notes ? '笔记' : u ? u.displayName : (x.name ?? ''), topic: notes ? '或许是树洞？' : u ? u.statusMessage(() => '') || undefined : x.description,
-      kind: notes ? ('notes' as const) : u ? ('dm' as const) : x.type === 'Group' ? ('group' as const) : x.isVoice ? ('voice' as const) : ('text' as const),
+      kind: notes ? ('notes' as const) : u ? ('dm' as const) : x.type === 'Group' ? ('group' as const) : x.isVoice ? ('voice' as const) : x.isAnnouncement ? ('ann' as const) : ('text' as const),
+      // 公告频道：头上的小铃铛（新公告提醒我）
+      annBell: x.isAnnouncement ? levelFor(x) === 'all' : false,
       uid: u?.id, avatar: u?.avatar ? u.avatarURL : undefined, icon: !u && x.icon ? x.iconURL : undefined, activity: activityOf(u), badges: u?.customBadges ?? [], presence: u ? (u.online ? u.presence : 'Invisible') as Presence : undefined,
       canSend: x.havePermission('SendMessage'),
       // 私信对方不是好友、没屏蔽、不是机器人：能不能发要看有没有共同服务器，本地成员缓存不全，得问服务器
@@ -176,7 +179,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
                 </button>
                 {head.kind === 'dm' ? <span className="ml-1"><Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} /></span>
                   : head.icon ? <img src={head.icon} alt="" className="ml-1 size-9 shrink-0 rounded-xl object-cover" />
-                  : <div className="ml-1 grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : <Hash size={18} />}</div>}
+                  : <div className="ml-1 grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : head.kind === 'ann' ? <Megaphone size={18} /> : <Hash size={18} />}</div>}
                 {/* 点名字看置顶消息（频道详情页之后再做） */}
                 <button onClick={() => openPanel('pins')} className="ml-1.5 flex h-11 min-w-0 flex-1 flex-col justify-center text-left leading-tight">
                   <span className="flex items-center gap-0.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.name}</span><ChevronRight size={14} className="shrink-0 text-faint" /></span>
@@ -195,7 +198,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
           <header className="flex h-16 shrink-0 items-center gap-3 px-6">
             {head.kind === 'dm' ? <ProfilePopover userId={head.uid!} side="bottom"><Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} /></ProfilePopover>
               : head.icon ? <img src={head.icon} alt="" className="size-9 shrink-0 rounded-xl object-cover" />
-              : <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : <Hash size={18} />}</div>}
+              : <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : head.kind === 'ann' ? <Megaphone size={18} /> : <Hash size={18} />}</div>}
             <div className="min-w-0 leading-tight">
               <div className="flex items-center gap-1.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.name}</span><UserBadges ids={head.badges} /></div>
               {head.activity ? <ActivityLine a={head.activity} className="text-[12px] text-sub" />
@@ -206,6 +209,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
             {(head.kind === 'dm' || head.kind === 'group') && !inCall && (
               <Key label={head.kind === 'dm' ? '语音通话' : '发起群通话'} side="bottom" onClick={() => joinVoice(c, channelId)}><Phone size={16} /></Key>
             )}
+            {head.kind === 'ann' && <Key label={head.annBell ? '新公告提醒我（开）' : '新公告提醒我（关）'} side="bottom" on={head.annBell} led={head.annBell} onClick={() => toggleAnnBell(c, channelId)}><BellRing size={16} /></Key>}
             <Key label="置顶消息" side="bottom" on={panel === 'pins'} onClick={() => toggle('pins')}><Pin size={16} /></Key>
             <Key label="搜索消息（Ctrl F）" side="bottom" on={panel === 'search'} onClick={() => toggle('search')}><Search size={16} /></Key>
             {membersAllowed && (drawer
@@ -219,7 +223,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
           <MessageList channelId={channelId} title={head.name} kind={head.kind} />
           <Typing channelId={channelId} />
           {selecting ? <SelectBar channelId={channelId} />
-            : <Composer title={title} canSend={canSend} canUpload={head.canUpload} />}
+            : <Composer title={title} canSend={canSend} canUpload={head.canUpload} ann={head.kind === 'ann'} />}
         </div>
       </main>
       {phone ? (
@@ -245,7 +249,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
 
 /* ---------- 消息列表 ---------- */
 
-function MessageList({ channelId, title, kind }: { channelId: string; title: string; kind: 'dm' | 'group' | 'voice' | 'text' | 'notes' }) {
+function MessageList({ channelId, title, kind }: { channelId: string; title: string; kind: 'dm' | 'group' | 'voice' | 'text' | 'notes' | 'ann' }) {
   const { client } = useClient()
   const c = client!
   const phone = usePhone()
@@ -407,13 +411,16 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
                 const divider = x.id === unreadFrom
                 // 「仅你可见」的按时间插在消息之间
                 const before = ephemeral.filter((e) => e.sort < x.id && (!prev || e.sort > prev.id))
-                const grouped = !!prev && !before.length && !newDay && !divider && !x.sys && !prev.sys && !x.reply && prev.author === x.author && prev.masq === x.masq && x.at.getTime() - prev.at.getTime() < GROUP_GAP
+                // 公告频道每条公告单独一张卡片，不合并
+                const grouped = kind !== 'ann' && !!prev && !before.length && !newDay && !divider && !x.sys && !prev.sys && !x.reply && prev.author === x.author && prev.masq === x.masq && x.at.getTime() - prev.at.getTime() < GROUP_GAP
                 return (
                   <Fragment key={x.id}>
                     {before.map((e) => <EphemeralItem key={e.id} e={e} />)}
                     {newDay && <DayLine label={dayLabel(x.at)} />}
                     {divider && <UnreadLine />}
-                    <MessageItem id={x.id} grouped={grouped} fresh={!initial.current && !knownIds.current.has(x.id)} />
+                    {kind === 'ann' && !x.sys
+                      ? <div className="raised mx-2 mt-3 rounded-[20px] py-1.5"><MessageItem id={x.id} grouped={false} fresh={!initial.current && !knownIds.current.has(x.id)} /></div>
+                      : <MessageItem id={x.id} grouped={grouped} fresh={!initial.current && !knownIds.current.has(x.id)} />}
                   </Fragment>
                 )
               })}
@@ -499,8 +506,8 @@ function Welcome({ title, kind }: { title: string; kind: string }) {
     <div className="relative mx-4 mt-5 mb-2 overflow-hidden rounded-[20px] px-5 py-5">
       <div className="dots-ink fade-l absolute inset-0" />
       <div className="relative">
-        <div className="text-[30px] leading-none font-extrabold tracking-tight [overflow-wrap:anywhere] text-rose">{kind === 'dm' ? '@' : kind === 'group' || kind === 'notes' ? '' : '#'}{title}</div>
-        <div className="mt-2 text-[13px] text-sub">{kind === 'dm' ? `这是你和 ${title} 私信的开始。` : kind === 'group' ? '这是群聊的开始。' : kind === 'notes' ? '只有你自己能看见的对话，不会有人回复哦' : '频道从这里开始。'}</div>
+        <div className="text-[30px] leading-none font-extrabold tracking-tight [overflow-wrap:anywhere] text-rose">{kind === 'dm' ? '@' : kind === 'group' || kind === 'notes' || kind === 'ann' ? '' : '#'}{title}</div>
+        <div className="mt-2 text-[13px] text-sub">{kind === 'dm' ? `这是你和 ${title} 私信的开始。` : kind === 'group' ? '这是群聊的开始。' : kind === 'notes' ? '只有你自己能看见的对话，不会有人回复哦' : kind === 'ann' ? '服务器的重要通知都发在这里。新公告默认提醒所有人，不想收可以在频道的通知设置里改。' : '频道从这里开始。'}</div>
       </div>
     </div>
   )
@@ -543,4 +550,13 @@ function Typing({ channelId }: { channelId: string }) {
       </AnimatePresence>
     </div>
   )
+}
+
+/** 公告频道的小铃铛：开着就改成只提醒 @ 我；关着就回到公告默认（全部提醒），服务器设了不通知时直接设成全部 */
+function toggleAnnBell(c: NonNullable<ReturnType<typeof useClient>['client']>, channelId: string) {
+  const ch = c.channels.get(channelId)
+  if (!ch) return
+  if (levelFor(ch) === 'all') { setLevel('channel', channelId, 'mention'); return }
+  const fallback = ch.serverId ? annDefault(true, serverLevel(ch.serverId)) : 'all'
+  setLevel('channel', channelId, fallback === 'all' && channelOwnLevel(channelId) ? undefined : 'all')
 }

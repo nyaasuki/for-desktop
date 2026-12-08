@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { Folder, Hash, Lock, Plus, RefreshCw, Users, Volume2, X } from 'lucide-react'
+import { Folder, Hash, Lock, Megaphone, Plus, RefreshCw, Users, Volume2, X } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { Avatar, cx, soft, spring } from '../../ui'
@@ -39,7 +39,7 @@ export function CategoryPerms({ serverId, categoryId, open, setOpen }: { serverI
   return <PermsDialog target={{ type: 'category', id: categoryId, serverId }} open={open} setOpen={setOpen} />
 }
 
-type Chan = { id: string; name: string; voice: boolean; set: OvSet }
+type Chan = { id: string; name: string; voice: boolean; ann?: boolean; set: OvSet }
 
 /** 分类权限和频道权限改的是同一批「频道|身份组」，共用一个提交队列和本地值，互相不会拿旧值盖掉 */
 const store = createSaveStore<Ov>()
@@ -60,7 +60,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
     const cats = s.orderedChannels.filter((k) => k.id !== 'default')
     const cat = target.type === 'category' ? cats.find((k) => k.id === target.id) : cats.find((k) => k.channels.some((x) => x?.id === target.id))
     if (target.type === 'category' && !cat) return null
-    const pack = (x: NonNullable<typeof ch>): Chan => ({ id: x.id, name: x.name ?? '', voice: x.isVoice, set: chSet(x) })
+    const pack = (x: NonNullable<typeof ch>): Chan => ({ id: x.id, name: x.name ?? '', voice: x.isVoice, ann: x.isAnnouncement, set: chSet(x) })
     return {
       title: target.type === 'channel' ? ch!.name ?? '' : cat!.title,
       self: ch ? pack(ch) : null,
@@ -196,7 +196,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
           <nav className="flex w-[220px] shrink-0 flex-col gap-1 overflow-y-auto p-4">
             <Dialog.Title className="mb-3 shrink-0 px-2 pt-1 leading-tight">
               <span className="flex items-center gap-1.5 truncate text-[14px] font-bold">
-                {isCat ? <Folder size={14} className="shrink-0 text-faint" /> : voice ? <Volume2 size={14} className="shrink-0 text-faint" /> : <Hash size={14} className="shrink-0 text-faint" />}
+                {isCat ? <Folder size={14} className="shrink-0 text-faint" /> : voice ? <Volume2 size={14} className="shrink-0 text-faint" /> : self?.ann ? <Megaphone size={14} className="shrink-0 text-faint" /> : <Hash size={14} className="shrink-0 text-faint" />}
                 <span className="truncate">{data.title}</span>
               </span>
               <span className="font-mono text-[10.5px] font-normal text-faint">{isCat ? '分类权限' : '频道权限'}</span>
@@ -258,7 +258,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                     {!inCat.length && <span className="px-1 text-[12.5px] leading-relaxed text-faint">还没有频道。这里设的权限只存在这台电脑上，之后你在这台电脑上建进这个分类的频道照着用；别的管理员、别的电脑看不到。</span>}
                     {inCat.map((x) => (
                       <span key={x.id} className={cx('flex h-7 items-center gap-1 rounded-[9px] px-2 text-[12.5px]', synced(x) ? 'bg-black/[0.04] text-sub' : 'bg-warn-soft text-warn')}>
-                        {x.voice ? <Volume2 size={12} /> : <Hash size={12} />}{x.name}
+                        {x.voice ? <Volume2 size={12} /> : x.ann ? <Megaphone size={12} /> : <Hash size={12} />}{x.name}
                         <span className="ml-0.5 font-mono text-[10.5px] opacity-75">{synced(x) ? '已同步' : '自定义'}</span>
                       </span>
                     ))}

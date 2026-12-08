@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useRef, useState, type ReactNode } from 'react'
 import { ContextMenu } from '@base-ui/react/context-menu'
-import { Camera, CheckCheck, Copy, Eye, Hash, LogIn, Pencil, PhoneOff, Plus, Shield, Trash2, Volume2, Webhook } from 'lucide-react'
+import { Camera, CheckCheck, Copy, Eye, Hash, LogIn, Megaphone, Pencil, PhoneOff, Plus, Shield, Trash2, Volume2, Webhook } from 'lucide-react'
 import { joinVoice, leaveVoice, useVoice } from '../../lib/voice/voice'
 import { useNav } from '../../lib/nav'
 import { errorText, useClient } from '../../lib/client'
@@ -27,7 +27,7 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
   const c = client!
   const ch = useSnapshot(() => {
     const x = c.channels.get(channelId)
-    return x ? { name: x.name ?? '', desc: x.description ?? '', icon: x.icon ? x.iconURL : undefined, mature: !!x.mature, manage: x.havePermission('ManageChannel'), perms: x.havePermission('ManagePermissions'), hooks: !x.isVoice && x.type === 'TextChannel' && x.havePermission('ManageWebhooks'), voice: x.isVoice, server: x.serverId } : null
+    return x ? { name: x.name ?? '', desc: x.description ?? '', icon: x.icon ? x.iconURL : undefined, mature: !!x.mature, ann: x.isAnnouncement, manage: x.havePermission('ManageChannel'), perms: x.havePermission('ManagePermissions'), hooks: !x.isVoice && x.type === 'TextChannel' && x.havePermission('ManageWebhooks'), voice: x.isVoice, server: x.serverId } : null
   }, [channelId])
   const [dlg, setDlg] = useState<'' | 'edit' | 'perms' | 'hooks' | 'delete'>('')
   const permsMounted = useOnce(dlg === 'perms')
@@ -38,11 +38,12 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
   const [name, setName] = useState('')
   const [desc, setDesc] = useState('')
   const [mature, setMature] = useState(false)
+  const [ann, setAnn] = useState(false)
   // 图标：选了新图片先只预览，点「保存」时才上传；icon === null 表示要去掉
   const [icon, setIcon] = useState<{ file: File; url: string } | null | undefined>(undefined)
   const [pct, setPct] = useState<number | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
-  useEffect(() => { if (dlg === 'edit' && ch) { setName(ch.name); setDesc(ch.desc); setMature(ch.mature); setIcon(undefined) } }, [dlg]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (dlg === 'edit' && ch) { setName(ch.name); setDesc(ch.desc); setMature(ch.mature); setAnn(ch.ann); setIcon(undefined) } }, [dlg]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (icon) URL.revokeObjectURL(icon.url) }, [icon])
   // 缩减版的长按面板只在手机布局用；触屏的电脑布局（iPad 横屏、Windows 平板）照旧用完整的右键菜单（长按也能打开）
   const touch = usePhone()
@@ -52,13 +53,13 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
     <>
       {touch ? (
         // 手机、平板：长按出面板（频道权限、Webhook 这些复杂的页面先不放）
-        <LongPressSheet label={(ch.voice ? '' : '# ') + ch.name} rows={(close) => <>
+        <LongPressSheet label={(ch.voice || ch.ann ? '' : '# ') + ch.name} rows={(close) => <>
           {ch.voice && (inThis
             ? <SheetRow icon={<PhoneOff size={20} />} danger onClick={() => { leaveVoice(); close() }}>断开语音</SheetRow>
             : <SheetRow icon={<LogIn size={20} />} onClick={() => { void joinVoice(c, channelId); close() }}><span className="font-semibold text-rose-deep">加入语音</span></SheetRow>)}
           {ch.voice && ch.server && <SheetRow icon={<Eye size={20} />} onClick={() => { close(); nav.openChannel(ch.server!, channelId, 'stage') }}>查看频道</SheetRow>}
           <SheetRow icon={<CheckCheck size={20} />} onClick={() => { void channel().ack(); close() }}>标为已读</SheetRow>
-          <NotifySheetRows kind="channel" id={channelId} serverId={ch.server} what="频道" />
+          <NotifySheetRows kind="channel" id={channelId} serverId={ch.server} what="频道" ann={ch.ann} />
           <div className="mx-5 my-1 h-px bg-line" />
           <SheetRow icon={<Copy size={20} />} onClick={() => { copyText(channelId); close() }}>复制频道 ID</SheetRow>
           {ch.manage && <SheetRow icon={<Pencil size={20} />} onClick={() => { close(); setDlg('edit') }}>编辑频道</SheetRow>}
@@ -70,13 +71,13 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
         <ContextMenu.Portal className="relative z-50">
           <ContextMenu.Positioner className="z-50 outline-none">
             <ContextMenu.Popup className={popup}>
-              <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{ch.voice ? '🔊' : '#'} {ch.name}</div>
+              <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[11px] text-faint">{ch.voice ? '🔊 ' : ch.ann ? '' : '# '}{ch.name}</div>
               {ch.voice && (inThis
                 ? <ContextMenu.Item onClick={() => leaveVoice()} className={cx(item, 'text-rose-deep')}><PhoneOff size={15} />断开语音</ContextMenu.Item>
                 : <ContextMenu.Item onClick={() => { void joinVoice(c, channelId) }} className={cx(item, 'font-semibold text-rose-deep')}><LogIn size={15} />加入语音</ContextMenu.Item>)}
               {ch.voice && ch.server && <ContextMenu.Item onClick={() => nav.openChannel(ch.server!, channelId, 'stage')} className={item}><Eye size={15} />查看频道</ContextMenu.Item>}
               <ContextMenu.Item onClick={() => channel().ack()} className={item}><CheckCheck size={15} />标为已读</ContextMenu.Item>
-              <NotifyItems kind="channel" id={channelId} serverId={ch.server} what="频道" />
+              <NotifyItems kind="channel" id={channelId} serverId={ch.server} what="频道" ann={ch.ann} />
               <ContextMenu.Item onClick={() => copyText(channelId)} className={item}><Copy size={15} />复制频道 ID</ContextMenu.Item>
               {(ch.manage || ch.perms || ch.hooks) && <div className="my-1 h-px bg-line" />}
               {ch.manage && <ContextMenu.Item onClick={() => setDlg('edit')} className={item}><Pencil size={15} />编辑频道</ContextMenu.Item>}
@@ -96,20 +97,20 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
             try { id = await uploadFile(c, icon.file, { tag: 'icons', onProgress: setPct }) } catch (e) { throw new Error('图标上传失败：' + errorText(e)) } finally { setPct(null) }
           }
           const remove = [...(desc.trim() ? [] : ['Description' as const]), ...(icon === null ? ['Icon' as const] : [])]
-          await channel().edit({ name: name.trim(), ...(desc.trim() ? { description: desc } : {}), ...(id ? { icon: id } : {}), ...(remove.length ? { remove } : {}), ...(mature !== ch.mature ? { nsfw: mature } : {}) })
+          await channel().edit({ name: name.trim(), ...(desc.trim() ? { description: desc } : {}), ...(id ? { icon: id } : {}), ...(remove.length ? { remove } : {}), ...(mature !== ch.mature ? { nsfw: mature } : {}), ...(ann !== ch.ann ? { announcement: ann } : {}) })
         }}>
         <div className="mb-3 flex items-center gap-3">
           {(() => {
             const shown = icon === null ? undefined : icon ? icon.url : ch.icon
             return (
               <button type="button" onClick={() => fileRef.current?.click()} aria-label="更换频道图标" className="group relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-[16px] bg-rose-soft text-rose ring-1 ring-black/5">
-                {shown ? <img src={shown} alt="" className="size-full object-cover" /> : ch.voice ? <Volume2 size={22} /> : <Hash size={22} />}
+                {shown ? <img src={shown} alt="" className="size-full object-cover" /> : ch.voice ? <Volume2 size={22} /> : ann ? <Megaphone size={22} /> : <Hash size={22} />}
                 <span className="absolute inset-0 grid place-items-center bg-shade/35 text-white opacity-0 transition-opacity group-hover:opacity-100">{pct !== null ? <span className="font-mono text-[11px]">{pct}%</span> : <Camera size={16} />}</span>
               </button>
             )
           })()}
           <div className="min-w-0 flex-1 text-[12px] leading-relaxed text-faint">
-            频道图标，显示在频道列表和标题上，不设就用 #。推荐 {imageSize('icon')}。
+            频道图标，显示在频道列表和标题上，不设就用{ann ? '喇叭' : ' #'}。推荐 {imageSize('icon')}。
             {(icon ? true : icon === undefined && !!ch.icon) && <button type="button" onClick={() => setIcon(ch.icon ? null : undefined)} className="ml-2 font-semibold text-faint hover:text-rose-deep">去掉图标</button>}
           </div>
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={async (e) => { const pick = e.target.files?.[0]; e.target.value = ''; const f = pick && await cropImage(pick, 'icon'); if (f) setIcon({ file: f, url: URL.createObjectURL(f) }); e.target.value = '' }} />
@@ -122,6 +123,19 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
           <div className="mt-3 flex items-center gap-3 rounded-[12px] px-1">
             <div className="min-w-0 flex-1"><div className="text-[13.5px] font-semibold">成人内容</div><div className="text-[12px] text-faint">别人第一次进这个频道前要先确认已满 18 岁</div></div>
             <Switch label="成人内容" on={mature} set={setMature} />
+          </div>
+        )}
+        {!ch.voice && (
+          <div className="mt-2 rounded-[12px] px-1">
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-1"><div className="text-[13.5px] font-semibold">公告频道</div><div className="text-[12px] text-faint">图标换成喇叭，新消息默认提醒所有人</div></div>
+              <Switch label="公告频道" on={ann} set={setAnn} />
+            </div>
+            {ann && !ch.ann && (
+              <div className="mt-2 text-[12px] leading-relaxed text-faint">
+                谁能发言还是看频道权限：保存后右键频道 →「频道权限」，把成员的「发送消息」设成拒绝，只给发公告的身份组允许。
+              </div>
+            )}
           </div>
         )}
       </FormDialog>

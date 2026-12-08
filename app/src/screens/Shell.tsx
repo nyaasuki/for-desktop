@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
-import { BellOff, ChevronDown, EyeOff, ChevronLeft, ChevronRight, NotebookPen, Hash, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
+import { BellOff, ChevronDown, EyeOff, ChevronLeft, ChevronRight, NotebookPen, Hash, Megaphone, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
@@ -384,7 +384,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
       cats: s.orderedChannels.map((cat) => ({
         id: cat.id, title: cat.title,
         channels: cat.channels.filter(Boolean).map((ch) => ({
-          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: mentionCount(c, ch), count: ch.unread && !ch.muted ? unreadCount(ch) : 0, inVoice: ch.voiceParticipants.size, voiceUsers: ch.isVoice ? [...ch.voiceParticipants.keys()] : [],
+          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, ann: ch.isAnnouncement, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: mentionCount(c, ch), count: ch.unread && !ch.muted ? unreadCount(ch) : 0, inVoice: ch.voiceParticipants.size, voiceUsers: ch.isVoice ? [...ch.voiceParticipants.keys()] : [],
         })),
       })),
     }
@@ -456,7 +456,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
                     {cat.channels.filter((ch) => !hidden(ch)).map((ch) => {
                       const on = active === ch.id
                       const wrap = (node: React.ReactNode) => (
-                        <div key={ch.id} data-ch={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
+                        <div key={ch.id} data-ch={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice ? 'voice' : ch.ann ? 'ann' : undefined)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
                           {it?.kind === 'channel' && it.before === ch.id && <DropLine className="top-[1px]" />}
                           {node}
                         </div>
@@ -475,7 +475,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
                           </AnimatePresence>
                           {ch.unread && !on && <i className="absolute inset-0 rounded-xl bg-rose/[0.07]" />}
                           {ch.icon ? <img src={ch.icon} alt="" className="relative size-[18px] shrink-0 rounded-[6px] object-cover" />
-                            : <span className={cx('relative', on ? 'text-rose' : 'text-faint')}>{ch.voice ? <Volume2 size={phone ? 18 : 16} /> : <Hash size={phone ? 18 : 16} />}</span>}
+                            : <span className={cx('relative', on ? 'text-rose' : 'text-faint')}>{ch.voice ? <Volume2 size={phone ? 18 : 16} /> : ch.ann ? <Megaphone size={phone ? 18 : 16} /> : <Hash size={phone ? 18 : 16} />}</span>}
                           <span className="relative min-w-0 flex-1 truncate text-left">{ch.name}</span>
                           {ch.inVoice > 0 && <span className="relative font-mono text-[11px] text-mint">{ch.inVoice} 人</span>}
                           {ch.ownMute && <BellOff size={13} className="relative text-faint" aria-label="已静音" />}

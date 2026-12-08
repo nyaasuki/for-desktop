@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
-import { CornerDownLeft, Hash, MessageCircle, NotebookPen, Search, Server, User, Volume2 } from 'lucide-react'
+import { CornerDownLeft, Hash, Megaphone, MessageCircle, NotebookPen, Search, Server, User, Volume2 } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useNav } from '../lib/nav'
 import { useSnapshot } from '../lib/solid'
@@ -15,7 +15,7 @@ import { useBackClose } from '../lib/backstack'
 
 type Item = {
   key: string
-  kind: 'channel' | 'voice' | 'dm' | 'group' | 'server' | 'friend' | 'notes'
+  kind: 'channel' | 'ann' | 'voice' | 'dm' | 'group' | 'server' | 'friend' | 'notes'
   name: string
   sub?: string
   /** 头像 / 图标 */
@@ -28,8 +28,8 @@ type Item = {
   open: () => void | Promise<void>
 }
 
-const kindIcon = { channel: Hash, voice: Volume2, dm: User, group: MessageCircle, server: Server, friend: User, notes: NotebookPen }
-const kindLabel = { channel: '频道', voice: '语音', dm: '私信', group: '群聊', server: '服务器', friend: '好友', notes: '笔记' }
+const kindIcon = { channel: Hash, ann: Megaphone, voice: Volume2, dm: User, group: MessageCircle, server: Server, friend: User, notes: NotebookPen }
+const kindLabel = { channel: '频道', ann: '公告', voice: '语音', dm: '私信', group: '群聊', server: '服务器', friend: '好友', notes: '笔记' }
 
 /** 名字匹配打分：完全相同 > 开头相同 > 词开头 > 包含 > 按顺序包含所有字（模糊）；不匹配返回 -1 */
 export function score(name: string, q: string) {
@@ -72,7 +72,7 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
         if (!ch.havePermission('ViewChannel')) continue
         const sid = ch.server.id
         const mentions = mentionCount(c, ch)
-        out.push({ key: ch.id, kind: ch.isVoice ? 'voice' : 'channel', name: ch.name ?? '', sub: ch.server.name,
+        out.push({ key: ch.id, kind: ch.isVoice ? 'voice' : ch.isAnnouncement ? 'ann' : 'channel', name: ch.name ?? '', sub: ch.server.name,
           unread: ch.unread && !ch.muted, mentions, weight: (ch.unread && !ch.muted ? 3 : 0) + (mentions ? 5 : 0) + 1, open: () => nav.openChannel(sid, ch.id, ch.isVoice ? 'stage' : undefined) })
       }
     }
