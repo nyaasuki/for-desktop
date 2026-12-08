@@ -171,11 +171,15 @@ button { cursor: default; }
   background: var(--color-surface);
   box-shadow: var(--raised-shadow), var(--raised-depth);
 }
+/* 放在贴边裁剪的地方（频道、私信列表的选中条，设置窗口里那块内容面板）：只用原来的浅投影，加重那层会被列表边切成硬边 */
+.raised.shallow { box-shadow: var(--raised-shadow); }
 /* 开启状态：樱粉底色 */
 .pressed {
   background: var(--color-rose-soft);
   /* 选中的键不往下按，带一层樱粉色的投影浮起来 */
-  box-shadow: 0 0 0 1px rgb(224 86 122 / 0.22), 0 2px 4px rgb(176 44 84 / 0.12), 0 6px 14px -6px rgb(176 44 84 / 0.3);
+  /* 颜色跟着强调色走：描边用强调色，光晕用压暗的强调色（深色模式的 rose-deep 是浅色，不能拿来做投影） */
+  --pressed-glow: color-mix(in oklab, var(--color-rose) 72%, black);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-rose) 22%, transparent), 0 2px 4px color-mix(in srgb, var(--pressed-glow) 12%, transparent), 0 6px 14px -6px color-mix(in srgb, var(--pressed-glow) 30%, transparent);
 }
 /* 输入框等：平面浅底 + 细边 */
 .well { background: var(--color-field); box-shadow: 0 0 0 1px var(--color-edge), var(--well-depth); }

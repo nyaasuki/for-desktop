@@ -143,16 +143,23 @@ function withVisibility(base: OvSet, priv: boolean, roles: string[], allRoles: s
   return out
 }
 
-/** 公告频道：@所有人 不能发消息，选中的身份组能发（别的身份组从分类继承来的「允许发消息」去掉） */
-function withAnnouncers(base: OvSet, roles: string[], allRoles: string[]): OvSet {
+/**
+ * 公告频道：@所有人 不能发消息，选中的身份组能发（别的身份组从分类继承来的「允许发消息」去掉）。
+ * 服务端算权限时身份组自己在服务器里勾的「发送消息」排在频道的 @所有人 拒绝后面、会把它盖掉，
+ * 所以没选中、服务器权限里又允许发消息的身份组（serverSend），在频道里也补一条拒绝。
+ * manageable：自己能改的身份组（排名比自己低；服主全部能改），改不了的不写，不然整个频道建不出来
+ */
+function withAnnouncers(base: OvSet, roles: string[], allRoles: string[], serverSend: string[] = [], manageable: (id: string) => boolean = () => true): OvSet {
   const out: OvSet = { ...base }
   const d = out.default ?? zero
   out.default = { a: withPerm(d.a, 'SendMessage', false), d: withPerm(d.d, 'SendMessage', true) }
   for (const r of allRoles) {
     const x = out[r] ?? zero
     const on = roles.includes(r)
-    if (!on && !hasPerm(x.a, 'SendMessage')) continue
-    out[r] = { a: withPerm(x.a, 'SendMessage', on), d: on ? withPerm(x.d, 'SendMessage', false) : x.d }
+    if (!manageable(r)) continue
+    const blockServer = !on && serverSend.includes(r)
+    if (!on && !hasPerm(x.a, 'SendMessage') && !blockServer) continue
+    out[r] = { a: withPerm(x.a, 'SendMessage', on), d: on ? withPerm(x.d, 'SendMessage', false) : blockServer ? withPerm(x.d, 'SendMessage', true) : x.d }
   }
   return out
 }
@@ -176,6 +183,11 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
   const [roles, setRoles] = useState<string[]>([])
   const [senders, setSenders] = useState<string[]>([])
   const roleList = useSnapshot(() => c.servers.get(serverId)?.orderedRoles.map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined })) ?? [], [serverId])
+  // 只能给排名比自己低的身份组写权限（服主都能写）：排名不低于自己的在「谁能发公告」里置灰
+  const myRank = useSnapshot(() => { const s = c.servers.get(serverId); return !s || s.ownerId === c.user?.id ? -Infinity : (s.member?.ranking ?? Infinity) }, [serverId])
+  const rankOf = useSnapshot(() => Object.fromEntries(c.servers.get(serverId)?.orderedRoles.map((r) => [r.id, r.rank]) ?? []), [serverId])
+  const manageable = (id: string) => (rankOf[id] ?? -Infinity) > myRank
+  const locked = roleList.filter((r) => !manageable(r.id)).map((r) => r.id)
   useEffect(() => { if (open) { setName(''); setType('Text'); setSenders([]); setPicked(!!categoryId); setCat(categoryId ?? guess('Text')) } }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!picked) setCat(guess(type)) }, [type]) // eslint-disable-line react-hooks/exhaustive-deps
   // 放进哪个分类，「私密」就先照那个分类的设置
@@ -192,19 +204,26 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
   const submit = async () => {
     const s = c.servers.get(serverId)!
     const base = catBase()
-    // 后端建频道时不能带权限，只能建好马上改。私密的话第一件事就是写「@所有人 不能查看」，
-    // 之后任何一步失败都把这个频道删掉，不留下一个大家都看得到、权限只改了一半的频道
+    // 权限建频道时一起带上（服务端 PR 16 起支持）：频道一出现就是设好的样子，
+    // 而且是按建频道的人在服务器里的权限检查，不是按他在新频道里的权限（不会被自己刚写的拒绝挡住）
     const all = s.orderedRoles.map((r) => r.id)
     const vis = canPerms ? withVisibility(base, priv, roles, all) : {}
-    const want = canPerms && type === 'Ann' ? withAnnouncers(vis, senders, all) : vis
-    const order = Object.entries(want).filter(([, o]) => o.a || o.d).sort(([a], [b]) => (a === 'default' ? -1 : b === 'default' ? 1 : 0))
-    // 要设权限的频道先用一个不透露内容的临时名字建，权限都设好了再改成真名字：
-    // 建好到设上权限之间那一下，别人就算看见了也只是个「新频道」
-    const hide = order.length > 0
-    const ch = await s.createChannel({ type: type === 'Voice' ? 'Voice' : 'Text', name: hide ? '新频道' : name.trim(), ...(type === 'Ann' ? { announcement: true } : {}) })
+    const serverSend = s.orderedRoles.filter((r) => hasPerm(Number(r.permissions.a), 'SendMessage')).map((r) => r.id)
+    const want = canPerms && type === 'Ann' ? withAnnouncers(vis, senders, all, serverSend, manageable) : vis
+    const entries = Object.entries(want).filter(([, o]) => o.a || o.d)
+    const def = entries.find(([r]) => r === 'default')?.[1]
+    const rolePerms = Object.fromEntries(entries.filter(([r]) => r !== 'default').map(([r, o]) => [r, { allow: o.a, deny: o.d }]))
+    // 不是服主：自己也加一条「能发消息」，不然自己建的公告频道自己发不了，也撤不掉那条拒绝
+    const me = c.user?.id
+    const selfSend = canPerms && type === 'Ann' && me && s.ownerId !== me ? { [me]: { allow: withPerm(0, 'SendMessage', true), deny: 0 } } : undefined
+    const ch = await s.createChannel({
+      type: type === 'Voice' ? 'Voice' : 'Text', name: name.trim(),
+      ...(type === 'Ann' ? { announcement: true } : {}),
+      ...(def ? { default_permissions: { allow: def.a, deny: def.d } } : {}),
+      ...(Object.keys(rolePerms).length ? { role_permissions: rolePerms } : {}),
+      ...(selfSend ? { user_permissions: selfSend } : {}),
+    } as never)
     try {
-      for (const [r, o] of order) await ch.setPermissions(r, { allow: o.a, deny: o.d } as never)
-      if (hide) await ch.edit({ name: name.trim() })
       if (cat) {
         // 用服务器上原始的分类列表，看不到的频道也留在原处
         const raw = (s.categories ?? []).map((k) => ({ id: k.id, title: k.title, channels: [...k.channels] }))
@@ -244,10 +263,10 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
             <Megaphone size={16} className="text-rose" />
             <span className="min-w-0 flex-1 leading-tight">
               <span className="block text-[13.5px] font-semibold">谁能发公告</span>
-              <span className="mt-0.5 block text-[11.5px] text-faint">没选中的人只能看和点表情，服主始终能发</span>
+              <span className="mt-0.5 block text-[11.5px] text-faint">{myRank === -Infinity ? '没选中的人只能看和点表情，服主始终能发' : '没选中的人只能看和点表情；你自己和服主始终能发'}</span>
             </span>
           </div>
-          <div className="mt-3"><RolePicker roles={roleList} value={senders} toggle={(id, on) => setSenders(on ? [...senders, id] : senders.filter((x) => x !== id))} /></div>
+          <div className="mt-3"><RolePicker roles={roleList} value={senders} locked={locked} lockedTip="排名不比你低，你改不了它的权限" toggle={(id, on) => setSenders(on ? [...senders, id] : senders.filter((x) => x !== id))} /></div>
         </div>
       ) : (
         <div className="mb-2 text-[12.5px] leading-relaxed text-faint">你没有「管理权限」，建好后大家还是都能发言。想只让管理员发，要找有权限的人在「频道权限」里设置。</div>

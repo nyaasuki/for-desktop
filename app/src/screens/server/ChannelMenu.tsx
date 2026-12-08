@@ -136,6 +136,11 @@ export function ChannelMenu({ channelId, children }: { channelId: string; childr
                 谁能发言还是看频道权限：保存后右键频道 →「频道权限」，把成员的「发送消息」设成拒绝，只给发公告的身份组允许。
               </div>
             )}
+            {!ann && ch.ann && (
+              <div className="mt-2 text-[12px] leading-relaxed text-faint">
+                关掉以后权限不会自动改回来：成员现在还是不能发言。想让大家都能聊，保存后右键频道 →「频道权限」，把成员的「发送消息」改回来。
+              </div>
+            )}
           </div>
         )}
       </FormDialog>

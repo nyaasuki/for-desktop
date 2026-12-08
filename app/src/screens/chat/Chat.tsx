@@ -61,7 +61,9 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
       name: notes ? '笔记' : u ? u.displayName : (x.name ?? ''), topic: notes ? '或许是树洞？' : u ? u.statusMessage(() => '') || undefined : x.description,
       kind: notes ? ('notes' as const) : u ? ('dm' as const) : x.type === 'Group' ? ('group' as const) : x.isVoice ? ('voice' as const) : x.isAnnouncement ? ('ann' as const) : ('text' as const),
       // 公告频道：头上的小铃铛（新公告提醒我）
-      annBell: x.isAnnouncement ? levelFor(x) === 'all' : false,
+      // 静音（频道或整个服务器）时不会弹，铃铛也显示关
+      annBell: x.isAnnouncement ? levelFor(x) === 'all' && !x.muted : false,
+      annMuted: x.isAnnouncement && x.muted,
       uid: u?.id, avatar: u?.avatar ? u.avatarURL : undefined, icon: !u && x.icon ? x.iconURL : undefined, activity: activityOf(u), badges: u?.customBadges ?? [], presence: u ? (u.online ? u.presence : 'Invisible') as Presence : undefined,
       canSend: x.havePermission('SendMessage'),
       // 私信对方不是好友、没屏蔽、不是机器人：能不能发要看有没有共同服务器，本地成员缓存不全，得问服务器
@@ -209,7 +211,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
             {(head.kind === 'dm' || head.kind === 'group') && !inCall && (
               <Key label={head.kind === 'dm' ? '语音通话' : '发起群通话'} side="bottom" onClick={() => joinVoice(c, channelId)}><Phone size={16} /></Key>
             )}
-            {head.kind === 'ann' && <Key label={head.annBell ? '新公告提醒我（开）' : '新公告提醒我（关）'} side="bottom" on={head.annBell} led={head.annBell} onClick={() => toggleAnnBell(c, channelId)}><BellRing size={16} /></Key>}
+            {head.kind === 'ann' && <Key label={head.annMuted ? '新公告提醒我（静音中，先解除静音）' : head.annBell ? '新公告提醒我（开）' : '新公告提醒我（关）'} side="bottom" on={head.annBell} led={head.annBell} onClick={() => { if (!head.annMuted) toggleAnnBell(c, channelId) }}><BellRing size={16} /></Key>}
             <Key label="置顶消息" side="bottom" on={panel === 'pins'} onClick={() => toggle('pins')}><Pin size={16} /></Key>
             <Key label="搜索消息（Ctrl F）" side="bottom" on={panel === 'search'} onClick={() => toggle('search')}><Search size={16} /></Key>
             {membersAllowed && (drawer
@@ -398,7 +400,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={box} onScroll={onScroll} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 [overflow-anchor:none] [mask-image:linear-gradient(180deg,transparent,#000_24px)]">
+      <div ref={box} onScroll={onScroll} className={cx('min-h-0 flex-1 overflow-y-auto px-2 [overflow-anchor:none] [mask-image:linear-gradient(180deg,transparent,#000_24px)]', kind === 'ann' ? 'pb-8' : 'pb-3')}>
         <div ref={inner} className="flex min-h-full flex-col">
           <div className="flex-1" />
           {loading ? <Skeleton /> : (

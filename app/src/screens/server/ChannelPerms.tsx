@@ -230,7 +230,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
             </LayoutGroup>
             <div className="mt-3 shrink-0 px-2 text-[11.5px] leading-relaxed text-faint">有红点的是在{isCat ? '这个分类' : '这个频道'}里单独改过的。</div>
           </nav>
-          <div className="raised m-2 ml-0 flex min-w-0 flex-1 flex-col rounded-[24px]">
+          <div className="raised shallow m-2 ml-0 flex min-w-0 flex-1 flex-col rounded-[24px]">
             <header className="flex h-16 shrink-0 items-center gap-3 px-7">
               <div className="min-w-0 leading-tight">
                 <div className="truncate text-[16px] font-bold">{isCat ? `分类「${data.title}」` : `${voice ? '' : '#'}${data.title}`}</div>
@@ -239,7 +239,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
               <div className="flex-1" />
               <Dialog.Close aria-label="关闭权限设置" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]"><X size={18} /></Dialog.Close>
             </header>
-            <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
+            <div className="-mt-1.5 min-h-0 flex-1 overflow-y-auto px-7 pt-1.5 pb-7">
               {/* 和分类的同步状态 */}
               {!isCat && data.cat && self && (
                 <div className={cx('mb-4 flex items-center gap-3 rounded-[16px] px-4 py-3 text-[13px]', synced(self) ? 'bg-mint-soft text-mint' : 'bg-warn-soft text-warn')}>

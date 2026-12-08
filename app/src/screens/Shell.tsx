@@ -467,7 +467,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
                         <motion.button whileTap={{ scale: 0.98 }} onClick={() => setActive(ch.id)}
                           className={cx('relative flex w-full items-center rounded-xl px-3 transition-colors', phone ? 'mt-0.5 h-11 gap-3 text-[15px]' : 'mt-1 h-9 gap-2.5 text-[14px]',
                             on || ch.unread ? 'font-semibold text-ink' : ch.muted ? 'text-faint/80 hover:text-sub' : 'text-sub hover:text-ink')}>
-                          {on && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+                          {on && <motion.div layoutId="ch-pill" transition={spring} className="raised shallow absolute inset-0 rounded-xl" />}
                           {/* 有没看过的消息：左边一道粉色竖条，整行淡粉底 */}
                           <AnimatePresence>
                             {ch.unread && !on && <motion.i key="bar" initial={{ scaleY: 0, opacity: 0 }} animate={{ scaleY: 1, opacity: 1 }} exit={{ scaleY: 0, opacity: 0 }} transition={spring}
@@ -541,14 +541,14 @@ export function DmList({ active, setActive, phone }: { active?: string; setActiv
         <LayoutGroup id="dms">
         <button onClick={() => setActive(FRIENDS)}
           className={cx('relative mt-1 flex w-full items-center gap-2.5 rounded-xl px-3 transition-colors', phone ? 'h-11 text-[15px]' : 'h-10 text-[14px]', friendsOn && !phone ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
-          {friendsOn && !phone && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+          {friendsOn && !phone && <motion.div layoutId="dm-pill" transition={spring} className="raised shallow absolute inset-0 rounded-xl" />}
           <Users size={phone ? 18 : 17} className={cx('relative', friendsOn && !phone ? 'text-rose' : 'text-faint')} />
           <span className="relative flex-1 text-left">好友</span>
           {incoming > 0 && <span className="relative rounded-md bg-rose px-1.5 font-mono text-[11px] font-bold text-white">{incoming}</span>}
         </button>
         <button onClick={() => void openNotes()}
           className={cx('relative mt-1 flex w-full items-center gap-2.5 rounded-xl px-3 transition-colors', phone ? 'h-11 text-[15px]' : 'h-10 text-[14px]', notesOn && !phone ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
-          {notesOn && !phone && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+          {notesOn && !phone && <motion.div layoutId="dm-pill" transition={spring} className="raised shallow absolute inset-0 rounded-xl" />}
           <NotebookPen size={phone ? 18 : 17} className={cx('relative', notesOn && !phone ? 'text-rose' : 'text-faint')} />
           <span className="relative flex-1 text-left">笔记</span>
         </button>
@@ -559,7 +559,7 @@ export function DmList({ active, setActive, phone }: { active?: string; setActiv
             return (
               <DmMenu key={d.id} channelId={d.id} name={d.name}>
               <button onClick={() => setActive(d.id)} className={cx('relative flex w-full items-center rounded-xl px-2.5 text-left transition-colors', phone ? 'mt-0.5 h-14 gap-3' : 'mt-1 h-[48px] gap-2.5', !on && 'hover:bg-paper/45', d.muted && !on && 'opacity-60')}>
-                {on && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+                {on && <motion.div layoutId="dm-pill" transition={spring} className="raised shallow absolute inset-0 rounded-xl" />}
                 <span className="relative"><Avatar id={d.uid} name={d.name} src={d.avatar} size={phone ? 40 : 32} presence={d.presence} /></span>
                 <span className={cx('relative min-w-0 flex-1 truncate', phone ? 'text-[15px]' : 'text-[13.5px]', on || d.unread ? 'font-semibold text-ink' : 'text-sub')}>{d.name}</span>
                 {d.inCall > 0 && <span className="relative flex items-center gap-1 rounded-md bg-mint/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-mint" title="正在通话"><Phone size={11} />{d.inCall}</span>}

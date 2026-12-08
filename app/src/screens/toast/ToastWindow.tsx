@@ -87,9 +87,12 @@ function Root() {
   )
 }
 
+/** 独立的透明小窗口四周给投影留的位置是按浅投影定的：这里不用加重的那层（不然被窗口边切出直边） */
+const NO_DEPTH = ' :root, :root.dark, .dark { --raised-depth: 0 0 #0000 !important; --well-depth: 0 0 #0000 !important; --lcd-depth: 0 0 #0000 !important; }'
+
 export function mountToast(el: HTMLElement) {
   const css = document.createElement('style')
-  css.textContent = 'html, body, #root { background: transparent !important; overflow: hidden; }'
+  css.textContent = 'html, body, #root { background: transparent !important; overflow: hidden; }' + NO_DEPTH
   document.head.appendChild(css)
   document.title = 'Stoat 通知'
   createRoot(el).render(<StrictMode><Root /></StrictMode>)
