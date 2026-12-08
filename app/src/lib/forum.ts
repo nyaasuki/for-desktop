@@ -1,5 +1,5 @@
 import { createSignal } from 'solid-js'
-import { decodeTime } from 'ulid'
+import { decodeTime, ulid } from 'ulid'
 import type { Channel, Client, ForumTag } from '../stoat'
 
 /*
@@ -88,11 +88,13 @@ export function tagsOf(forum: Channel | undefined, ids: string[] = []): ForumTag
   return ids.map((id) => all.find((t) => t.id === id)).filter((t): t is ForumTag => !!t)
 }
 
-/** 新标签的 id：名字里的字母数字，撞了加序号 */
-export function newTagId(name: string, taken: string[]) {
-  const base = (name.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 20) || 'tag')
-  let id = base, n = 2
-  while (taken.includes(id)) id = `${base}${n++}`
+/**
+  新标签的 id：随机的 ULID，不从名字算。按名字算的话删掉一个标签再新加，会拿到刚删的那个 id，
+  带着旧标签的老帖子就显示成新标签。taken 只用来防万一撞上
+*/
+export function newTagId(taken: string[] = []) {
+  let id = ulid()
+  while (taken.includes(id)) id = ulid()
   return id
 }
 

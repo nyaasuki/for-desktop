@@ -309,7 +309,7 @@ function TagAdder({ tags, setTags }: { tags: ForumTag[]; setTags: (t: ForumTag[]
   const [adding, setAdding] = useState(false)
   const add = () => {
     const name = text.trim().slice(0, 20)
-    if (name && tags.length < 20 && !tags.some((t) => t.name === name)) setTags([...tags, { id: newTagId(name, tags.map((t) => t.id)), name }])
+    if (name && tags.length < 20 && !tags.some((t) => t.name === name)) setTags([...tags, { id: newTagId(tags.map((t) => t.id)), name }])
     setText('')
   }
   return (

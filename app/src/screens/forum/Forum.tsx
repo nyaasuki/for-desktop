@@ -152,18 +152,21 @@ function ForumList({ channelId, serverId, onBack, backCount }: { channelId: stri
   const hideLabel = autoHideLabel(head.settings.auto_hide)
 
   const toolbar = (
-    <div className={cx('shrink-0', phone ? 'px-3 pb-2' : 'px-6 pb-2')}>
-      <div className="flex items-center gap-2">
-        <label className="well flex h-10 min-w-0 flex-1 items-center gap-2 rounded-[12px] px-3 text-[13.5px] text-faint focus-within:shadow-[0_0_0_2px_var(--color-rose-line)]">
+    <div className={cx('@container shrink-0', phone ? 'px-3 pb-2' : 'px-6 pb-2')}>
+      {/* 窄的时候（服务器栏展开、小窗口、平板网页）两组切换挪到第二行，搜索框至少留 160 */}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <label className="well flex h-10 min-w-[160px] flex-1 items-center gap-2 rounded-[12px] px-3 text-[13.5px] text-faint focus-within:shadow-[0_0_0_2px_var(--color-rose-line)]">
           <Search size={16} className="shrink-0" />
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索帖子标题" aria-label="搜索帖子标题" className={cx('h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint', phone && 'text-[16px]')} />
           {query && <button onClick={() => setQuery('')} aria-label="清空搜索" className="grid size-6 shrink-0 place-items-center rounded-md hover:text-ink"><X size={14} /></button>}
         </label>
-        {!phone && <MiniSeg id={'layout-' + channelId} value={layout} set={(v) => setForumLocal(channelId, { layout: v })} options={[{ v: 'list', label: <List size={16} />, tip: '列表' }, { v: 'grid', label: <LayoutGrid size={16} />, tip: '画廊' }]} />}
-        {!phone && <MiniSeg id={'sort-' + channelId} value={sort} set={(v) => setForumLocal(channelId, { sort: v })} options={[{ v: 'activity', label: '最新回复' }, { v: 'created', label: '最新发帖' }]} />}
+        {!phone && <span className="hidden h-0 basis-full @max-[580px]:order-1 @max-[580px]:block" />}
+        {!phone && <MiniSeg cls="@max-[580px]:order-2" id={'layout-' + channelId} value={layout} set={(v) => setForumLocal(channelId, { layout: v })} options={[{ v: 'list', label: <List size={16} />, tip: '列表' }, { v: 'grid', label: <LayoutGrid size={16} />, tip: '画廊' }]} />}
+        {/* 特别窄（小窗口又展开服务器栏）时排序只写「回复 / 发帖」、发帖键只留加号，两组切换还能并排 */}
+        {!phone && <MiniSeg cls="@max-[580px]:order-2" id={'sort-' + channelId} value={sort} set={(v) => setForumLocal(channelId, { sort: v })} options={[{ v: 'activity', label: <><span className="@max-[300px]:hidden">最新</span>回复</>, tip: '最新回复' }, { v: 'created', label: <><span className="@max-[300px]:hidden">最新</span>发帖</>, tip: '最新发帖' }]} />}
         {head.canPost && (phone
           ? <button onClick={() => setComposing(true)} aria-label="发新帖" className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-rose text-white"><Plus size={18} /></button>
-          : <button onClick={() => setComposing(true)} className="flex h-10 shrink-0 items-center gap-1.5 rounded-[12px] bg-rose px-4 text-[13.5px] font-bold whitespace-nowrap text-white hover:brightness-105"><Plus size={16} />发新帖</button>)}
+          : <button onClick={() => setComposing(true)} aria-label="发新帖" className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[12px] bg-rose px-4 text-[13.5px] font-bold whitespace-nowrap text-white hover:brightness-105 @max-[300px]:w-10 @max-[300px]:px-0"><Plus size={16} /><span className="@max-[300px]:hidden">发新帖</span></button>)}
       </div>
       {phone && (
         <div className="mt-2 flex items-center gap-2">
@@ -227,7 +230,7 @@ function ForumList({ channelId, serverId, onBack, backCount }: { channelId: stri
       {layout === 'grid'
         ? <div className={cx('grid gap-3', phone ? 'grid-cols-2 px-1.5' : 'grid-cols-[repeat(auto-fill,minmax(196px,1fr))] px-3')}>{data.rows.map((r) => <GalleryCard key={r.id} r={r} onOpen={() => open(r.id)} />)}</div>
         // 行和行之间留 8：两条有新回复的帖子挨着时，粉底是两块，不连成一片
-        : <div className="flex flex-col gap-2">{data.rows.map((r) => <PostRow key={r.id} r={r} phone={phone} onOpen={() => open(r.id)} />)}</div>}
+        : <div className="@container flex flex-col gap-2">{data.rows.map((r) => <PostRow key={r.id} r={r} phone={phone} onOpen={() => open(r.id)} />)}</div>}
       <div ref={sentinel} />
       {state.loading && <div className="grid h-12 place-items-center font-mono text-[11px] text-faint">加载帖子…</div>}
       {state.error && <div className="mx-3 my-2 rounded-xl bg-rose-soft px-3 py-2 text-[13px] text-rose-deep">{state.error} <button className="ml-2 font-bold underline" onClick={() => void load()}>重试</button></div>}
@@ -276,9 +279,9 @@ function ForumList({ channelId, serverId, onBack, backCount }: { channelId: stri
 }
 
 /** 小号分段选择（工具栏用）：凹槽里一块浮起的小片 */
-function MiniSeg<T extends string>({ id, value, set, options }: { id: string; value: T; set: (v: T) => void; options: { v: T; label: ReactNode; tip?: string }[] }) {
+function MiniSeg<T extends string>({ id, value, set, options, cls }: { id: string; value: T; set: (v: T) => void; options: { v: T; label: ReactNode; tip?: string }[]; cls?: string }) {
   return (
-    <span className="well inline-flex shrink-0 gap-1 rounded-[13px] p-1">
+    <span className={cx('well inline-flex shrink-0 gap-1 rounded-[13px] p-1', cls)}>
       {options.map((o) => (
         <button key={o.v} onClick={() => set(o.v)} aria-pressed={value === o.v} aria-label={o.tip} title={o.tip}
           className={cx('relative flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] font-semibold whitespace-nowrap transition-colors', value === o.v ? 'text-rose-deep' : 'text-sub hover:text-ink')}>
@@ -311,20 +314,24 @@ function PostRow({ r, phone, onOpen }: { r: Row; phone: boolean; onOpen: () => v
           {r.closed && <Lock size={13} className="mr-1 inline-block -translate-y-px text-faint" aria-label="已关闭" />}{r.title}
         </div>
         {r.preview && <div className="mt-0.5 truncate text-[12.5px] text-faint">{r.preview}</div>}
-        <div className="mt-1.5 flex min-w-0 items-center gap-2">
-          {/* 标签最多显示 2 个，多的写成 +N；右边的数字不被挤掉，放不下时先截发帖人的名字 */}
+        <div className="@container mt-1.5 flex min-w-0 items-center gap-2">
+          {/* 标签最多显示 2 个（这一排窄于 340 只显示 1 个），多的写成 +N；右边的数字不被挤掉，放不下时先收发帖人、再截标签名。
+              再窄：250 以下「有答案」只留勾，180 以下不显示表情数 */}
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            {r.solved && <Chip tone="mint"><CircleCheck size={11} />有答案</Chip>}
-            {r.tags.slice(0, phone ? 1 : 2).map((t) => <TagChip key={t.id} t={t} />)}
-            {r.tags.length > (phone ? 1 : 2) && <span className="shrink-0 font-mono text-[10.5px] font-bold text-faint">+{r.tags.length - (phone ? 1 : 2)}</span>}
-            <span className="ml-1 flex min-w-0 flex-1 items-center gap-1.5 text-[12px] text-faint"><Avatar id={r.authorId} name={r.author} src={r.avatar} size={16} /><span className="truncate">{r.author}</span></span>
+            {r.solved && <Chip tone="mint"><CircleCheck size={11} /><span className="@max-[250px]:hidden">有答案</span></Chip>}
+            {r.tags.slice(0, phone ? 1 : 2).map((t, i) => i === 1 ? <span key={t.id} className="flex min-w-0 shrink @max-[340px]:hidden"><TagChip t={t} squeeze /></span> : <TagChip key={t.id} t={t} squeeze />)}
+            {!phone && r.tags.length === 2 && <span className="hidden shrink-0 font-mono text-[10.5px] font-bold text-faint @max-[340px]:inline">+1</span>}
+            {r.tags.length > (phone ? 1 : 2) && <span className={cx('shrink-0 font-mono text-[10.5px] font-bold text-faint', !phone && '@max-[340px]:hidden')}>+{r.tags.length - (phone ? 1 : 2)}</span>}
+            {!phone && r.tags.length > 2 && <span className="hidden shrink-0 font-mono text-[10.5px] font-bold text-faint @max-[340px]:inline">+{r.tags.length - 1}</span>}
+            {/* 发帖人只拿剩下的地方；剩不到能放下头像加一两个字时整块不显示，标签再挤就截断标签名，谁也不压谁 */}
+            <span className="@container ml-1 min-w-0 flex-1"><span className="flex items-center gap-1.5 text-[12px] text-faint @max-[44px]:hidden"><span className="shrink-0"><Avatar id={r.authorId} name={r.author} src={r.avatar} size={16} /></span><span className="truncate">{r.author}</span></span></span>
           </div>
-          {r.react > 0 && <span className="flex shrink-0 items-center gap-1 font-mono text-[10.5px] text-faint"><span className="text-[12px] leading-none">{r.reactEmoji}</span>{r.react}</span>}
+          {r.react > 0 && <span className="flex shrink-0 items-center gap-1 font-mono @max-[180px]:hidden text-[10.5px] text-faint"><span className="text-[12px] leading-none">{r.reactEmoji}</span>{r.react}</span>}
           <span className="shrink-0 font-mono text-[10.5px] whitespace-nowrap text-faint">{r.last}</span>
           {r.mentions > 0 && <span className="flex h-[18px] shrink-0 items-center rounded-full bg-rose px-1.5 font-mono text-[11px] font-bold whitespace-nowrap text-white">@{r.mentions > 99 ? '99+' : r.mentions}</span>}
         </div>
       </div>
-      {r.img && !phone && <span className="lcd relative shrink-0 rounded-[14px] p-[3px]"><img src={r.img} alt="" className="block h-[46px] w-[62px] rounded-[11px] object-cover" /></span>}
+      {r.img && !phone && <span className="lcd relative shrink-0 rounded-[14px] p-[3px] @max-[420px]:hidden"><img src={r.img} alt="" className="block h-[46px] w-[62px] rounded-[11px] object-cover" /></span>}
     </button>
   )
 }
@@ -344,7 +351,7 @@ function GalleryCard({ r, onOpen }: { r: Row; onOpen: () => void }) {
         <span className="flex-1" />
         <div className="mt-2 flex min-w-0 items-center gap-2.5 text-[12px] text-faint">
           <span className="flex min-w-0 flex-1 items-center gap-1.5"><Avatar id={r.authorId} name={r.author} src={r.avatar} size={18} /><span className="truncate">{r.author}</span></span>
-          {r.react > 0 && <span className="flex shrink-0 items-center gap-1 font-mono text-[10.5px]"><span className="text-[12px] leading-none">{r.reactEmoji}</span>{r.react}</span>}
+          {r.react > 0 && <span className="flex shrink-0 items-center gap-1 font-mono @max-[180px]:hidden text-[10.5px]"><span className="text-[12px] leading-none">{r.reactEmoji}</span>{r.react}</span>}
           <span className="flex shrink-0 items-center gap-1 font-mono text-[10.5px]"><MessageCircle size={12} />{r.replies}</span>
         </div>
       </div>

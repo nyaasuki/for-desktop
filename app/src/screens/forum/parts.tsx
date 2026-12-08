@@ -18,9 +18,9 @@ export function Chip({ children, tone }: { children: ReactNode; tone?: 'rose' | 
 }
 
 /** 帖子上的标签 */
-export const TagChip = ({ t }: { t: ForumTag }) => (
-  <span className="flex h-[18px] max-w-[112px] shrink-0 items-center gap-1 rounded-md bg-black/[0.05] px-1.5 text-[11px] leading-none font-semibold text-sub">
-    {t.emoji && <span>{t.emoji}</span>}<span className="truncate">{t.name}</span>
+export const TagChip = ({ t, squeeze }: { t: ForumTag; squeeze?: boolean }) => (
+  <span className={cx('flex h-[18px] max-w-[112px] items-center gap-1 rounded-md bg-black/[0.05] px-1.5 text-[11px] leading-none font-semibold text-sub', squeeze ? 'min-w-[36px] shrink' : 'shrink-0')}>
+    {t.emoji && <span className="shrink-0">{t.emoji}</span>}<span className="truncate">{t.name}</span>
   </span>
 )
 

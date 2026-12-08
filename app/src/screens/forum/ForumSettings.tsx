@@ -70,7 +70,7 @@ export function ForumSettingsDialog({ forumId, open, setOpen }: { forumId: strin
           ))}
         </div>
         {tags.length < 20 && (
-          <button type="button" onClick={() => setTags([...tags, { id: newTagId('', tags.map((x) => x.id)), name: '' }])} className="well mt-2.5 flex h-9 w-fit items-center gap-1 rounded-[11px] px-3.5 text-[13px] font-semibold text-sub hover:text-ink"><Plus size={14} />加标签</button>
+          <button type="button" onClick={() => setTags([...tags, { id: newTagId(tags.map((x) => x.id)), name: '' }])} className="well mt-2.5 flex h-9 w-fit items-center gap-1 rounded-[11px] px-3.5 text-[13px] font-semibold text-sub hover:text-ink"><Plus size={14} />加标签</button>
         )}
       </section>
       <Block title="发帖">

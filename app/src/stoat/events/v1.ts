@@ -21,6 +21,7 @@ import type {
 } from "stoat-api";
 
 import type { Client } from "../Client.js";
+import { noteForumActivity } from "../classes/Channel.js";
 import { MessageEmbed } from "../classes/MessageEmbed.js";
 import { ServerRole } from "../classes/ServerRole.js";
 import { VoiceParticipant } from "../classes/VoiceParticipant.js";
@@ -487,6 +488,7 @@ export async function handleEvent(
             client.channels.updateUnderlyingObject(forum.id, "lastMessageId", event._id);
             // 自己发的：论坛原来没有别的新动静就一起标已读（和普通频道自己发消息一样），不然自己发帖论坛就亮了
             if (isOwn && forumCaughtUp && client.options.syncUnreads) void forum.ack(event._id, false, false);
+            else noteForumActivity(forum.id, channel.id, forumCaughtUp);
           }
         });
       }

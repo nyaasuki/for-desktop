@@ -8,6 +8,7 @@ import { Ping } from '../components/Ping'
 import { Chat } from './chat/Chat'
 import { Forum } from './forum/Forum'
 import { forumMentions, resolveKnownPost, resolvePost } from '../lib/forum'
+import type { Channel } from '../stoat'
 import { useOnce } from '../lib/lazy'
 import { bindNotifications, setActiveChannel } from '../lib/notify'
 import { apply as applySettings, bindZoomKeys, useSettings } from '../lib/settings'
@@ -89,6 +90,24 @@ export function Shell() {
     if (route.kind === 'friends') m[HOME] = FRIENDS
     return m
   })
+  // 打开页面时地址里的频道可能是帖子（「复制帖子链接」）：服务器加载好后问一次，是帖子就换成「论坛 + 打开这个帖子」。
+  // 问清楚之前频道列表不要因为「选中的频道不在列表里」自动换到第一个频道
+  const [routePost, setRoutePost] = useState(() => (route.kind === 'place' && route.place.channel && route.place.server !== HOME ? { sid: route.place.server, id: route.place.channel } : undefined))
+  const routeServerLoaded = useSnapshot(() => !!routePost && !!c.servers.get(routePost.sid), [routePost])
+  useEffect(() => {
+    if (!routePost || !routeServerLoaded) return
+    const known = c.channels.get(routePost.id)
+    if (known && !known.post) { setRoutePost(undefined); return }
+    let dead = false
+    void resolvePost(c, routePost.id).then((to) => {
+      if (dead) return
+      if (to !== routePost.id) setChannel((m) => ({ ...m, [routePost.sid]: to }))
+      setRoutePost(undefined)
+    })
+    return () => { dead = true }
+  }, [routePost, routeServerLoaded, c])
+  // 换到别的服务器（或者这个服务器进不去被换回主页）就不用再等了
+  useEffect(() => { if (routePost && server !== routePost.sid) setRoutePost(undefined) }, [server]) // eslint-disable-line react-hooks/exhaustive-deps
   // 手机布局：底部哪个标签、看的是列表页还是聊天页（地址栏跟着变，见 mobilePath）
   const phone = usePhone()
   const [mTab, setMTab] = useState<MobileTab>(() => route.kind === 'tab' ? route.tab : 'chats')
@@ -99,7 +118,9 @@ export function Shell() {
 
   // 静音的频道不算未读；设成「不通知」的频道不算 @ 我
   const servers = useSnapshot(() => c.servers.toList().map((s) => {
-    const seen = s.channels.filter((ch) => ch.havePermission('ViewChannel')).map((ch) => ({ ch, m: mentionCount(c, ch) }))
+    // 论坛：帖子不在服务器的频道列表里，@ 我的条数要把本地已知的帖子加上
+    const at = (ch: Channel) => mentionCount(c, ch) + (ch.isForum ? forumMentions(c, ch.id, (p) => (p.muted ? 0 : mentionCount(c, p))) : 0)
+    const seen = s.channels.filter((ch) => ch.havePermission('ViewChannel')).map((ch) => ({ ch, m: at(ch) }))
     // ch.muted 也包括整个服务器静音
     const loud = seen.filter(({ ch }) => !ch.muted)
     return {
@@ -285,7 +306,7 @@ export function Shell() {
             <div className="flex min-w-0 flex-1 flex-col rounded-tl-[26px] bg-shell px-3 pt-3">
               <InstallBanner />
               {server === HOME ? <DmList phone active={channel[HOME]} setActive={(id) => open(HOME, id)} />
-                : <ChannelList key={server} phone serverId={server} active={channel[server]} setActive={(id, view) => open(server, id, view)} onSearch={() => setSwitchOpen(true)} />}
+                : <ChannelList key={server} phone serverId={server} hold={!!routePost} active={channel[server]} setActive={(id, view) => open(server, id, view)} onSearch={() => setSwitchOpen(true)} />}
             </div>
           </div>
         ) : mTab === 'inbox' ? <MobileInbox /> : <MobileMe openPage={setMSettings} />}
@@ -360,7 +381,7 @@ export function Shell() {
         <div className="flex min-w-0 flex-1 rounded-tl-[26px] bg-shell pr-3">
           <aside className="flex w-[252px] shrink-0 flex-col gap-3 px-3 pt-2 pb-3">
             {server === HOME ? <DmList active={channel[HOME]} setActive={(id) => setChannel((m) => ({ ...m, [HOME]: id }))} />
-              : <ChannelList key={server} serverId={server} active={channel[server]} setActive={(id, view, auto) => { if (auto) address.correct(); open(server, id, view) }} />}
+              : <ChannelList key={server} serverId={server} hold={!!routePost} active={channel[server]} setActive={(id, view, auto) => { if (auto) address.correct(); open(server, id, view) }} />}
             <OverlayFeed />
             <VoiceCard onOpen={(id) => { const sid = c.channels.get(id)?.serverId || HOME; open(sid, id, 'stage') }} openSettings={() => { setSettingsPage('voice'); setSettingsOpen(true) }} />
             <UserCard openSettings={(page) => { setSettingsPage(page); setSettingsOpen(true) }} />
@@ -383,11 +404,13 @@ export function Shell() {
 
 /* ---------- 频道列表 ---------- */
 
-export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
+export function ChannelList({ serverId, active, setActive, phone, onSearch, hold }: {
   /** auto：没选过或选的频道没了，自动选第一个（地址只改写，不新记历史） */
   serverId: string; active?: string; setActive: (id: string, view?: 'stage' | 'chat', auto?: boolean) => void
   /** 手机列表页：行高 44、字大一号，不能拖动排序，不自动选第一个频道（选了就会进聊天页），服务器卡片下面多一个搜索框 */
   phone?: boolean; onSearch?: () => void
+  /** 打开页面时地址里的频道还在问是不是帖子：先别自动选第一个 */
+  hold?: boolean
 }) {
   const { client } = useClient()
   const c = client!
@@ -427,10 +450,10 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
 
   // 没选过频道就选第一个文字频道
   useEffect(() => {
-    if (phone || !data || (active && data.cats.some((k) => k.channels.some((ch) => ch.id === active)))) return
+    if (phone || hold || !data || (active && data.cats.some((k) => k.channels.some((ch) => ch.id === active)))) return
     const first = data.cats.flatMap((k) => k.channels).find((ch) => !ch.voice)
     if (first) setActive(first.id, undefined, true)
-  }, [data, active, setActive, phone])
+  }, [data, active, setActive, phone, hold])
 
   // 有人的语音频道（按列表顺序），给「N 人在语音中」小胶囊用
   const voiceRooms = useMemo(() => (data?.cats ?? []).flatMap((k) => k.channels.filter((ch) => ch.voice && ch.voiceUsers.length && !hidden(ch)).map((ch) => ({ id: ch.id, cat: k.id, users: ch.voiceUsers }))),

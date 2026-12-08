@@ -85,6 +85,17 @@ const manualUnread = (() => {
 /**
  * Channel Class
  */
+/**
+ * 本站（论坛）：论坛原来是已读的、之后的新动静都来自同一个帖子时，记下「论坛 → 这个帖子」。
+ * 这个帖子被标已读时论坛也一起标已读（正看着帖子时论坛不会自己变成未读）；
+ * 别的帖子也来了新消息就不算了，论坛照常显示未读。
+ */
+const forumQuiet = new Map<string, string>();
+export function noteForumActivity(forumId: string, postId: string, forumWasRead: boolean) {
+  if (forumWasRead) forumQuiet.set(forumId, postId);
+  else if (forumQuiet.get(forumId) !== postId) forumQuiet.delete(forumId);
+}
+
 export class Channel {
   readonly #collection: ChannelCollection;
   readonly id: string;
@@ -915,6 +926,16 @@ export class Channel {
         channelUnread.messageMentionIds.clear();
       }
     });
+
+    // 本站：论坛的新动静都来自这个帖子，帖子看完了论坛也就看完了
+    const forumId = this.post?.forum;
+    if (forumId && !skipNextMarking && forumQuiet.get(forumId) === this.id) {
+      const forum = this.#collection.get(forumId);
+      if (forum?.lastMessageId && lastMessageId.localeCompare(forum.lastMessageId) >= 0) {
+        forumQuiet.delete(forumId);
+        void forum.ack(forum.lastMessageId, skipRateLimiter, skipRequest);
+      }
+    }
 
     // Skip request if not needed
     if (skipRequest) return;
