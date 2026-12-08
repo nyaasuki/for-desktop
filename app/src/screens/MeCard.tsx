@@ -77,8 +77,10 @@ function Card({ me, until, openPage, logout }: { me: Me; until?: number; openPag
     return () => { dead = true }
   }, [c])
   const [err, setErr] = useState('')
+  // 被服务器限流、正在等着自动再发：还要等几秒（0 = 没在等）
+  const [wait, setWait] = useState(0)
   const run = async (f: () => Promise<unknown>) => { setErr(''); try { await f(); return true } catch (e) { setErr(errorText(e)); return false } }
-  const setPresence = (p: Presence, ms?: number) => run(() => savePresence(c, p, ms))
+  const setPresence = (p: Presence, ms?: number) => run(() => savePresence(c, p, ms, (w) => setWait(Math.ceil(w / 1000))))
   const setStatus = (text: string) => run(() => c.user!.edit((text ? { status: { text, presence: me.presence } } : { remove: ['StatusText'] }) as never))
 
   const [copied, setCopied] = useState(false)
@@ -113,7 +115,8 @@ function Card({ me, until, openPage, logout }: { me: Me; until?: number; openPag
           <Item icon={copied ? <Check size={16} className="text-mint" /> : <IdCard size={16} />} onClick={copyId}>{copied ? '已复制用户 ID' : '复制用户 ID'}</Item>
           <Item icon={<LogOut size={16} />} onClick={logout} danger>退出登录</Item>
         </Group>
-        {err && <div className="mt-2 px-1 text-[12px] font-semibold text-rose-deep">{err}</div>}
+        {err ? <div className="mt-2 px-1 text-[12px] font-semibold text-rose-deep">{err}</div>
+          : wait > 0 && <div className="mt-2 truncate px-1 text-[12px] text-faint">改得有点快，{wait} 秒后自动提交</div>}
       </div>
     </>
   )

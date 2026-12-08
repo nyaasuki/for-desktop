@@ -26,6 +26,9 @@ import { usePhone, useTouch } from '../lib/layout'
 import { isStandalone } from '../lib/pwa'
 import { useInstallAction } from './mobile/Install'
 
+/** 改状态被后来点的顶掉了：不报成功也不报错 */
+const SUPERSEDED = Symbol('superseded')
+
 /*
   设置窗口：左边分组导航，右边内容（和原型同一个样子）。
   现在有：我的账号、徽章、账号安全、登录设备、我的机器人、语音和视频、游戏、通知、窗口和启动、外观、语言、快捷键、关于。
@@ -70,6 +73,8 @@ function Account() {
   const [bio, setBio] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  // 改在线状态被服务器限流、正在等着自动再发：还要等几秒（0 = 没在等）
+  const [presenceWait, setPresenceWait] = useState(0)
   const [avatarPct, setAvatarPct] = useState<number | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const [banner, setBanner] = useState<string | undefined>()
@@ -81,7 +86,7 @@ function Account() {
 
   const run = async (fn: () => Promise<unknown>, ok = '已保存') => {
     setSaving(true); setMsg(null)
-    try { await fn(); setMsg({ ok: true, text: ok }) } catch (e) { setMsg({ ok: false, text: errorText(e) }) } finally { setSaving(false) }
+    try { await fn(); setMsg({ ok: true, text: ok }) } catch (e) { if (e !== SUPERSEDED) setMsg({ ok: false, text: errorText(e) }) } finally { setSaving(false) }
   }
   const dirty = display !== me.display || status !== me.status || pronouns !== me.pronouns
   const save = () => run(async () => {
@@ -94,7 +99,8 @@ function Account() {
     if (remove.length) data.remove = remove
     await c.user!.edit(data as never)
   })
-  const setPresence = (p: Presence) => run(() => savePresence(c, p), '状态已更新')
+  // 被顶掉（等着重发时又点了别的）的那次不报「已更新」，后点的那次会报
+  const setPresence = (p: Presence) => run(async () => { if (!await savePresence(c, p, undefined, (w) => setPresenceWait(Math.ceil(w / 1000)))) throw SUPERSEDED }, '状态已更新')
   const pickAvatar = async (pick?: File) => {
     const f = pick && await cropImage(pick, 'avatar')
     if (!f) return
@@ -156,6 +162,7 @@ function Account() {
       {!phone && <Block title="在线状态">
         <div className="py-3.5">
           <Seg id="presence" value={me.presence} set={setPresence} options={(['Online', 'Idle', 'Focus', 'Busy', 'Invisible'] as Presence[]).map((p) => ({ v: p, label: <><StatusIcon p={p} size={10} />{p === 'Invisible' ? '隐身' : presenceText[p]}</> }))} />
+          {presenceWait > 0 && <div className="mt-2 truncate text-[12.5px] leading-[18px] text-faint">改得有点快，{presenceWait} 秒后自动提交</div>}
         </div>
       </Block>}
 
