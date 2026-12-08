@@ -93,7 +93,7 @@ export function BgmPop({ trigger, open, setOpen }: { trigger: ReactElement; open
           </div>
           {b.held && b.on && <div className="mt-1.5 flex items-start gap-1.5 rounded-[10px] bg-warn-soft px-2.5 py-1.5 text-[11.5px] leading-relaxed text-warn"><TriangleAlert size={13} className="mt-px shrink-0" />共享屏幕带着系统声音，里面已经有音乐了，背景音乐先静音。</div>}
           {/* 选的程序关了：Rust 每秒找一次同名程序，重开就自动接上 */}
-          {b.away && b.on && !b.held && <div className="mt-1.5 flex items-start gap-1.5 rounded-[10px] bg-black/[0.04] px-2.5 py-1.5 text-[11.5px] leading-relaxed text-sub"><Info size={13} className="mt-px shrink-0 text-faint" /><span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{sourceName(b.exe, b.name)} 关了，重新打开后会自动接上，这期间大家听不到。</span></div>}
+          {b.away && b.on && !b.held && <div className="mt-1.5 flex items-start gap-1.5 rounded-[10px] bg-black/[0.04] px-2.5 py-1.5 text-[11.5px] leading-relaxed text-sub"><Info size={13} className="mt-px shrink-0 text-faint" /><span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{sourceName(b.exe)} 关了，重新打开后会自动接上，这期间大家听不到。</span></div>}
           {b.error && <div className="mt-1.5 flex items-start gap-1.5 px-1 text-[11.5px] text-rose-deep"><TriangleAlert size={13} className="mt-px shrink-0" /><span className="flex-1">{b.error}</span><button aria-label="知道了" onClick={clearBgmError}><X size={13} /></button></div>}
           <button type="button" disabled={!b.on && !b.starting} onClick={() => void stopBgm()}
             className="mt-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-[11px] bg-rose text-[13px] font-bold text-white hover:brightness-105 disabled:bg-black/[0.05] disabled:font-semibold disabled:text-faint">
