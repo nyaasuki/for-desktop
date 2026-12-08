@@ -34,6 +34,8 @@ export type HydratedChannel = {
   lastMessageId?: string;
 
   voice?: { maxUsers?: number };
+  /** 公告频道（本站自加）：只是个标记，谁能发言还是看权限 */
+  announcement: boolean;
 };
 
 export const channelHydration: Hydrate<Merge<APIChannel>, HydratedChannel> = {
@@ -47,7 +49,7 @@ export const channelHydration: Hydrate<Merge<APIChannel>, HydratedChannel> = {
     default_permissions: "defaultPermissions",
     role_permissions: "rolePermissions",
     // 本站自加的字段，stoat-api 的类型里没有
-    ...({ user_permissions: "userPermissions" } as object),
+    ...({ user_permissions: "userPermissions", announcement: "announcement" } as object),
     last_message_id: "lastMessageId",
     slowmode: "slowmode",
   },
@@ -88,6 +90,7 @@ export const channelHydration: Hydrate<Merge<APIChannel>, HydratedChannel> = {
     nsfw: (channel) => channel.nsfw || false,
     lastMessageId: (channel) => channel.last_message_id!,
     slowmode: (channel) => channel.slowmode ?? 0,
+    announcement: (channel) => !!(channel as { announcement?: boolean }).announcement,
     voice: (channel) =>
       !!channel.voice ||
       channel.channel_type === "DirectMessage" ||

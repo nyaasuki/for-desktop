@@ -502,7 +502,7 @@ export function SettingsDialog({ open, setOpen, page: start, onPage }: { open: b
               ))}
             </LayoutGroup>
           </nav>
-          <div className="raised m-2 ml-0 flex min-w-0 flex-1 flex-col rounded-[24px]">
+          <div className="raised shallow m-2 ml-0 flex min-w-0 flex-1 flex-col rounded-[24px]">
             <header className="flex h-16 shrink-0 items-center px-7">
               <AnimatePresence mode="wait">
                 <motion.h2 key={page} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.15 }} className="text-[18px] font-bold">{title}</motion.h2>
@@ -512,7 +512,7 @@ export function SettingsDialog({ open, setOpen, page: start, onPage }: { open: b
                 <span className="font-mono text-[11px] text-faint">ESC</span><X size={17} />
               </Dialog.Close>
             </header>
-            <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
+            <div className="-mt-1.5 min-h-0 flex-1 overflow-y-auto px-7 pt-1.5 pb-7">
               <AnimatePresence mode="wait">
                 <motion.div key={page} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
                   <SettingsBody page={page} />

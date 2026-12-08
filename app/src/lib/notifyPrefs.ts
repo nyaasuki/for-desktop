@@ -70,13 +70,22 @@ export function serverLevel(id: string): Level { return prefs().server[id] ?? 'm
 export function channelOwnLevel(id: string): Level | undefined { return prefs().channel[id] }
 /** 频道或服务器明确设过的级别；都没设是 undefined（这时由设置里的总开关决定） */
 export function explicitLevel(ch: Channel): Level | undefined {
-  return prefs().channel[ch.id] ?? (ch.serverId ? prefs().server[ch.serverId] : undefined)
+  const own = prefs().channel[ch.id]
+  if (own) return own
+  const sv = ch.serverId ? prefs().server[ch.serverId] : undefined
+  // 公告频道自己没设过：默认全部消息都提醒，除非整个服务器设了「不通知」
+  if (ch.isAnnouncement && sv !== 'none') return 'all'
+  return sv
 }
 export function levelFor(ch: Channel): Level {
   const own = prefs().channel[ch.id]
   if (own) return own
-  if (ch.serverId) return serverLevel(ch.serverId)
+  if (ch.serverId) return annDefault(ch.isAnnouncement, serverLevel(ch.serverId))
   return 'all'
+}
+/** 频道没设级别时跟哪一档：普通频道跟服务器；公告频道是「全部消息」，服务器设了「不通知」就跟着不通知 */
+export function annDefault(announcement: boolean, server: Level): Level {
+  return announcement && server !== 'none' ? 'all' : server
 }
 
 // 本地改了还没发出去（dirty）时，不让服务器推来的旧值盖掉，包括自己上一次保存的回执
