@@ -149,8 +149,7 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
         {on && <Tab />}
         <motion.div whileHover={{ scale: 1.06 }} transition={spring}
           className={cx('relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-[15px] text-[16px] font-bold ring-1 ring-black/[0.06] transition-[filter,opacity] duration-200',
-            !on && (SEL === 'dim' ? 'opacity-60 saturate-[.25] group-hover:opacity-100 group-hover:saturate-100' : 'opacity-85 saturate-[.6] group-hover:opacity-100 group-hover:saturate-100'),
-            on && SEL === 'ring' && 'ring-2 ring-rose ring-offset-2 ring-offset-shell',
+            !on && 'opacity-85 saturate-[.6] group-hover:opacity-100 group-hover:saturate-100',
             folding(s.id) && 'ring-[3px] ring-rose opacity-100 saturate-100',
             !s.icon && (on ? 'bg-rose-soft text-rose-deep' : 'bg-card text-sub'))}>
           {s.id === HOME ? <MessageCircle size={20} /> : s.icon ? <img src={s.icon} alt="" className="size-full object-cover" draggable={false} /> : [...s.name][0]}
@@ -267,26 +266,20 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
   )
 }
 
-/** 选中：和右边面板同色的「页签」从左边伸出来，跟面板连成一块（原型的样子），左边带一个主题色小点。按钮带 isolate，-z-10 让它垫在图标和名字下面 */
-// 效果图用：选中怎么加强（ring 图标描边 / dim 没选中的更淡 / bar 页签里一根竖条），定了以后删掉
-export const SEL = (typeof localStorage !== 'undefined' && localStorage.getItem('stoat:rail-sel')) || ''
+/** 选中：和右边面板同色的「页签」从左边伸出来，跟面板连成一块（原型的样子）。按钮带 isolate，-z-10 让页签垫在图标和名字下面 */
 function Tab() {
-  return (
-    <motion.span layoutId="rail-tab" transition={spring} className={cx('absolute right-0 left-2 -z-10 rounded-l-[20px] bg-shell', SEL === 'ring' ? '-inset-y-1' : 'inset-y-0')}>
-      {SEL === 'bar' && <span className="absolute top-1/2 left-[2px] h-5 w-1 -translate-y-1/2 rounded-full bg-rose" />}
-    </motion.span>
-  )
+  return <motion.span layoutId="rail-tab" transition={spring} className="absolute inset-y-0 right-0 left-2 -z-10 rounded-l-[20px] bg-shell" />
 }
 
 function Badge({ n, inline, on }: { n: number; inline?: boolean; on?: boolean }) {
   return (
     <AnimatePresence>
       {n > 0 && (
-        // 宽度按位数写成整数（数字是等宽字体），右边对齐时左边才不会落在小数像素上；
+        // 宽度按位数写成整数（数字是等宽字体），右边对齐时左边才不会落在小数像素上；展开侧栏时排在 52 高的行里居中，用 20 高（18 会落在半像素上）；
         // 数字只有大写高度没有下伸部分，字行框里偏下 1 像素多，底下垫 2 像素把它抬到正中
         <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={spring}
-          style={{ width: n < 10 ? 18 : n < 100 ? 24 : n < 1000 ? 30 : undefined }}
-          className={cx('grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-full bg-rose px-1 pb-[2px] font-mono text-[10.5px] font-bold text-white', inline ? '' : cx('absolute top-0 right-[10px] ring-2', on ? 'ring-shell' : 'ring-body'))}>
+          style={{ width: n < 10 ? (inline ? 20 : 18) : n < 100 ? 24 : n < 1000 ? 30 : undefined }}
+          className={cx('grid min-w-[18px] shrink-0 place-items-center rounded-full bg-rose px-1 pb-[2px] font-mono text-[10.5px] font-bold text-white', inline ? 'h-5' : 'h-[18px]', cx('absolute top-0 right-[10px] ring-2', on ? 'ring-shell' : 'ring-body'))}>
           <Roll value={n} />
         </motion.span>
       )}
