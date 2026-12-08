@@ -1,7 +1,7 @@
 import { createSignal } from 'solid-js'
 import type { Channel, Client } from '../stoat'
 import { FETCH_RETRY } from './synced'
-import { getSettings } from './settings'
+import { getSettings, subscribeSettings } from './settings'
 
 /*
   静音和通知级别：跟网页端存在同一个地方（服务器上同步的设置 notifications），两边改了互相看得到。
@@ -92,10 +92,11 @@ export function annDefault(announcement: boolean, server: Level): Level {
   设置里三个通知开关（私信、被提及、全部消息）全关：公告也不弹（用户 12-09 定）。
   只管公告的默认；在频道上自己设过（右键通知设置、标题栏小铃铛）的照旧按自己设的
 */
-export function notifyAllOff() {
-  const s = getSettings()
-  return !s.notifyDM && !s.notifyMention && !s.notifyAll
-}
+const allOffNow = () => { const s = getSettings(); return !s.notifyDM && !s.notifyMention && !s.notifyAll }
+// 放进 signal：设置里改开关时，标题栏小铃铛、未读 @ 这些用 useSnapshot 读的地方不用重开页面就跟着变
+const [allOff, setAllOff] = createSignal(allOffNow())
+subscribeSettings(() => setAllOff(allOffNow()))
+export function notifyAllOff() { return allOff() }
 
 // 本地改了还没发出去（dirty）时，不让服务器推来的旧值盖掉，包括自己上一次保存的回执
 let saveTimer: ReturnType<typeof setTimeout> | undefined
