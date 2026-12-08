@@ -11,6 +11,7 @@ import { ActivityLine } from '../../lib/games/ui'
 import { Avatar, Key, cx, presenceText, soft, spring, type Presence } from '../../ui'
 import { ProfilePopover } from '../Profile'
 import { usePhone } from '../../lib/layout'
+import { isWeb } from '../../lib/native'
 
 /*
   私信主页的「好友」：在线 / 全部 / 待处理 / 已屏蔽 / 添加好友。
@@ -39,8 +40,9 @@ export function useRelations(): FriendRowData[] {
 
 type Tab = 'online' | 'all' | 'pending' | 'blocked' | 'add'
 
-/** 打开软件后第一次进好友页：总是「在线」（固定的首页）；之后再进来，有人加我就先看「待处理」 */
-let startup = true
+/** 桌面版打开软件后第一次进好友页：总是「在线」（固定的首页）；之后再进来，有人加我就先看「待处理」。
+ *  网页端不会在启动时落到好友页，照旧（有请求先「待处理」） */
+let startup = !isWeb
 
 export function FriendsPage() {
   const { client } = useClient()
