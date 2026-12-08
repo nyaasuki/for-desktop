@@ -205,7 +205,7 @@ mod imp {
                     None => crate::procs::Watch::missing(pid),
                 };
                 let replaced = crate::procs::full_path(pid).is_some_and(|path| {
-                    !path.rsplit(['\\', '/']).next().unwrap_or(&path).eq_ignore_ascii_case(&f.exe)
+                    path.rsplit(['\\', '/']).next().unwrap_or(&path).to_lowercase() != f.exe.to_lowercase()
                 });
                 exited || replaced
             });
