@@ -147,9 +147,13 @@ function withVisibility(base: OvSet, priv: boolean, roles: string[], allRoles: s
  * 公告频道：@所有人 不能发消息，选中的身份组能发（别的身份组从分类继承来的「允许发消息」去掉）。
  * 服务端算权限时身份组自己在服务器里勾的「发送消息」排在频道的 @所有人 拒绝后面、会把它盖掉，
  * 所以没选中、服务器权限里又允许发消息的身份组（serverSend），在频道里也补一条拒绝。
+ * 但同一个人有多个身份组时排名高（rank 数字小）的后算、说了算：补的拒绝如果排在某个选中的身份组上面，
+ * 同时带这两个身份组的公告员就发不了。所以只给排在所有选中身份组下面的补（一个都没选时全补），
+ * 排在上面的不补，界面上提示「带它的人也能发」（见 overRanked）。
  * manageable：自己能改的身份组（排名比自己低；服主全部能改），改不了的不写，不然整个频道建不出来
  */
-function withAnnouncers(base: OvSet, roles: string[], allRoles: string[], serverSend: string[] = [], manageable: (id: string) => boolean = () => true): OvSet {
+function withAnnouncers(base: OvSet, roles: string[], allRoles: string[], serverSend: string[] = [], manageable: (id: string) => boolean = () => true, rankOf: Record<string, number> = {}): OvSet {
+  const skip = new Set(overRanked(roles, serverSend, rankOf))
   const out: OvSet = { ...base }
   const d = out.default ?? zero
   out.default = { a: withPerm(d.a, 'SendMessage', false), d: withPerm(d.d, 'SendMessage', true) }
@@ -157,11 +161,18 @@ function withAnnouncers(base: OvSet, roles: string[], allRoles: string[], server
     const x = out[r] ?? zero
     const on = roles.includes(r)
     if (!manageable(r)) continue
-    const blockServer = !on && serverSend.includes(r)
+    const blockServer = !on && serverSend.includes(r) && !skip.has(r)
     if (!on && !hasPerm(x.a, 'SendMessage') && !blockServer) continue
     out[r] = { a: withPerm(x.a, 'SendMessage', on), d: on ? withPerm(x.d, 'SendMessage', false) : blockServer ? withPerm(x.d, 'SendMessage', true) : x.d }
   }
   return out
+}
+
+/** 没选中、服务器权限里允许发消息、排名又比某个选中身份组高的身份组：不能补拒绝，带它的人也能发 */
+function overRanked(roles: string[], serverSend: string[], rankOf: Record<string, number>): string[] {
+  if (!roles.length) return []
+  const lowest = Math.max(...roles.map((r) => rankOf[r] ?? Infinity))
+  return serverSend.filter((r) => !roles.includes(r) && (rankOf[r] ?? Infinity) < lowest)
 }
 
 type NewKind = 'Text' | 'Voice' | 'Ann'
@@ -188,6 +199,11 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
   const rankOf = useSnapshot(() => Object.fromEntries(c.servers.get(serverId)?.orderedRoles.map((r) => [r.id, r.rank]) ?? []), [serverId])
   const manageable = (id: string) => (rankOf[id] ?? -Infinity) > myRank
   const locked = roleList.filter((r) => !manageable(r.id)).map((r) => r.id)
+  // 排名比选中的身份组高、服务器里又允许发消息的：补不了拒绝，下面提示一句
+  const serverSendIds = useSnapshot(() => c.servers.get(serverId)?.orderedRoles.filter((r) => hasPerm(Number(r.permissions.a), 'SendMessage')).map((r) => r.id) ?? [], [serverId])
+  const over = overRanked(senders, serverSendIds, rankOf)
+  const lowestPicked = [...senders].sort((a, b) => (rankOf[b] ?? 0) - (rankOf[a] ?? 0))[0]
+  const nameOf = (id?: string) => (id ? `「${roleList.find((r) => r.id === id)?.name ?? '身份组'}」` : '')
   useEffect(() => { if (open) { setName(''); setType('Text'); setSenders([]); setPicked(!!categoryId); setCat(categoryId ?? guess('Text')) } }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!picked) setCat(guess(type)) }, [type]) // eslint-disable-line react-hooks/exhaustive-deps
   // 放进哪个分类，「私密」就先照那个分类的设置
@@ -209,7 +225,7 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
     const all = s.orderedRoles.map((r) => r.id)
     const vis = canPerms ? withVisibility(base, priv, roles, all) : {}
     const serverSend = s.orderedRoles.filter((r) => hasPerm(Number(r.permissions.a), 'SendMessage')).map((r) => r.id)
-    const want = canPerms && type === 'Ann' ? withAnnouncers(vis, senders, all, serverSend, manageable) : vis
+    const want = canPerms && type === 'Ann' ? withAnnouncers(vis, senders, all, serverSend, manageable, rankOf) : vis
     const entries = Object.entries(want).filter(([, o]) => o.a || o.d)
     const def = entries.find(([r]) => r === 'default')?.[1]
     const rolePerms = Object.fromEntries(entries.filter(([r]) => r !== 'default').map(([r, o]) => [r, { allow: o.a, deny: o.d }]))
@@ -267,6 +283,11 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
             </span>
           </div>
           <div className="mt-3"><RolePicker roles={roleList} value={senders} locked={locked} lockedTip="排名不比你低，你改不了它的权限" toggle={(id, on) => setSenders(on ? [...senders, id] : senders.filter((x) => x !== id))} /></div>
+          {over.length > 0 && (
+            <div className="mt-2.5 text-[12px] leading-relaxed text-faint">
+              {over.map((id) => nameOf(id)).join('、')}在服务器权限里允许发消息，排名又比{nameOf(lowestPicked)}高，带{over.length > 1 ? '这些身份组' : '它'}的人也能发。
+            </div>
+          )}
         </div>
       ) : (
         <div className="mb-2 text-[12.5px] leading-relaxed text-faint">你没有「管理权限」，建好后大家还是都能发言。想只让管理员发，要找有权限的人在「频道权限」里设置。</div>
