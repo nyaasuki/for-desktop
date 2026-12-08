@@ -9,15 +9,13 @@ import { dismissToast, onToastAction, showToast } from './toast'
 
 /*
   系统通知：私信、@ 我（含 @ 我所在的身份组）、可选的全部消息。
-  正在看的那个频道、窗口在前台时不弹；静音的频道不弹；频道、服务器设成「不通知」的不弹（lib/notifyPrefs）。
+  正在看的那个频道也照样弹（用户 2026-12-08 要的）；自己发的、静音的频道不弹；频道、服务器设成「不通知」的不弹（lib/notifyPrefs）。
   桌面版默认用客户端自己画的弹出通知（lib/toast.ts，带「已读」「打开」），设置里可以换回 Windows 系统通知；
   两种都会闪一下任务栏。浏览器里用网页通知。
   点通知：把窗口叫出来，跳到那个频道的那条消息（系统通知只有还在屏幕上时点才有效，收进通知中心后点不会回报）。
 */
 
-let activeChannel: string | null = null
 export const setActiveChannel = (id: string | null) => {
-  activeChannel = id
   // 打开了那个频道，它的通知卡片就没用了
   if (id) dismissToast(id)
 }
@@ -128,7 +126,6 @@ export function bindNotifications(c: Client) {
     if (c.user?.presence === 'Busy') return
     const ch = m.channel
     if (!ch || ch.muted) return
-    if (document.hasFocus() && activeChannel === ch.id) return
     const dm = ch.type === 'DirectMessage' || ch.type === 'Group'
     // 频道 / 服务器明确设过的级别（右键设置）说了算；没设过才看设置里的总开关（私信、全部消息、被提及）
     const level = explicitLevel(ch)
