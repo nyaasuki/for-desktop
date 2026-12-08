@@ -56,7 +56,6 @@ function view(c: Client, m: SMessage) {
     content: m.content,
     edited: m.editedAt,
     at: m.createdAt,
-    mentioned: m.mentioned,
     replyIds: m.replyIds ?? [],
     system: !!m.systemMessage,
     pinned: m.pinned,
@@ -148,8 +147,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
           selecting && 'cursor-pointer select-none',
           selected && '!bg-rose-soft/70 shadow-[inset_3px_0_0_var(--color-rose)]',
           grouped ? 'py-0.5' : 'msg-head mt-2 pt-2 pb-1',
-          editing && 'bg-paper/45',
-          v.mentioned && 'bg-rose-soft/50 shadow-[inset_3px_0_0_var(--color-rose)] hover:bg-rose-soft/70')}>
+          editing && 'bg-paper/45')}>
           {selecting && (
             <span className={cx('mt-2.5 grid size-[18px] shrink-0 place-items-center rounded-md ring-1 transition-colors', selected ? 'bg-rose text-white ring-rose' : 'bg-paper/70 ring-black/15')}>
               {selected && <Check size={12} strokeWidth={3} />}

@@ -202,7 +202,8 @@ function Spoiler({ children }: { children: ReactNode }) {
   )
 }
 
-const pill = 'rounded-md bg-rose-soft px-1 font-semibold text-rose-deep'
+// 提及名牌：半透明底，落在悬停、多选选中等任何底色上都自然；被提到的消息整行不再另外高亮
+const pill = 'rounded-md bg-rose/15 px-1 font-semibold text-rose-deep'
 
 function UserMention({ id }: { id: string }) {
   const { client } = useClient()
