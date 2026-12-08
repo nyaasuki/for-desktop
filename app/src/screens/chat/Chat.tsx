@@ -341,7 +341,8 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
     // 只有滚动位置真的往上走了（人往上翻）才不再贴底；消息刷得快、画得慢时内容先变高、把底部推远，
     // 这时滚动位置没往上走，还是贴底，等内容变高的补滚把它带回底部
     const up = el.scrollTop < lastTop.current - 1
-    lastTop.current = el.scrollTop
+    // 慢慢往上滑时每次只动 1 像素以内：攒着比，攒够了才算往上翻（往下走、或者已经算过往上翻了才更新）
+    if (up || el.scrollTop > lastTop.current) lastTop.current = el.scrollTop
     if (gap < 40) stick.current = true
     else if (up) stick.current = false
     setAtBottom(gap < 120 || stick.current)
