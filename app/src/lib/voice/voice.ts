@@ -396,6 +396,18 @@ function deviceOk(kind: 'mic' | 'cam' | 'share') {
   const msg = shownError[kind]
   shownError[kind] = undefined
   if (msg && snap.error === msg) set({ error: undefined })
+  if (kind === 'share' && shareNotice && snap.notice === shareNotice) set({ notice: undefined })
+  if (kind === 'share') shareNotice = undefined
+}
+/*
+  共享窗口关了 5 分钟自动停：这是正常结束（多半是人走了、不播了），不当错误报红字，
+  只在通话卡下面留一行普通提示；点 × 或者下次共享成功就收起
+*/
+let shareNotice: string | undefined
+function noticeShareStopped() {
+  shareNotice = '共享的窗口 5 分钟都没回来，已自动停止共享'
+  clearTimeout(noticeTimer)
+  set({ notice: shareNotice })
 }
 
 /** Windows「隐私和安全性 → 麦克风」是不是关着（读注册表）；不是桌面版或者读不到就是 unknown */
@@ -639,6 +651,8 @@ if (typeof window !== 'undefined') {
   小声说话、刚开口的那一下常常不亮。现在本地也听每个人的音量（自己听发出去的声音，别人听收到的声音）：
   连着两次（约 0.1 秒）过门槛就亮，停下后再亮 0.4 秒才灭，字和字之间的停顿不会闪。
   服务器说在说话的也算，两边谁先发现都亮。头像上的动画本身没改。
+  背景音乐（来源 unknown 的 bgm 音轨）不算说话：本地只给麦克风音轨接分析器；LiveKit 服务器算说话也只看麦克风来源
+  （stoatchat/livekit-server 的 UpTrackManager.GetAudioLevel，12-08 核对过），所以只放歌不说话时光圈不会亮。
 */
 /** 均方根音量门槛，约 -44 dBFS：正常说话在 -35～-15 之间，降噪后的底噪、对方没说话时都在 -60 以下 */
 const LEVEL_ON = 0.006
@@ -1067,7 +1081,7 @@ export async function stopShare() {
 onShareStop((reason) => {
   void stopShare().then(() => {
     // 共享的窗口（多窗口时是排着的都）关了 5 分钟没回来，Rust 那边自己停了。下次共享成功会自动收起这条提示
-    if (reason === 'timeout') deviceError('share', '等了 5 分钟都没有能共享的窗口，已停止共享')
+    if (reason === 'timeout' && snap.status === 'connected') noticeShareStopped()
   })
 })
 /*

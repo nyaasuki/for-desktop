@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'motion/react'
 import { useState } from 'react'
-import { Ellipsis, HeadphoneOff, Headphones, Mic, MicOff, MonitorUp, MonitorX, Music2, PhoneOff, TriangleAlert, X } from 'lucide-react'
+import { Ellipsis, HeadphoneOff, Headphones, Info, Mic, MicOff, MonitorUp, MonitorX, Music2, PhoneOff, TriangleAlert, X } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
@@ -83,6 +83,8 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
               <Key label="断开" tone="rose" onClick={leaveVoice} size={36}><PhoneOff size={18} /></Key>
             </div>
             {v.error && <div className="mt-2 flex items-start gap-1.5 px-1 text-[11.5px] text-rose-deep"><TriangleAlert size={13} className="mt-px shrink-0" /><span className="flex-1">{v.error}</span><button aria-label="知道了" onClick={clearVoiceError}><X size={13} /></button></div>}
+            {/* 普通提示（不是出错）：共享窗口等超时自动停了、通话断开后自动重连上了 */}
+            {!v.error && v.notice && <div className="mt-2 flex items-start gap-1.5 px-1 text-[11.5px] text-sub"><Info size={13} className="mt-px shrink-0 text-faint" /><span className="min-w-0 flex-1">{v.notice}</span><button aria-label="知道了" onClick={clearVoiceError} className="text-faint hover:text-ink"><X size={13} /></button></div>}
           </div>
         </motion.div>
       ) : v.error ? (

@@ -37,8 +37,8 @@ export function Select({ value, onChange, options, label, className, disabled, p
       </S.Trigger>
       <S.Portal>
         <S.Positioner alignItemWithTrigger={false} side="bottom" align="start" sideOffset={6} collisionPadding={10} className="z-[90] outline-none">
-          <S.Popup className="raised max-h-[var(--available-height)] max-w-[min(380px,var(--available-width))] min-w-[var(--anchor-width)] origin-[var(--transform-origin)] overflow-hidden rounded-[16px] p-1.5 outline-none transition-[scale,opacity,translate] duration-150 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:-translate-y-1 data-starting-style:scale-[.97] data-starting-style:opacity-0 data-ending-style:scale-[.98] data-ending-style:opacity-0 data-ending-style:duration-100">
-            <S.List className="max-h-[min(300px,calc(var(--available-height)-12px))] overflow-y-auto">
+          <S.Popup className="raised max-h-[calc(var(--available-height)/var(--ui-zoom,1))] max-w-[min(380px,calc(var(--available-width)/var(--ui-zoom,1)))] min-w-[calc(var(--anchor-width)/var(--ui-zoom,1))] origin-[var(--transform-origin)] overflow-hidden rounded-[16px] p-1.5 outline-none transition-[scale,opacity,translate] duration-150 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:-translate-y-1 data-starting-style:scale-[.97] data-starting-style:opacity-0 data-ending-style:scale-[.98] data-ending-style:opacity-0 data-ending-style:duration-100">
+            <S.List className="max-h-[min(300px,calc(var(--available-height)/var(--ui-zoom,1)-12px))] overflow-y-auto">
               {options.map((o) => (
                 <S.Item key={o.value || '\u0000'} value={o.value} title={o.label}
                   className="flex cursor-default items-center gap-2 rounded-[10px] px-2.5 py-1.5 text-[13px] text-sub outline-none select-none data-highlighted:bg-black/[0.05] data-highlighted:text-ink data-selected:font-semibold data-selected:text-ink">

@@ -162,6 +162,23 @@ export const SCALES = [80, 90, 100, 110, 125, 150]
 /** 当前是哪个窗口（主窗口、共享小条、通知……）；浏览器里没有 */
 const windowLabel = () => (globalThis as { __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } } }).__TAURI_INTERNALS__?.metadata?.currentWindow?.label
 
+/*
+  浏览器里的界面大小：给 html 加 CSS zoom，同时把倍数写进 --ui-zoom。
+  弹出层（资料卡、菜单、提示……）的定位库按屏幕像素算位置，在 zoom 过的页面里会再被放大一次，跑出屏幕；
+  index.css 用 --ui-zoom 把弹出层的定位框缩回 1 倍、里面的内容再放大回来（见那里的「弹出层和界面大小」）
+*/
+function cssZoom(f: number) {
+  const h = document.documentElement
+  h.style.zoom = f === 1 ? '' : String(f)
+  // 倒数直接算好写进去（zoom 里用 calc() 有的浏览器不认，不认的话弹出层会被放大两次）
+  if (f === 1) { h.style.removeProperty('--ui-zoom'); h.style.removeProperty('--ui-zoom-inv') }
+  else { h.style.setProperty('--ui-zoom', String(f)); h.style.setProperty('--ui-zoom-inv', String(1 / f)) }
+  h.toggleAttribute('data-css-zoom', f !== 1)
+}
+
+/** 网页端界面大小的 CSS zoom 倍数（桌面版、100% 是 1）。弹出层的 sideOffset / collisionPadding 是屏幕像素，乘上它才和界面里的间距一样大 */
+export const uiZoom = () => (typeof document !== 'undefined' && parseFloat(document.documentElement.style.getPropertyValue('--ui-zoom'))) || 1
+
 /** 把主题、缩放和紧凑模式应用到界面上。桌面版用 WebView 自己的缩放（文字更清楚），浏览器里用 CSS zoom */
 const darkQuery = typeof matchMedia !== 'undefined' ? matchMedia('(prefers-color-scheme: dark)') : null
 darkQuery?.addEventListener('change', () => { if (state.theme === 'system') apply() })
@@ -175,7 +192,7 @@ if (typeof document !== 'undefined') {
   if (a && a.id !== 'rose') { document.documentElement.dataset.accent = a.id; document.documentElement.style.setProperty('--accent', a.hex) }
   document.documentElement.toggleAttribute('data-reduce-motion', state.reduceMotion)
   // 网页端的界面大小（CSS zoom）也一加载就套上：选手机 / 平板 / 电脑布局要按放大后的宽度算，晚了会先按没放大的档排一遍
-  if (!isTauri && windowLabel() !== 'sharebar' && state.scale !== 100) document.documentElement.style.zoom = String(state.scale / 100)
+  if (!isTauri && windowLabel() !== 'sharebar' && state.scale !== 100) cssZoom(state.scale / 100)
 }
 
 export function apply() {
@@ -193,9 +210,9 @@ export function apply() {
   // 共享小条的窗口大小是固定的（按 100% 排好的），界面缩放不套到它上面，不然展开的小条会超出窗口
   if (windowLabel() === 'sharebar') return
   if (isTauri) {
-    import('@tauri-apps/api/webview').then(({ getCurrentWebview }) => getCurrentWebview().setZoom(f)).catch(() => { document.documentElement.style.zoom = String(f) })
+    import('@tauri-apps/api/webview').then(({ getCurrentWebview }) => getCurrentWebview().setZoom(f)).catch(() => cssZoom(f))
   } else {
-    document.documentElement.style.zoom = f === 1 ? '' : String(f)
+    cssZoom(f)
   }
 }
 
