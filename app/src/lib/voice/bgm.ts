@@ -68,6 +68,10 @@ export async function listBgmSources(): Promise<BgmSource[]> {
   return invoke<BgmSource[]>('bgm_sources')
 }
 
+/** 背景音乐发送码率上限：192 kbps 立体声 Opus（livekit 自带最高一档 musicHighQualityStereo 是 128k）。
+    LiveKit 服务端回的 SDP 允许到 510k，服务端配置里没有音频码率上限，不会被压回去 */
+const BGM_PRESET = { maxBitrate: 192_000 }
+
 type Live = { id: number; ctx: AudioContext; gain: GainNode; track: MediaStreamTrack; lk: LocalAudioTrack; room: object; analyser: AnalyserNode }
 let live: Live | null = null
 let busy: Promise<void> = Promise.resolve()
@@ -167,7 +171,7 @@ async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
     const away = early.get(id) === null
     if (held || away || getSettings().bgmVolume <= 0) await lk.mute()
     await room.localParticipant.publishTrack(lk, {
-      name: BGM_TRACK, source: LK.Track.Source.Unknown, audioPreset: LK.AudioPresets.musicHighQualityStereo, dtx: false, red: false, forceStereo: true,
+      name: BGM_TRACK, source: LK.Track.Source.Unknown, audioPreset: BGM_PRESET, dtx: false, red: false, forceStereo: true,
     })
     live = { id, ctx, gain, track, lk, room, analyser }
     setSettings({ bgmExe: src.exe })
