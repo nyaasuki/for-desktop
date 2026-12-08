@@ -301,7 +301,8 @@ function disconnect(withSound: boolean) {
 */
 let unwatchDeaf: (() => void) | null = null
 let deafTimer: ReturnType<typeof setTimeout> | undefined
-let deafSending = false
+/** 正在发的那一次属于哪次通话：换了通话不用等旧请求 */
+let deafSending: number | null = null
 let deafRetries = 0
 let deafUnsupported = false
 
@@ -335,37 +336,44 @@ function syncDeaf(delay = 250) {
 async function sendDeaf() {
   const c = cli
   const channelId = snap.channelId
-  if (!c || !channelId || deafUnsupported || deafSending) return
+  if (!c || !channelId || deafUnsupported || deafSending === attempt) return
   // 还没连上时服务器那边还没有这个人；连上以后加入事件一到，上面的 watchDeaf 会再叫
   if (snap.status !== 'connected') return
   const me = c.channels.get(channelId)?.voiceParticipants.get(c.user?.id ?? '')
   if (!me) return
   const want = !snap.deafened
   if (me.isReceiving() === want) return
-  deafSending = true
   const mine = attempt
+  deafSending = mine
   let again = false
   try {
-    const r = await rawResponse(c.api, 'PATCH', `/channels/${channelId}/voice_state`, { is_receiving: want })
-    if (mine !== attempt) return
-    if (r.ok) {
+    // 网络卡住时别一直挂着：10 秒没回当失败，稍后再试
+    const r = await Promise.race([
+      rawResponse(c.api, 'PATCH', `/channels/${channelId}/voice_state`, { is_receiving: want }),
+      new Promise<never>((_, fail) => setTimeout(() => fail(new Error('timeout')), 10_000)),
+    ])
+    if (mine !== attempt) {
+      // 通话已经换了，这次的结果不用管（下面会按新通话再对一次）
+    } else if (r.ok) {
       deafRetries = 0
       // 服务器已经记上了；推送可能晚到，先在本地写上，免得这期间又报一次
       me.update({ is_receiving: want })
     } else if (r.status === 404 && !hasErrorType(r.text)) {
       deafUnsupported = true
     } else {
-      // 限流、网关报错、服务器那边刚好还没记上这个人（NotConnected）：过一会儿再试，最多几次
+      // 限流、网关报错、服务器那边刚好还没记上这个人（NotConnected）：过一会儿再试
       again = true
     }
   } catch {
     again = mine === attempt
   } finally {
-    deafSending = false
+    if (deafSending === mine) deafSending = null
   }
-  if (mine !== attempt) return
+  // 发的时候换了通话：新通话的检查可能被这次挡掉了，按新通话再对一次
+  if (mine !== attempt) { syncDeaf(0); return }
   if (again) {
-    if (deafRetries < 5) syncDeaf(2000 * 2 ** deafRetries++)
+    // 前几次 2/4/8/16/32 秒，之后每分钟一次（服务器恢复后能自己补上）
+    syncDeaf(deafRetries < 5 ? 2000 * 2 ** deafRetries++ : 60_000)
   } else {
     // 发的这段时间又点了一下：按现在的状态再对一次（一样就什么都不发）
     syncDeaf(0)
