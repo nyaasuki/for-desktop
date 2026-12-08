@@ -37,6 +37,8 @@ let UPDATE, DOWNLOAD;
 try { UPDATE = updateUrl(); DOWNLOAD = downloadUrl(); } catch (error) { fail(error.message); }
 if (!UPDATE) fail('没配更新地址：在 app/stoat.config.json 里写 updateUrl（照 stoat.config.example.json），或者设 STOAT_UPDATE_URL');
 const split = DOWNLOAD !== '' && DOWNLOAD !== UPDATE;
+// 客户端按更新地址决定只连 HTTPS：更新地址是 HTTPS 时，安装包放在本机 HTTP 上它是下载不了的
+if (split && UPDATE.startsWith('https:') && !DOWNLOAD.startsWith('https:')) fail(`更新地址是 HTTPS，安装包地址 ${DOWNLOAD} 也要是 HTTPS（客户端只连 HTTPS）`);
 
 // 1. 版本号三处一致：客户端拿清单里的版本和自己编译时的版本比
 const version = JSON.parse(readFileSync(join(APP, 'package.json'), 'utf8')).version;
@@ -112,8 +114,9 @@ ${split ? `
 
 按这个顺序上传：
   1. 整个 ${base}/ 文件夹传到 ${DOWNLOAD}/。在浏览器里打开上面那个完整地址，确认能下载。
-  2. ${latestName} 传到 ${DOWNLOAD}/，再刷新 CDN 上它的缓存：给 0.2.8 及以前的客户端（它们只去 CDN 找）。
-  3. 最后把同一个 ${latestName} 放到 ${UPDATE}/（自己的服务器，不缓存）：从这一刻起，${candidate ? '选了测试版的新客户端' : '0.2.9 起的客户端'}马上就会找到 ${version}。${candidate ? '\n     latest.json 不用动：正式版的客户端看不到候选版。' : ''}
+  2. ${latestName} 传到 ${DOWNLOAD}/，再刷新 CDN 上它的缓存：给只认 CDN 的老客户端（0.2.8 及以前）。
+  3. 最后把同一个 ${latestName} 放到 ${UPDATE}/（自己的服务器，不缓存）：先传成 ${latestName}.new 再改名成 ${latestName}，
+     免得有客户端读到半个文件。从这一刻起，${candidate ? '选了测试版的新客户端' : '读服务器清单的新客户端'}马上就会找到 ${version}。${candidate ? '\n     latest.json 不用动：正式版的客户端看不到候选版。' : ''}
      确认：curl -s ${UPDATE}/${latestName} 里的 version 是 ${version}` : `
 按这个顺序上传到 ${UPDATE}/：
   1. 整个 ${base}/ 文件夹。在浏览器里打开确认能下载。

@@ -233,7 +233,21 @@ CDN 缓存清单时不看地址后面的参数、也不理会客户端的「不�
    }
    ```
 
-3. `docker compose up -d caddy`，`curl -I https://chat.example.com/update/latest.json` 应该是 200，带 `Cache-Control: no-cache`
+3. 先检查配置：`docker compose run --rm --no-deps caddy caddy validate --config /etc/caddy/Caddyfile`（写错了 caddy 起不来，整站打不开）。
+   再 `docker compose up -d caddy`：重建会让所有人断线几秒（聊天和语音信令都经过它），挑没人通话的时候
+4. 放进一份清单后验证。**不能只看 200 和 `Cache-Control: no-cache`**：规则没生效时请求落到网页端，网页端对不认识的路径也回 200、
+   也带 no-cache（回的是 index.html）。要看内容：
+
+   ```sh
+   curl -s  https://chat.example.com/update/latest.json | head -c 60   # 开头是 {  "manifest"，不是 <!doctype html>
+   curl -sI https://chat.example.com/update/latest.json                 # Content-Type: application/json
+   curl -sI https://chat.example.com/update/latest-dev.json             # 没发过候选版时是 404；回 200 说明规则没生效
+   ```
+
+5. 以后每次放清单先传成临时名字再改名（`latest.json.new` → `mv` 成 `latest.json`），免得正好在检查更新的客户端读到半个文件
+
+先把服务器配好、验证通过，再改 `stoat.config.json` 的 `updateUrl` 构建新版本。之后每次发版清单都要放两处：漏了服务器那份，读服务器的新客户端看不到新版；
+漏了 CDN 那份，只认 CDN 的老客户端（0.2.8 及以前）看不到。只要还有人停在老版本，CDN 上的目录就要留着
 
 清单有签名，放在哪都不怕被改；客户端只信清单里写的大小和 SHA-256，安装包从哪下载都一样安全。
 
