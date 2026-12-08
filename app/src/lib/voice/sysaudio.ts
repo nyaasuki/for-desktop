@@ -1,5 +1,6 @@
 import { isTauri } from '../native'
 import workletUrl from './pcmWorklet.ts?worker&url'
+import type { PcmOptions, PcmStats } from './pcmWorklet'
 
 /*
   共享屏幕时的系统声音。WebView2 的 getDisplayMedia 经常拿不到声音，而且就算拿到，
@@ -10,6 +11,10 @@ import workletUrl from './pcmWorklet.ts?worker&url'
 */
 
 let supported: Promise<boolean> | undefined
+
+/** 两路原生声音（共享屏幕、背景音乐）播放缓冲的统计，每秒更新：缓冲毫秒数、断了几次、跳了几次。测卡顿时在控制台看 window.__pcmStats */
+export const pcmStats: { share?: PcmStats; bgm?: PcmStats } = {}
+if (typeof window !== 'undefined') (window as unknown as { __pcmStats: typeof pcmStats }).__pcmStats = pcmStats
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>) {
   const { invoke } = await import('@tauri-apps/api/core')
@@ -30,7 +35,11 @@ export async function nativeTrack(pid?: number): Promise<NativeAudioTrack> {
   let id: number | undefined
   try {
     await ctx.audioWorklet.addModule(workletUrl)
-    const node = new AudioWorkletNode(ctx, 'stoat-pcm-player', { numberOfInputs: 0, outputChannelCount: [2] })
+    // 共享屏幕的声音要和画面对得上，缓冲比背景音乐小一点：攒 80 毫秒再播，堆到 300 毫秒才跳
+    const node = new AudioWorkletNode(ctx, 'stoat-pcm-player', {
+      numberOfInputs: 0, outputChannelCount: [2], processorOptions: { target: 3840, max: 14400 } satisfies PcmOptions,
+    })
+    node.port.onmessage = (e: MessageEvent<PcmStats>) => { pcmStats.share = e.data }
     const dest = ctx.createMediaStreamDestination()
     node.connect(dest)
     const { Channel } = await import('@tauri-apps/api/core')
