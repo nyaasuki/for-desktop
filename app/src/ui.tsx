@@ -138,7 +138,7 @@ export function Key({ label, on, led, tone, size = 34, side, tip = true, detail,
       <motion.button
         {...rest}
         aria-label={label}
-        aria-description={detail}
+        aria-description={[hint, detail].filter(Boolean).join('。') || undefined}
         aria-pressed={on}
         whileTap={{ scale: 0.93 }}
         transition={spring}

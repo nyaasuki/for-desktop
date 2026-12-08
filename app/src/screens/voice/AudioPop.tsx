@@ -1,5 +1,5 @@
 import { Popover } from '@base-ui/react/popover'
-import { cloneElement, useEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react'
+import { cloneElement, useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode } from 'react'
 import { Check, Headphones, Mic, Settings2 } from 'lucide-react'
 import { useDevices, type Dev } from '../../lib/devices'
 import { setSettings, useSettings } from '../../lib/settings'
@@ -36,11 +36,16 @@ export function SpeakerPop({ trigger, openSettings }: { trigger: ReactElement; o
 
 export const RIGHT_CLICK_HINT = '右键：设备和音量'
 
-/** 同一时间只开一个面板：开着麦克风面板时右键耳机，先把麦克风的收起来（右键别的键不算「点面板外面」） */
+/** 现在开着的那个面板的「收起」。同一时间只开一个：打开新的会先收起旧的 */
 let closeOpen: (() => void) | null = null
+const openSubs = new Set<() => void>()
+const setCloseOpen = (f: (() => void) | null) => { closeOpen = f; openSubs.forEach((x) => x()) }
+/** 通话卡上有没有面板开着：开着时整排按键都不弹悬停提示（提示会盖住面板的下边） */
+export const usePopOpen = () => useSyncExternalStore((f) => { openSubs.add(f); return () => { openSubs.delete(f) } }, () => closeOpen !== null)
 
 /** 通话卡按键的面板。右键按键打开 / 收起；点面板外面或按 Esc 收起。
- *  trigger 必须是 <Key>：面板开着时会给它传 tipOff，免得悬停提示盖住面板 */
+ *  右键或焦点去了面板和它的按键以外的地方（比如打开了设置、Ctrl+K）也收起，免得面板留着盖在别的窗口上。
+ *  trigger 必须是 <Key>：有面板开着时会给它传 tipOff，免得悬停提示盖住面板 */
 export function Pop({ trigger, icon, title, value, children, open, onOpenChange, width = 256, pressOpens = false }: {
   trigger: ReactElement; icon: ReactNode; title: string; value?: number; children: ReactNode
   /** 想自己控制开关时传（比如点按键时要弹出来） */
@@ -51,29 +56,37 @@ export function Pop({ trigger, icon, title, value, children, open, onOpenChange,
   const [inner, setInner] = useState(false)
   const isOpen = open ?? inner
   const set = (v: boolean) => { if (open === undefined) setInner(v); onOpenChange?.(v) }
+  const id = useId()
   const close = useRef(() => set(false))
   close.current = () => set(false)
   useEffect(() => {
     if (!isOpen) return
     const me = () => close.current()
     if (closeOpen !== me) closeOpen?.()
-    closeOpen = me
-    return () => { if (closeOpen === me) closeOpen = null }
-  }, [isOpen])
+    setCloseOpen(me)
+    // 右键点了面板和按键以外的地方、或者焦点去了别处（打开了设置、Ctrl K 这些弹窗）：收起
+    // 自己的面板和自己的按键不算（右键自己的按键由下面的 onContextMenu 收起）
+    const shut = (e: Event) => { const t = e.target as Element | null; if (!t?.closest?.(`[data-voice-pop="${id}"], [data-voice-key="${id}"]`)) me() }
+    document.addEventListener('contextmenu', shut, true)
+    document.addEventListener('focusin', shut)
+    return () => { document.removeEventListener('contextmenu', shut, true); document.removeEventListener('focusin', shut); if (closeOpen === me) setCloseOpen(null) }
+  }, [isOpen, id])
+  const anyOpen = usePopOpen()
   return (
     <Popover.Root open={isOpen} onOpenChange={(v, details) => {
       // 按键本身有动作（静音、关闭声音、放背景音乐）时，左键点它只做那个动作，不开关面板
       if (!pressOpens && details.reason === 'trigger-press') { details.cancel(); return }
       set(v)
     }}>
-      <Popover.Trigger render={cloneElement(trigger as ReactElement<{ tipOff?: boolean; onContextMenu?: (e: MouseEvent) => void }>, {
-        tipOff: isOpen,
+      <Popover.Trigger render={cloneElement(trigger as ReactElement<{ tipOff?: boolean; onContextMenu?: (e: MouseEvent) => void; 'data-voice-key'?: string }>, {
+        'data-voice-key': id,
+        tipOff: anyOpen,
         // 右键（或键盘的菜单键 / Shift+F10）打开面板，再右键一次收起
         onContextMenu: (e: MouseEvent) => { e.preventDefault(); set(!isOpen) },
       })} />
       <Popover.Portal>
         <Popover.Positioner side="top" align="start" sideOffset={12} collisionPadding={10} className="z-50">
-          <Popover.Popup style={{ width }} className="raised max-h-[calc(var(--available-height)/var(--ui-zoom,1))] origin-[var(--transform-origin)] overflow-y-auto overscroll-contain rounded-[18px] p-3 outline-none transition-[scale,opacity,translate] duration-200 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:translate-y-1.5 data-starting-style:scale-[.94] data-starting-style:opacity-0 data-ending-style:translate-y-1 data-ending-style:scale-[.97] data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-out">
+          <Popover.Popup data-voice-pop={id} style={{ width }} className="raised max-h-[calc(var(--available-height)/var(--ui-zoom,1))] origin-[var(--transform-origin)] overflow-y-auto overscroll-contain rounded-[18px] p-3 outline-none transition-[scale,opacity,translate] duration-200 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:translate-y-1.5 data-starting-style:scale-[.94] data-starting-style:opacity-0 data-ending-style:translate-y-1 data-ending-style:scale-[.97] data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-out">
             <div className="mb-2.5 flex items-center gap-2 px-0.5">
               <span className="grid size-6 place-items-center rounded-full bg-rose-soft text-rose-deep">{icon}</span>
               <span className="flex-1 text-[13.5px] font-semibold text-ink">{title}</span>

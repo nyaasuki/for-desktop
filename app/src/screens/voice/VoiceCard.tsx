@@ -8,7 +8,7 @@ import { clearVoiceError, leaveVoice, micAnalyser, toggleDeafen, toggleMute, tog
 import { bgmAnalyser, toggleBgm, useBgm } from '../../lib/voice/bgm'
 import { isWeb } from '../../lib/native'
 import { DotWave, Key, Marquee, Roll, clock, cx, soft, useNow } from '../../ui'
-import { MicPop, RIGHT_CLICK_HINT, SpeakerPop } from './AudioPop'
+import { MicPop, RIGHT_CLICK_HINT, SpeakerPop, usePopOpen } from './AudioPop'
 import { BgmPop, MorePop } from './MorePop'
 import { SOFT_LONG, SOFT_SHORT, SoftBadge } from './SoftBadge'
 
@@ -24,6 +24,7 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
   const now = useNow()
   const bgm = useBgm()
   const [bgmOpen, setBgmOpen] = useState(false)
+  const popOpen = usePopOpen()
   const ch = useSnapshot(() => {
     const x = v.channelId ? c.channels.get(v.channelId) : undefined
     return x ? { name: x.type === 'DirectMessage' ? (x.recipient?.displayName ?? '私信') : x.name, server: x.type === 'DirectMessage' ? '私信通话' : x.type === 'Group' ? '群通话' : x.server?.name, count: x.voiceParticipants.size } : null
@@ -76,12 +77,12 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
                   </Key>} />
               ) : (
                 <Key label={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? '停止共享' : '共享屏幕'} detail={v.sharing && v.shareSoftware ? SOFT_LONG : undefined} on={v.sharing} led={v.sharing && !v.shareSoftware}
-                  onClick={() => void toggleShare()} size={36} disabled={!v.canVideo && !v.sharing} className="disabled:opacity-40">
+                  onClick={() => void toggleShare()} size={36} tipOff={popOpen} disabled={!v.canVideo && !v.sharing} className="disabled:opacity-40">
                   {v.sharing ? <MonitorX size={18} /> : <MonitorUp size={18} />}
                   {v.sharing && v.shareSoftware && <SoftBadge />}
                 </Key>
               )}
-              <Key label="断开" tone="rose" onClick={leaveVoice} size={36}><PhoneOff size={18} /></Key>
+              <Key label="断开" tipOff={popOpen} tone="rose" onClick={leaveVoice} size={36}><PhoneOff size={18} /></Key>
             </div>
             {v.error && <div className="mt-2 flex items-start gap-1.5 px-1 text-[11.5px] text-rose-deep"><TriangleAlert size={13} className="mt-px shrink-0" /><span className="flex-1">{v.error}</span><button aria-label="知道了" onClick={clearVoiceError}><X size={13} /></button></div>}
             {/* 普通提示（不是出错）：共享窗口等超时自动停了、通话断开后自动重连上了 */}
