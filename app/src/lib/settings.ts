@@ -170,10 +170,28 @@ const windowLabel = () => (globalThis as { __TAURI_INTERNALS__?: { metadata?: { 
 function cssZoom(f: number) {
   const h = document.documentElement
   h.style.zoom = f === 1 ? '' : String(f)
+  // 老内核（Safari 26.3 及更早，iOS 上的所有浏览器）量锚点和摆弹出层用的是同一套没放大的坐标，本来就对，不用修正
+  const fix = f !== 1 && zoomedRects()
   // 倒数直接算好写进去（zoom 里用 calc() 有的浏览器不认，不认的话弹出层会被放大两次）
-  if (f === 1) { h.style.removeProperty('--ui-zoom'); h.style.removeProperty('--ui-zoom-inv') }
+  if (!fix) { h.style.removeProperty('--ui-zoom'); h.style.removeProperty('--ui-zoom-inv') }
   else { h.style.setProperty('--ui-zoom', String(f)); h.style.setProperty('--ui-zoom-inv', String(1 / f)) }
-  h.toggleAttribute('data-css-zoom', f !== 1)
+  h.toggleAttribute('data-css-zoom', fix)
+}
+
+/*
+  getBoundingClientRect 是不是按 CSS zoom 返回放大后的数值（Chrome 128+、Firefox 126+、Safari 26.4+ 是）。
+  放一个 10px、zoom 2 的隐藏方块量一下：新内核量出 20（html 已经放大时更大），老内核量出 10。只量一次
+*/
+let zoomedRectsCache: boolean | undefined
+function zoomedRects() {
+  if (zoomedRectsCache === undefined) {
+    const d = document.createElement('div')
+    d.style.cssText = 'position:absolute;visibility:hidden;pointer-events:none;width:10px;height:10px;zoom:2'
+    document.documentElement.appendChild(d)
+    zoomedRectsCache = d.getBoundingClientRect().width > 15
+    d.remove()
+  }
+  return zoomedRectsCache
 }
 
 /** 网页端界面大小的 CSS zoom 倍数（桌面版、100% 是 1）。弹出层的 sideOffset / collisionPadding 是屏幕像素，乘上它才和界面里的间距一样大 */

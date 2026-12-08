@@ -197,42 +197,63 @@ mod imp {
         'outer: loop {
             // 跟着程序走：拿着进程句柄看它退没退出。打不开（权限不够）就不跟，和以前一样一直抓这个进程号
             let watch = follow.and_then(|_| crate::procs::Watch::open(pid));
-            // 已经退出了（断线重连时拿旧进程号重新开始、或者选完程序马上关了）：对着空进程号抓不会报错，只会一直没声音
-            let gone_already = follow.is_some()
-                && match &watch {
+            // 已经退出了（断线重连时拿旧进程号重新开始、或者选完程序马上关了）：对着空进程号抓不会报错，只会一直没声音。
+            // 进程号还在但已经换成了别的程序（旧的关了、号被系统回收），也当成关了
+            let gone_already = follow.is_some_and(|f| {
+                let exited = match &watch {
                     Some(w) => w.exited(),
                     None => crate::procs::Watch::missing(pid),
                 };
-            let opened = if gone_already { Err("程序已经关了".to_string()) } else { open(pid, include, &format) };
-            let (client, event, capture) = match (opened, follow) {
-                (Ok(x), _) => x,
-                // 第一次就开不了、又不跟程序：照旧报错
-                (Err(e), None) => return Err(e),
-                // 跟着程序走：开不了（程序刚关）就等同名的重开
-                (Err(e), Some(f)) => {
-                    eprintln!("[bgm] {e}，等 {} 重新打开", f.exe);
-                    if !started {
-                        started = true;
-                        let _ = ready.send(Ok(()));
+                let replaced = crate::procs::full_path(pid).is_some_and(|path| {
+                    !path.rsplit(['\\', '/']).next().unwrap_or(&path).eq_ignore_ascii_case(&f.exe)
+                });
+                exited || replaced
+            });
+            if gone_already {
+                let Some(f) = follow else { unreachable!() };
+                eprintln!("[bgm] {} 已经关了，等它重新打开", f.exe);
+                // 先告诉界面「在等」，再告诉调用方启动成功：页面发布音轨前就知道要先静音，别人那边音符不会闪一下
+                if !waited {
+                    waited = true;
+                    (f.notify)(None);
+                }
+                if !started {
+                    started = true;
+                    let _ = ready.send(Ok(()));
+                }
+                match wait_for(f, running) {
+                    Some(p) => {
+                        pid = p;
+                        continue 'outer;
                     }
-                    if !waited {
-                        waited = true;
-                        (f.notify)(None);
+                    None => break 'outer,
+                }
+            }
+            // 程序还开着，回环却建不起来（或者开不了声卡）：没启动过就照实报错（界面显示原因）；
+            // 已经在放了（重新接上那一下失败）就等 1 秒再试，不空转
+            let started_stream = open(pid, include, &format).and_then(|(client, event, capture)| {
+                // 启动期间已经被停掉（或者被新的一次顶掉）：不要再开声卡
+                if !running.load(Ordering::SeqCst) {
+                    return Err("声音共享已停止".to_string());
+                }
+                client.start_stream().map_err(|e| e.to_string())?;
+                Ok((client, event, capture))
+            });
+            let (client, event, capture) = match started_stream {
+                Ok(x) => x,
+                Err(_) if !running.load(Ordering::SeqCst) => {
+                    return if started { Ok(()) } else { Err("声音共享已停止".into()) };
+                }
+                Err(e) if !started => return Err(e),
+                Err(e) => {
+                    eprintln!("[sysaudio] {e}，1 秒后再试");
+                    let until = Instant::now() + FOLLOW_EVERY;
+                    while running.load(Ordering::SeqCst) && Instant::now() < until {
+                        std::thread::sleep(Duration::from_millis(100));
                     }
-                    match wait_for(f, running) {
-                        Some(p) => {
-                            pid = p;
-                            continue 'outer;
-                        }
-                        None => break 'outer,
-                    }
+                    continue 'outer;
                 }
             };
-            // 启动期间已经被停掉（或者被新的一次顶掉）：不要再开声卡
-            if !running.load(Ordering::SeqCst) {
-                return if started { Ok(()) } else { Err("声音共享已停止".into()) };
-            }
-            client.start_stream().map_err(|e| e.to_string())?;
             if !started {
                 started = true;
                 let _ = ready.send(Ok(()));

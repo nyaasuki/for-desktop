@@ -51,7 +51,7 @@ export function Pop({ trigger, icon, title, value, children, open, onOpenChange,
       <Popover.Trigger openOnHover delay={140} closeDelay={220} render={trigger} />
       <Popover.Portal>
         <Popover.Positioner side="top" align="start" sideOffset={12} collisionPadding={10} className="z-50">
-          <Popover.Popup style={{ width }} className="raised origin-[var(--transform-origin)] rounded-[18px] p-3 outline-none transition-[scale,opacity,translate] duration-200 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:translate-y-1.5 data-starting-style:scale-[.94] data-starting-style:opacity-0 data-ending-style:translate-y-1 data-ending-style:scale-[.97] data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-out">
+          <Popover.Popup style={{ width }} className="raised max-h-[calc(var(--available-height)/var(--ui-zoom,1))] origin-[var(--transform-origin)] overflow-y-auto overscroll-contain rounded-[18px] p-3 outline-none transition-[scale,opacity,translate] duration-200 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:translate-y-1.5 data-starting-style:scale-[.94] data-starting-style:opacity-0 data-ending-style:translate-y-1 data-ending-style:scale-[.97] data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-out">
             <div className="mb-2.5 flex items-center gap-2 px-0.5">
               <span className="grid size-6 place-items-center rounded-full bg-rose-soft text-rose-deep">{icon}</span>
               <span className="flex-1 text-[13.5px] font-semibold text-ink">{title}</span>

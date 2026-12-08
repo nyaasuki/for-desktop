@@ -130,10 +130,15 @@ html[data-touch] { -webkit-tap-highlight-color: transparent; }
   这里让弹出层所在的 portal 缩回 1 倍（定位框按屏幕像素摆），定位框里面的内容再放大回界面大小。
   只管带 data-side 的定位框（Popover / Menu / Tooltip / Select…），对话框不受影响。
   定位框给内容的 --available-height / --available-width 也是屏幕像素，用的地方要除以 var(--ui-zoom, 1)。
-  portal 固定在左上角：zoom 不是 1 的元素会成为定位框的 offsetParent，嵌在对话框里的下拉框（设置里的设备选择）
-  portal 跟在对话框内容后面、不在 (0, 0)，位置就整个偏了。左右撑满（不然它宽度是 0，提示这类不定宽的弹出层会被挤成一个字一行）。只在放大时（html[data-css-zoom]）生效，100% 和桌面版完全不动
+  portal 贴在左上角（absolute，不用 fixed：fixed 自己是层叠上下文，定位框的 z-50 / z-[90] 出不来，会被设置窗口、抽屉遮罩盖住）：
+  zoom 不是 1 的元素会成为定位框的 offsetParent，它不在 (0, 0) 位置就整个偏了（嵌在对话框里的下拉框）。
+  左右撑满（不然它宽度是 0，提示这类不定宽的弹出层会被挤成一个字一行）。
+  嵌在另一个弹出层 portal 里的 portal（资料卡里的表情面板、状态菜单的二三层）：外层已经缩回 1 倍，自己不再缩。
+  只在放大、而且浏览器的 getBoundingClientRect 按 zoom 返回放大后数值时（html[data-css-zoom]，见 settings.ts 的 cssZoom）生效，
+  100%、桌面版、老 Safari 完全不动
 */
-html[data-css-zoom] [data-base-ui-portal]:has(> [data-side]) { zoom: var(--ui-zoom-inv); position: fixed; inset: 0 0 auto 0; }
+html[data-css-zoom] [data-base-ui-portal]:has(> [data-side]) { zoom: var(--ui-zoom-inv); position: absolute; inset: 0 0 auto 0; }
+html[data-css-zoom] [data-base-ui-portal]:has(> [data-side]) > [data-base-ui-portal]:has(> [data-side]) { zoom: 1; }
 html[data-css-zoom] [data-base-ui-portal] > [data-side] > * { zoom: var(--ui-zoom); }
 @layer base { html[data-touch] button, html[data-touch] a { touch-action: manipulation; } }
 /* 手指设备：输入框字号不小于 16（iPhone 点进字号更小的输入框会把整页放大）；
