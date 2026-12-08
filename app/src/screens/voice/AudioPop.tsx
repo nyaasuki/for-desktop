@@ -1,13 +1,13 @@
 import { Popover } from '@base-ui/react/popover'
-import { useEffect, useRef, type ReactElement, type ReactNode } from 'react'
+import { cloneElement, useEffect, useRef, useState, type MouseEvent, type ReactElement, type ReactNode } from 'react'
 import { Check, Headphones, Mic, Settings2 } from 'lucide-react'
 import { useDevices, type Dev } from '../../lib/devices'
 import { setSettings, useSettings } from '../../lib/settings'
 import { micAnalyser } from '../../lib/voice/voice'
 import { cx } from '../../ui'
 
-/* 通话卡上麦克风 / 耳机按键的悬停面板：选设备、调音量（0–200%），麦克风还有实时电平。
-   点按键本身还是静音 / 关闭声音，面板只在鼠标停留时弹出。 */
+/* 通话卡上麦克风 / 耳机按键的面板：选设备、调音量（0–200%），麦克风还有实时电平。
+   左键点按键本身还是静音 / 关闭声音，面板用右键打开（鼠标放上去只弹一个文字提示）。 */
 
 export function MicPop({ trigger, openSettings }: { trigger: ReactElement; openSettings?: () => void }) {
   const s = useSettings()
@@ -34,21 +34,43 @@ export function SpeakerPop({ trigger, openSettings }: { trigger: ReactElement; o
   )
 }
 
+export const RIGHT_CLICK_HINT = '右键：设备和音量'
+
+/** 同一时间只开一个面板：开着麦克风面板时右键耳机，先把麦克风的收起来（右键别的键不算「点面板外面」） */
+let closeOpen: (() => void) | null = null
+
+/** 通话卡按键的面板。右键按键打开 / 收起；点面板外面或按 Esc 收起。
+ *  trigger 必须是 <Key>：面板开着时会给它传 tipOff，免得悬停提示盖住面板 */
 export function Pop({ trigger, icon, title, value, children, open, onOpenChange, width = 256, pressOpens = false }: {
   trigger: ReactElement; icon: ReactNode; title: string; value?: number; children: ReactNode
   /** 想自己控制开关时传（比如点按键时要弹出来） */
   open?: boolean; onOpenChange?: (v: boolean) => void; width?: number
-  /** 按键自己没有动作（比如「⋯」）：点一下也能开关面板 */
+  /** 按键自己没有动作（比如「⋯」）：左键点一下也能开关面板 */
   pressOpens?: boolean
 }) {
+  const [inner, setInner] = useState(false)
+  const isOpen = open ?? inner
+  const set = (v: boolean) => { if (open === undefined) setInner(v); onOpenChange?.(v) }
+  const close = useRef(() => set(false))
+  close.current = () => set(false)
+  useEffect(() => {
+    if (!isOpen) return
+    const me = () => close.current()
+    if (closeOpen !== me) closeOpen?.()
+    closeOpen = me
+    return () => { if (closeOpen === me) closeOpen = null }
+  }, [isOpen])
   return (
-    <Popover.Root open={open} onOpenChange={(v, details) => {
-      // 按键本身有动作（静音、关闭声音、放背景音乐）时，点它不该开关面板：Base UI 会把「悬停还没弹出 /
-      // 正在弹出时点一下」当成点开，面板就钉住了，鼠标移开也不收。这时面板只跟着悬停走
+    <Popover.Root open={isOpen} onOpenChange={(v, details) => {
+      // 按键本身有动作（静音、关闭声音、放背景音乐）时，左键点它只做那个动作，不开关面板
       if (!pressOpens && details.reason === 'trigger-press') { details.cancel(); return }
-      onOpenChange?.(v)
+      set(v)
     }}>
-      <Popover.Trigger openOnHover delay={140} closeDelay={220} render={trigger} />
+      <Popover.Trigger render={cloneElement(trigger as ReactElement<{ tipOff?: boolean; onContextMenu?: (e: MouseEvent) => void }>, {
+        tipOff: isOpen,
+        // 右键（或键盘的菜单键 / Shift+F10）打开面板，再右键一次收起
+        onContextMenu: (e: MouseEvent) => { e.preventDefault(); set(!isOpen) },
+      })} />
       <Popover.Portal>
         <Popover.Positioner side="top" align="start" sideOffset={12} collisionPadding={10} className="z-50">
           <Popover.Popup style={{ width }} className="raised max-h-[calc(var(--available-height)/var(--ui-zoom,1))] origin-[var(--transform-origin)] overflow-y-auto overscroll-contain rounded-[18px] p-3 outline-none transition-[scale,opacity,translate] duration-200 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:translate-y-1.5 data-starting-style:scale-[.94] data-starting-style:opacity-0 data-ending-style:translate-y-1 data-ending-style:scale-[.97] data-ending-style:opacity-0 data-ending-style:duration-120 data-ending-style:ease-out">

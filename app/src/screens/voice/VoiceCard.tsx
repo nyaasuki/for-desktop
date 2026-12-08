@@ -8,11 +8,12 @@ import { clearVoiceError, leaveVoice, micAnalyser, toggleDeafen, toggleMute, tog
 import { bgmAnalyser, toggleBgm, useBgm } from '../../lib/voice/bgm'
 import { isWeb } from '../../lib/native'
 import { DotWave, Key, Marquee, Roll, clock, cx, soft, useNow } from '../../ui'
-import { MicPop, SpeakerPop } from './AudioPop'
+import { MicPop, RIGHT_CLICK_HINT, SpeakerPop } from './AudioPop'
 import { BgmPop, MorePop } from './MorePop'
 import { SOFT_LONG, SOFT_SHORT, SoftBadge } from './SoftBadge'
 
 /* 左下角的通话卡：连接状态、降噪状态、自己的声音波形、频道名，下面一排静音 / 关闭声音 / 背景音乐 / 共享屏幕 / 断开。
+   静音、关闭声音、背景音乐三个键：左键是开关，右键打开设备 / 音量面板。
    设置里打开了「通话里显示摄像头」时，共享屏幕换成「⋯ 更多」（摄像头、共享屏幕） */
 
 export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string) => void; openSettings?: () => void }) {
@@ -54,22 +55,22 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
             </button>
             <div className="mt-2.5 flex justify-between gap-1.5">
               <MicPop openSettings={openSettings} trigger={
-                <Key tip={false} label={v.muted || v.deafened ? '取消静音' : '静音'} on={v.muted || v.deafened} led={v.muted || v.deafened} onClick={toggleMute} size={36}>
+                <Key hint={RIGHT_CLICK_HINT} label={v.muted || v.deafened ? '取消静音' : '静音'} on={v.muted || v.deafened} led={v.muted || v.deafened} onClick={toggleMute} size={36}>
                   {v.muted || v.deafened ? <MicOff size={18} /> : <Mic size={18} />}
                 </Key>} />
               <SpeakerPop openSettings={openSettings} trigger={
-                <Key tip={false} label={v.deafened ? '开启声音' : '关闭声音'} on={v.deafened} led={v.deafened} onClick={toggleDeafen} size={36}>
+                <Key hint={RIGHT_CLICK_HINT} label={v.deafened ? '开启声音' : '关闭声音'} on={v.deafened} led={v.deafened} onClick={toggleDeafen} size={36}>
                   {v.deafened ? <HeadphoneOff size={18} /> : <Headphones size={18} />}
                 </Key>} />
               {/* 背景音乐要桌面版抓别的程序的声音，网页端没有这个按钮 */}
               {!isWeb && <BgmPop open={bgmOpen} setOpen={setBgmOpen} trigger={
-                <Key tip={false} label={bgm.on ? '停止背景音乐' : '背景音乐'} on={bgm.on || bgm.starting} led={bgm.on} size={36}
+                <Key hint="右键：选软件、调音量" label={bgm.on ? '停止背景音乐' : '背景音乐'} on={bgm.on || bgm.starting} led={bgm.on} size={36}
                   onClick={() => { void toggleBgm().then((done) => { if (!done) setBgmOpen(true) }) }}>
                   <Music2 size={18} />
                 </Key>} />}
               {s.camera || v.camera ? (
                 <MorePop trigger={
-                  <Key tip={false} label={v.sharing && v.shareSoftware ? `更多（${SOFT_SHORT}）` : '更多'} led={!(v.sharing && v.shareSoftware) && (v.camera || v.sharing)} size={36}>
+                  <Key label={v.sharing && v.shareSoftware ? `更多（${SOFT_SHORT}）` : '更多'} led={!(v.sharing && v.shareSoftware) && (v.camera || v.sharing)} size={36}>
                     <Ellipsis size={18} />
                     {v.sharing && v.shareSoftware && <SoftBadge />}
                   </Key>} />
