@@ -18,13 +18,14 @@ import type { LocalAudioTrack } from 'livekit-client'
 
 /** name 是程序版本信息里的说明（「Google Chrome」），icon 是 48×48 PNG 的 data URL；取不到都是 null */
 export type BgmSource = { pid: number; exe: string; path: string; name?: string | null; icon?: string | null; playing: boolean }
-/** away：选的程序关了，正在等它（同名程序）重新打开，这期间音轨静音 */
-export type BgmSnap = { on: boolean; starting: boolean; exe: string; pid: number; held: boolean; away: boolean; error?: string }
+/** away：选的程序关了，正在等它（同名程序）重新打开，这期间音轨静音。
+    name：给人看的名字（和来源列表里显示的一样，见 sourceName），提示里用它，不用 exe 名 */
+export type BgmSnap = { on: boolean; starting: boolean; exe: string; name: string; pid: number; held: boolean; away: boolean; error?: string }
 
 /** 开发时在浏览器里看界面用：window.__bgm = { sources: [...] }，window.__bgm.set({ on: true, exe }) */
 const dev = import.meta.env.DEV && typeof window !== 'undefined' ? ((window as unknown as { __bgm?: { sources?: BgmSource[] } }).__bgm ??= {}) : null
 
-const OFF: BgmSnap = { on: false, starting: false, exe: '', pid: 0, held: false, away: false }
+const OFF: BgmSnap = { on: false, starting: false, exe: '', name: '', pid: 0, held: false, away: false }
 let snap: BgmSnap = OFF
 const subs = new Set<() => void>()
 const set = (p: Partial<BgmSnap>) => { snap = { ...snap, ...p }; subs.forEach((f) => f()) }
@@ -72,12 +73,15 @@ export async function listBgmSources(): Promise<BgmSource[]> {
     LiveKit 服务端回的 SDP 允许到 510k，服务端配置里没有音频码率上限，不会被压回去 */
 const BGM_PRESET = { maxBitrate: 192_000 }
 
+/** name 是列表里拿到的程序说明（BgmSource.name），没有就按 exe 名找 */
+type BgmStart = Pick<BgmSource, 'pid' | 'exe' | 'name'>
+
 type Live = { id: number; ctx: AudioContext; gain: GainNode; track: MediaStreamTrack; lk: LocalAudioTrack; room: object; analyser: AnalyserNode }
 let live: Live | null = null
 let busy: Promise<void> = Promise.resolve()
 
 /** 开始放某个程序的声音（已经在放别的就换过去） */
-export function startBgm(src: Pick<BgmSource, 'pid' | 'exe'>) {
+export function startBgm(src: BgmStart) {
   return (busy = busy.then(() => start(src)))
 }
 
@@ -120,7 +124,7 @@ function applyGain() {
   if (silent !== live.lk.isMuted) void (silent ? live.lk.mute() : live.lk.unmute()).catch(() => {})
 }
 
-async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
+async function start(src: BgmStart) {
   // 换来源、断线重连重新发布时本来就在放：不响「开始」
   const wasOn = snap.on
   await stop(false)
@@ -128,7 +132,7 @@ async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
   if (!room || getVoice().status !== 'connected') { set({ error: '先进语音频道' }); return }
   // 服务端只给同时能说话和开视频的人放行背景音乐这条音轨
   if (!getVoice().canSpeak || !getVoice().canVideo) { set({ error: '这里要有说话和视频权限才能放背景音乐' }); return }
-  set({ starting: true, error: undefined, exe: src.exe, pid: src.pid })
+  set({ starting: true, error: undefined, exe: src.exe, name: sourceName(src.exe, src.name), pid: src.pid })
   const ctx = new AudioContext({ sampleRate: 48000 })
   let id: number | undefined
   try {
@@ -239,7 +243,7 @@ subscribeVoice(() => {
   }
   lastChannel = v.channelId
   // 断线重连换了一个新的房间：音轨跟着旧房间没了，在新房间里重新放
-  if (snap.on && live && v.status === 'connected' && getRoom() && getRoom() !== live.room) void startBgm({ pid: snap.pid, exe: snap.exe })
+  if (snap.on && live && v.status === 'connected' && getRoom() && getRoom() !== live.room) void startBgm({ pid: snap.pid, exe: snap.exe, name: snap.name })
   if (snap.on) {
     const held = heldNow()
     if (held !== snap.held) { set({ held }); applyGain() }
