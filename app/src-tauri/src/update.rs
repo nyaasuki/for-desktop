@@ -227,7 +227,7 @@ pub fn fresh_url(base: &reqwest::Url, path: &str) -> reqwest::Url {
     let mut url = join_url(base, path);
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |time| time.as_nanos());
     let count = COUNT.fetch_add(1, Atomic::Relaxed);
-    url.set_query(Some(&format!("t={nanos:x}{count:x}")));
+    url.set_query(Some(&format!("t={nanos:x}-{count:x}")));
     url
 }
 
@@ -655,14 +655,21 @@ impl Updater {
 
     /// 从服务器取一个渠道的清单，清单必须说是这个渠道的
     async fn fetch_manifest(&self, key: &VerifyingKey, channel: Channel) -> Result<(Vec<u8>, Manifest), Unread> {
-        let url = fresh_url(&self.config.base, channel.file());
         let failed = |message: String| Unread { message, missing: false };
         // 不要缓存：请 CDN 和中间的代理回源站拿最新的清单
-        let request = self.http.get(url).header(reqwest::header::CACHE_CONTROL, "no-cache").header(reqwest::header::PRAGMA, "no-cache");
-        let response = tokio::time::timeout(Duration::from_secs(30), request.send())
-            .await
-            .map_err(|_| failed("连不上更新服务器（超时）".into()))?
-            .map_err(|error| failed(reach_error(&error)))?;
+        let get = |url: reqwest::Url| async move {
+            let request = self.http.get(url).header(reqwest::header::CACHE_CONTROL, "no-cache").header(reqwest::header::PRAGMA, "no-cache");
+            tokio::time::timeout(Duration::from_secs(30), request.send())
+                .await
+                .map_err(|_| failed("连不上更新服务器（超时）".into()))?
+                .map_err(|error| failed(reach_error(&error)))
+        };
+        let mut response = get(fresh_url(&self.config.base, channel.file())).await?;
+        // 带 ?t= 的地址被拒（CDN 鉴权、防火墙规则不认参数之类）：用原来不带参数的地址再试一次，
+        // 最坏也只是回到可能拿到旧缓存，不会把检查更新堵死
+        if !response.status().is_success() {
+            response = get(join_url(&self.config.base, channel.file())).await?;
+        }
         let status = response.status().as_u16();
         if !response.status().is_success() {
             return Err(Unread { message: format!("更新服务器没有给出更新信息（HTTP {status}）"), missing: matches!(status, 403 | 404) });
@@ -672,7 +679,6 @@ impl Updater {
             return Err(too_big());
         }
         // 一块一块读，超过上限马上停，不先把整个响应放进内存
-        let mut response = response;
         let mut bytes: Vec<u8> = Vec::new();
         let read = async {
             while let Some(chunk) = response.chunk().await.map_err(|_| failed("读取更新信息失败".into()))? {
@@ -1189,11 +1195,11 @@ mod tests {
 
     /// 一个小小的更新服务器：给文件，支持 Range；`cut` 让第一次下载只给一半就断开
     fn serve(files: Vec<(String, Vec<u8>)>, cut: bool) -> String {
-        serve_logged(files, cut).0
+        serve_logged(files, cut, false).0
     }
 
-    /// 同上，另外记下收到的每个请求
-    fn serve_logged(files: Vec<(String, Vec<u8>)>, cut: bool) -> (String, Arc<Mutex<Vec<Seen>>>) {
+    /// 同上，另外记下收到的每个请求；`refuse_query` 让带查询参数的请求一律回 403（像开了鉴权的 CDN）
+    fn serve_logged(files: Vec<(String, Vec<u8>)>, cut: bool, refuse_query: bool) -> (String, Arc<Mutex<Vec<Seen>>>) {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = format!("http://{}/cdn", listener.local_addr().unwrap());
@@ -1221,8 +1227,13 @@ mod tests {
                     no_cache |= header.trim() == "cache-control: no-cache";
                     pragma |= header.trim() == "pragma: no-cache";
                 }
+                let queried = target.contains('?');
                 log.lock().unwrap().push(Seen { target, no_cache, pragma });
                 let mut out = stream;
+                if refuse_query && queried {
+                    let _ = out.write_all(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    continue;
+                }
                 let Some((_, body)) = files.iter().find(|(name, _)| *name == path) else {
                     let _ = out.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
                     continue;
@@ -1267,7 +1278,7 @@ mod tests {
     async fn finds_downloads_resumes_and_keeps_a_newer_version() {
         let body: Vec<u8> = (0..300_000u32).map(|n| (n % 251) as u8).collect();
         let (path, envelope) = package("0.2.1", &body, &key());
-        let (base, seen) = serve_logged(vec![("latest.json".into(), envelope), (path, body.clone())], true);
+        let (base, seen) = serve_logged(vec![("latest.json".into(), envelope), (path, body.clone())], true, false);
         let data = scratch("download");
         let up = updater(&base, &data, "0.2.0");
         up.check(false).await;
@@ -1306,6 +1317,26 @@ mod tests {
             assert_eq!(request.target, "/cdn/releases/0.2.1/Stoat-Setup-0.2.1.exe");
             assert!(!request.no_cache && !request.pragma, "{request:?}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_server_that_refuses_the_query_still_gives_the_manifest() {
+        let body = vec![3u8; 4000];
+        let (path, envelope) = package("0.2.1", &body, &key());
+        let (base, seen) = serve_logged(vec![("latest.json".into(), envelope), (path, body)], false, true);
+        let data = scratch("refuse-query");
+        let up = updater(&base, &data, "0.2.0");
+        up.check(false).await;
+        let state = up.state();
+        assert_eq!(state.offer.as_ref().map(|offer| offer.version.as_str()), Some("0.2.1"), "{state:?}");
+        assert_eq!(state.check_error, None);
+        let seen = seen.lock().unwrap().clone();
+        let manifests: Vec<&str> = seen.iter().filter(|seen| seen.target.starts_with("/cdn/latest.json")).map(|seen| seen.target.as_str()).collect();
+        assert_eq!(manifests.len(), 2, "带参数的被拒，再不带参数取一次：{seen:?}");
+        assert!(manifests[0].starts_with("/cdn/latest.json?t="));
+        assert_eq!(manifests[1], "/cdn/latest.json");
+        assert!(seen.iter().filter(|seen| seen.target.starts_with("/cdn/latest.json")).all(|seen| seen.no_cache && seen.pragma));
+        let _ = std::fs::remove_dir_all(data);
     }
 
     #[tokio::test]
