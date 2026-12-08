@@ -218,7 +218,7 @@ export function MobileMe({ openPage }: { openPage: (page: string) => void }) {
       </div>
       {err && <div className="mb-3 px-2 text-[13px] font-semibold text-rose-deep">{err}</div>}
       <Group>
-        <Item icon={<StatusIcon p={me.presence} size={14} />} label="在线状态" onClick={() => setPresenceOpen(true)}
+        <Item icon={<StatusIcon p={me.presence} size={14} />} label="在线状态" onClick={() => { setErr(''); setPresenceOpen(true) }}
           right={<span className="flex shrink-0 items-center gap-1 text-[14px] text-sub">{until ? `到 ${untilText(until)}` : myPresence(me.presence)}<ChevronRight size={18} className="text-faint" /></span>} />
         <Item icon={<Pencil size={20} />} label="编辑个人资料" onClick={() => openPage('account')} />
       </Group>
@@ -270,8 +270,8 @@ export function MobileMe({ openPage }: { openPage: (page: string) => void }) {
           </>
         )}
         {/* 面板盖住了下面的报错，在面板里也说一声 */}
-        {err ? <div className="mx-6 mt-2 text-[13px] font-semibold text-rose-deep">{err}</div>
-          : wait > 0 && <div className="mx-6 mt-2 truncate text-[13px] text-faint">改得有点快，{wait} 秒后自动提交</div>}
+        {err ? <div className="mx-6 mt-2 mb-2 text-[13px] font-semibold text-rose-deep">{err}</div>
+          : wait > 0 && <div className="mx-6 mt-2 mb-2 truncate text-[13px] text-faint">改得有点快，{wait} 秒后自动提交</div>}
       </Sheet>
     </div>
   )

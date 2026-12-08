@@ -46,14 +46,18 @@ export function untilText(t: number) {
 }
 
 /** 一个请求，被限流（429）就按服务器说的时间等一下再发，最多重试 3 次。
- *  等的时候告诉界面要等多久（onWait(毫秒)，等完 onWait(0)）；等完发现又点了别的（stale）就不发了，返回 false */
+ *  等的时候每秒告诉界面还要等多久（onWait(毫秒)，等完 onWait(0)）；等的时候又点了别的、或者退出登录了（stale）
+ *  就不等了也不发了，返回 false */
 async function withRetry(f: () => Promise<unknown>, stale: () => boolean, onWait?: (ms: number) => void): Promise<boolean> {
   for (let attempt = 0; ; attempt++) {
     try { await f(); return true } catch (e) {
       const wait = retryAfter(e)
       if (wait === null || attempt >= 3) throw e
-      onWait?.(wait)
-      await sleep(wait + 150)
+      const end = Date.now() + wait + 150
+      for (let left = end - Date.now(); left > 0 && !stale(); left = end - Date.now()) {
+        onWait?.(left)
+        await sleep(Math.min(1000, left))
+      }
       onWait?.(0)
       if (stale()) return false
     }
@@ -63,32 +67,43 @@ async function withRetry(f: () => Promise<unknown>, stale: () => boolean, onWait
 // 改状态的请求排成一队，一次只发一个；排队时又点了别的，只发最后一次
 let chain: Promise<unknown> = Promise.resolve()
 let latest = 0
+// 和服务器上的状态对得上的那份到期记录。先存了新记录、状态还没改成的时候记着它（被顶掉的那次也不清），
+// 状态改成了就清掉；最后没改成就恢复成它。不用每次现取的本机记录：那可能是前一次被顶掉、没生效的
+let base: Expiry | undefined
 
 /** 改自己的在线状态。ms 不给就是永久（顺便清掉以前的到期时间）。
  *  服务器对改资料（PATCH /users/@me）限得很紧：15 秒只能 2 次，玩游戏自动挂「正在玩」也算在里面。所以：
  *  - 状态没变、只换持续时间（闲置 8 小时 → 闲置 24 小时），只改到期时间，不再发改状态的请求
  *  - 被限流就按服务器给的时间等一下自动再发（onWait 告诉界面在等），等的时候又点了别的就只发最后那次
  *  到期时间先存（等服务器确认），存不上就报错、状态也不改，免得看着有倒计时、其实是永久；
- *  状态最后没改成，就把到期时间恢复成原来的 */
-export function setPresence(c: Client, p: Presence, ms?: number, onWait?: (ms: number) => void): Promise<void> {
+ *  状态最后没改成，就把到期时间恢复成原来的。
+ *  返回 true = 改好了；false = 被后来点的顶掉了（或者退出登录了），这次什么都不用说 */
+export function setPresence(c: Client, p: Presence, ms?: number, onWait?: (ms: number) => void): Promise<boolean> {
   const my = ++latest
   const stale = () => my !== latest
   const job = chain.then(async () => {
-    if (stale()) return
+    if (stale()) return false
     const timed = !!ms && p !== 'Online'
-    const prev = store.get()
-    if (timed && !await withRetry(() => store.commit({ until: Date.now() + ms!, presence: p }), stale, onWait)) return
-    // 用服务器给的 status.presence，不用 user.presence（没连上时那个会是 Invisible）
-    if ((c.user?.status?.presence ?? 'Online') !== p) {
-      try {
-        if (!await withRetry(() => c.user!.edit({ status: { presence: p } } as never), stale, onWait)) return
-      } catch (e) {
-        if (timed) await store.commit(prev).catch(() => {})
-        throw e
+    try {
+      if (timed) {
+        if (!base) base = store.get()
+        if (!await withRetry(() => store.commit({ until: Date.now() + ms!, presence: p }), stale, onWait)) return false
       }
+      // 用服务器给的原始 status：user.status / user.presence 在 online 为 false 时（没连上、隐身）一律返回 Invisible
+      const now = c.user ? ((c.users.getUnderlyingObject(c.user.id) as { status?: { presence?: Presence | null } | null }).status?.presence ?? 'Online') : undefined
+      if (now !== p && !await withRetry(() => c.user!.edit({ status: { presence: p } } as never), stale, onWait)) return false
+    } catch (e) {
+      // 已经退出登录（或者又点了别的）就不碰记录：store 可能已经换成别的账号了，后来那次会自己处理
+      if (base && !stale()) { const b = base; base = undefined; await store.commit(b).catch(() => {}) }
+      throw e
     }
-    // 不看本机记录：本机的可能是旧的空记录，服务器上还留着别的设备设的到期时间
-    if (!timed) { store.update(() => ({})); store.flush() }
+    base = undefined
+    if (!timed) {
+      // 不看本机记录：本机的可能是旧的空记录，服务器上还留着别的设备设的到期时间。
+      // 等清空存好了再算完，免得和下一次存的新记录同时发出、服务器上谁后到算谁；存不上就交给后台重试
+      try { if (!await withRetry(() => store.commit({}), stale, onWait)) return false } catch { store.update(() => ({})); store.flush() }
+    }
+    return true
   })
   chain = job.catch(() => {})
   return job
@@ -171,7 +186,8 @@ export function bindPresenceExpiry(c: Client) {
   }
 }
 
-export const resetPresenceExpiry = () => store.reset()
+/** 退出登录时调：还在等着重发的改状态作废（醒来就是 stale），记录清掉 */
+export const resetPresenceExpiry = () => { latest++; base = undefined; store.reset() }
 
 const within = <T,>(p: Promise<T>, ms: number) =>
   Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error('timeout')), ms))])
