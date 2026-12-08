@@ -61,6 +61,10 @@
   color-scheme: light;
   --scroll: #cfccc7;
   --raised-shadow: 0 0 0 1px rgb(60 50 40 / 0.05), 0 1px 2px rgb(60 50 40 / 0.06), 0 8px 20px -10px rgb(60 50 40 / 0.18);
+  /* 轻拟物加深（用户 2026-12-08 定：整个客户端一起加重，只加往外的投影，不做凹陷） */
+  --raised-depth: 0 1px 2px rgb(60 50 40 / 0.08), 0 10px 24px -8px rgb(60 50 40 / 0.2);
+  --well-depth: 0 1px 2px rgb(60 50 40 / 0.05), 0 4px 10px -6px rgb(60 50 40 / 0.12);
+  --lcd-depth: 0 1px 2px rgb(60 50 40 / 0.05), 0 4px 10px -6px rgb(60 50 40 / 0.1);
   --lcd-bg: #f3f1ee;
   --lcd-dot: rgb(60 50 40 / 0.08);
   --ink-dot: rgb(47 44 42 / 0.12);
@@ -109,6 +113,9 @@ html.dark {
   --color-spoiler: #0e0d0c;
   --scroll: #4a4642;
   --raised-shadow: 0 0 0 1px rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 20px -10px rgb(0 0 0 / 0.6);
+  --raised-depth: 0 1px 2px rgb(0 0 0 / 0.19), 0 10px 24px -8px rgb(0 0 0 / 0.48);
+  --well-depth: 0 1px 2px rgb(0 0 0 / 0.12), 0 4px 10px -6px rgb(0 0 0 / 0.29);
+  --lcd-depth: 0 1px 2px rgb(0 0 0 / 0.12), 0 4px 10px -6px rgb(0 0 0 / 0.24);
   --lcd-bg: #232120;
   --lcd-dot: rgb(255 255 255 / 0.06);
   --ink-dot: rgb(255 255 255 / 0.1);
@@ -162,18 +169,22 @@ button { cursor: default; }
 /* 卡片：平面浅底 + 柔和投影（不做凸起/凹陷） */
 .raised {
   background: var(--color-surface);
-  box-shadow: var(--raised-shadow);
+  box-shadow: var(--raised-shadow), var(--raised-depth);
 }
 /* 开启状态：樱粉底色 */
-.pressed { background: var(--color-rose-soft); }
+.pressed {
+  background: var(--color-rose-soft);
+  /* 选中的键不往下按，带一层樱粉色的投影浮起来 */
+  box-shadow: 0 0 0 1px rgb(224 86 122 / 0.22), 0 2px 4px rgb(176 44 84 / 0.12), 0 6px 14px -6px rgb(176 44 84 / 0.3);
+}
 /* 输入框等：平面浅底 + 细边 */
-.well { background: var(--color-field); box-shadow: 0 0 0 1px var(--color-edge); }
+.well { background: var(--color-field); box-shadow: 0 0 0 1px var(--color-edge), var(--well-depth); }
 /* 屏幕区：平面 + 细点阵 */
 .lcd {
   background-color: var(--lcd-bg);
   background-image: radial-gradient(var(--lcd-dot) 0.8px, transparent 0.9px);
   background-size: 4px 4px;
-  box-shadow: 0 0 0 1px var(--color-edge);
+  box-shadow: 0 0 0 1px var(--color-edge), var(--lcd-depth);
 }
 /* 粉色点阵纹理，渐隐 */
 .dots-rose {
