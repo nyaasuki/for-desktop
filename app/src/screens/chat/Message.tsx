@@ -120,13 +120,12 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
   // 系统消息（有人加入、置顶之类）单独一种样子
   if (v.system) return <SystemLine id={id} />
 
+  // MentionMessage 包住整个消息体（正文、消息卡片），提到我的「@」按消息只跳一次
   const body = (
-    <>
+    <MentionMessage.Provider value={id}>
       {editing ? <EditBox id={id} initial={v.content} onDeleteAsk={() => setConfirm(true)} /> : v.content && (
         <div className="msg-text leading-relaxed text-text">
-          <MentionMessage.Provider value={id}>
-            <Markdown text={v.content} after={v.edited && <span title={'编辑于 ' + fullTime(v.edited)} className="ml-1.5 align-baseline font-mono text-[10.5px] text-faint">(已编辑)</span>} />
-          </MentionMessage.Provider>
+          <Markdown text={v.content} after={v.edited && <span title={'编辑于 ' + fullTime(v.edited)} className="ml-1.5 align-baseline font-mono text-[10.5px] text-faint">(已编辑)</span>} />
         </div>
       )}
       {v.attachments.length > 0 && <div className="mt-1.5 flex flex-wrap items-start gap-2">{v.attachments.map((a) => <Attachment key={a.id} a={a} mid={id} />)}</div>}
@@ -137,7 +136,7 @@ export function MessageItem({ id, grouped, fresh }: { id: string; grouped: boole
           {v.reactions.map((r) => <Reaction key={r.emoji} r={r} onToggle={() => { const m = c.messages.get(id); if (m) (r.mine ? m.unreact(r.emoji) : m.react(r.emoji)).catch(() => {}) }} />)}
         </div>
       )}
-    </>
+    </MentionMessage.Provider>
   )
 
   return (

@@ -210,6 +210,7 @@ const pill = 'rounded-md bg-rose/15 px-1 font-semibold text-rose-deep'
 export const MentionMessage = createContext<string | null>(null)
 const playedAt = new Map<string, number>()
 const playedEl = new WeakSet<Element>()
+const reduced = () => document.documentElement.hasAttribute('data-reduce-motion') || matchMedia('(prefers-reduced-motion: reduce)').matches
 const hopIO = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((es) => {
   const now = performance.now()
   for (const e of es) {
@@ -225,7 +226,12 @@ const hopIO = typeof IntersectionObserver === 'undefined' ? null : new Intersect
       if (playedEl.has(e.target)) continue
       playedEl.add(e.target)
     }
-    e.target.setAttribute('data-hop', '')
+    // 开着减少动态效果：记成跳过了但不播，之后关掉开关也不会补跳
+    if (reduced()) continue
+    const el = e.target
+    el.setAttribute('data-hop', '')
+    // 跳完把标记去掉，名牌回到和没跳过的一模一样
+    el.addEventListener('animationend', () => el.removeAttribute('data-hop'), { once: true })
   }
 }, { threshold: 1 })
 
