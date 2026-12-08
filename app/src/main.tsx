@@ -14,6 +14,8 @@ if (label === 'sharebar' || (import.meta.env.DEV && location.hash === '#sharebar
   // 自绘通知窗口（标签 toast）：同一份页面，只渲染通知卡片
   import('./screens/toast/ToastWindow').then(({ mountToast }) => mountToast(root))
 } else {
+  // 桌面版主窗口：大圆角 + 透明边（网页端什么都不做）
+  import('./lib/frame').then(({ installFrame }) => installFrame())
   Promise.all([import('./App'), import('./lib/voice/sysaudio'), import('./lib/desktop'), import('./lib/update'), import('./lib/pwa')]).then(([{ App }, { installSystemAudio }, { bindDesktop }, { bindUpdates }, { registerServiceWorker }]) => {
     // 网页端：装成 App 用的 Service Worker（断网时的提示页）
     registerServiceWorker()

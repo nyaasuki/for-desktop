@@ -40,7 +40,7 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
   const [wideRaw, setWideRaw] = useState(() => localStorage.getItem('stoat:rail-wide') === '1')
   const wide = wideRaw && !phone
   const setWide = (v: boolean) => { setWideRaw(v); localStorage.setItem('stoat:rail-wide', v ? '1' : '0') }
-  const cell = wide ? 'w-full justify-start gap-3 pl-4 pr-3 flex items-center touch-none' : cx(phone ? 'w-[68px] h-12' : 'w-[76px] touch-none', 'grid place-items-center')
+  const cell = wide ? 'w-full h-[52px] justify-start gap-3 pl-4 pr-3 flex items-center touch-none' : cx(phone ? 'w-[68px] h-[52px]' : 'w-[76px] h-[52px] touch-none', 'grid place-items-center')
 
   /* ---------- 拖动 ---------- */
   // 每个能拖、能放的格子按显示顺序登记（展开的文件夹里的服务器带 parent）
@@ -144,12 +144,12 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
     const on = active === s.id
     const btn = (
       <button ref={reg(s.id, 'server', parent)} aria-label={s.name} aria-current={on} onClick={click(() => setActive(s.id))} onPointerDown={press(s.id, 'server')}
-        className={cx('group relative', cell, dim(s.id) && 'opacity-40')}>
+        className={cx('group relative isolate', cell, dim(s.id) && 'opacity-40')}>
         {lineBefore(s.id) && <span className="absolute -top-[5px] left-1/2 h-[3px] w-10 -translate-x-1/2 rounded-full bg-rose" />}
-        {on && <motion.span layoutId="rail-pill" transition={spring} className="absolute left-0 h-8 w-1 rounded-r-full bg-rose" />}
-        {!on && s.unread && <span className="absolute left-0 h-2 w-1 rounded-r-full bg-ink/40" />}
+        {on && <Tab />}
+        {!on && s.unread && <Dot />}
         <motion.div whileHover={{ scale: 1.06 }} transition={spring}
-          className={cx('grid size-11 shrink-0 place-items-center overflow-hidden rounded-[15px] text-[16px] font-bold ring-1 ring-black/[0.06] transition-[filter,opacity] duration-200',
+          className={cx('relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-[15px] text-[16px] font-bold ring-1 ring-black/[0.06] transition-[filter,opacity] duration-200',
             !on && 'opacity-85 saturate-[.6] group-hover:opacity-100 group-hover:saturate-100',
             folding(s.id) && 'ring-[3px] ring-rose opacity-100 saturate-100',
             !s.icon && (on ? 'bg-rose-soft text-rose-deep' : 'bg-card text-sub'))}>
@@ -157,8 +157,8 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
         </motion.div>
         {wide && <span className={cx('min-w-0 flex-1 truncate text-left text-[13.5px]', on ? 'font-semibold text-ink' : s.unread ? 'font-semibold text-ink' : 'text-sub group-hover:text-ink')}>{s.name}</span>}
         {wide && s.muted && <BellOff size={13} className="shrink-0 text-faint" aria-label="已静音" />}
-        <Badge n={s.mentions} inline={wide} />
-        {!wide && s.muted && <span title="已静音" className="absolute right-[12px] bottom-[-3px] grid size-[18px] place-items-center rounded-full bg-card text-faint ring-2 ring-body"><BellOff size={10} /></span>}
+        <Badge n={s.mentions} inline={wide} on={on} />
+        {!wide && s.muted && <span title="已静音" className={cx('absolute right-[12px] bottom-[1px] grid size-[18px] place-items-center rounded-full bg-card text-faint ring-2', on ? 'ring-shell' : 'ring-body')}><BellOff size={10} /></span>}
       </button>
     )
     if (wide) return <div key={s.id} className="w-full">{s.id === HOME ? btn : <ServerRailMenu serverId={s.id}>{btn}</ServerRailMenu>}</div>
@@ -181,13 +181,13 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
     const open = !f.collapsed
     const head = (
       <button ref={reg(f.id, 'folder')} aria-label={`${name}（文件夹）`} aria-expanded={open} onClick={click(() => toggleFolder(f.id))} onPointerDown={press(f.id, 'folder')}
-        className={cx('group relative', cell, dim(f.id) && 'opacity-40')}>
+        className={cx('group relative isolate', cell, dim(f.id) && 'opacity-40')}>
         {lineBefore(f.id) && <span className="absolute -top-[5px] left-1/2 h-[3px] w-10 -translate-x-1/2 rounded-full bg-rose" />}
-        {!open && holds && <motion.span layoutId="rail-pill" transition={spring} className="absolute left-0 h-8 w-1 rounded-r-full bg-rose" />}
-        {!open && !holds && unread && <span className="absolute left-0 h-2 w-1 rounded-r-full bg-ink/40" />}
+        {!open && holds && <Tab />}
+        {!open && !holds && unread && <Dot />}
         <motion.div whileHover={{ scale: 1.06 }} transition={spring}
           style={{ background: tint(f.colour, open ? 22 : 30) }}
-          className={cx('grid size-11 shrink-0 place-items-center overflow-hidden rounded-[15px] ring-1 ring-black/[0.06]', !f.colour && 'bg-well', folding(f.id) && 'ring-[3px] ring-rose')}>
+          className={cx('relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-[15px] ring-1 ring-black/[0.06]', !f.colour && 'bg-well', folding(f.id) && 'ring-[3px] ring-rose')}>
           {open
             ? <FolderOpen size={20} style={{ color: f.colour ?? 'var(--color-sub)' }} />
             : (
@@ -201,7 +201,7 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
             )}
         </motion.div>
         {wide && <span className="min-w-0 flex-1 truncate text-left text-[13px] font-semibold text-sub group-hover:text-ink">{name}<span className="ml-1.5 font-mono text-[10.5px] font-normal text-faint">{members.length}</span></span>}
-        {!open && <Badge n={mentions} inline={wide} />}
+        {!open && <Badge n={mentions} inline={wide} on={holds} />}
       </button>
     )
     return (
@@ -222,7 +222,7 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
   const dragged = drag && (drag.kind === 'server' ? info.get(drag.id) : null)
   const draggedFolder = drag?.kind === 'folder' ? list.find((e) => e.id === drag.id) : undefined
   return (
-    <nav ref={nav} aria-label="服务器" className={cx('flex shrink-0 flex-col gap-2 overflow-x-hidden overflow-y-auto pt-2 pb-3 transition-[width] duration-200', wide ? 'w-[220px] items-stretch pr-2' : phone ? 'w-[68px] items-center' : 'w-[76px] items-center')}>
+    <nav ref={nav} aria-label="服务器" className={cx('flex shrink-0 flex-col gap-2 overflow-x-hidden overflow-y-auto pt-2 pb-3 transition-[width] duration-200', wide ? 'w-[220px] items-stretch' : phone ? 'w-[68px] items-center' : 'w-[76px] items-center')}>
       <LayoutGroup id="rail">
         {serverBtn({ id: HOME, name: '私信', unread: false, mentions: homeBadge, muted: false })}
         {list.map((e) => {
@@ -269,12 +269,22 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
   )
 }
 
-function Badge({ n, inline }: { n: number; inline?: boolean }) {
+/** 选中：和右边面板同色的「页签」从左边伸出来，跟面板连成一块（原型的样子）。按钮带 isolate，-z-10 让它垫在图标和名字下面 */
+function Tab() {
+  return <motion.span layoutId="rail-tab" transition={spring} className="absolute inset-y-0 right-0 left-2 -z-10 rounded-l-[20px] bg-shell" />
+}
+
+/** 有未读（没 @）：左边一个樱粉小圆点 */
+function Dot() {
+  return <span className="absolute top-1/2 left-1.5 size-1.5 -translate-y-1/2 rounded-full bg-rose" />
+}
+
+function Badge({ n, inline, on }: { n: number; inline?: boolean; on?: boolean }) {
   return (
     <AnimatePresence>
       {n > 0 && (
         <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={spring}
-          className={cx('grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-full bg-rose px-1 font-mono text-[10.5px] font-bold text-white', inline ? '' : 'absolute top-[-4px] right-[12px] ring-2 ring-body')}>
+          className={cx('grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-full bg-rose px-1 font-mono text-[10.5px] font-bold text-white', inline ? '' : cx('absolute top-0 right-[10px] ring-2', on ? 'ring-shell' : 'ring-body'))}>
           <Roll value={n} />
         </motion.span>
       )}
