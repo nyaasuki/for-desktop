@@ -76,8 +76,8 @@ export function mobilePath(tab: MobileTab, page: MobilePage, server: string, cha
   return pathOf(server, channel)
 }
 
-/** 现在地址栏里的路由（桌面版永远是 home） */
-export const currentRoute = (): Route => (isWeb ? parseRoute(location.pathname) : { kind: 'home' })
+/** 现在地址栏里的路由。桌面版没有地址栏：每次打开软件都先到私信主页的好友页（左边能看到「正在进行」），不回上次看的频道 */
+export const currentRoute = (): Route => (isWeb ? parseRoute(location.pathname) : { kind: 'friends' })
 
 /** 换掉地址但不记历史（处理完邮件链接、邀请链接以后用） */
 export function replacePath(path: string) {

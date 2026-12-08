@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Menu } from '@base-ui/react/menu'
 import { Ban, Check, MessageCircle, MoreHorizontal, Search, UserMinus, UserPlus, Users, X } from 'lucide-react'
@@ -39,13 +39,18 @@ export function useRelations(): FriendRowData[] {
 
 type Tab = 'online' | 'all' | 'pending' | 'blocked' | 'add'
 
+/** 打开软件后第一次进好友页：总是「在线」（固定的首页）；之后再进来，有人加我就先看「待处理」 */
+let startup = true
+
 export function FriendsPage() {
   const { client } = useClient()
   const phone = usePhone()
   const c = client!
   const nav = useNav()
   const rel = useRelations()
-  const [tab, setTab] = useState<Tab>(() => (rel.some((r) => r.rel === 'Incoming') ? 'pending' : 'online'))
+  const [tab, setTab] = useState<Tab>(() => (!startup && rel.some((r) => r.rel === 'Incoming') ? 'pending' : 'online'))
+  // 放在 effect 里关：开发时 StrictMode 会把上面的初始化跑两遍
+  useEffect(() => { startup = false }, [])
   const [q, setQ] = useState('')
   const [err, setErr] = useState('')
 

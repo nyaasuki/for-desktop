@@ -18,13 +18,13 @@ import type { LocalAudioTrack } from 'livekit-client'
 
 /** name 是程序版本信息里的说明（「Google Chrome」），icon 是 48×48 PNG 的 data URL；取不到都是 null */
 export type BgmSource = { pid: number; exe: string; path: string; name?: string | null; icon?: string | null; playing: boolean }
-/** away：选的程序关了，正在等它（同名程序）重新打开，这期间音轨静音 */
-export type BgmSnap = { on: boolean; starting: boolean; exe: string; pid: number; held: boolean; away: boolean; error?: string }
+/** away：选的程序关了，正在等它（同名程序）重新打开，这期间音轨静音。name：程序的说明（同 BgmSource.name），提示里显示友好的名字用 */
+export type BgmSnap = { on: boolean; starting: boolean; exe: string; name?: string | null; pid: number; held: boolean; away: boolean; error?: string }
 
 /** 开发时在浏览器里看界面用：window.__bgm = { sources: [...] }，window.__bgm.set({ on: true, exe }) */
 const dev = import.meta.env.DEV && typeof window !== 'undefined' ? ((window as unknown as { __bgm?: { sources?: BgmSource[] } }).__bgm ??= {}) : null
 
-const OFF: BgmSnap = { on: false, starting: false, exe: '', pid: 0, held: false, away: false }
+const OFF: BgmSnap = { on: false, starting: false, exe: '', name: null, pid: 0, held: false, away: false }
 let snap: BgmSnap = OFF
 const subs = new Set<() => void>()
 const set = (p: Partial<BgmSnap>) => { snap = { ...snap, ...p }; subs.forEach((f) => f()) }
@@ -46,6 +46,7 @@ const NAMES: Record<string, string> = {
   'foobar2000.exe': 'foobar2000', 'roon.exe': 'Roon', 'raatserver.exe': 'Roon', 'potplayermini64.exe': 'PotPlayer', 'potplayermini.exe': 'PotPlayer', 'vlc.exe': 'VLC', 'music.ui.exe': '媒体播放器',
   'applemusic.exe': 'Apple Music', 'itunes.exe': 'iTunes', 'chrome.exe': 'Chrome', 'msedge.exe': 'Edge', 'firefox.exe': 'Firefox', 'bilibili.exe': '哔哩哔哩',
   'aimp.exe': 'AIMP', 'musicbee.exe': 'MusicBee', 'lx-music-desktop.exe': '洛雪音乐', 'yesplaymusic.exe': 'YesPlayMusic',
+  'powershell.exe': 'PowerShell', 'pwsh.exe': 'PowerShell',
 }
 /** 这些说明太笼统（打包工具自己的名字），不如程序名好认 */
 const VAGUE = new Set(['electron', 'node.js', 'java(tm) platform se binary', 'openjdk platform binary', 'python', 'application'])
@@ -77,7 +78,7 @@ let live: Live | null = null
 let busy: Promise<void> = Promise.resolve()
 
 /** 开始放某个程序的声音（已经在放别的就换过去） */
-export function startBgm(src: Pick<BgmSource, 'pid' | 'exe'>) {
+export function startBgm(src: Pick<BgmSource, 'pid' | 'exe' | 'name'>) {
   return (busy = busy.then(() => start(src)))
 }
 
@@ -120,7 +121,7 @@ function applyGain() {
   if (silent !== live.lk.isMuted) void (silent ? live.lk.mute() : live.lk.unmute()).catch(() => {})
 }
 
-async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
+async function start(src: Pick<BgmSource, 'pid' | 'exe' | 'name'>) {
   // 换来源、断线重连重新发布时本来就在放：不响「开始」
   const wasOn = snap.on
   await stop(false)
@@ -128,7 +129,7 @@ async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
   if (!room || getVoice().status !== 'connected') { set({ error: '先进语音频道' }); return }
   // 服务端只给同时能说话和开视频的人放行背景音乐这条音轨
   if (!getVoice().canSpeak || !getVoice().canVideo) { set({ error: '这里要有说话和视频权限才能放背景音乐' }); return }
-  set({ starting: true, error: undefined, exe: src.exe, pid: src.pid })
+  set({ starting: true, error: undefined, exe: src.exe, name: src.name ?? null, pid: src.pid })
   const ctx = new AudioContext({ sampleRate: 48000 })
   let id: number | undefined
   try {
@@ -239,7 +240,7 @@ subscribeVoice(() => {
   }
   lastChannel = v.channelId
   // 断线重连换了一个新的房间：音轨跟着旧房间没了，在新房间里重新放
-  if (snap.on && live && v.status === 'connected' && getRoom() && getRoom() !== live.room) void startBgm({ pid: snap.pid, exe: snap.exe })
+  if (snap.on && live && v.status === 'connected' && getRoom() && getRoom() !== live.room) void startBgm({ pid: snap.pid, exe: snap.exe, name: snap.name })
   if (snap.on) {
     const held = heldNow()
     if (held !== snap.held) { set({ held }); applyGain() }
