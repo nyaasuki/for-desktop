@@ -94,6 +94,7 @@ fn main() {
         "sysaudio_supported",
         "sysaudio_start",
         "sysaudio_stop",
+        "sysaudio_drops",
         "bgm_sources",
         "bgm_start",
         "bgm_stop",

@@ -135,21 +135,51 @@ mod imp {
     /// 跟着程序走时多久看一次它退没退出、等它重开时多久找一次
     const FOLLOW_EVERY: Duration = Duration::from_secs(1);
 
+    /// 系统那边的抓取缓冲：100 毫秒。以前给 0（系统给最小的，十来毫秒），
+    /// 这个线程被别的程序（比如游戏）抢了 CPU 晚醒一下，缓冲就满了、声音被系统直接丢掉，听起来一卡一卡的
+    const BUFFER_HNS: i64 = 1_000_000;
+
     /// 建好一个进程回环的抓取（还没开始）
     fn open(pid: u32, include: bool, format: &WaveFormat) -> Result<(AudioClient, wasapi::Handle, wasapi::AudioCaptureClient), String> {
-        let mut client = AudioClient::new_application_loopback_client(pid, include)
-            .map_err(|e| format!("could not create loopback client: {e}"))?;
-        client
-            .initialize_client(
-                format,
-                Direction::Capture,
-                StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: 0 },
-                None,
-            )
-            .map_err(|e| format!("could not initialise loopback client: {e}"))?;
+        let init = |buffer_duration_hns: i64| -> Result<AudioClient, String> {
+            let mut client = AudioClient::new_application_loopback_client(pid, include)
+                .map_err(|e| format!("could not create loopback client: {e}"))?;
+            client
+                .initialize_client(format, Direction::Capture, StreamMode::EventsShared { autoconvert: true, buffer_duration_hns }, None)
+                .map_err(|e| format!("could not initialise loopback client: {e}"))?;
+            Ok(client)
+        };
+        // 万一大缓冲不被接受，退回以前的做法（Initialize 失败后同一个客户端不能再用，要重新建）
+        let client = init(BUFFER_HNS).or_else(|e| {
+            eprintln!("[sysaudio] {e}（100 ms 缓冲），改用默认缓冲");
+            init(0)
+        })?;
         let event = client.set_get_eventhandle().map_err(|e| e.to_string())?;
         let capture = client.get_audiocaptureclient().map_err(|e| e.to_string())?;
         Ok((client, event, capture))
+    }
+
+    /// 当前线程登记为 MMCSS「Audio」任务，drop 时撤销。登记失败（服务没开）就当普通线程，不影响抓声音
+    struct Mmcss(windows_sys::Win32::Foundation::HANDLE);
+    impl Mmcss {
+        fn audio() -> Option<Self> {
+            use windows_sys::Win32::System::Threading::AvSetMmThreadCharacteristicsW;
+            let name: Vec<u16> = "Audio\0".encode_utf16().collect();
+            let mut index = 0u32;
+            // SAFETY: name 是以 0 结尾的 UTF-16，index 可写
+            let h = unsafe { AvSetMmThreadCharacteristicsW(name.as_ptr(), &mut index) };
+            if h.is_null() {
+                None
+            } else {
+                Some(Self(h))
+            }
+        }
+    }
+    impl Drop for Mmcss {
+        fn drop(&mut self) {
+            // SAFETY: 句柄是本线程 AvSetMmThreadCharacteristicsW 返回的
+            unsafe { windows_sys::Win32::System::Threading::AvRevertMmThreadCharacteristics(self.0) };
+        }
     }
 
     /// 等同名程序重新出声音会话：找到了返回它的进程号；被停掉了返回 None
@@ -178,6 +208,9 @@ mod imp {
         follow: Option<&Follow>,
     ) -> Result<(), String> {
         let _ = wasapi::initialize_mta().ok();
+        // 这个线程要准时把声音从系统缓冲里取走：登记成 MMCSS 的「Audio」任务，系统给它高优先级，
+        // 游戏占满 CPU 时也不会被饿着（和播放器、浏览器自己的音频线程一样）
+        let _mmcss = Mmcss::audio();
 
         let format = WaveFormat::new(32, 32, SampleType::Float, 48000, 2, None);
         let block_align = format.get_blockalign() as usize;
@@ -266,15 +299,28 @@ mod imp {
 
             let mut checked = Instant::now();
             let mut gone = false;
+            // 刚开始抓的第一包系统常常也标「丢过」，不算
+            let mut first = true;
+            let drops = &DROPS[usize::from(follow.is_some())];
             while running.load(Ordering::SeqCst) {
                 // no event while nothing is playing: just check the flag again
                 if event.wait_for_event(200).is_ok() {
                     loop {
                         match capture.get_next_packet_size() {
                             Ok(Some(n)) if n > 0 => {
-                                if let Err(e) = capture.read_from_device_to_deque(&mut queue) {
-                                    eprintln!("[sysaudio] read failed: {e}");
-                                    break;
+                                match capture.read_from_device_to_deque(&mut queue) {
+                                    Ok(info) => {
+                                        // 系统说这一包之前有声音没来得及取走、被丢了（抓取线程晚醒）
+                                        if info.flags.data_discontinuity && !first {
+                                            drops.fetch_add(1, Ordering::Relaxed);
+                                            eprintln!("[sysaudio] 系统那边丢了一段声音");
+                                        }
+                                        first = false;
+                                    }
+                                    Err(e) => {
+                                        eprintln!("[sysaudio] read failed: {e}");
+                                        break;
+                                    }
                                 }
                             }
                             _ => break,
@@ -331,6 +377,15 @@ mod imp {
     pub fn spawn(_: Channel<InvokeResponseBody>, _: Arc<AtomicBool>, _: Target, _: Option<Follow>) -> Result<(), String> {
         Err("native system audio capture is only implemented on Windows".into())
     }
+}
+
+/// 抓取时系统报「丢过声音」的次数（[共享屏幕, 背景音乐]），从启动累计。测卡顿时和页面的 window.__pcmStats 一起看：
+/// 这个在涨 = 卡在抓取这一段；页面的 underruns 在涨 = 卡在主线程送数据那一段
+pub static DROPS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+
+#[tauri::command]
+pub fn sysaudio_drops() -> [u64; 2] {
+    [DROPS[0].load(Ordering::Relaxed), DROPS[1].load(Ordering::Relaxed)]
 }
 
 #[tauri::command]
