@@ -147,7 +147,7 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
         className={cx('group relative isolate', cell, dim(s.id) && 'opacity-40')}>
         {lineBefore(s.id) && <span className="absolute -top-[5px] left-1/2 h-[3px] w-10 -translate-x-1/2 rounded-full bg-rose" />}
         {on && <Tab />}
-        {!on && s.unread && <Dot />}
+        {!on && s.unread && !s.mentions && <Dot />}
         <motion.div whileHover={{ scale: 1.06 }} transition={spring}
           className={cx('relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-[15px] text-[16px] font-bold ring-1 ring-black/[0.06] transition-[filter,opacity] duration-200',
             !on && 'opacity-85 saturate-[.6] group-hover:opacity-100 group-hover:saturate-100',
@@ -184,7 +184,7 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
         className={cx('group relative isolate', cell, dim(f.id) && 'opacity-40')}>
         {lineBefore(f.id) && <span className="absolute -top-[5px] left-1/2 h-[3px] w-10 -translate-x-1/2 rounded-full bg-rose" />}
         {!open && holds && <Tab />}
-        {!open && !holds && unread && <Dot />}
+        {!open && !holds && unread && !mentions && <Dot />}
         <motion.div whileHover={{ scale: 1.06 }} transition={spring}
           style={{ background: tint(f.colour, open ? 22 : 30) }}
           className={cx('relative grid size-11 shrink-0 place-items-center overflow-hidden rounded-[15px] ring-1 ring-black/[0.06]', !f.colour && 'bg-well', folding(f.id) && 'ring-[3px] ring-rose')}>
@@ -269,22 +269,30 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
   )
 }
 
-/** 选中：和右边面板同色的「页签」从左边伸出来，跟面板连成一块（原型的样子）。按钮带 isolate，-z-10 让它垫在图标和名字下面 */
+/** 选中：和右边面板同色的「页签」从左边伸出来，跟面板连成一块（原型的样子），左边带一个主题色小点。按钮带 isolate，-z-10 让它垫在图标和名字下面 */
 function Tab() {
-  return <motion.span layoutId="rail-tab" transition={spring} className="absolute inset-y-0 right-0 left-2 -z-10 rounded-l-[20px] bg-shell" />
+  return (
+    <motion.span layoutId="rail-tab" transition={spring} className="absolute inset-y-0 right-0 left-1 -z-10 rounded-l-[20px] bg-shell">
+      {/* 页签左边一个主题色小点，和未读的圆点在同一条竖线上 */}
+      <span className="absolute top-1/2 left-[3px] size-1.5 -translate-y-1/2 rounded-full bg-rose" />
+    </motion.span>
+  )
 }
 
-/** 有未读（没 @）：左边一个樱粉小圆点 */
+/** 有未读、没人 @：左边一个主题色小圆点（有 @ 时只留数字角标，不再点圆点） */
 function Dot() {
-  return <span className="absolute top-1/2 left-1.5 size-1.5 -translate-y-1/2 rounded-full bg-rose" />
+  return <span className="absolute top-1/2 left-[7px] size-1.5 -translate-y-1/2 rounded-full bg-rose" />
 }
 
 function Badge({ n, inline, on }: { n: number; inline?: boolean; on?: boolean }) {
   return (
     <AnimatePresence>
       {n > 0 && (
+        // 宽度按位数写成整数（数字是等宽字体），右边对齐时左边才不会落在小数像素上；
+        // 数字只有大写高度没有下伸部分，字行框里偏下 1 像素多，底下垫 2 像素把它抬到正中
         <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={spring}
-          className={cx('grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-full bg-rose px-1 font-mono text-[10.5px] font-bold text-white', inline ? '' : cx('absolute top-0 right-[10px] ring-2', on ? 'ring-shell' : 'ring-body'))}>
+          style={{ width: n < 10 ? 18 : n < 100 ? 24 : n < 1000 ? 30 : undefined }}
+          className={cx('grid h-[18px] min-w-[18px] shrink-0 place-items-center rounded-full bg-rose px-1 pb-[2px] font-mono text-[10.5px] font-bold text-white', inline ? '' : cx('absolute top-0 right-[10px] ring-2', on ? 'ring-shell' : 'ring-body'))}>
           <Roll value={n} />
         </motion.span>
       )}
