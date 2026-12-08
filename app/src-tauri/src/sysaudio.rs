@@ -299,15 +299,28 @@ mod imp {
 
             let mut checked = Instant::now();
             let mut gone = false;
+            // 刚开始抓的第一包系统常常也标「丢过」，不算
+            let mut first = true;
+            let drops = &DROPS[usize::from(follow.is_some())];
             while running.load(Ordering::SeqCst) {
                 // no event while nothing is playing: just check the flag again
                 if event.wait_for_event(200).is_ok() {
                     loop {
                         match capture.get_next_packet_size() {
                             Ok(Some(n)) if n > 0 => {
-                                if let Err(e) = capture.read_from_device_to_deque(&mut queue) {
-                                    eprintln!("[sysaudio] read failed: {e}");
-                                    break;
+                                match capture.read_from_device_to_deque(&mut queue) {
+                                    Ok(info) => {
+                                        // 系统说这一包之前有声音没来得及取走、被丢了（抓取线程晚醒）
+                                        if info.flags.data_discontinuity && !first {
+                                            drops.fetch_add(1, Ordering::Relaxed);
+                                            eprintln!("[sysaudio] 系统那边丢了一段声音");
+                                        }
+                                        first = false;
+                                    }
+                                    Err(e) => {
+                                        eprintln!("[sysaudio] read failed: {e}");
+                                        break;
+                                    }
                                 }
                             }
                             _ => break,
@@ -364,6 +377,15 @@ mod imp {
     pub fn spawn(_: Channel<InvokeResponseBody>, _: Arc<AtomicBool>, _: Target, _: Option<Follow>) -> Result<(), String> {
         Err("native system audio capture is only implemented on Windows".into())
     }
+}
+
+/// 抓取时系统报「丢过声音」的次数（[共享屏幕, 背景音乐]），从启动累计。测卡顿时和页面的 window.__pcmStats 一起看：
+/// 这个在涨 = 卡在抓取这一段；页面的 underruns 在涨 = 卡在主线程送数据那一段
+pub static DROPS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+
+#[tauri::command]
+pub fn sysaudio_drops() -> [u64; 2] {
+    [DROPS[0].load(Ordering::Relaxed), DROPS[1].load(Ordering::Relaxed)]
 }
 
 #[tauri::command]

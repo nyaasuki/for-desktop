@@ -164,6 +164,7 @@ pub fn run() {
             sysaudio::sysaudio_supported,
             sysaudio::sysaudio_start,
             sysaudio::sysaudio_stop,
+            sysaudio::sysaudio_drops,
             sysaudio::bgm_sources,
             sysaudio::bgm_start,
             sysaudio::bgm_stop,

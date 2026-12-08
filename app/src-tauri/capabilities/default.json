@@ -47,6 +47,7 @@
     "allow-sysaudio-supported",
     "allow-sysaudio-start",
     "allow-sysaudio-stop",
+    "allow-sysaudio-drops",
     "allow-bgm-sources",
     "allow-bgm-start",
     "allow-bgm-stop",

@@ -16,6 +16,21 @@ let supported: Promise<boolean> | undefined
 export const pcmStats: { share?: PcmStats; bgm?: PcmStats } = {}
 if (typeof window !== 'undefined') (window as unknown as { __pcmStats: typeof pcmStats }).__pcmStats = pcmStats
 
+/** 接住 worklet 每秒报的统计，顺便问一下 Rust 那边系统丢过几次声音（drops 在涨 = 卡在抓取；underruns 在涨 = 卡在主线程送数据） */
+export function watchPcmStats(kind: 'share' | 'bgm', port: MessagePort, alive: () => boolean) {
+  port.onmessage = (e: MessageEvent<PcmStats>) => {
+    if (!alive()) return
+    pcmStats[kind] = e.data
+    invoke<[number, number]>('sysaudio_drops').then((d) => { if (alive() && pcmStats[kind]) pcmStats[kind].drops = d[kind === 'share' ? 0 : 1] }).catch(() => {})
+  }
+}
+
+/** AudioContext 没跑起来就叫一下，最多等 1.5 秒（音频设备起不来时 resume 可能一直不返回，后面的停止都会排不上） */
+export function wakeContext(ctx: AudioContext) {
+  if (ctx.state === 'running') return Promise.resolve()
+  return Promise.race([ctx.resume().catch(() => {}), new Promise<void>((r) => setTimeout(r, 1500))])
+}
+
 async function invoke<T>(cmd: string, args?: Record<string, unknown>) {
   const { invoke } = await import('@tauri-apps/api/core')
   return invoke<T>(cmd, args)
@@ -35,11 +50,13 @@ export async function nativeTrack(pid?: number): Promise<NativeAudioTrack> {
   let id: number | undefined
   try {
     await ctx.audioWorklet.addModule(workletUrl)
-    // 共享屏幕的声音要和画面对得上，缓冲比背景音乐小一点：攒 80 毫秒再播，堆到 300 毫秒才跳
+    // 共享屏幕的声音要和画面对得上，缓冲比背景音乐小一点：攒 80 毫秒再播，断过就自动多攒、最多 160 毫秒（画面也走主线程，卡的时候一起卡）；堆到 400 毫秒才跳
     const node = new AudioWorkletNode(ctx, 'stoat-pcm-player', {
-      numberOfInputs: 0, outputChannelCount: [2], processorOptions: { target: 3840, max: 14400 } satisfies PcmOptions,
+      numberOfInputs: 0, outputChannelCount: [2], processorOptions: { target: 3840, ceil: 7680, max: 19200 } satisfies PcmOptions,
     })
-    node.port.onmessage = (e: MessageEvent<PcmStats>) => { pcmStats.share = e.data }
+    let alive = true
+    watchPcmStats('share', node.port, () => alive)
+    ctx.addEventListener('statechange', () => { if (ctx.state === 'closed') { alive = false; delete pcmStats.share } })
     const dest = ctx.createMediaStreamDestination()
     node.connect(dest)
     const { Channel } = await import('@tauri-apps/api/core')
@@ -55,7 +72,7 @@ export async function nativeTrack(pid?: number): Promise<NativeAudioTrack> {
     }
     id = await begin(pid)
     // 前面等了好几步，AudioContext 可能还没跑起来（没跑起来发出去的就是静音）
-    if (ctx.state !== 'running') await ctx.resume().catch(() => {})
+    await wakeContext(ctx)
     return wrap(dest.stream.getAudioTracks()[0], ctx, id, pid, begin)
   } catch (e) {
     // 半路失败：音频图和原生抓取都收掉

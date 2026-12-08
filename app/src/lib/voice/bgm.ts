@@ -2,9 +2,9 @@ import { useSyncExternalStore } from 'react'
 import { isTauri } from '../native'
 import { getSettings, setSettings, useSettings } from '../settings'
 import { BGM_TRACK, getRoom, getVoice, subscribeVoice } from './voice'
-import { nativeSystemAudioSupported, pcmStats } from './sysaudio'
+import { nativeSystemAudioSupported, pcmStats, wakeContext, watchPcmStats } from './sysaudio'
 import workletUrl from './pcmWorklet.ts?worker&url'
-import type { PcmOptions, PcmStats } from './pcmWorklet'
+import type { PcmOptions } from './pcmWorklet'
 import type { LocalAudioTrack } from 'livekit-client'
 
 /*
@@ -125,11 +125,13 @@ async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
   let id: number | undefined
   try {
     await ctx.audioWorklet.addModule(workletUrl)
-    // 背景音乐晚一点没关系，不卡最要紧：攒 200 毫秒再播，主线程卡这么久以内都不断；堆到 600 毫秒才跳
+    // 背景音乐晚一点没关系，不卡最要紧：攒 200 毫秒再播，主线程卡这么久以内都不断，断过就自动多攒、最多 300 毫秒；堆到 600 毫秒才跳
     const node = new AudioWorkletNode(ctx, 'stoat-pcm-player', {
-      numberOfInputs: 0, outputChannelCount: [2], processorOptions: { target: 9600, max: 28800 } satisfies PcmOptions,
+      numberOfInputs: 0, outputChannelCount: [2], processorOptions: { target: 9600, ceil: 14400, max: 28800 } satisfies PcmOptions,
     })
-    node.port.onmessage = (e: MessageEvent<PcmStats>) => { pcmStats.bgm = e.data }
+    let alive = true
+    watchPcmStats('bgm', node.port, () => alive)
+    ctx.addEventListener('statechange', () => { if (ctx.state === 'closed') { alive = false; delete pcmStats.bgm } })
     const gain = ctx.createGain()
     gain.gain.value = 0
     const dest = ctx.createMediaStreamDestination()
@@ -149,7 +151,7 @@ async function start(src: Pick<BgmSource, 'pid' | 'exe'>) {
     // 带上程序名：这个程序关了以后同名程序重开，Rust 那边自动接上（见下面的 bgm-source）
     id = await invoke<number>('bgm_start', { pid: src.pid, exe: src.exe, onChunk: ch })
     // 前面等了好几步，AudioContext 可能还没跑起来（没跑起来发出去的就是静音）
-    if (ctx.state !== 'running') await ctx.resume().catch(() => {})
+    await wakeContext(ctx)
     const track = dest.stream.getAudioTracks()[0]
     // 进来的路上离开了语音
     if (getRoom() !== room) throw new Error('left')
