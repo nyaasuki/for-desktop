@@ -281,3 +281,10 @@ html.dark[data-accent="sky"], html.dark[data-accent="violet"] { --color-music: #
 .stream-range::-moz-range-track { height: 4px; border-radius: 999px; background: rgb(255 255 255 / .28); }
 .stream-range::-moz-range-progress { height: 4px; border-radius: 999px; background: #fff; }
 .stream-range::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 999px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / .35); }
+
+/* 提到自己的 @ 名牌：「@」跳两下（markdown.tsx MePill，第一次完整出现时加 data-hop） */
+.mention-at { display: inline-block; }
+.mention-hop[data-hop] .mention-at { animation: mention-hop .75s cubic-bezier(.3,0,.3,1) .1s 1 backwards; }
+@keyframes mention-hop { 0%, 40%, 80%, 100% { transform: translateY(0); } 20% { transform: translateY(-4px) rotate(-12deg); } 60% { transform: translateY(-2px) rotate(8deg); } }
+[data-reduce-motion] .mention-hop .mention-at { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .mention-hop .mention-at { animation: none !important; } }
