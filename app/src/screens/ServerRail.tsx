@@ -156,9 +156,9 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
         </motion.div>
         {wide && <span className={cx('min-w-0 flex-1 truncate text-left text-[13.5px]', on ? 'font-semibold text-ink' : s.unread ? 'font-semibold text-ink' : 'text-sub group-hover:text-ink')}>{s.name}</span>}
         {wide && s.muted && <BellOff size={13} className="shrink-0 text-faint" aria-label="已静音" />}
-        <Badge n={s.mentions} inline={wide} />
-        {!on && <UnreadDot show={s.unread && !s.mentions} inline={wide} />}
-        {!wide && s.muted && <span title="已静音" className="absolute right-[12px] bottom-[-3px] grid size-[18px] place-items-center rounded-full bg-card text-faint ring-2 ring-body"><BellOff size={10} /></span>}
+        <Badge n={s.mentions} inline={wide} phone={phone} />
+        {!on && <UnreadDot show={s.unread && !s.mentions} inline={wide} phone={phone} />}
+        {!wide && s.muted && <span title="已静音" className={cx('absolute grid size-[18px] place-items-center rounded-full bg-card text-faint ring-2 ring-body', phone ? 'right-[8px] bottom-[-1px]' : 'right-[12px] bottom-[-3px]')}><BellOff size={10} /></span>}
       </button>
     )
     if (wide) return <div key={s.id} className="w-full">{s.id === HOME ? btn : <ServerRailMenu serverId={s.id}>{btn}</ServerRailMenu>}</div>
@@ -176,7 +176,8 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
     const members = e.servers.map((id) => info.get(id)).filter((s): s is RailServer => !!s)
     const name = f.name || '文件夹'
     const mentions = members.reduce((n, s) => n + s.mentions, 0)
-    const unread = members.some((s) => s.unread)
+    // 正在看的那个服务器不算（打开着就读掉了）；文件夹里别的服务器有未读照样点圆点，哪怕选中的服务器就在这个文件夹里
+    const unread = members.some((s) => s.unread && s.id !== active)
     const holds = members.some((s) => s.id === active)
     const open = !f.collapsed
     const head = (
@@ -200,8 +201,8 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
             )}
         </motion.div>
         {wide && <span className="min-w-0 flex-1 truncate text-left text-[13px] font-semibold text-sub group-hover:text-ink">{name}<span className="ml-1.5 font-mono text-[10.5px] font-normal text-faint">{members.length}</span></span>}
-        {!open && <Badge n={mentions} inline={wide} />}
-        {!open && !holds && <UnreadDot show={unread && !mentions} inline={wide} />}
+        {!open && <Badge n={mentions} inline={wide} phone={phone} />}
+        {!open && <UnreadDot show={unread && !mentions} inline={wide} phone={phone} />}
       </button>
     )
     return (
@@ -274,27 +275,27 @@ export function ServerRail({ servers, active, setActive, homeBadge, phone }: {
   12 大、离格子顶 0 右 16：圆心和数字角标的圆心重合，125%、150%、175% 下都落在整像素上。
   展开侧栏时排在名字后面，同样 12 大（在 44 高的行里居中才落在整像素上）
 */
-function UnreadDot({ show, inline }: { show: boolean; inline?: boolean }) {
+function UnreadDot({ show, inline, phone }: { show: boolean; inline?: boolean; phone?: boolean }) {
   return (
-    <AnimatePresence>
+    <AnimatePresence mode="popLayout">
       {show && (
         <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={spring} aria-label="有未读消息"
-          className={cx('shrink-0 rounded-full bg-rose', inline ? 'mr-1 size-3' : 'absolute top-0 right-[16px] size-3 ring-2 ring-body')} />
+          className={cx('shrink-0 rounded-full bg-rose', inline ? 'mr-1 size-3' : cx('absolute size-3 ring-2 ring-body', phone ? 'top-[2px] right-[12px]' : 'top-0 right-[16px]'))} />
       )}
     </AnimatePresence>
   )
 }
 
-function Badge({ n, inline }: { n: number; inline?: boolean }) {
+function Badge({ n, inline, phone }: { n: number; inline?: boolean; phone?: boolean }) {
   return (
-    <AnimatePresence>
+    <AnimatePresence mode="popLayout">
       {n > 0 && (
         // 20 高，宽度按位数取 4 的倍数（数字是等宽字体）：右边对齐时左边、展开侧栏时在 44 高的行里居中，125%、150%、175% 下都落在整像素上。
         // 数字只有大写高度没有下伸部分，字行框里偏下 1 像素多，底下垫 2 像素把它抬到正中
         <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={spring}
-          style={{ width: n < 10 ? 20 : n < 100 ? 24 : n < 1000 ? 32 : undefined }}
-          className={cx('grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-rose px-1 pb-[2px] font-mono text-[10.5px] font-bold text-white', inline ? '' : 'absolute top-[-4px] right-[12px] ring-2 ring-body')}>
-          <Roll value={n} />
+          style={{ width: n < 10 ? 20 : n < 100 ? 24 : n < 1000 ? 32 : 36 }}
+          className={cx('grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-rose px-1 pb-[2px] font-mono text-[10.5px] font-bold text-white', inline ? 'relative z-[1]' : cx('absolute z-[1] ring-2 ring-body', phone ? 'top-[-2px] right-[8px]' : 'top-[-4px] right-[12px]'))}>
+          <Roll value={n > 999 ? '999+' : n} />
         </motion.span>
       )}
     </AnimatePresence>
