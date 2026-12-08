@@ -281,6 +281,8 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   const box = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
+  // 上一次滚动事件时的位置：用来分清是人往上翻了，还是内容变高把底部推远了
+  const lastTop = useRef(0)
   const [atBottom, setAtBottom] = useState(true)
   const initial = useRef(true)
   // 第一批消息画出来、滚到未读或底部以后才算「看到了」，之前不标已读
@@ -336,8 +338,13 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
     const el = box.current
     if (!el) return
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight
-    stick.current = gap < 40
-    setAtBottom(gap < 120)
+    // 只有滚动位置真的往上走了（人往上翻）才不再贴底；消息刷得快、画得慢时内容先变高、把底部推远，
+    // 这时滚动位置没往上走，还是贴底，等内容变高的补滚把它带回底部
+    const up = el.scrollTop < lastTop.current - 1
+    lastTop.current = el.scrollTop
+    if (gap < 40) stick.current = true
+    else if (up) stick.current = false
+    setAtBottom(gap < 120 || stick.current)
     fromBottom.current = el.scrollHeight - el.scrollTop
     const d = el.querySelector('[data-divider]')
     setDividerAbove(d instanceof HTMLElement ? d.offsetTop + d.offsetHeight < el.scrollTop : !!lastRead && !atStart && !!ids.length && ids[0] > lastRead)
