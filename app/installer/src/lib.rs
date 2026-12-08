@@ -44,9 +44,28 @@ pub fn compare_versions(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
+/// WebView2 运行库低于这个大版本就提醒更新：118 以前在中文系统上默认「最小字号 12px」，小字会被放大；
+/// 客户端里同样的数在 app/src/lib/webview2.ts（WEBVIEW2_MIN）
+pub const WEBVIEW2_MIN_MAJOR: u32 = 118;
+
+/// WebView2 的版本号（例如 117.0.2045.47）太旧了吗。认不出的版本号不算旧，不打扰
+pub fn webview2_too_old(version: &str) -> bool {
+    version.trim().split('.').next().and_then(|major| major.parse::<u32>().ok()).is_some_and(|major| major < WEBVIEW2_MIN_MAJOR)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::compare_versions;
+    use super::{compare_versions, webview2_too_old};
+
+    #[test]
+    fn webview2_age() {
+        assert!(webview2_too_old("117.0.2045.47"));
+        assert!(webview2_too_old("109.0.1518.140"));
+        assert!(!webview2_too_old("118.0.2088.46"));
+        assert!(!webview2_too_old("131.0.2903.112"));
+        assert!(!webview2_too_old(""));
+        assert!(!webview2_too_old("unknown"));
+    }
     use std::cmp::Ordering;
 
     #[test]

@@ -18,7 +18,7 @@ import { SHORTCUTS } from '../lib/shortcuts'
 import { ConfirmIdentity, Security } from './Security'
 import { Bots } from './Bots'
 import { BadgeSettings } from './BadgeSettings'
-import { UpdateBlock } from './Update'
+import { UpdateBlock, Webview2Row } from './Update'
 import { Avatar, StatusIcon, Tip, cx, presenceText, spring, type Presence } from '../ui'
 import { setPresence as savePresence } from '../lib/presence'
 import { cropImage, imageSize } from '../components/Crop'
@@ -450,6 +450,7 @@ function About() {
       {inst.sheet}
       <Block title="版本">
         {rows.map(([k, v]) => <Row key={k} title={k}><span className="font-mono text-[12.5px] text-sub">{v}</span></Row>)}
+        <Webview2Row />
       </Block>
       <Block title="开源">
         <Row title="客户端源码" desc="github.com/nyaasuki/for-desktop"><button className={btn} onClick={() => openExternal('https://github.com/nyaasuki/for-desktop')}>打开</button></Row>

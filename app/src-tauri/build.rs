@@ -115,6 +115,8 @@ fn main() {
         "update_set_channel",
         "update_apply",
         "update_unavailable",
+        "webview2_version",
+        "webview2_update",
     ])))
     .expect("tauri build 失败");
 }

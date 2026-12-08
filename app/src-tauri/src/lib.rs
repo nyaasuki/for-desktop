@@ -13,6 +13,7 @@ mod screencap;
 mod sysaudio;
 mod toast;
 mod update;
+mod webview2;
 
 /// 登录会话存在系统钥匙串里（Windows 是「凭据管理器」），不放 localStorage。
 /// account 用实例地址区分，同一台电脑可以登录不同服务器。
@@ -184,7 +185,9 @@ pub fn run() {
             update::commands::update_set_auto,
             update::commands::update_set_channel,
             update::commands::update_apply,
-            update::commands::update_unavailable
+            update::commands::update_unavailable,
+            webview2::webview2_version,
+            webview2::webview2_update
         ])
         .build(tauri::generate_context!())
         .expect("启动 Stoat 失败")

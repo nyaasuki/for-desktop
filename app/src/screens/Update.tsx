@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { ArrowDownToLine, RefreshCw, Sparkles } from 'lucide-react'
+import { AppWindow, ArrowDownToLine, RefreshCw, Sparkles } from 'lucide-react'
 import { Block, Row, Seg, Switch, btn } from '../components/form'
 import { Markdown, relative } from '../lib/markdown'
 import { sizeText, takeUpdateNews, updates, useUpdate, useUpdatesOff, type UpdateChannel, type UpdateNews, type UpdateState } from '../lib/update'
@@ -9,6 +9,9 @@ import { getVoice } from '../lib/voice/voice'
 import { Confirm, backdrop, popup } from './server/dialogs'
 import { Tip, cx } from '../ui'
 import { errorText } from '../lib/client'
+import { isOld, remindLater, snoozed, updateWebview2, webview2Version, WEBVIEW2_MIN, WEBVIEW2_PAGE } from '../lib/webview2'
+import { quitApp } from '../lib/desktop'
+import { openExternal } from '../lib/native'
 
 /*
   自动升级的界面：标题栏的「重启更新」、设置 → 关于里的「更新」一节、在语音里重启前的确认、
@@ -36,6 +39,7 @@ export function UpdateHost() {
   }, [])
   return (
     <>
+      <Webview2Dialog />
       <Confirm open={confirm} setOpen={setConfirm} title="重启更新？" action="重启更新" danger={false}
         desc="你还在语音里。重启更新会先离开语音，装好新版本后自动打开。" onConfirm={() => updates.apply()} />
       <Confirm open={!!err} setOpen={(v) => { if (!v) setErr('') }} title="没能开始更新" action="知道了" danger={false}
@@ -61,6 +65,105 @@ export function UpdateHost() {
         </Dialog.Portal>
       </Dialog.Root>
     </>
+  )
+}
+
+/* ---------- WebView2 太旧的提醒 ---------- */
+
+let openWv2: (() => void) | null = null
+/** 设置 → 关于里的「更新」按钮：打开同一个弹窗 */
+export function askWebview2() { openWv2?.() }
+
+type Wv2Phase = { k: 'ask' } | { k: 'busy' } | { k: 'done'; version: string | null } | { k: 'fail'; err: string }
+
+/** 启动时看一次 WebView2 版本：低于 118（最近 7 天没点过「以后再说」）就弹出来。不拦着用，点掉照样能用 */
+function Webview2Dialog() {
+  const [open, setOpen] = useState(false)
+  const [version, setVersion] = useState<string | null>(null)
+  const [phase, setPhase] = useState<Wv2Phase>({ k: 'ask' })
+  useEffect(() => {
+    let alive = true
+    openWv2 = () => { setPhase({ k: 'ask' }); setOpen(true) }
+    webview2Version().then((v) => { if (!alive) return; setVersion(v); if (isOld(v) && !snoozed()) setOpen(true) })
+    return () => { alive = false; openWv2 = null }
+  }, [])
+  const busy = phase.k === 'busy'
+  // 更新中不让点外面关掉：微软的安装程序还在跑，关了也看不到结果
+  const close = (v: boolean) => { if (!v && !busy) { if (phase.k === 'ask') remindLater(); setOpen(false) } }
+  const run = async () => {
+    setPhase({ k: 'busy' })
+    try {
+      const v = await updateWebview2()
+      // 安装程序说装好了，但版本还是旧的（有的电脑 Edge 更新服务被关掉了）：当成没成，让用户自己去下载
+      if (isOld(v)) setPhase({ k: 'fail', err: `安装程序跑完了，但版本还是 ${v}。可能是这台电脑关掉了 Edge 的更新服务。` })
+      else setPhase({ k: 'done', version: v })
+    // Rust 那边给的是写好的中文句子，原样显示
+    } catch (e) { setPhase({ k: 'fail', err: typeof e === 'string' ? e : e instanceof Error ? e.message : errorText(e) }) }
+  }
+  const title = phase.k === 'done' ? 'WebView2 更新好了' : phase.k === 'fail' ? '没能自动更新 WebView2' : 'WebView2 版本有点旧'
+  return (
+    <Dialog.Root open={open} onOpenChange={close}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className={backdrop} />
+        <Dialog.Popup className={cx(popup, 'w-[440px]')}>
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-[13px] bg-rose-pale text-rose"><AppWindow size={20} /></span>
+            <div className="min-w-0">
+              {/* 两行的行高加起来正好 40，和左边的图标块一样高：图标块不会被撑出来的半个像素顶偏 */}
+              <Dialog.Title className="text-[17px] leading-[22px] font-bold">{title}</Dialog.Title>
+              <div className="font-mono text-[12px] leading-[18px] text-faint [overflow-wrap:anywhere]">
+                {phase.k === 'done' && phase.version ? `${version ?? '?'} → ${phase.version}` : `当前版本 ${version ?? '未知'}`}
+              </div>
+            </div>
+          </div>
+          {/* 所有行高、间距都是偶数：弹窗总高是偶数，居中（上移一半）后还在整像素上，100% 缩放下字不发虚 */}
+          <Dialog.Description render={<div />} className="mt-3 text-[13px] leading-[22px] text-pretty text-sub">
+            {phase.k === 'done' ? <p>退出 Stoat 再打开就能用上新版本。</p>
+              : phase.k === 'fail' ? <>
+                  <p className="font-semibold text-rose-deep [overflow-wrap:anywhere]">{phase.err}</p>
+                  <p className="mt-2">可以打开微软的下载页，下载「常青引导程序」（Evergreen Bootstrapper）自己装一下，装好后重新打开 Stoat。</p>
+                </>
+              : <>
+                  <p>Stoat 的界面是系统里的 Microsoft Edge WebView2 显示的。这台电脑上的版本低于 {WEBVIEW2_MIN}，缺了不少安全更新，个别界面细节也可能显示不对。</p>
+                  <p className="mt-2">{busy ? '微软的安装程序正在另一个窗口里更新，装完会回到这里。' : '更新只要一两分钟，会弹出管理员授权，不用重装 Stoat。'}</p>
+                </>}
+          </Dialog.Description>
+          <div className="mt-4 flex justify-end gap-2">
+            {phase.k === 'done' ? <>
+              <Dialog.Close className={cancelBtn}>稍后</Dialog.Close>
+              <button autoFocus className={primaryBtn} onClick={() => void quitApp()}>退出 Stoat</button>
+            </> : phase.k === 'fail' ? <>
+              <Dialog.Close className={cancelBtn}>关闭</Dialog.Close>
+              <button autoFocus className={primaryBtn} onClick={() => void openExternal(WEBVIEW2_PAGE)}>打开下载页</button>
+            </> : <>
+              <Dialog.Close disabled={busy} className={cancelBtn}>以后再说</Dialog.Close>
+              <button autoFocus disabled={busy} className={primaryBtn} onClick={() => void run()}>
+                {busy ? <><RefreshCw size={14} className="mr-1.5 inline animate-spin" />正在更新…</> : '现在更新'}
+              </button>
+            </>}
+          </div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+const cancelBtn = 'h-9 shrink-0 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05] disabled:opacity-50'
+const primaryBtn = 'h-9 shrink-0 rounded-[11px] bg-rose px-4 text-[13.5px] font-bold text-white hover:brightness-105 disabled:opacity-70'
+
+/** 设置 → 关于：WebView2 版本，太旧时带「更新」按钮 */
+export function Webview2Row() {
+  const [v, setV] = useState<string | null>(null)
+  useEffect(() => { void webview2Version().then(setV) }, [])
+  if (!v) return null
+  const old = isOld(v)
+  return (
+    <Row title="WebView2" desc={old ? `低于 ${WEBVIEW2_MIN}，建议更新` : undefined}>
+      <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+        <span className={cx('min-w-0 font-mono text-[12.5px] [overflow-wrap:anywhere]', old ? 'text-rose-deep' : 'text-sub')}>{v}</span>
+        {old && <button className={btn} onClick={askWebview2}>更新</button>}
+      </span>
+    </Row>
   )
 }
 

@@ -149,7 +149,7 @@ mod imp {
     pub fn remove_msi(msi: &Msi) -> Elevated {
         let arguments = format!("/x {} /qn /norestart", msi.product);
         if msi.machine {
-            return run_elevated("msiexec.exe", &arguments);
+            return run_elevated("msiexec.exe", &arguments, false);
         }
         match std::process::Command::new("msiexec.exe").args(arguments.split(' ')).status() {
             Ok(status) => Elevated::Exited(status.code().unwrap_or(1) as u32),
@@ -308,8 +308,9 @@ mod imp {
         }
     }
 
-    /// 通过管理员确认启动一个程序并等它结束。只有那个程序是管理员，安装程序自己还是原来的用户
-    pub fn run_elevated(program: &str, arguments: &str) -> Elevated {
+    /// 通过管理员确认启动一个程序并等它结束。只有那个程序是管理员，安装程序自己还是原来的用户。
+    /// `show`：让它的窗口显示出来（自己有进度窗口的程序，比如 WebView2 的安装程序）
+    pub fn run_elevated(program: &str, arguments: &str, show: bool) -> Elevated {
         let (program, arguments) = (HSTRING::from(program), HSTRING::from(arguments));
         let mut info = SHELLEXECUTEINFOW {
             cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
@@ -317,7 +318,7 @@ mod imp {
             lpVerb: w!("runas"),
             lpFile: PCWSTR(program.as_ptr()),
             lpParameters: PCWSTR(arguments.as_ptr()),
-            nShow: SW_HIDE.0,
+            nShow: if show { SW_SHOWNORMAL.0 } else { SW_HIDE.0 },
             ..Default::default()
         };
         // SAFETY: info 和它指向的字符串活到调用结束；进程句柄在这里关

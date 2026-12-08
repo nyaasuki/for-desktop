@@ -250,10 +250,15 @@ export function Roll({ value, className }: { value: string | number; className?:
 /** 直播中标记 */
 export function Live({ solid }: { solid?: boolean }) {
   return (
-    // 宽度写死成整数（字是等宽的，自然宽度 39.8 / 43.8）：排在它左边的图标才不会落在小数像素上
-    <span className={cx('inline-flex shrink-0 items-center justify-center gap-1 rounded-[5px] pt-[3px] pb-[2px] font-mono text-[9.5px] leading-none font-bold',
-      solid ? 'w-11 bg-rose py-[5px] text-white' : 'w-10 text-rose-deep ring-1 ring-rose-line')}>
-      <span className={cx('size-[5px] animate-pulse rounded-full', solid ? 'bg-white' : 'bg-rose')} />LIVE
+    // 框的宽高写死成整数（40×14.5 / 44×14.5）：排在它左边的图标才不会落在小数像素上。
+    // 里面的字按两倍大小（19px）画，再缩到一半：有的内核（118 版以前的 WebView2 在中文系统上、设了最小字号的浏览器）
+    // 会把 12px 以下的字强行放大到 12px，9.5px 的「LIVE」就会顶到边框。19px 不受影响，缩完和原来的 9.5px 一模一样。
+    // 缩放从上边中间算：两倍大的那层上边贴着框的上内边距（3px），缩完正好占 3～12.5，和原来一样
+    <span className={cx('inline-flex h-[14.5px] shrink-0 items-start justify-center rounded-[5px] pt-[3px] font-mono leading-none font-bold',
+      solid ? 'w-11 bg-rose text-white' : 'w-10 text-rose-deep ring-1 ring-rose-line')}>
+      <span className="inline-flex origin-top scale-50 items-center gap-2 text-[19px] leading-none">
+        <span className={cx('size-2.5 -translate-y-px animate-pulse rounded-full', solid ? 'bg-white' : 'bg-rose')} />LIVE
+      </span>
     </span>
   )
 }

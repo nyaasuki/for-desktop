@@ -275,13 +275,61 @@ mod window {
     use tao::event_loop::{ControlFlow, EventLoopBuilder};
     use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
     use tao::window::WindowBuilder;
-    use wry::{WebContext, WebViewBuilder};
+    use wry::{WebContext, WebViewBuilder, WebViewBuilderExtWindows};
 
     use super::{flag, install, launch, launch_after, log, remove_self_later, state_event, system, work, Job, Places};
 
     const PAGE: &str = include_str!("../ui/index.html");
     const LOGO: &[u8] = include_bytes!("../../src-tauri/icons/128x128@2x.png");
     const WEBVIEW2_DOWNLOAD: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
+
+    /// 微软的 WebView2 常青引导程序（MicrosoftEdgeWebview2Setup.exe，约 2 MB）。scripts/build.mjs 构建前下载好、
+    /// 验过签名，通过 STOAT_WEBVIEW2_BOOTSTRAPPER 交给 build.rs 编进来；没有它（开发时直接 cargo build）就打开下载链接
+    #[cfg(webview2_bootstrapper)]
+    const BOOTSTRAPPER: Option<&[u8]> = Some(include_bytes!(env!("STOAT_WEBVIEW2_BOOTSTRAPPER")));
+    #[cfg(not(webview2_bootstrapper))]
+    const BOOTSTRAPPER: Option<&[u8]> = None;
+
+    /// WebView2 太旧时问要不要更新；要就用引导程序更新（它自己会弹管理员授权和进度窗口），等它装完再往下装 Stoat
+    fn offer_webview2_update(version: &str) {
+        log(&format!("WebView2 {version} 太旧"));
+        let ask = format!(
+            "这台电脑上的 Microsoft Edge WebView2 是 {version}，比较旧了（低于 {}）：缺了不少安全更新，Stoat 的个别界面细节也可能显示不对。\n\n\
+             现在更新吗？只要一两分钟，会弹出管理员授权。\n选「否」照样继续安装，以后可以在 Stoat 的「设置 → 关于」里更新。",
+            stoat_setup::WEBVIEW2_MIN_MAJOR
+        );
+        if !system::ask(&ask) {
+            log("WebView2：用户选了以后再说");
+            return;
+        }
+        let Some(bytes) = BOOTSTRAPPER else {
+            // 浏览器会直接下载引导程序；装 Stoat 不用等它
+            system::open_url(WEBVIEW2_DOWNLOAD);
+            system::message("已经在浏览器里下载 WebView2 的安装程序，下载好后运行它就能更新。\n\n现在继续安装 Stoat。", false);
+            return;
+        };
+        let folder = std::env::temp_dir().join("stoat-setup-webview2");
+        let file = folder.join("MicrosoftEdgeWebview2Setup.exe");
+        if let Err(error) = std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&file, bytes)) {
+            log(&format!("WebView2：写不了引导程序：{error}"));
+            system::open_url(WEBVIEW2_DOWNLOAD);
+            return;
+        }
+        let result = system::run_elevated(&file.to_string_lossy(), "/install", true);
+        let _ = std::fs::remove_file(&file);
+        let after = wry::webview_version().unwrap_or_default();
+        let why = match result {
+            system::Elevated::Exited(0) if !stoat_setup::webview2_too_old(&after) => return log(&format!("WebView2 更新到了 {after}")),
+            system::Elevated::Declined => return log("WebView2：没有同意管理员授权"),
+            system::Elevated::Exited(code) => format!("返回 0x{code:08X}，版本 {after}"),
+            system::Elevated::Failed(error) => error,
+        };
+        log(&format!("WebView2 没更新成：{why}"));
+        system::message(
+            "WebView2 没能更新（可能是这台电脑关掉了 Edge 的更新服务）。\n\n现在继续安装 Stoat，装好后照样能用。以后可以在 Stoat 的「设置 → 关于」里再试，或者从微软官网下载 WebView2 安装。",
+            false,
+        );
+    }
 
     /// 后台的活儿要告诉窗口的
     enum Tell {
@@ -307,11 +355,20 @@ mod window {
 
     pub fn run(job: Job, places: Places, dir: PathBuf) -> i32 {
         // 没有 WebView2 什么都画不出来，安装程序和 Stoat 都一样。Windows 11 自带，Windows 10 基本都有
-        if wry::webview_version().is_err() {
-            if system::ask("这台电脑缺少 Microsoft Edge WebView2，安装程序和 Stoat 都要用它显示界面。\n\n现在打开微软的下载页面吗？装好以后请重新运行安装程序。") {
-                system::open_url(WEBVIEW2_DOWNLOAD);
+        let version = match wry::webview_version() {
+            Ok(version) => version,
+            Err(_) => {
+                if system::ask("这台电脑缺少 Microsoft Edge WebView2，安装程序和 Stoat 都要用它显示界面。\n\n现在打开微软的下载页面吗？装好以后请重新运行安装程序。") {
+                    system::open_url(WEBVIEW2_DOWNLOAD);
+                }
+                return 2;
             }
-            return 2;
+        };
+        // 装着但太旧（118 以前）：问一句要不要更新，不更新照样装。客户端要求的更新（--update）和测试的自动模式不问：
+        // 客户端自己启动时也会提醒
+        let auto = std::env::var("STOAT_SETUP_AUTO").unwrap_or_default();
+        if matches!(job, Job::Install { .. }) && !flag("--update") && auto.is_empty() && stoat_setup::webview2_too_old(&version) {
+            offer_webview2_update(&version);
         }
 
         let event_loop = EventLoopBuilder::<Tell>::with_user_event().build();
@@ -338,7 +395,6 @@ mod window {
         let job = Arc::new(job);
         let dir = Arc::new(Mutex::new(dir));
         // `STOAT_SETUP_AUTO` 自己按按钮：`start` 页面一出来就开始，`exit` 做完还自己关窗口（测试用）
-        let auto = std::env::var("STOAT_SETUP_AUTO").unwrap_or_default();
         let (auto_start, auto_exit) = (auto == "start" || auto == "exit", auto == "exit");
         // `--update`：客户端要求的，直接开始
         let update = flag("--update") && matches!(&*job, Job::Install { .. });
@@ -422,7 +478,10 @@ mod window {
         };
 
         let page = PAGE.replace("/*LOGO*/", &format!("data:image/png;base64,{}", base64(LOGO)));
+        // 和客户端一样关掉「最小字号」：旧版 WebView2 在中文系统上会把 12px 以下的字放大。
+        // 设了额外参数就不带 wry 默认的那几个了，照抄回来
         let webview = WebViewBuilder::new_with_web_context(&mut context)
+            .with_additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --blink-settings=minimumFontSize=0")
             .with_html(page)
             .with_background_color((0xe9, 0xe7, 0xe3, 0xff))
             .with_ipc_handler(handler)
