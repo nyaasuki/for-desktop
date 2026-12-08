@@ -1,5 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react'
 import { errorText } from '../../lib/client'
+import { retryAfter, sleep } from '../../lib/ratelimit'
 
 /*
   权限开关的「先改界面，后台排队提交」。
@@ -14,16 +15,6 @@ import { errorText } from '../../lib/client'
 */
 
 const DELAY = 400
-
-function retryAfter(e: unknown): number | null {
-  let v = e
-  if (typeof v === 'string') { try { v = JSON.parse(v) } catch { return null } }
-  if (v && typeof v === 'object' && 'retry_after' in v) return Number((v as { retry_after: unknown }).retry_after) || 1000
-  if (v && typeof v === 'object' && (v as { type?: unknown }).type === 'RateLimited') return 1500
-  return null
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 type Snap<V> = { local: Record<string, V>; err: string; saving: boolean }
 export type SaveStore<V> = {

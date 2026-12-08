@@ -190,10 +190,12 @@ export function MobileMe({ openPage }: { openPage: (page: string) => void }) {
   const [durFor, setDurFor] = useState<Presence | null>(null)
   const until = useSnapshot(() => (me ? presenceUntil(me.presence) : undefined), [me?.presence])
   const [err, setErr] = useState('')
+  // 被服务器限流、正在等着自动再发：还要等几秒（0 = 没在等）
+  const [wait, setWait] = useState(0)
   const inst = useInstallAction()
   const run = async (f: () => Promise<unknown>) => { setErr(''); try { await f(); return true } catch (e) { setErr(errorText(e)); return false } }
   if (!me) return null
-  const pick = async (p: Presence, ms?: number) => { if (await run(() => savePresence(c, p, ms))) { setPresenceOpen(false); setDurFor(null) } }
+  const pick = async (p: Presence, ms?: number) => { if (await run(() => savePresence(c, p, ms, (w) => setWait(Math.ceil(w / 1000))))) { setPresenceOpen(false); setDurFor(null) } }
   const setStatus = (text: string) => run(() => c.user!.edit((text ? { status: { text, presence: me.presence } } : { remove: ['StatusText'] }) as never))
   const look = theme === 'dark' ? '深色' : theme === 'light' ? '浅色' : '跟随系统'
 
@@ -267,6 +269,9 @@ export function MobileMe({ openPage }: { openPage: (page: string) => void }) {
             ))}
           </>
         )}
+        {/* 面板盖住了下面的报错，在面板里也说一声 */}
+        {err ? <div className="mx-6 mt-2 text-[13px] font-semibold text-rose-deep">{err}</div>
+          : wait > 0 && <div className="mx-6 mt-2 truncate text-[13px] text-faint">改得有点快，{wait} 秒后自动提交</div>}
       </Sheet>
     </div>
   )

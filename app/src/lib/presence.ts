@@ -1,6 +1,7 @@
 import { createComputed, createRoot, untrack } from 'solid-js'
 import type { Client } from '../stoat'
 import type { Presence } from '../ui'
+import { retryAfter, sleep } from './ratelimit'
 import { syncedKey } from './synced'
 
 /*
@@ -44,14 +45,53 @@ export function untilText(t: number) {
   return d.toDateString() === new Date().toDateString() ? hm : `${d.getMonth() + 1}月${d.getDate()}日 ${hm}`
 }
 
+/** 一个请求，被限流（429）就按服务器说的时间等一下再发，最多重试 3 次。
+ *  等的时候告诉界面要等多久（onWait(毫秒)，等完 onWait(0)）；等完发现又点了别的（stale）就不发了，返回 false */
+async function withRetry(f: () => Promise<unknown>, stale: () => boolean, onWait?: (ms: number) => void): Promise<boolean> {
+  for (let attempt = 0; ; attempt++) {
+    try { await f(); return true } catch (e) {
+      const wait = retryAfter(e)
+      if (wait === null || attempt >= 3) throw e
+      onWait?.(wait)
+      await sleep(wait + 150)
+      onWait?.(0)
+      if (stale()) return false
+    }
+  }
+}
+
+// 改状态的请求排成一队，一次只发一个；排队时又点了别的，只发最后一次
+let chain: Promise<unknown> = Promise.resolve()
+let latest = 0
+
 /** 改自己的在线状态。ms 不给就是永久（顺便清掉以前的到期时间）。
- *  到期时间先存（等服务器确认），存不上就报错、状态也不改，免得看着有倒计时、其实是永久 */
-export async function setPresence(c: Client, p: Presence, ms?: number) {
-  const timed = !!ms && p !== 'Online'
-  if (timed) await store.commit({ until: Date.now() + ms, presence: p })
-  await c.user!.edit({ status: { presence: p } } as never)
-  // 不看本机记录：本机的可能是旧的空记录，服务器上还留着别的设备设的到期时间
-  if (!timed) { store.update(() => ({})); store.flush() }
+ *  服务器对改资料（PATCH /users/@me）限得很紧：15 秒只能 2 次，玩游戏自动挂「正在玩」也算在里面。所以：
+ *  - 状态没变、只换持续时间（闲置 8 小时 → 闲置 24 小时），只改到期时间，不再发改状态的请求
+ *  - 被限流就按服务器给的时间等一下自动再发（onWait 告诉界面在等），等的时候又点了别的就只发最后那次
+ *  到期时间先存（等服务器确认），存不上就报错、状态也不改，免得看着有倒计时、其实是永久；
+ *  状态最后没改成，就把到期时间恢复成原来的 */
+export function setPresence(c: Client, p: Presence, ms?: number, onWait?: (ms: number) => void): Promise<void> {
+  const my = ++latest
+  const stale = () => my !== latest
+  const job = chain.then(async () => {
+    if (stale()) return
+    const timed = !!ms && p !== 'Online'
+    const prev = store.get()
+    if (timed && !await withRetry(() => store.commit({ until: Date.now() + ms!, presence: p }), stale, onWait)) return
+    // 用服务器给的 status.presence，不用 user.presence（没连上时那个会是 Invisible）
+    if ((c.user?.status?.presence ?? 'Online') !== p) {
+      try {
+        if (!await withRetry(() => c.user!.edit({ status: { presence: p } } as never), stale, onWait)) return
+      } catch (e) {
+        if (timed) await store.commit(prev).catch(() => {})
+        throw e
+      }
+    }
+    // 不看本机记录：本机的可能是旧的空记录，服务器上还留着别的设备设的到期时间
+    if (!timed) { store.update(() => ({})); store.flush() }
+  })
+  chain = job.catch(() => {})
+  return job
 }
 
 const readExpiry = async (c: Client): Promise<Expiry> => {
