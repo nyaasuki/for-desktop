@@ -11,6 +11,7 @@ export type SoundName =
   | 'user_join_voice' | 'user_leave_voice' | 'user_moved'
   | 'stream_start' | 'stream_end' | 'stream_viewer_join' | 'stream_viewer_leave'
   | 'ringtone_incoming' | 'ringtone_outgoing'
+  | 'bgm_start' | 'bgm_end'
 
 /** 整体音量：原始文件是满幅的，提示音不该比说话声还响 */
 const VOLUME = 0.6
@@ -97,7 +98,7 @@ export function loop(name: SoundName, gap = 900, max = 30_000): () => void {
 }
 
 /** 提前解码几个常用的，第一次响的时候不卡；顺便把普通提示音那一路输出打开、等它稳下来 */
-export function warmSounds(names: SoundName[] = ['message_sound', 'user_join_voice', 'user_leave_voice', 'mute', 'unmute', 'deafen', 'undeafen', 'stream_start', 'stream_end']) {
+export function warmSounds(names: SoundName[] = ['message_sound', 'user_join_voice', 'user_leave_voice', 'mute', 'unmute', 'deafen', 'undeafen', 'stream_start', 'stream_end', 'bgm_start', 'bgm_end']) {
   names.forEach((n) => void load(n))
   void warmedUp(ctx ??= newContext())
 }

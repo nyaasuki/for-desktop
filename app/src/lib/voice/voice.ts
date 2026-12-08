@@ -341,9 +341,16 @@ function bindRoom(r: Room) {
     if (!live()) return
     if (pub.kind === LK.Track.Kind.Audio) pub.setSubscribed(wantAudio(pub, p.identity))
     if (pub.source === LK.Track.Source.ScreenShare) sounds.streamStart()
+    if (isBgm(pub)) sounds.bgmStart()
     recompute()
   })
-  r.on(LK.RoomEvent.TrackUnpublished, (pub) => { if (!live()) return; if (pub.source === LK.Track.Source.ScreenShare) sounds.streamEnd(); recompute() })
+  r.on(LK.RoomEvent.TrackUnpublished, (pub, p) => {
+    if (!live()) return
+    if (pub.source === LK.Track.Source.ScreenShare) sounds.streamEnd()
+    // 他离开频道时音轨也跟着撤掉，那时已经响了离开的声音（人已经从房间里删掉了），不再叠一个
+    if (isBgm(pub) && r.remoteParticipants.has(p.identity)) sounds.bgmEnd()
+    recompute()
+  })
   r.on(LK.RoomEvent.TrackMuted, () => live() && recompute())
   r.on(LK.RoomEvent.TrackUnmuted, () => live() && recompute())
   r.on(LK.RoomEvent.TrackSubscribed, (track, pub, p) => {
@@ -878,7 +885,7 @@ export function pushToTalk(down: boolean) {
 
 /* ---------- 屏幕共享 ---------- */
 
-const QUALITY_LABEL: Record<ShareQuality, string> = { low: '720p · 30 帧', high: '1080p · 30 帧', text: '原画5FPS' }
+const QUALITY_LABEL: Record<ShareQuality, string> = { low: '720p · 30 帧', high: '1080p · 30 帧', text: '原画 · 5FPS' }
 function quality(q: ShareQuality): { capture: ScreenShareCaptureOptions['resolution']; encoding: VideoEncoding; hint: 'motion' | 'detail' } {
   const P = LK.ScreenSharePresets
   return q === 'low' ? { capture: P.h720fps30.resolution, encoding: P.h720fps30.encoding, hint: 'motion' }

@@ -27,4 +27,7 @@ export const sounds = {
   undeafen: cue('undeafen'),
   streamStart: cue('stream_start'),
   streamEnd: cue('stream_end'),
+  /** 背景音乐开 / 关（自己和别人都响）：G 大调一级级往上 / 往下四个音，和共享屏幕的分解和弦区分开 */
+  bgmStart: cue('bgm_start'),
+  bgmEnd: cue('bgm_end'),
 }
