@@ -256,7 +256,7 @@ function Notify() {
         {isTauri && <Row title="用 Windows 系统通知" desc="默认是客户端自己画的弹出通知（右下角，带「已读」「打开」）；打开这个换回系统自带的"><Switch label="用系统通知" on={s.notifyNative} set={(v) => setSettings({ notifyNative: v })} /></Row>}
         <Row title="提示音" desc="弹通知时响一下"><Switch label="提示音" on={s.notifySound} set={(v) => setSettings({ notifySound: v })} /></Row>
         {/* 桌面版这个开关在「窗口和启动」里（任务栏角标）；网页端没有那一页，放这里 */}
-        {isWeb && <Row title="标签页标题显示未读数" desc="浏览器标签页上显示「(3) Stoat」：@ 我、私信和有未读的频道"><Switch label="标签页未读数" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} /></Row>}
+        {isWeb && <Row title="标签页标题显示 @ 我的数" desc="浏览器标签页上显示「(3) Stoat」：只算 @ 我和私信"><Switch label="标签页 @ 我的数" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} /></Row>}
       </Block>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <button className={cx(btn, 'pointer-coarse:h-10')} onClick={async () => {
@@ -303,8 +303,8 @@ function DesktopSettings() {
         {err && <p className="py-2 text-[12.5px] text-rose-deep">没改成：{err}</p>}
       </Block>
       <Block title="任务栏">
-        <Row title="显示未读提示" desc="任务栏图标上显示未读数（@ 我、私信和有未读的频道），正在语音时显示小绿点；托盘图标有未读时带红点">
-          <Switch label="任务栏未读提示" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} />
+        <Row title="有人 @ 我时提示" desc="有人 @ 我或发来私信时，任务栏图标显示条数、托盘图标带红点；频道里的普通新消息不算。正在语音时显示小绿点">
+          <Switch label="任务栏 @ 我提示" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} />
         </Row>
       </Block>
       <p className="mt-2 text-[12.5px] leading-relaxed text-faint">窗口位置会被自动记忆</p>
