@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { HeadphoneOff, MicOff, Video, Volume2 } from 'lucide-react'
+import { HeadphoneOff, MicOff, Video } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useNav } from '../../lib/nav'
 import { useSnapshot } from '../../lib/solid'
@@ -10,6 +10,8 @@ import { useSettings } from '../../lib/settings'
 import { Avatar, Live, MusicMark, clock, cx, soft, spring, useNow, Marquee } from '../../ui'
 import { inCall, useVoicePeople, type VoicePerson } from './people'
 import { PersonMenu } from './PersonMenu'
+import { ChannelGlyph } from '../../components/ChannelGlyph'
+import { isPrivateChannel } from '../../lib/privateChannel'
 
 /*
   频道列表里的语音频道（原型 B′）：
@@ -71,6 +73,7 @@ export function VoiceChannel({ id, name, serverId, active }: { id: string; name:
   const busy = ppl.length > 0
   // 语音频道里也能发文字：有没看过的消息时名字加粗，和文字频道一样（只有 @ 我才算进任务栏提醒数）；自己在里面时另加小点
   const unread = useSnapshot(() => { const ch = c.channels.get(id); return !!ch && ch.unread && !ch.muted }, [id])
+  const priv = useSnapshot(() => isPrivateChannel(c.channels.get(id)), [id])
   const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)
   useEffect(() => { if (!open) setAll(false) }, [open])
@@ -96,7 +99,7 @@ export function VoiceChannel({ id, name, serverId, active }: { id: string; name:
         onDoubleClick={enter} title={mine ? '双击打开语音页' : '双击加入并打开语音页'}
         className={cx('relative flex h-9 w-full items-center gap-2.5 rounded-xl px-3 text-[14px] transition-colors',
           mine || unread ? 'font-semibold text-ink' : busy ? (open ? 'font-semibold text-ink' : 'text-ink hover:bg-paper/50') : 'text-sub hover:text-ink')}>
-        <span className={mine || active ? 'text-rose' : 'text-faint'}><Volume2 size={16} /></span>
+        <ChannelGlyph className={mine || active ? 'text-rose' : 'text-faint'} kind="voice" size={16} locked={priv} />
         <span className="min-w-0 flex-1 truncate text-left">{name}</span>
         {/* 自己在这个频道里时名字本来就加粗，有没看过的文字消息另加一个小点 */}
         {mine && unread && <span title="有未读消息" className="size-2 shrink-0 rounded-full bg-rose" />}

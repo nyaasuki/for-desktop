@@ -5,6 +5,8 @@ import { activityOf } from '../../lib/games'
 import { ActivityLine } from '../../lib/games/ui'
 import { AnimatePresence, motion } from 'motion/react'
 import { ArrowDown, BellRing, Check, ChevronLeft, ChevronRight, Hash, Megaphone, MessageCircle, MessagesSquare, NotebookPen, Paperclip, Phone, Pin, Plus, Search, Users, Volume2, ShieldAlert } from 'lucide-react'
+import { ChannelGlyph } from '../../components/ChannelGlyph'
+import { isPrivateChannel } from '../../lib/privateChannel'
 import { SearchPanel } from './SearchPanel'
 import { PinsPanel } from './PinsPanel'
 import { onMessageLink, takeJump } from '../../lib/invite'
@@ -69,6 +71,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
       // 静音（频道或整个服务器）时不会弹，铃铛也显示关
       annBell: x.isAnnouncement ? levelFor(x) === 'all' && !x.muted : false,
       annMuted: x.isAnnouncement && x.muted,
+      priv: !x.post && isPrivateChannel(x),
       uid: u?.id, avatar: u?.avatar ? u.avatarURL : undefined, icon: !u && x.icon ? x.iconURL : undefined, activity: activityOf(u), badges: u?.customBadges ?? [], presence: u ? (u.online ? u.presence : 'Invisible') as Presence : undefined,
       canSend: x.havePermission('SendMessage'),
       // 私信对方不是好友、没屏蔽、不是机器人：能不能发要看有没有共同服务器，本地成员缓存不全，得问服务器
@@ -197,7 +200,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
                 </button>
                 {head.kind === 'dm' ? <span className="ml-1"><Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} /></span>
                   : head.icon ? <img src={head.icon} alt="" className="ml-1 size-9 shrink-0 rounded-xl object-cover" />
-                  : <div className="ml-1 grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : head.kind === 'ann' ? <Megaphone size={18} /> : head.kind === 'post' ? <MessagesSquare size={18} /> : <Hash size={18} />}</div>}
+                  : <div className="ml-1 grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.priv && (head.kind === 'voice' || head.kind === 'ann' || head.kind === 'text') ? <ChannelGlyph kind={head.kind} size={18} locked /> : head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : head.kind === 'ann' ? <Megaphone size={18} /> : head.kind === 'post' ? <MessagesSquare size={18} /> : <Hash size={18} />}</div>}
                 {/* 点名字看置顶消息（频道详情页之后再做） */}
                 <button onClick={() => openPanel('pins')} className="ml-1.5 flex h-11 min-w-0 flex-1 flex-col justify-center text-left leading-tight">
                   <span className="flex items-center gap-0.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.post ? head.post.title : head.name}</span><ChevronRight size={14} className="shrink-0 text-faint" /></span>
@@ -220,7 +223,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
             {head.post && onBack && <span className="-mr-1 -ml-2"><Key label="回到帖子列表" side="bottom" size={36} onClick={onBack}><ChevronLeft size={20} /></Key></span>}
             {head.kind === 'dm' ? <ProfilePopover userId={head.uid!} side="bottom"><Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} /></ProfilePopover>
               : head.icon ? <img src={head.icon} alt="" className="size-9 shrink-0 rounded-xl object-cover" />
-              : <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : head.kind === 'ann' ? <Megaphone size={18} /> : head.kind === 'post' ? <MessagesSquare size={18} /> : <Hash size={18} />}</div>}
+              : <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.priv && (head.kind === 'voice' || head.kind === 'ann' || head.kind === 'text') ? <ChannelGlyph kind={head.kind} size={18} locked /> : head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : head.kind === 'ann' ? <Megaphone size={18} /> : head.kind === 'post' ? <MessagesSquare size={18} /> : <Hash size={18} />}</div>}
             <div className={cx('min-w-0 leading-tight', head.post && 'flex-1')}>
               <div className="flex items-center gap-1.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.post ? head.post.title : head.name}</span><UserBadges ids={head.badges} /></div>
               {head.post ? <div className="mt-0.5 flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-faint"><span className="truncate">{head.post.forum}</span>{head.post.closed && <><span className="shrink-0">·</span><span className="shrink-0">已关闭</span></>}</div>

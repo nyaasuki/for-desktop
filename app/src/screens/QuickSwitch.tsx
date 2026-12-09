@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { CornerDownLeft, Hash, Megaphone, MessageCircle, MessagesSquare, NotebookPen, Search, Server, User, Volume2 } from 'lucide-react'
+import { ChannelGlyph } from '../components/ChannelGlyph'
+import { isPrivateChannel } from '../lib/privateChannel'
 import { useClient } from '../lib/client'
 import { useNav } from '../lib/nav'
 import { useSnapshot } from '../lib/solid'
@@ -23,6 +25,8 @@ type Item = {
   avatar?: string
   unread?: boolean
   mentions?: number
+  /** 私密频道：图标带锁 */
+  priv?: boolean
   /** 排序用：越大越靠前 */
   weight: number
   open: () => void | Promise<void>
@@ -73,7 +77,7 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
         if (ch.isPost || !ch.havePermission('ViewChannel')) continue
         const sid = ch.server.id
         const mentions = mentionCount(c, ch)
-        out.push({ key: ch.id, kind: ch.isVoice ? 'voice' : ch.isAnnouncement ? 'ann' : ch.isForum ? 'forum' : 'channel', name: ch.name ?? '', sub: ch.server.name,
+        out.push({ key: ch.id, kind: ch.isVoice ? 'voice' : ch.isAnnouncement ? 'ann' : ch.isForum ? 'forum' : 'channel', name: ch.name ?? '', sub: ch.server.name, priv: isPrivateChannel(ch),
           unread: ch.unread && !ch.muted, mentions, weight: (ch.unread && !ch.muted ? 3 : 0) + (mentions ? 5 : 0) + 1, open: () => nav.openChannel(sid, ch.id, ch.isVoice ? 'stage' : undefined) })
       }
     }
@@ -138,7 +142,7 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
                   {x.avatarId && (round || x.kind === 'server' || x.kind === 'group')
                     ? (round ? <Avatar id={x.avatarId} name={x.name} src={x.avatar} size={26} />
                       : <span className="grid size-[26px] shrink-0 place-items-center overflow-hidden rounded-[8px] bg-line text-[12px] font-bold text-sub">{x.avatar ? <img src={x.avatar} alt="" className="size-full object-cover" /> : [...x.name][0]}</span>)
-                    : <span className="grid size-[26px] shrink-0 place-items-center text-faint"><Icon size={18} /></span>}
+                    : <span className="grid size-[26px] shrink-0 place-items-center text-faint">{x.priv && (x.kind === 'channel' || x.kind === 'ann' || x.kind === 'forum' || x.kind === 'voice') ? <ChannelGlyph kind={x.kind === 'channel' ? 'text' : x.kind} size={18} locked /> : <Icon size={18} />}</span>}
                   <span className={cx('min-w-0 truncate text-[14px]', x.unread ? 'font-bold text-ink' : 'font-semibold')}>{x.name}</span>
                   {x.sub && <span className="min-w-0 truncate text-[12px] text-faint">{x.sub}</span>}
                   <span className="flex-1" />

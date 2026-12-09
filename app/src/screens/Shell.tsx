@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
-import { BellOff, ChevronDown, EyeOff, ChevronLeft, ChevronRight, NotebookPen, Hash, Megaphone, MessagesSquare, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
+import { BellOff, ChevronDown, EyeOff, ChevronLeft, ChevronRight, NotebookPen, Phone, Plus, Search, Settings as Gear, Users, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
@@ -14,6 +14,8 @@ import { bindNotifications, setActiveChannel } from '../lib/notify'
 import { apply as applySettings, bindZoomKeys, useSettings } from '../lib/settings'
 import { Avatar, Key, Label, Roll, Tip, cx, soft, spring, type Presence } from '../ui'
 import { VoiceChannel } from './voice/VoiceChannel'
+import { ChannelGlyph } from '../components/ChannelGlyph'
+import { isPrivateChannel } from '../lib/privateChannel'
 import { VoiceCard } from './voice/VoiceCard'
 import { VoicePeek } from './voice/VoicePeek'
 import { OverlayFeed } from './overlay/OverlayFeed'
@@ -424,7 +426,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch, hold
       cats: s.orderedChannels.map((cat) => ({
         id: cat.id, title: cat.title,
         channels: cat.channels.filter(Boolean).map((ch) => ({
-          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, ann: ch.isAnnouncement, forum: ch.isForum, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id),
+          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, ann: ch.isAnnouncement, forum: ch.isForum, priv: isPrivateChannel(ch), unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id),
           // 论坛：@ 我的条数算在本地已有的帖子上
           mentions: ch.isForum ? forumMentions(c, ch.id, (p) => (p.muted ? 0 : mentionCount(c, p))) : mentionCount(c, ch), count: ch.unread && !ch.muted && !ch.isForum ? unreadCount(ch) : 0, inVoice: ch.voiceParticipants.size, voiceUsers: ch.isVoice ? [...ch.voiceParticipants.keys()] : [],
         })),
@@ -517,7 +519,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch, hold
                           </AnimatePresence>
                           {ch.unread && !on && <i className="absolute inset-0 rounded-xl bg-rose/[0.07]" />}
                           {ch.icon ? <img src={ch.icon} alt="" className="relative size-[18px] shrink-0 rounded-[6px] object-cover" />
-                            : <span className={cx('relative', on ? 'text-rose' : 'text-faint')}>{ch.voice ? <Volume2 size={phone ? 18 : 16} /> : ch.ann ? <Megaphone size={phone ? 18 : 16} /> : ch.forum ? <MessagesSquare size={phone ? 18 : 16} /> : <Hash size={phone ? 18 : 16} />}</span>}
+                            : <ChannelGlyph className={cx('relative', on ? 'text-rose' : 'text-faint')} kind={ch.voice ? 'voice' : ch.ann ? 'ann' : ch.forum ? 'forum' : 'text'} size={phone ? 18 : 16} locked={ch.priv} />}
                           <span className="relative min-w-0 flex-1 truncate text-left">{ch.name}</span>
                           {ch.inVoice > 0 && <span className="relative font-mono text-[11px] text-mint">{ch.inVoice} 人</span>}
                           {ch.ownMute && <BellOff size={13} className="relative text-faint" aria-label="已静音" />}
