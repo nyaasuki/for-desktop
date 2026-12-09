@@ -68,7 +68,6 @@ export function errorText(e: unknown): string {
   const type = typeof e === 'object' && e && 'type' in e ? String((e as { type: unknown }).type) : ''
   const map: Record<string, string> = {
     InvalidCredentials: '邮箱或密码不对',
-    PostNeedsNewerServer: '服务器版本太旧，暂时发不了帖子，过会儿再试',
     InvalidToken: '验证码不对，再试一次',
     InvalidVerificationCode: '验证码已经作废或过期了，点「重新发送」拿个新的',
     UnverifiedAccount: '这个账号还没验证邮箱，先去验证一下',
@@ -91,6 +90,7 @@ export function errorText(e: unknown): string {
     InvalidOperation: '不能这样做',
     RoleNotSelfAssignable: '这个身份组不能自己领取',
     SelfRolesUnsupported: '服务器版本太旧，不支持新成员引导和自领身份组',
+    PostNeedsNewerServer: '服务器版本太旧，暂时发不了帖子，过会儿再试',
     SelfAssignableRoleTooPowerful: '可自领的身份组只能开基础权限，先关掉管理类的权限',
     InvalidRole: '身份组不存在，可能刚被删掉了',
     FailedValidation: '格式不对，检查一下填的内容',
