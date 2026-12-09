@@ -273,6 +273,8 @@ export function annTitle(s: string): [string, string] | null {
   // 只有 @提及 / 链接 / 表情的一行（「@所有人」单独开头很常见）不当标题：去掉这些后要剩下字
   const words = t.replace(/<[@%#][0-9A-Z]{26}>|@(everyone|online)\b|:[0-9A-Z]{26}:|\[[^\]\n]*\]\([^)\n]*\)|<?https?:\/\/\S+/g, '').replace(/\p{Extended_Pictographic}|\p{Regional_Indicator}/gu, '')
   if (!/[\p{L}\p{N}]/u.test(words)) return null
+  // 以句号、感叹号、问号结尾的是一整句话，不是标题
+  if (/[。！？.!?…]$/.test(t.replace(/[*_~|」』）)\s]+$/, ''))) return null
   // 跨行的粗体、删除线、剧透、行内代码：第一行里没配上对就不拆，免得两边都露出符号
   if (['**', '__', '~~', '||', '!!'].some((m) => t.split(m).length % 2 === 0) || (t.match(/`/g)?.length ?? 0) % 2) return null
   // 整行加粗的标题去掉星号，本来就是粗体
