@@ -1,6 +1,7 @@
 import { createSignal } from 'solid-js'
 import type { Channel, Client } from '../stoat'
 import { FETCH_RETRY } from './synced'
+import { getSettings, subscribeSettings } from './settings'
 
 /*
   静音和通知级别：跟网页端存在同一个地方（服务器上同步的设置 notifications），两边改了互相看得到。
@@ -73,8 +74,8 @@ export function explicitLevel(ch: Channel): Level | undefined {
   const own = prefs().channel[ch.id]
   if (own) return own
   const sv = ch.serverId ? prefs().server[ch.serverId] : undefined
-  // 公告频道自己没设过：默认全部消息都提醒，除非整个服务器设了「不通知」
-  if (ch.isAnnouncement && sv !== 'none') return 'all'
+  // 公告频道自己没设过：默认全部消息都提醒，除非整个服务器设了「不通知」，或者设置里三个通知开关全关了
+  if (ch.isAnnouncement && sv !== 'none' && !notifyAllOff()) return 'all'
   return sv
 }
 export function levelFor(ch: Channel): Level {
@@ -83,10 +84,19 @@ export function levelFor(ch: Channel): Level {
   if (ch.serverId) return annDefault(ch.isAnnouncement, serverLevel(ch.serverId))
   return 'all'
 }
-/** 频道没设级别时跟哪一档：普通频道跟服务器；公告频道是「全部消息」，服务器设了「不通知」就跟着不通知 */
+/** 频道没设级别时跟哪一档：普通频道跟服务器；公告频道是「全部消息」，服务器设了「不通知」或者三个通知开关全关时跟着服务器 */
 export function annDefault(announcement: boolean, server: Level): Level {
-  return announcement && server !== 'none' ? 'all' : server
+  return announcement && server !== 'none' && !notifyAllOff() ? 'all' : server
 }
+/**
+  设置里三个通知开关（私信、被提及、全部消息）全关：公告也不弹（用户 12-09 定）。
+  只管公告的默认；在频道上自己设过（右键通知设置、标题栏小铃铛）的照旧按自己设的
+*/
+const allOffNow = () => { const s = getSettings(); return !s.notifyDM && !s.notifyMention && !s.notifyAll }
+// 放进 signal：设置里改开关时，标题栏小铃铛、未读 @ 这些用 useSnapshot 读的地方不用重开页面就跟着变
+const [allOff, setAllOff] = createSignal(allOffNow())
+subscribeSettings(() => setAllOff(allOffNow()))
+export function notifyAllOff() { return allOff() }
 
 // 本地改了还没发出去（dirty）时，不让服务器推来的旧值盖掉，包括自己上一次保存的回执
 let saveTimer: ReturnType<typeof setTimeout> | undefined
