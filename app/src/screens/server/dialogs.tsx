@@ -3,7 +3,7 @@ import { Select } from '../../components/Select'
 import { keepOpenForSheet } from '../../components/Sheet'
 import { Dialog } from '@base-ui/react/dialog'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
-import { Check, Copy, Hash, Lock, Megaphone, Volume2 } from 'lucide-react'
+import { Check, Copy, Hash, Lock, Megaphone, MessagesSquare, Plus, Volume2, X } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { useNav } from '../../lib/nav'
@@ -14,6 +14,8 @@ import { categorySet, setPendingCat, zero, type OvSet } from './catperms'
 import { hasPerm, withPerm } from './perms'
 import { Switch } from '../../components/form'
 import { useBackClose } from '../../lib/backstack'
+import { newTagId } from '../../lib/forum'
+import type { ForumTag } from '../../stoat'
 
 /** 「加入服务器」里的「自己创建」：暂不开放 */
 const CREATE_OPEN = false
@@ -175,7 +177,7 @@ function overRanked(roles: string[], serverSend: string[], rankOf: Record<string
   return serverSend.filter((r) => !roles.includes(r) && (rankOf[r] ?? Infinity) < lowest)
 }
 
-type NewKind = 'Text' | 'Voice' | 'Ann'
+type NewKind = 'Text' | 'Voice' | 'Ann' | 'Forum'
 
 export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverId: string; categoryId?: string; open: boolean; setOpen: (v: boolean) => void }) {
   const { client } = useClient()
@@ -193,6 +195,7 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
   const [priv, setPriv] = useState(false)
   const [roles, setRoles] = useState<string[]>([])
   const [senders, setSenders] = useState<string[]>([])
+  const [tags, setTags] = useState<ForumTag[]>([])
   const roleList = useSnapshot(() => c.servers.get(serverId)?.orderedRoles.map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined })) ?? [], [serverId])
   // 只能给排名比自己低的身份组写权限（服主都能写）：排名不低于自己的在「谁能发公告」里置灰
   const myRank = useSnapshot(() => { const s = c.servers.get(serverId); return !s || s.ownerId === c.user?.id ? -Infinity : (s.member?.ranking ?? Infinity) }, [serverId])
@@ -204,7 +207,7 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
   const over = overRanked(senders, serverSendIds, rankOf)
   const lowestPicked = [...senders].sort((a, b) => (rankOf[b] ?? 0) - (rankOf[a] ?? 0))[0]
   const nameOf = (id?: string) => (id ? `「${roleList.find((r) => r.id === id)?.name ?? '身份组'}」` : '')
-  useEffect(() => { if (open) { setName(''); setType('Text'); setSenders([]); setPicked(!!categoryId); setCat(categoryId ?? guess('Text')) } }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { setName(''); setType('Text'); setSenders([]); setTags([]); setPicked(!!categoryId); setCat(categoryId ?? guess('Text')) } }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!picked) setCat(guess(type)) }, [type]) // eslint-disable-line react-hooks/exhaustive-deps
   // 放进哪个分类，「私密」就先照那个分类的设置
   const catBase = (): OvSet => {
@@ -235,6 +238,7 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
     const ch = await s.createChannel({
       type: type === 'Voice' ? 'Voice' : 'Text', name: name.trim(),
       ...(type === 'Ann' ? { announcement: true } : {}),
+      ...(type === 'Forum' ? { forum: { tags } } : {}),
       ...(def ? { default_permissions: { allow: def.a, deny: def.d } } : {}),
       ...(Object.keys(rolePerms).length ? { role_permissions: rolePerms } : {}),
       ...(selfSend ? { user_permissions: selfSend } : {}),
@@ -256,9 +260,9 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
   const blocked = useSnapshot(() => !canPerms && !!cat && Object.keys(catBase()).length > 0, [cat, canPerms, serverId])
   return (
     <FormDialog open={open} setOpen={setOpen} title="创建频道" action="创建" disabled={!name.trim() || blocked} onSubmit={submit}>
-      {/* 宽的时候三张卡片并排（图标和名字一行，说明在下面）；手机上一张一行 */}
-      <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-        {([['Text', '文字频道', '聊天、图片、文件', Hash], ['Voice', '语音频道', '说话、共享屏幕', Volume2], ['Ann', '公告频道', '管理员发，大家看', Megaphone]] as const).map(([v, t, d, Icon]) => (
+      {/* 宽的时候两张一行（图标和名字一行，说明在下面）；手机上一张一行 */}
+      <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {([['Text', '文字频道', '聊天、图片、文件', Hash], ['Voice', '语音频道', '说话、共享屏幕', Volume2], ['Ann', '公告频道', '管理员发，大家看', Megaphone], ['Forum', '论坛频道', '发帖讨论，每帖单独回复', MessagesSquare]] as const).map(([v, t, d, Icon]) => (
           <button key={v} type="button" onClick={() => setType(v)} aria-pressed={type === v}
             className={cx('flex min-w-0 items-center gap-2.5 rounded-[14px] p-3 text-left ring-1 transition-colors sm:flex-col sm:items-start sm:gap-1.5', type === v ? 'bg-rose-soft ring-rose-line' : 'ring-edge hover:bg-black/[0.03]')}>
             <span className="flex min-w-0 items-center gap-2"><Icon size={18} className={cx('shrink-0', type === v ? 'text-rose' : 'text-faint')} /><span className="truncate text-[13.5px] leading-tight font-semibold">{t}</span></span>
@@ -266,7 +270,7 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
           </button>
         ))}
       </div>
-      <Field label="频道名称"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} placeholder={type === 'Text' ? '闲聊' : type === 'Ann' ? '公告' : '开黑语音'} className={input} /></Field>
+      <Field label="频道名称"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} placeholder={type === 'Text' ? '闲聊' : type === 'Ann' ? '公告' : type === 'Forum' ? '求助与反馈' : '开黑语音'} className={input} /></Field>
       {cats.length > 0 && (
         <Field label="放在哪个分类">
           <Select label="放在哪个分类" value={cat} onChange={(v) => { setCat(v); setPicked(true) }} className="w-full"
@@ -292,9 +296,42 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
       ) : (
         <div className="mb-2 text-[12.5px] leading-relaxed text-faint">你没有「管理权限」，建好后大家还是都能发言。想只让管理员发，要找有权限的人在「频道权限」里设置。</div>
       ))}
+      {type === 'Forum' && <TagAdder tags={tags} setTags={setTags} />}
       {canPerms && <PrivateBox serverId={serverId} priv={priv} setPriv={setPriv} roles={roles} setRoles={setRoles} />}
       {blocked && <div className="mb-1 text-[12.5px] leading-relaxed text-rose-deep">这个分类设了权限，你没有「管理权限」，建出来的频道带不上这些设置。换个分类，或者找管理员建。</div>}
     </FormDialog>
+  )
+}
+
+/** 建论坛时顺手加几个帖子标签（可以以后在论坛设置里再加、改 emoji、设成只有管理员能加） */
+function TagAdder({ tags, setTags }: { tags: ForumTag[]; setTags: (t: ForumTag[]) => void }) {
+  const [text, setText] = useState('')
+  const [adding, setAdding] = useState(false)
+  const add = () => {
+    const name = text.trim().slice(0, 20)
+    if (name && tags.length < 20 && !tags.some((t) => t.name === name)) setTags([...tags, { id: newTagId(tags.map((t) => t.id)), name }])
+    setText('')
+  }
+  return (
+    <div className="mb-3">
+      <div className="mb-1.5 text-[13px] font-semibold text-sub">帖子标签<span className="ml-1.5 font-normal text-faint">可以以后再加</span></div>
+      <div className="flex flex-wrap gap-1.5">
+        {tags.map((t) => (
+          <span key={t.id} className="flex h-8 max-w-[190px] items-center gap-1 rounded-[10px] bg-black/[0.04] pr-1 pl-2.5 text-[12.5px] font-semibold text-sub">
+            <span className="truncate">{t.name}</span>
+            <button type="button" aria-label={`去掉 ${t.name}`} onClick={() => setTags(tags.filter((x) => x.id !== t.id))} className="grid size-6 shrink-0 place-items-center rounded-md text-faint hover:bg-black/[0.06] hover:text-ink"><X size={13} /></button>
+          </span>
+        ))}
+        {tags.length < 20 && (adding ? (
+          <input autoFocus value={text} maxLength={20} placeholder="标签名，回车加上" onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); add() } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAdding(false); setText('') } }}
+            onBlur={() => { add(); setAdding(false) }}
+            className="well h-8 w-40 rounded-[10px] px-2.5 text-[12.5px] outline-none focus:shadow-[0_0_0_2px_var(--color-rose-line)]" />
+        ) : (
+          <button type="button" onClick={() => setAdding(true)} className="well flex h-8 items-center gap-1 rounded-[10px] px-2.5 text-[12.5px] font-semibold text-sub hover:text-ink"><Plus size={13} />标签</button>
+        ))}
+      </div>
+    </div>
   )
 }
 

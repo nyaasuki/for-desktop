@@ -50,7 +50,13 @@ const saveDrafts = () => {
 }
 const K_MAX = 5
 
-export function Composer({ title, canSend, canUpload, ann = false }: { title: string; canSend: boolean; canUpload: boolean; ann?: boolean }) {
+export function Composer({ title, canSend, canUpload, ann = false, hint, closed = false }: {
+  title: string; canSend: boolean; canUpload: boolean; ann?: boolean
+  /** 换掉默认的占位字（帖子：「回复这个帖子」） */
+  hint?: string
+  /** 帖子被关闭了：没权限的人显示只读条 */
+  closed?: boolean
+}) {
   const { client } = useClient()
   const c = client!
   const chat = useChat()
@@ -487,6 +493,14 @@ export function Composer({ title, canSend, canUpload, ann = false }: { title: st
       </div>
     )
   }
+  if (!canSend && closed && !mutedUntil) {
+    return (
+      <div className={cx('lcd flex h-[52px] items-center justify-center gap-2 rounded-[18px] px-4 text-[13px]', phone ? 'mx-2 mb-[calc(env(safe-area-inset-bottom)+8px)]' : 'mx-4 mb-4')}>
+        <Lock size={14} className="shrink-0 text-faint" />
+        <span className="engrave min-w-0 truncate font-semibold">{phone ? '帖子已关闭' : '帖子已关闭 · 只有管理员还能回复'}</span>
+      </div>
+    )
+  }
   if (!canSend) {
     return <div className={cx('grid h-[52px] place-items-center rounded-[18px] bg-black/[0.035] px-3 text-center text-[13px] text-faint', phone ? 'mx-2 mb-[calc(env(safe-area-inset-bottom)+8px)]' : 'mx-4 mb-4')}>{mutedUntil ? `你被禁言了，${mutedUntil} 后才能发言` : '你没有在这个频道发言的权限'}</div>
   }
@@ -540,7 +554,7 @@ export function Composer({ title, canSend, canUpload, ann = false }: { title: st
             </>
           )}
           <label className="flex min-w-0 flex-1"><span className="sr-only">消息</span>
-            <textarea data-composer ref={ref} rows={1} value={text} placeholder={phone ? (ann ? '发公告' : '发消息') : longHint(title, box.w, box.font, ann)}
+            <textarea data-composer ref={ref} rows={1} value={text} placeholder={hint ?? (phone ? (ann ? '发公告' : '发消息') : longHint(title, box.w, box.font, ann))}
               onChange={(e) => { setText(e.target.value); setCaret(e.target.selectionStart); setDismissed(null); setEnterQueued(false); if (e.target.value.startsWith('/')) setErr(null); if (e.target.value && !e.target.value.startsWith('/')) c.channels.get(channelId)?.startTyping() }}
               onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
               onPaste={(e) => {

@@ -124,11 +124,11 @@ function useUnreadRows() {
   return useSnapshot(() => {
     const out: { id: string; sid?: string; name: string; where: string; count: number }[] = []
     for (const ch of c.channels.values()) {
-      if (!ch.unread || ch.muted) continue
+      if (!ch.unread || ch.muted || ch.isPost) continue
       if (ch.type === 'DirectMessage' ? !ch.active : ch.type !== 'Group' && !ch.havePermission('ViewChannel')) continue
       if (ch.type === 'SavedMessages') continue
       const dm = ch.type === 'DirectMessage' || ch.type === 'Group'
-      out.push({ id: ch.id, sid: dm ? undefined : ch.serverId, name: ch.type === 'DirectMessage' ? (ch.recipient?.displayName ?? '私信') : ch.name ?? '', where: dm ? (ch.type === 'Group' ? '群聊' : '私信') : ch.server?.name ?? '', count: unreadCount(ch) })
+      out.push({ id: ch.id, sid: dm ? undefined : ch.serverId, name: ch.type === 'DirectMessage' ? (ch.recipient?.displayName ?? '私信') : ch.name ?? '', where: dm ? (ch.type === 'Group' ? '群聊' : '私信') : ch.server?.name ?? '', count: ch.isForum ? 0 : unreadCount(ch) })
     }
     return out.sort((a, b) => a.where.localeCompare(b.where, 'zh-CN'))
   })

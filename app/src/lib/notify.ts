@@ -1,4 +1,5 @@
 import type { Client, Message } from '../stoat'
+import { openPostOf } from './forum'
 import { getSettings } from './settings'
 import { play } from './sounds'
 import { isTauri, isWeb } from './native'
@@ -134,7 +135,9 @@ export function bindNotifications(c: Client) {
     if (!ch || ch.muted) return
     const dm = ch.type === 'DirectMessage' || ch.type === 'Group'
     // 频道 / 服务器明确设过的级别（右键设置）说了算；没设过才看设置里的总开关（私信、全部消息、被提及）
-    const level = explicitLevel(ch)
+    // 帖子的第一条 = 新帖（「有新帖提醒我」只管它）
+    const firstOfPost = !!ch.post && (!ch.post.first_message || ch.post.first_message === m.id)
+    const level = explicitLevel(ch, firstOfPost)
     if (level === 'none') return
     const want = level === 'all' ? true
       : level === 'mention' ? !!m.mentioned
@@ -142,14 +145,19 @@ export function bindNotifications(c: Client) {
       : s.notifyAll || (m.mentioned && s.notifyMention)
     if (!want || m.isSuppressed) return
     // 手机网页版：正开着这个频道、页面在前台，卡片会盖住顶栏的返回和通话键，只响一声
-    if (isWeb && isPhone() && activeChannel === ch.id && document.visibilityState === 'visible' && document.hasFocus()) {
+    if (isWeb && isPhone() && (activeChannel === ch.id || (!!ch.post && activeChannel === ch.post.forum && openPostOf(ch.post.forum) === ch.id)) && document.visibilityState === 'visible' && document.hasFocus()) {
       if (s.notifySound) ding()
       return
     }
     const who = m.username ?? '有人'
-    const title = ch.type === 'DirectMessage' ? who : ch.type === 'Group' ? `${who} · ${ch.name}` : `${who} · #${ch.name}（${ch.server?.name ?? ''}）`
+    const forum = ch.postForum
+    const title = ch.type === 'DirectMessage' ? who : ch.type === 'Group' ? `${who} · ${ch.name}`
+      : ch.post ? `${who} · ${firstOfPost ? '发了新帖' : '回复了'}「${ch.post.title}」（${forum?.name ?? ''}）`
+      : `${who} · #${ch.name}（${ch.server?.name ?? ''}）`
     const body = plain(m.content, c, ch.serverId || undefined) || (m.attachments?.length ? '[图片或文件]' : '')
-    const where = ch.type === 'DirectMessage' ? '私信' : ch.type === 'Group' ? ch.name ?? '群聊' : `#${ch.name}${ch.server?.name ? ` · ${ch.server.name}` : ''}`
+    const where = ch.type === 'DirectMessage' ? '私信' : ch.type === 'Group' ? ch.name ?? '群聊'
+      : ch.post ? `${ch.post.title} · ${forum?.name ?? ''}`
+      : `#${ch.name}${ch.server?.name ? ` · ${ch.server.name}` : ''}`
     show(title, body.slice(0, 180), { sid: dm ? undefined : ch.serverId || undefined, cid: ch.id, mid: m.id }, { who, authorId: m.authorId ?? ch.id, avatar: m.avatarURL, where })
   }
   c.on('messageCreate', onMessage)

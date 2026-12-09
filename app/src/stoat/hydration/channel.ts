@@ -7,6 +7,30 @@ import type { Merge } from "../lib/merge.js";
 
 import type { Hydrate } from "./index.js";
 
+/** 论坛设置（本站自加，字段名和服务端一样） */
+export type ForumSettings = {
+  tags?: ForumTag[];
+  require_tag?: boolean;
+  guidelines?: string;
+  sort_by_created?: boolean;
+  gallery?: boolean;
+  default_reaction?: string;
+  /** 多少分钟没人回就收起：60 / 1440 / 4320 / 10080 */
+  auto_hide?: number;
+};
+export type ForumTag = { id: string; name: string; emoji?: string; moderated?: boolean };
+/** 帖子信息（本站自加）：帖子是论坛下面的子频道 */
+export type PostInfo = {
+  forum: string;
+  title: string;
+  tags?: string[];
+  author: string;
+  pinned?: boolean;
+  closed?: boolean;
+  answer?: string;
+  first_message?: string;
+};
+
 export type HydratedChannel = {
   id: string;
   channelType: APIChannel["channel_type"];
@@ -36,6 +60,10 @@ export type HydratedChannel = {
   voice?: { maxUsers?: number };
   /** 公告频道（本站自加）：只是个标记，谁能发言还是看权限 */
   announcement: boolean;
+  /** 论坛频道（本站自加） */
+  forum?: ForumSettings;
+  /** 论坛里的帖子（本站自加） */
+  post?: PostInfo;
 };
 
 export const channelHydration: Hydrate<Merge<APIChannel>, HydratedChannel> = {
@@ -49,7 +77,7 @@ export const channelHydration: Hydrate<Merge<APIChannel>, HydratedChannel> = {
     default_permissions: "defaultPermissions",
     role_permissions: "rolePermissions",
     // 本站自加的字段，stoat-api 的类型里没有
-    ...({ user_permissions: "userPermissions", announcement: "announcement" } as object),
+    ...({ user_permissions: "userPermissions", announcement: "announcement", forum: "forum", post: "post" } as object),
     last_message_id: "lastMessageId",
     slowmode: "slowmode",
   },
@@ -91,6 +119,8 @@ export const channelHydration: Hydrate<Merge<APIChannel>, HydratedChannel> = {
     lastMessageId: (channel) => channel.last_message_id!,
     slowmode: (channel) => channel.slowmode ?? 0,
     announcement: (channel) => !!(channel as { announcement?: boolean }).announcement,
+    forum: (channel) => (channel as { forum?: ForumSettings }).forum,
+    post: (channel) => (channel as { post?: PostInfo }).post,
     voice: (channel) =>
       !!channel.voice ||
       channel.channel_type === "DirectMessage" ||

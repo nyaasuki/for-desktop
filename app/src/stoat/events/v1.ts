@@ -21,6 +21,7 @@ import type {
 } from "stoat-api";
 
 import type { Client } from "../Client.js";
+import { noteForumActivity } from "../classes/Channel.js";
 import { MessageEmbed } from "../classes/MessageEmbed.js";
 import { ServerRole } from "../classes/ServerRole.js";
 import { VoiceParticipant } from "../classes/VoiceParticipant.js";
@@ -297,6 +298,9 @@ type ReadyData = {
  * @param event Event
  * @param setReady Signal state change
  */
+/** 本站：为了不认识的频道 id 去拉过的帖子（拉不到的也记着，不反复拉） */
+const triedPosts = new Set<string>();
+
 export async function handleEvent(
   client: Client,
   event: ServerMessage,
@@ -407,6 +411,12 @@ export async function handleEvent(
       break;
     }
     case "Message": {
+      // 本站：论坛帖子不在频道列表里，没拉过的帖子来了消息先把帖子拉下来（通知、论坛未读要用）。
+      // 能收到消息的频道都是看得见的，不认识的基本就是帖子；每个 id 只试一次
+      if (!client.channels.has(event.channel) && !triedPosts.has(event.channel)) {
+        triedPosts.add(event.channel);
+        await client.channels.fetch(event.channel).catch(() => {});
+      }
       if (!client.messages.has(event._id)) {
         batch(() => {
           if (event.member) {
@@ -469,6 +479,16 @@ export async function handleEvent(
           ) {
             const unread = client.channelUnreads.for(channel);
             unread.messageMentionIds.add(event._id);
+          }
+
+          // 本站：帖子里有新消息，论坛本身也算有新动静（服务器那边同样更新了论坛的 last_message_id）
+          const forum = channel.postForum;
+          if (forum) {
+            const forumCaughtUp = !forum.unread;
+            client.channels.updateUnderlyingObject(forum.id, "lastMessageId", event._id);
+            // 自己发的：论坛原来没有别的新动静就一起标已读（和普通频道自己发消息一样），不然自己发帖论坛就亮了
+            if (isOwn && forumCaughtUp && client.options.syncUnreads) void forum.ack(event._id, false, false);
+            else noteForumActivity(forum.id, channel.id, forumCaughtUp);
           }
         });
       }
@@ -620,6 +640,8 @@ export async function handleEvent(
     case "ChannelCreate": {
       if (!client.channels.has(event._id)) {
         const channel = client.channels.getOrCreate(event._id, event, true);
+        // 本站：帖子不进服务器的频道列表（服务器其实不发帖子的 ChannelCreate，这里防一手）
+        if ((event as { post?: unknown }).post) break;
         // A channel that comes back into view (e.g. after a role change) gets no
         // ServerUpdate, and ChannelDelete took it out of the server's list
         if ("server" in event && event.server) channel.server?.channelIds.add(event._id);
@@ -627,6 +649,12 @@ export async function handleEvent(
       break;
     }
     case "ChannelUpdate": {
+      // 本站：没见过的帖子（别人刚发的新帖）只会以带 post 的 ChannelUpdate 出现，整个拉下来
+      if (!client.channels.has(event.id) && (event.data as { post?: unknown }).post) {
+        triedPosts.add(event.id);
+        await client.channels.fetch(event.id).catch(() => {});
+        break;
+      }
       const channel = client.channels.getOrPartial(event.id);
       if (channel) {
         const previousChannel = {

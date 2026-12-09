@@ -139,20 +139,23 @@ export function calculatePermission(
           // 5. Calculate server base permissions.
           let perm = BigInt(calculatePermission(client, server, options));
 
+          // 本站：帖子没有自己的权限，一律按所在论坛算
+          const source = target.postForum ?? target;
+
           // 6. Apply default allows and denies for channel.
-          if (target.defaultPermissions) {
+          if (source.defaultPermissions) {
             perm =
-              (perm | BigInt(target.defaultPermissions.a)) &
-              ~BigInt(target.defaultPermissions.d);
+              (perm | BigInt(source.defaultPermissions.a)) &
+              ~BigInt(source.defaultPermissions.d);
           }
 
           // 7. If user has roles, iterate in order.
-          if (member.roles && target.rolePermissions && server.roles) {
+          if (member.roles && source.rolePermissions && server.roles) {
             // 5. Apply allows and denies from roles.
             const roles = member.orderedRoles.map(({ id }) => id);
 
             for (const id of roles) {
-              const override = target.rolePermissions[id];
+              const override = source.rolePermissions[id];
               if (override) {
                 perm = (perm | BigInt(override.a)) & ~BigInt(override.d);
               }
@@ -160,7 +163,7 @@ export function calculatePermission(
           }
 
           // 7b. 本站：按成员的覆盖，排在身份组之后
-          const own = target.userPermissions?.[user.id];
+          const own = source.userPermissions?.[user.id];
           if (own) {
             perm = (perm | BigInt(own.a)) & ~BigInt(own.d);
           }
