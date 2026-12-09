@@ -194,7 +194,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   // 一键：常用权限全部拒绝 / 允许（别的项不动）。语音频道外的语音权限也一起设，挪进语音分类时照样生效。自己没有的那几项跳过
   const bulk = (v: 'deny' | 'allow') => {
     let { a, d } = o
-    for (const k of COMMON_PERMS) { a = withPerm(a, k, v === 'allow'); d = withPerm(d, k, v === 'deny') }
+    for (const k of COMMON_PERMS) if (!lacks(mine, k)) { a = withPerm(a, k, v === 'allow'); d = withPerm(d, k, v === 'deny') }
     guard(`${sel}|bulk|${v}`, reachable(mine, base, o, { a, d }))
   }
   const voice = isCat ? true : !!self?.voice
@@ -214,7 +214,8 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
     const mx = data.chPerm[x.id] ?? null
     let bits = 0n
     for (const r of roleIds) {
-      const cur = x.set[r] ?? zero, want = syncWant(x, r)
+      // 拿分类那套原样比：对齐过才存得上的（要顺带改看不到的项）同步完也还是「自定义」，算同步不了
+      const cur = x.set[r] ?? zero, want = catSet[r] ?? zero
       if (sameOv(cur, want)) continue
       const role = data.roles.find((y) => y.id === r)
       if (role && tooHigh(role)) return `「${role.name}」排名不比你低`
@@ -233,6 +234,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
     }
   }
   const { deny: stuckDeny, allow: stuckAllow } = stuckOf(selRole, o)
+  const stuckRole = (r: (typeof data.roles)[number]) => { const x = stuckOf(r, ovOf(r.id)); return x.deny.length + x.allow.length > 0 }
   // 改完我自己会少哪些项（只看这个弹窗里列得出的；分类看所有已同步的频道）
   const myRoles = data.roles.filter((r) => data.myRoles.includes(r.id))
   const lost = (role: string, next: Ov) => {
@@ -259,6 +261,10 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   const canSync = unsynced.filter((x) => !syncBlock(x))
   const selfBlock = self && !isCat && data.cat ? syncBlock(self) : null
   const changed = (id: string) => !isZero(id.startsWith('u:') ? users[id] : cur[id])
+  // 「全部改回继承」只动显示出来的项：自己没有的项（服主设的）看不到、去掉了也改不回来，原样留着
+  const lackMask = mine === null ? 0n : Permission.GrantAllSafe & ~mine
+  const keepLack = (x: Ov): Ov => ({ a: Number(BigInt(x.a) & lackMask), d: Number(BigInt(x.d) & lackMask) })
+  const resettable = !sameOv(o, keepLack(o))
 
   // 「谁能看到」
   const priv = hasPerm(ovOf('default').d, 'ViewChannel')
@@ -271,7 +277,9 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   const piercing = data.roles.filter((r) => r.srvView && !visible.includes(r.id) && !hasPerm(ovOf(r.id).d, 'ViewChannel'))
   // 自己挡得了的：服主全部；别人只有排名比自己低、自己又没有的
   const canBlock = (r: (typeof data.roles)[number]) => data.owner || (r.rank > data.myRank && !data.myRoles.includes(r.id))
-  const blockable = piercing.filter(canBlock)
+  // 卡住的身份组（存的时候会顺带改看不到的项）不在这里一键改，到下面高级里选它，那里有提示条说会顺带改什么
+  const blockable = piercing.filter((r) => canBlock(r) && !stuckRole(r))
+  const stuckBlock = piercing.filter((r) => canBlock(r) && stuckRole(r))
   const unblockable = piercing.filter((r) => !canBlock(r))
   // 频道里身份组按排名叠，排名高的拒绝会盖过排名低的允许：同时带着被挡的身份组和某个选中的、排名更低的身份组的人也会看不到
   const sideEffect = blockable.some((b) => data.roles.some((v) => visible.includes(v.id) && v.rank > b.rank))
@@ -379,14 +387,15 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                   {priv && (
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="-mx-1 -mb-1 overflow-hidden px-1 pb-1">
                       {/* 外扩 4px 再裁：选中的身份组、成员卡片的 2px 描边画在外侧，不会被裁掉 */}
-                      <div className="pt-3.5"><RolePicker roles={data.roles} value={visible} toggle={setVisible} locked={data.roles.filter(tooHigh).map((r) => r.id)} lockedTip="排名不比你低，改不了" /></div>
+                      <div className="pt-3.5"><RolePicker roles={data.roles} value={visible} toggle={setVisible} locked={data.roles.filter((r) => tooHigh(r) || stuckRole(r)).map((r) => r.id)} lockedTip={(id) => { const r = data.roles.find((x) => x.id === id)!; return tooHigh(r) ? '排名不比你低，改不了' : '改它会顺带改动你看不到的项，在下面高级里选它，那里写着会改什么' }} /></div>
                       {piercing.length > 0 && (
                         <div className="mt-3 rounded-[14px] bg-warn-soft px-3 py-2.5 text-[12.5px] leading-5 text-warn">
                           <div className="flex items-start gap-2.5">
                             <ShieldAlert size={16} className="mt-0.5 shrink-0" />
                             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                               「{names(piercing)}」在服务器设置里「查看频道」是<b>允许</b>，私密挡不住{piercing.length > 1 ? '它们' : '它'}，照样能看到。
-                              {unblockable.length > 0 && <>{blockable.length ? `「${names(unblockable)}」` : unblockable.length > 1 ? '它们' : '它'}排名不比你低{data.myRoles.some((id) => unblockable.some((r) => r.id === id)) ? '或者你自己也有' : ''}，要服主或排名更高的人来挡。</>}
+                              {unblockable.length > 0 && <>{blockable.length || stuckBlock.length ? `「${names(unblockable)}」` : unblockable.length > 1 ? '它们' : '它'}排名不比你低{data.myRoles.some((id) => unblockable.some((r) => r.id === id)) ? '或者你自己也有' : ''}，要服主或排名更高的人来挡。</>}
+                              {stuckBlock.length > 0 && <>{blockable.length || unblockable.length ? `「${names(stuckBlock)}」` : stuckBlock.length > 1 ? '它们' : '它'}挡的时候会顺带改动你看不到的项，在下面高级里选它、把「查看频道」改成拒绝。</>}
                               {sideEffect && <>挡住后，同时带着{blockable.length > 1 ? '这些' : '这个'}身份组和上面选中身份组的人也会看不到，个别人可以用「+ 成员」单独放行。</>}
                             </span>
                             {blockable.length > 0 && <button onClick={blockPiercing} className="shrink-0 rounded-[9px] bg-paper/80 px-2.5 py-1 text-[12px] leading-5 font-semibold text-ink hover:bg-paper">{unblockable.length ? '挡住能挡的' : '在这里挡住'}</button>}
@@ -417,7 +426,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                 {!high && <>
                 <button onClick={() => bulk('deny')} title={`${COMMON_LABEL}全部拒绝，做隐藏频道用`} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-rose-deep hover:bg-rose-soft">一键关闭常用权限</button>
                 <button onClick={() => bulk('allow')} title={`${COMMON_LABEL}全部允许`} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-mint hover:bg-mint-soft">一键开启常用权限</button>
-                {changed(sel) && <button onClick={() => guard(`${sel}|reset`, reachable(mine, base, o, zero))} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">{sel.startsWith('u:') ? '去掉单独设置' : '全部改回继承'}</button>}
+                {resettable && <button onClick={() => guard(`${sel}|reset`, reachable(mine, base, o, keepLack(o)))} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">{sel.startsWith('u:') ? '去掉单独设置' : '全部改回继承'}</button>}
                 </>}
               </div>
               {(stuckDeny.length > 0 || stuckAllow.length > 0) && (

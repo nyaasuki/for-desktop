@@ -180,6 +180,10 @@ function Roles({ serverId }: { serverId: string }) {
   const above = !!role && role.rank <= data.myRank
   const defLack = permGroups.flatMap((g) => g.perms).filter((p) => hasPerm(perms.local.default?.a ?? data.def, p.k) && lacks(data.mine, p.k))
   const frozen = !data.canPerm || above || (sel === 'default' && defLack.length > 0)
+  // 「全部改回继承」只动显示出来的项：自己没有的项（服主设的）不显示、去掉了也给不回来，原样留着
+  const lackMask = data.mine === null ? 0n : Permission.GrantAllSafe & ~data.mine
+  const keepLack = (x: AD): AD => ({ a: Number(BigInt(x.a) & lackMask), d: Number(BigInt(x.d) & lackMask) })
+  const sameAd = (x: AD, y: AD) => x.a === y.a && x.d === y.d
   // 改完我自己也会没了某项（自己没有就给不回来）：第一次点只提醒，再点同一个才改
   const [armed, setArmed] = useState<{ key: string; row?: PermKey; text: string } | null>(null)
   const lost = (id: string, next: AD) => {
@@ -246,7 +250,7 @@ function Roles({ serverId }: { serverId: string }) {
               <div className="lcd mb-5 flex items-center gap-3 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">
                 <span className="flex shrink-0 gap-2 font-mono text-[11px]"><span className="text-rose-deep">✕ 拒绝</span><span>／ 继承</span><span className="text-mint">✓ 允许</span></span>
                 <span className="flex-1">「继承」就是这个身份组不管这项，照比它低的身份组和「@所有人」来。拒绝会把低一层给的收回。</span>
-                {(cur.a !== 0 || cur.d !== 0) && !frozen && <button onClick={() => guard(`${sel}|reset`, reachable(data.mine, cur, cur, { a: 0, d: 0 }))} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">全部改回继承</button>}
+                {!sameAd(cur, keepLack(cur)) && !frozen && <button onClick={() => guard(`${sel}|reset`, reachable(data.mine, cur, cur, keepLack(cur)))} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">全部改回继承</button>}
               </div>
             )}
             {role?.self && (
