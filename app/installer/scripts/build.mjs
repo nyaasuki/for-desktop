@@ -48,14 +48,14 @@ function banner(lines) {
  * Windows PowerShell 5.1 验签。在 PowerShell 7 里运行本脚本时，子进程会继承 7 的 PSModulePath，
  * 5.1 照着它去加载 7 的 Microsoft.PowerShell.Security，Get-AuthenticodeSignature 直接加载失败。
  * 所以用系统目录里的 powershell.exe，并把 PSModulePath 去掉（5.1 会自己用默认的模块路径）。
- * 返回 { status, subject } 或 { error }（验不了，不是签名不对）
+ * 输出先改成 UTF-8，中文系统上报错才不是 GBK 乱码。返回 { status, subject } 或 { error }（验不了，不是签名不对）
  */
 function authenticode(file) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PSMODULEPATH'));
   env.STOAT_CHECK_FILE = file; // 路径放在环境变量里给 PowerShell，不拼进命令
   const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const check = spawnSync(existsSync(powershell) ? powershell : 'powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-    '$ErrorActionPreference = "Stop"; Import-Module Microsoft.PowerShell.Security; $s = Get-AuthenticodeSignature -LiteralPath $env:STOAT_CHECK_FILE; "STOAT|$($s.Status)|$($s.SignerCertificate.Subject)"'],
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8; $ErrorActionPreference = "Stop"; Import-Module Microsoft.PowerShell.Security; $s = Get-AuthenticodeSignature -LiteralPath $env:STOAT_CHECK_FILE; "STOAT|$($s.Status)|$($s.SignerCertificate.Subject)"'],
     { encoding: 'utf8', env });
   const line = (check.stdout ?? '').split(/\r?\n/).find((text) => text.startsWith('STOAT|'));
   if (check.status !== 0 || !line) {
