@@ -142,16 +142,16 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
   // MentionMessage 包住整个消息体（正文、消息卡片），提到我的「@」按消息只跳一次
   const body = (
     <MentionMessage.Provider value={id}>
-      {head && <Markdown text={head[0]} className="mb-1 text-[17px] leading-snug font-extrabold text-ink" />}
+      {head && <Markdown text={head[0]} className="mb-1 text-[calc(var(--msg-size,14.5px)+2.5px)] leading-snug font-extrabold text-ink" />}
       {editing ? <EditBox id={id} initial={v.content} onDeleteAsk={() => setConfirm(true)} /> : text && (
         <div className="msg-text leading-relaxed text-text">
           <Markdown text={text} after={v.edited && <span title={'编辑于 ' + fullTime(v.edited)} className="ml-1.5 align-baseline font-mono text-[10.5px] text-faint">(已编辑)</span>} />
         </div>
       )}
-      {v.attachments.length > 0 && <div className="mt-1.5 flex flex-wrap items-start gap-2">{v.attachments.map((a) => <Attachment key={a.id} a={a} mid={id} />)}</div>}
+      {v.attachments.length > 0 && <div className={cx('flex flex-wrap items-start gap-2', !(ann && !head && !text) && 'mt-1.5')}>{v.attachments.map((a) => <Attachment key={a.id} a={a} mid={id} />)}</div>}
       {v.embeds.map((e, i) => <EmbedView key={i} e={e} />)}
       {v.invites.map((code) => <InviteCard key={code} code={code} />)}
-      {(v.reactions.length > 0 || (post?.defaultReaction && perms.canReact) || (ann && perms.canReact && !editing && !selecting)) && (
+      {(v.reactions.length > 0 || (post?.defaultReaction && perms.canReact) || (ann && perms.canReact && !editing && !selecting && !touch)) && (
         <div className={cx('flex flex-wrap gap-1.5', ann ? 'mt-2.5' : 'mt-1.5')}>
           {v.reactions.map((r) => <Reaction key={r.emoji} r={r} onToggle={() => { const m = c.messages.get(id); if (m) (r.mine ? m.unreact(r.emoji) : m.react(r.emoji)).catch(() => {}) }} />)}
           {/* 论坛设了默认表情：楼主正文下面先摆一个空的，点一下就是 +1 */}
@@ -170,35 +170,41 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
     ? <ProfilePopover userId={v.userId} serverId={chat.serverId}><Avatar id={v.authorId} name={v.name} src={v.avatar} size={size} /></ProfilePopover>
     : <Avatar id={v.authorId} name={v.name} src={v.avatar} size={size} />
   const name = v.userId
-    ? <ProfilePopover userId={v.userId} serverId={chat.serverId} className="min-w-0 rounded-md text-left hover:underline"><span className="block truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span></ProfilePopover>
+    ? <ProfilePopover userId={v.userId} serverId={chat.serverId} className="min-w-[2.5em] rounded-md text-left hover:underline"><span className="block truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span></ProfilePopover>
     : <span className="truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span>
-  const time = <span title={fullTime(v.at)} className="shrink-0 font-mono text-[10.5px] leading-none whitespace-nowrap text-faint">{dayLabel(v.at, true)}{clock(v.at)}</span>
+  const time = <span title={fullTime(v.at)} className="shrink-0 font-mono text-[10.5px] leading-none whitespace-nowrap text-faint @max-[260px]:hidden">{dayLabel(v.at, true)}{clock(v.at)}</span>
 
+  // 时间：卡片极窄（界面大小 150% 的最小窗口、320 宽的手机）时整个不显示，不截成「10:…」
   // 公告：一张卡片。上面一行小头像 + 名字 + 时间，下面正文占满整宽（不再缩在头像右边）
+  // 公告卡片里的悬停工具条（只读成员没有能放的键，就不出）
+  const bar = !editing && !selecting && !touch && (perms.canReply || perms.mine || perms.canDelete)
   if (ann) return (
-    <motion.div data-mid={id} initial={fresh && !reduce ? { opacity: 0, y: 12 } : false} animate={{ opacity: 1, y: 0 }} transition={spring}>
+    <motion.div data-mid={id} data-ann="" initial={fresh && !reduce ? { opacity: 0, y: 12 } : false} animate={{ opacity: 1, y: 0 }} transition={spring}>
       <MessageMenu id={id} perms={perms} onDelete={del}>
         <div onClickCapture={selecting ? (e) => { e.preventDefault(); e.stopPropagation(); toggleSelect(id, e.shiftKey) } : undefined}
           aria-selected={selecting ? selected : undefined}
-          className={cx('group relative rounded-[20px] pt-4 pb-4', phone ? 'px-4' : 'px-5', selecting && 'cursor-pointer select-none', selected && '!bg-rose-soft/70 shadow-[inset_3px_0_0_var(--color-rose)]')}>
+          className={cx('group @container relative rounded-[20px] pt-4 pb-4', phone ? 'px-4' : 'px-5', selecting && 'cursor-pointer select-none', selected && '!bg-rose-soft/70 shadow-[inset_3px_0_0_var(--color-rose)]')}>
           <div className="flex h-7 min-w-0 items-center gap-2">
             {selecting && (
               <span className={cx('grid size-[18px] shrink-0 place-items-center rounded-md ring-1 transition-colors', selected ? 'bg-rose text-white ring-rose' : 'bg-paper/70 ring-black/15')}>
                 {selected && <Check size={12} strokeWidth={3} />}
               </span>
             )}
-            <div className="shrink-0">{avatar(28)}</div>
-            {name}
-            <UserBadges ids={v.badges} size={15} />
-            {v.bot && <span className="rounded-md bg-blue-soft px-1.5 font-mono text-[10px] font-bold text-blue">BOT</span>}
-            {time}
-            {v.pinned && <Pinned />}
-            <span className="min-w-0 flex-1" />
-            {isNew && <Chip tone="rose"><i className="block size-1.5 shrink-0 rounded-full bg-rose" />新公告</Chip>}
+            <div className="flex shrink-0">{avatar(28)}</div>
+            <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+              {name}
+              <UserBadges ids={v.badges} size={15} />
+              {v.bot && <span className="shrink-0 rounded-md bg-blue-soft px-1.5 font-mono text-[10px] font-bold text-blue">BOT</span>}
+              {/* 卡片窄（桌面最小窗口开着成员栏、手机）时「置顶」只留图钉，把地方让给名字和时间 */}
+              {v.pinned && <Pinned narrow />}
+              {time}
+            </div>
+            {/* 悬停工具条出来时「新公告」先让开，免得被盖住 */}
+            {isNew && <span className={cx('flex shrink-0', bar && 'transition-opacity duration-150 group-hover:opacity-0')}><Chip tone="rose"><i className="block size-1.5 shrink-0 rounded-full bg-rose" />新公告</Chip></span>}
           </div>
           {v.replyIds.length > 0 && <div className="mt-2">{v.replyIds.map((r) => <ReplyLine key={r} id={r} channelId={v.channelId} />)}</div>}
           <div className="mt-2.5">{body}</div>
-          {!editing && !selecting && !touch && <HoverBar id={id} perms={perms} onDelete={del} inside />}
+          {bar && <HoverBar id={id} perms={perms} onDelete={del} inside />}
         </div>
       </MessageMenu>
       {deleteDialog}
@@ -264,11 +270,16 @@ export function annTitle(s: string): [string, string] | null {
   const rest = s.slice(i + 1).replace(/^(\s*\n)+/, '')
   if (!t || !rest.trim() || [...t].length > 60) return null
   if (/^(#{1,6}\s|>|```|[-*+]\s|\d+[.)]\s|\||!\[)/.test(t)) return null
+  // 只有 @提及 / 链接 / 表情的一行（「@所有人」单独开头很常见）不当标题：去掉这些后要剩下字
+  const words = t.replace(/<[@%#][0-9A-Z]{26}>|@(everyone|online)\b|:[0-9A-Z]{26}:|\[[^\]\n]*\]\([^)\n]*\)|<?https?:\/\/\S+/g, '').replace(/\p{Extended_Pictographic}|\p{Regional_Indicator}/gu, '')
+  if (!/[\p{L}\p{N}]/u.test(words)) return null
+  // 跨行的粗体、删除线、剧透、行内代码：第一行里没配上对就不拆，免得两边都露出符号
+  if (['**', '__', '~~', '||', '!!'].some((m) => t.split(m).length % 2 === 0) || (t.match(/`/g)?.length ?? 0) % 2) return null
   // 整行加粗的标题去掉星号，本来就是粗体
   return [t.replace(/^\*\*(.+)\*\*$/, '$1'), rest]
 }
 
-const Pinned = () => <span title="已置顶" className="flex items-center gap-0.5 font-mono text-[10.5px] leading-none text-rose"><Pin size={11} />置顶</span>
+const Pinned = ({ narrow = false }: { narrow?: boolean }) => <span title="已置顶" className="flex shrink-0 items-center gap-0.5 whitespace-nowrap font-mono text-[10.5px] leading-none text-rose"><Pin size={11} /><span className={narrow ? '@max-[400px]:hidden' : undefined}>置顶</span></span>
 
 /** 回复引用：被回复的消息不在缓存里就去拉一次 */
 function ReplyLine({ id, channelId }: { id: string; channelId: string }) {
