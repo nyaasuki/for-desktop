@@ -170,7 +170,7 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
     ? <ProfilePopover userId={v.userId} serverId={chat.serverId}><Avatar id={v.authorId} name={v.name} src={v.avatar} size={size} /></ProfilePopover>
     : <Avatar id={v.authorId} name={v.name} src={v.avatar} size={size} />
   const name = v.userId
-    ? <ProfilePopover userId={v.userId} serverId={chat.serverId} className="min-w-[2.5em] rounded-md text-left hover:underline"><span className="block truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span></ProfilePopover>
+    ? <ProfilePopover userId={v.userId} serverId={chat.serverId} className="min-w-0 rounded-md text-left hover:underline"><span className="block truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span></ProfilePopover>
     : <span className="truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span>
   const time = <span title={fullTime(v.at)} className="shrink-0 font-mono text-[10.5px] leading-none whitespace-nowrap text-faint @max-[260px]:hidden">{dayLabel(v.at, true)}{clock(v.at)}</span>
 
