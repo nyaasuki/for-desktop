@@ -5,12 +5,13 @@ import { Folder, Hash, Lock, Megaphone, Plus, RefreshCw, ShieldAlert, Users, Vol
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { Avatar, cx, soft, spring } from '../../ui'
+import { Permission } from '../../stoat/permissions/definitions'
 import { MemberPicker, useServerMembers } from './MemberPicker'
 import { RolePicker } from './RolePicker'
 import { Block, Row, Switch } from '../../components/form'
 import { createSaveStore, useSaveQueue } from './savequeue'
-import { COMMON_PERMS, hasPerm, permGroups, withPerm, type PermKey } from './perms'
-import { TriSwitch, type Tri } from './TriSwitch'
+import { COMMON_PERMS, fitBase, hasPerm, lacks, myRank, permGroups, reachable, triLocks, withPerm, type PermKey } from './perms'
+import { TriSwitch, lackNote, type Tri } from './TriSwitch'
 import { catSetOf, chSet, isZero, pendingCat, rememberCat, sameOv, setKey, setPendingCat, zero, type Ov, type OvSet } from './catperms'
 
 /*
@@ -66,11 +67,15 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
       self: ch ? pack(ch) : null,
       cat: cat ? { id: cat.id, title: cat.title } : null,
       inCat: (cat?.channels ?? []).filter(Boolean).map(pack),
-      roles: s.orderedRoles.filter((r) => r.id).map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined, rank: r.rank ?? 0, srvView: hasPerm(Number(r.permissions?.a ?? 0), 'ViewChannel') })),
+      roles: s.orderedRoles.filter((r) => r.id).map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined, rank: r.rank ?? 0, srvView: hasPerm(Number(r.permissions?.a ?? 0), 'ViewChannel'), base: { a: Number(r.permissions?.a ?? 0), d: Number(r.permissions?.d ?? 0) } })),
       // 服主什么身份组都能改；别人只能改排名比自己低的（服务端 permissions_set.rs 回 NotElevated），
       // 也不能挡自己有的身份组（改完自己看不到会回 CannotRemoveOwnChannelView，这里保守地都不放进按钮）
       owner: s.ownerId === c.user?.id,
-      myRank: s.member?.ranking ?? Infinity,
+      myRank: myRank(s, c.user?.id),
+      // 非服主在这个频道里有的权限（分类 = 里面所有频道都有的那些；空分类只存本机，不限制）：服务端只让给出自己有的
+      mine: s.ownerId === c.user?.id ? null
+        : ch ? ch.permission
+        : (cat?.channels ?? []).filter(Boolean).reduce<bigint | null>((m, x) => (m === null ? x!.permission : m & x!.permission), null),
       myRoles: s.member?.roles ?? [],
       serverId: s.id,
       /** 按成员的覆盖：'u:用户 id' → 覆盖 */
@@ -131,7 +136,9 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   const followers = isCat ? inCat.filter(synced) : []
   const confirmOpen = confirmKey !== ''
 
-  const apply = (role: string, next: Ov) => {
+  const apply = (role: string, want: Ov) => {
+    const r = data.roles.find((x) => x.id === role)
+    const next = r ? fitBase(data.mine, r.base, want, hidden) : want
     if (!isCat) { q.change(`${self!.id}|${role}`, next); return }
     if (!inCat.length) {
       const s = { ...pending, [role]: next }
@@ -168,18 +175,30 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   const ovOf = (r: string) => (r.startsWith('u:') ? users[r] : cur[r]) ?? zero
   const o = ovOf(sel)
   const state = (k: PermKey): Tri => (hasPerm(o.d, k) ? 'deny' : hasPerm(o.a, k) ? 'allow' : 'inherit') // 两位都开时服务器按拒绝算
-  const set = (k: PermKey, v: Tri) => apply(sel, { a: withPerm(o.a, k, v === 'allow'), d: withPerm(o.d, k, v === 'deny') })
-  // 一键：常用权限全部拒绝 / 允许（别的项不动）。语音频道外的语音权限也一起设，挪进语音分类时照样生效
+  const set = (k: PermKey, v: Tri) => { if (!high) apply(sel, { a: withPerm(o.a, k, v === 'allow'), d: withPerm(o.d, k, v === 'deny') }) }
+  // 服务端拿来比的那一套：身份组是它在服务器层的权限（channels/permissions_set.rs，上游原样），@所有人 和成员是现在这套
+  const selRole = data.roles.find((r) => r.id === sel)
+  const base = selRole?.base ?? o
+  // 排名不比自己低的身份组，服务端整个不让改（NotElevated）
+  const tooHigh = (r: { rank: number }) => !data.owner && r.rank <= data.myRank
+  const high = !!selRole && tooHigh(selRole)
+  // 一键：常用权限全部拒绝 / 允许（别的项不动）。语音频道外的语音权限也一起设，挪进语音分类时照样生效。自己没有的那几项跳过
   const bulk = (v: 'deny' | 'allow') => {
     let { a, d } = o
     for (const k of COMMON_PERMS) { a = withPerm(a, k, v === 'allow'); d = withPerm(d, k, v === 'deny') }
-    apply(sel, { a, d })
+    apply(sel, reachable(data.mine, base, o, { a, d }))
   }
   const voice = isCat ? true : !!self?.voice
   const groups = [
     ...permGroups.filter((g) => g.title === '文字' || (voice && g.title === '语音')),
     { title: '管理', perms: extra },
   ]
+  const hidden = groups.flatMap((g) => g.perms).reduce((m, p) => m & ~Permission[p.k], Permission.GrantAllSafe)
+  // 服务端拿身份组在服务器层的那套来比（不是频道里现在这套）：自己没有的项，那边拒绝了这里却没拒绝、或者那边没允许这里却允许了，
+  // 这个身份组在这个频道里的任何改动都会被拒，先提示把这几项改好（看不到的位 apply 里自动对齐了）
+  const shown = groups.flatMap((g) => g.perms)
+  const stuckDeny = selRole && !high ? shown.filter((p) => lacks(data.mine, p.k) && hasPerm(base.d, p.k) && !hasPerm(o.d, p.k)) : []
+  const stuckAllow = selRole && !high ? shown.filter((p) => lacks(data.mine, p.k) && !hasPerm(base.a, p.k) && hasPerm(o.a, p.k) && !hasPerm(o.d, p.k)) : []
   const changed = (id: string) => !isZero(id.startsWith('u:') ? users[id] : cur[id])
 
   // 「谁能看到」
@@ -298,7 +317,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                   {priv && (
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="-mx-1 -mb-1 overflow-hidden px-1 pb-1">
                       {/* 外扩 4px 再裁：选中的身份组、成员卡片的 2px 描边画在外侧，不会被裁掉 */}
-                      <div className="pt-3.5"><RolePicker roles={data.roles} value={visible} toggle={setVisible} /></div>
+                      <div className="pt-3.5"><RolePicker roles={data.roles} value={visible} toggle={setVisible} locked={data.roles.filter(tooHigh).map((r) => r.id)} lockedTip="排名不比你低，改不了" /></div>
                       {piercing.length > 0 && (
                         <div className="mt-3 rounded-[14px] bg-warn-soft px-3 py-2.5 text-[12.5px] leading-5 text-warn">
                           <div className="flex items-start gap-2.5">
@@ -333,10 +352,29 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
 
               <div className="mb-3 flex items-center gap-3">
                 <div className="min-w-0 flex-1 truncate font-mono text-[11px] font-semibold tracking-wider text-faint">高级 · {selName} 逐项设置</div>
+                {!high && <>
                 <button onClick={() => bulk('deny')} title={`${COMMON_LABEL}全部拒绝，做隐藏频道用`} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-rose-deep hover:bg-rose-soft">一键关闭常用权限</button>
                 <button onClick={() => bulk('allow')} title={`${COMMON_LABEL}全部允许`} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-mint hover:bg-mint-soft">一键开启常用权限</button>
-                {changed(sel) && <button onClick={() => apply(sel, zero)} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">{sel.startsWith('u:') ? '去掉单独设置' : '全部改回继承'}</button>}
+                {changed(sel) && <button onClick={() => apply(sel, reachable(data.mine, base, o, zero))} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">{sel.startsWith('u:') ? '去掉单独设置' : '全部改回继承'}</button>}
+                </>}
               </div>
+              {(stuckDeny.length > 0 || stuckAllow.length > 0) && (
+                <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-warn-soft px-4 py-3 text-[12.5px] leading-relaxed text-warn">
+                  <ShieldAlert size={16} className="shrink-0" />
+                  <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    服务器检查时拿的是这个身份组在服务器设置里的权限，你自己没有的项要和那边对得上：
+                    {stuckDeny.length > 0 && <>「{stuckDeny.map((p) => p.name).join('、')}」要先改成拒绝；</>}
+                    {stuckAllow.length > 0 && <>「{stuckAllow.map((p) => p.name).join('、')}」要先改成继承或拒绝；</>}
+                    不然这里别的改动都存不上。
+                  </span>
+                </div>
+              )}
+              {high && (
+                <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-warn-soft px-4 py-3 text-[12.5px] leading-relaxed text-warn">
+                  <Lock size={16} className="shrink-0" />
+                  <span className="min-w-0 flex-1">这个身份组排名不比你低，你改不了它在{isCat ? '这个分类' : '这个频道'}里的权限。只能改排在你最高身份组下面的。</span>
+                </div>
+              )}
               <div className="lcd mb-5 flex items-center gap-3 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">
                 <span className="flex shrink-0 gap-2 font-mono text-[11px]"><span className="text-rose-deep">✕ 拒绝</span><span>／ 继承</span><span className="text-mint">✓ 允许</span></span>
                 <span>{sel.startsWith('u:') ? '成员的设置排在身份组之后：这里拒绝或允许的，比这个人所有身份组的设置都优先。只在这个频道生效。' : <>「继承」就是照服务器里身份组的设置。拒绝和允许只在{isCat ? '这个分类的频道里' : '这个频道'}生效。</>}</span>
@@ -346,7 +384,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                 <motion.div key={sel} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.15 }}>
                   {groups.map((g) => (
                     <Block key={g.title} title={g.title}>
-                      {g.perms.map((p) => <Row key={p.k} title={p.name} desc={p.desc}><TriSwitch label={p.name} value={state(p.k)} set={(v) => set(p.k, v)} /></Row>)}
+                      {g.perms.map((p) => <Row key={p.k} title={p.name} desc={lackNote(lacks(data.mine, p.k) && !high, p.desc)}><TriSwitch label={p.name} value={state(p.k)} set={(v) => set(p.k, v)} disabled={high} locked={triLocks(data.mine, p.k, base)} /></Row>)}
                     </Block>
                   ))}
                 </motion.div>

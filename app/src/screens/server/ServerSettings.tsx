@@ -4,7 +4,7 @@ import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
 import { Popover } from '@base-ui/react/popover'
 import { Menu } from '@base-ui/react/menu'
-import { ArrowDown, ArrowUp, Ban, Check, Copy, Image, MoreHorizontal, Plus, Search, Sparkles, Trash2, Upload, UserMinus, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Ban, Check, Copy, Image, Lock, MoreHorizontal, Plus, Search, Sparkles, Trash2, Upload, UserMinus, X } from 'lucide-react'
 import type { Server } from '../../stoat'
 import { errorText, useClient } from '../../lib/client'
 import { memberRoles, setMemberRole } from '../../lib/memberRoles'
@@ -14,9 +14,9 @@ import { Avatar, cx, spring } from '../../ui'
 import { Block, Row, Switch } from '../../components/form'
 import { Confirm, Field, copyText, input, useAction } from './dialogs'
 import { useSaveQueue } from './savequeue'
-import { TriSwitch, type Tri } from './TriSwitch'
+import { TriSwitch, lackNote, type Tri } from './TriSwitch'
 import { ColourPicker } from './ColourPicker'
-import { SELF_SAFE, allowed, hasPerm, pages, permGroups, withPerm, type PermKey, type ServerPage } from './perms'
+import { SELF_SAFE, allowed, hasPerm, lacks, myRank, pages, permGroups, reachable, triLocks, withPerm, type PermKey, type ServerPage } from './perms'
 import { OnboardingSettings } from './OnboardingSettings'
 import { cropImage, imageSize } from '../../components/Crop'
 export type { ServerPage } from './perms'
@@ -157,6 +157,8 @@ function Roles({ serverId }: { serverId: string }) {
       roles: s.orderedRoles.map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined, hoist: r.hoist, a: Number(r.permissions.a), d: Number(r.permissions.d), rank: r.rank, self: r.selfAssignable, managed: !!r.owner })),
       def: Number(s.defaultPermissions),
       canRole: allowed(s, ['ManageRole']), canPerm: allowed(s, ['ManagePermissions']),
+      // 非服主：自己在服务器里有的权限（服务端拿它判断能不能给出去）和排名；服主 null / -Infinity
+      mine: s.ownerId === c.user?.id ? null : s.permission, myRank: myRank(s, c.user?.id),
       counts: Object.fromEntries(s.orderedRoles.map((r) => [r.id, c.serverMembers.filter((m) => m.id.server === serverId && m.roles?.includes(r.id)).length])),
     }
   }, [serverId])
@@ -173,9 +175,13 @@ function Roles({ serverId }: { serverId: string }) {
   const perms = useSaveQueue<AD>(serverAD, (id, next) => server().setPermissions(id, id === 'default' ? next.a : { allow: next.a, deny: next.d }),
     (x, y) => x.a === y.a && x.d === y.d)
   const cur = perms.local[sel] ?? (role ? { a: role.a, d: role.d } : { a: data.def, d: 0 })
-  const toggle = (k: PermKey) => { if (data.canPerm) perms.change(sel, { a: withPerm(cur.a, k, !hasPerm(cur.a, k)), d: 0 }) }
+  // 排名不比自己低的身份组服务端整个不让改（NotElevated）；@所有人 每次都按整套重新检查，里面有一项自己没有的就整页改不了
+  const above = !!role && role.rank <= data.myRank
+  const defLack = permGroups.flatMap((g) => g.perms).filter((p) => hasPerm(data.def, p.k) && lacks(data.mine, p.k))
+  const frozen = !data.canPerm || above || (sel === 'default' && defLack.length > 0)
+  const toggle = (k: PermKey) => { if (!frozen) perms.change(sel, { a: withPerm(cur.a, k, !hasPerm(cur.a, k)), d: 0 }) }
   const tri = (k: PermKey): Tri => (hasPerm(cur.d, k) ? 'deny' : hasPerm(cur.a, k) ? 'allow' : 'inherit') // 两位都开时服务器按拒绝算（先允许、后拒绝）
-  const setTri = (k: PermKey, v: Tri) => { if (data.canPerm) perms.change(sel, { a: withPerm(cur.a, k, v === 'allow'), d: withPerm(cur.d, k, v === 'deny') }) }
+  const setTri = (k: PermKey, v: Tri) => { if (!frozen) perms.change(sel, { a: withPerm(cur.a, k, v === 'allow'), d: withPerm(cur.d, k, v === 'deny') }) }
   const create = () => run(async () => {
     const r = await server().createRole('新身份组')
     setSel(r.id)
@@ -217,7 +223,7 @@ function Roles({ serverId }: { serverId: string }) {
               <div className="lcd mb-5 flex items-center gap-3 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">
                 <span className="flex shrink-0 gap-2 font-mono text-[11px]"><span className="text-rose-deep">✕ 拒绝</span><span>／ 继承</span><span className="text-mint">✓ 允许</span></span>
                 <span className="flex-1">「继承」就是这个身份组不管这项，照比它低的身份组和「@所有人」来。拒绝会把低一层给的收回。</span>
-                {(cur.a !== 0 || cur.d !== 0) && data.canPerm && <button onClick={() => perms.change(sel, { a: 0, d: 0 })} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">全部改回继承</button>}
+                {(cur.a !== 0 || cur.d !== 0) && !frozen && <button onClick={() => perms.change(sel, reachable(data.mine, cur, cur, { a: 0, d: 0 }))} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">全部改回继承</button>}
               </div>
             )}
             {role?.self && (
@@ -226,14 +232,22 @@ function Roles({ serverId }: { serverId: string }) {
                 <span className="flex-1">成员可以自己领取这个身份组，所以它只能开基础权限（看频道、发消息、语音这些）。管理类的开关锁住了，要开先在上面关掉「成员可以自己领取」。</span>
               </div>
             )}
+            {data.canPerm && (above || (sel === 'default' && defLack.length > 0)) && (
+              <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-warn-soft px-4 py-3 text-[12.5px] leading-relaxed text-warn">
+                <Lock size={16} className="shrink-0" />
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{above
+                  ? '这个身份组排名不比你低，你改不了它的权限。只能改排在你最高身份组下面的。'
+                  : `「@所有人」里开着你自己没有的权限（${defLack.map((p) => p.name).join('、')}），服务器每次按整页检查，所以这一页你改不了，要服主来改。`}</span>
+              </div>
+            )}
             {(err || perms.err) && <div className="mb-3 text-[12.5px] font-semibold text-rose-deep">{err || `没保存上，开关已经弹回去了：${perms.err}`}</div>}
             {permGroups.map((g) => (
               <Block key={g.title} title={g.title + '权限'}>
                 {g.perms.map((p) => (
-                  <Row key={p.k} title={p.name} desc={sel !== 'default' && p.k === 'ViewChannel' ? '「允许」= 所有频道都能看，私密频道也挡不住；一般选「继承」，在频道里单独放行' : p.desc}>
+                  <Row key={p.k} title={p.name} desc={lackNote(lacks(data.mine, p.k) && !frozen, sel !== 'default' && p.k === 'ViewChannel' ? '「允许」= 所有频道都能看，私密频道也挡不住；一般选「继承」，在频道里单独放行' : p.desc)}>
                     {sel === 'default'
-                      ? <Switch on={hasPerm(cur.a, p.k)} set={() => toggle(p.k)} label={p.name} disabled={!data.canPerm} />
-                      : <TriSwitch value={tri(p.k)} set={(v) => setTri(p.k, v)} label={p.name} disabled={!data.canPerm || (!!role?.self && !SELF_SAFE.includes(p.k))} />}
+                      ? <Switch on={hasPerm(cur.a, p.k)} set={() => toggle(p.k)} label={p.name} disabled={frozen || (!hasPerm(cur.a, p.k) && lacks(data.mine, p.k))} />
+                      : <TriSwitch value={tri(p.k)} set={(v) => setTri(p.k, v)} label={p.name} disabled={frozen || (!!role?.self && !SELF_SAFE.includes(p.k))} locked={triLocks(data.mine, p.k, cur)} />}
                   </Row>
                 ))}
               </Block>

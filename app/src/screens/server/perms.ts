@@ -84,3 +84,49 @@ export const SELF_SAFE: PermKey[] = ['ViewChannel', 'ReadMessageHistory', 'SendM
   'Connect', 'Speak', 'Video', 'Listen', 'ChangeNickname', 'ChangeAvatar', 'UseExternalEmojis']
 /** 这个「允许」位图在可自领的身份组上能不能用 */
 export const selfSafe = (a: number) => (BigInt(a) & ~SELF_SAFE.reduce((m, k) => m | Permission[k], 0n)) === 0n
+
+/*
+  非服主改权限时服务端只放行「自己有的」（core/permissions throw_permission_override(base, next)）：
+  比 base 新加的「允许」、比 base 去掉的「拒绝」都要自己有这项；加拒绝、去掉允许随便。没满足就回 CannotGiveMissingPermissions，开关静默弹回去。
+  base 一般是现在存着的那套；频道里给身份组设权限时，服务端拿的是这个身份组在服务器层的那套（channels/permissions_set.rs，上游原样）。
+  这里提前把做不到的那几格锁住。mine = null 表示服主，不限制
+*/
+type AD = { a: number; d: number }
+export const LACK = '你自己没有这个权限'
+export const lacks = (mine: bigint | null, k: PermKey) => mine !== null && (mine & Permission[k]) === 0n
+/** 三档开关里哪几格锁住（值是悬停提示）；当前选中的那格不会锁 */
+export function triLocks(mine: bigint | null, k: PermKey, base: AD) {
+  if (!lacks(mine, k)) return undefined
+  const l: Partial<Record<'deny' | 'inherit' | 'allow', string>> = {}
+  if (!hasPerm(base.a, k)) l.allow = LACK
+  if (hasPerm(base.d, k)) { l.inherit = LACK + '，只能选拒绝'; l.allow = LACK + '，只能选拒绝' }
+  return Object.keys(l).length ? l : undefined
+}
+/** 从 cur 改成 want 时，只做自己改得动的那部分，改不动的位保持 cur（一键开启、全部改回继承用） */
+export function reachable(mine: bigint | null, base: AD, cur: AD, want: AD): AD {
+  if (mine === null) return want
+  const ba = BigInt(base.a), bd = BigInt(base.d), ca = BigInt(cur.a), cd = BigInt(cur.d), wa = BigInt(want.a), wd = BigInt(want.d)
+  const a = (wa & ca) | (wa & ~ca & (ba | mine))
+  const d = wd | (cd & ~wd & bd & ~mine)
+  return { a: Number(a), d: Number(d) }
+}
+/**
+  频道里给身份组设权限：服务端拿这个身份组在服务器层的那套比（见上），自己没有、那边拒绝了的位这里也得拒绝，那边没允许的这里不能允许。
+  弹窗里看不到的那些位（踢人封禁这类服务器层权限、文字频道里的语音权限）在频道里不起作用，提交时顺手对齐，免得整条被拒
+*/
+export function fitBase(mine: bigint | null, base: AD, next: AD, hidden: bigint): AD {
+  if (mine === null) return next
+  const ba = BigInt(base.a), bd = BigInt(base.d)
+  const a = BigInt(next.a) & ~(~ba & ~mine & hidden)
+  const d = BigInt(next.d) | (bd & ~mine & hidden)
+  return { a: Number(a), d: Number(d) }
+}
+/**
+  自己在服务器里的排名（越小越高），和服务端 Member::get_ranking 一样：可自领的身份组不算排名。
+  服主 -Infinity，没有身份组 Infinity。身份组排名 <= 这个数的，服务端都回 NotElevated
+*/
+export function myRank(s: Server, me: string | undefined) {
+  if (s.ownerId === me) return -Infinity
+  const mine = new Set(s.member?.roles ?? [])
+  return Math.min(Infinity, ...s.orderedRoles.filter((r) => mine.has(r.id) && !r.selfAssignable).map((r) => r.rank ?? Infinity))
+}
