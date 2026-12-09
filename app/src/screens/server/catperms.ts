@@ -1,4 +1,4 @@
-import type { Channel } from '../../stoat'
+import type { Channel, Client } from '../../stoat'
 
 /*
   分类权限。Stoat 后端的分类只是分组，不带权限，所以由客户端补一层：
@@ -70,4 +70,28 @@ export function catSetOf(id: string, sets: OvSet[]): OvSet | null {
 /** 新频道放进分类时该用的覆盖 */
 export function categorySet(channels: Channel[], catId: string): OvSet {
   return catSetOf(catId, channels.map(chSet)) ?? pendingCat(catId)
+}
+
+/**
+  别人（或别的客户端）改了分类里某个频道时，记住的那套可能已经没有频道在用了（比如之前被改回去过）。
+  这时按「众数，一样多取排在前面的」会认错：两个频道一边一套时，可能把刚被改的那个当成分类、没动的那个反倒成了「自定义」。
+  所以每次有频道变了、记住的那套又没人用时，如果其余频道都一样，就认其余频道那套（被改的是这一个）。
+  在本机分类权限里改时，记住的就是新那套，第一个频道一改完它就有人用了，不会被这里改回去。
+*/
+export function watchCategoryPerms(c: Client) {
+  const on = (ch: Channel, prev?: { defaultPermissions?: unknown; rolePermissions?: unknown }) => {
+    // 只看权限真变了的更新：改名字这类不相干的更新不能动记住的那套
+    if (prev && setKey(chSet(prev as Channel)) === setKey(chSet(ch))) return
+    const s = ch.server
+    const cat = s?.categories?.find((k) => k.channels.includes(ch.id))
+    if (!s || !cat) return
+    const chans = cat.channels.map((id) => c.channels.get(id)).filter((x): x is Channel => !!x)
+    const sets = chans.map(chSet)
+    const last = lastKey(cat.id)
+    if (last !== undefined && sets.some((x) => setKey(x) === last)) return
+    const others = chans.filter((x) => x.id !== ch.id).map(chSet)
+    if (others.length && others.every((x) => setKey(x) === setKey(others[0]))) rememberCat(cat.id, others[0])
+  }
+  c.on('channelUpdate', on as never)
+  return () => { c.off('channelUpdate', on as never) }
 }

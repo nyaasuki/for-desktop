@@ -3,7 +3,7 @@ import { Check } from 'lucide-react'
 import { Tip, cx } from '../../ui'
 
 /** 选哪些身份组：建频道和「谁能看到」卡片都用。locked 里的置灰不能点（自己改不了它的权限），鼠标停上去看 lockedTip */
-export function RolePicker({ roles, value, toggle, locked = [], lockedTip }: { roles: { id: string; name: string; colour?: string }[]; value: string[]; toggle: (id: string, on: boolean) => void; locked?: string[]; lockedTip?: string }) {
+export function RolePicker({ roles, value, toggle, locked = [], lockedTip }: { roles: { id: string; name: string; colour?: string }[]; value: string[]; toggle: (id: string, on: boolean) => void; locked?: string[]; lockedTip?: string | ((id: string) => string) }) {
   if (!roles.length) return <div className="text-[12.5px] text-faint">服务器里还没有身份组，先去「服务器设置 → 身份组与权限」建一个。</div>
   return (
     <div className="flex flex-wrap gap-1.5">
@@ -17,7 +17,7 @@ export function RolePicker({ roles, value, toggle, locked = [], lockedTip }: { r
             {on && !off && <Check size={13} className="text-rose" />}
           </motion.button>
         )
-        return off && lockedTip ? <Tip key={r.id} label={lockedTip}>{btn}</Tip> : btn
+        return off && lockedTip ? <Tip key={r.id} label={typeof lockedTip === 'function' ? lockedTip(r.id) : lockedTip}>{btn}</Tip> : btn
       })}
     </div>
   )
