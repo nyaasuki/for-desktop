@@ -43,14 +43,13 @@ function ownMedia(c: Client, url: string) {
 function view(c: Client, m: SMessage) {
   const me = c.user?.id
   const u = m.author
-  const hasAvatar = !!(m.masquerade?.avatar || m.webhook?.avatar || m.member?.avatar || u?.avatar)
   return {
     id: m.id,
     channelId: m.channelId,
     authorId: m.authorId ?? m.webhook?.id ?? m.id,
     name: m.username ?? '未知用户',
     colour: m.roleColour ?? undefined,
-    avatar: hasAvatar ? m.avatarURL : undefined,
+    avatar: m.customAvatarURL,
     bot: !!u?.bot || !!m.webhook,
     badges: m.webhook ? [] : (u?.customBadges ?? []),
     userId: m.webhook || !m.authorId ? undefined : m.authorId,
@@ -217,7 +216,7 @@ function ReplyLine({ id, channelId }: { id: string; channelId: string }) {
   const chatServer = chat.serverId
   const r = useSnapshot(() => {
     const m = c.messages.get(id)
-    return m ? { name: m.username ?? '未知用户', text: m.content || (m.attachments?.length ? '[附件]' : ''), colour: m.roleColour ?? undefined, avatar: m.author?.avatar ? m.avatarURL : undefined, uid: m.authorId ?? id } : null
+    return m ? { name: m.username ?? '未知用户', text: m.content || (m.attachments?.length ? '[附件]' : ''), colour: m.roleColour ?? undefined, avatar: m.customAvatarURL, uid: m.authorId ?? id } : null
   }, [id])
   const [missing, setMissing] = useState(false)
   useEffect(() => {

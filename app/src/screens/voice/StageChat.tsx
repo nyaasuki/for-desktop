@@ -28,7 +28,7 @@ export function StageChat({ channelId, onChat }: { channelId: string; onChat: ()
       if (m.channelId !== channelId || m.authorId === c.user?.id || m.systemMessage) return
       const text = m.content?.trim() || (m.attachments?.length ? '[图片 / 文件]' : '')
       if (!text) return
-      setPreview({ id: m.id, uid: m.authorId ?? m.id, name: m.username ?? '有人', avatar: m.avatarURL, text })
+      setPreview({ id: m.id, uid: m.authorId ?? m.id, name: m.username ?? '有人', avatar: m.customAvatarURL, text })
       setBump((n) => n + 1)
     }
     c.on('messageCreate', on)

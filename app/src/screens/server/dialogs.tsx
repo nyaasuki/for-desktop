@@ -22,7 +22,7 @@ const CREATE_OPEN = false
 
 /* 服务器管理用到的小弹窗：确认、表单、建频道、建分类、邀请、创建或加入服务器 */
 
-export const popup = 'raised fixed top-1/2 left-1/2 z-[60] max-w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
+export const popup = 'raised dlg-center z-[60] max-w-[calc(100vw-24px)] rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
 export const backdrop = 'fixed inset-0 z-[60] bg-veil/20 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0'
 export const input = 'well h-10 w-full rounded-[12px] px-3 text-[14px] outline-none focus:shadow-[0_0_0_2px_var(--color-rose-line)]'
 const cancel = 'h-9 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05]'
@@ -87,7 +87,7 @@ export function FormDialog({ open, setOpen, title, desc, action, disabled, onSub
           <Dialog.Title className="shrink-0 text-[17px] font-bold [overflow-wrap:anywhere]">{title}</Dialog.Title>
           {desc && <Dialog.Description className="mt-1 shrink-0 text-[13px] leading-relaxed text-sub">{desc}</Dialog.Description>}
           <form className="mt-4 flex min-h-0 flex-col" onSubmit={async (e) => { e.preventDefault(); if (!disabled && !busy && await run(onSubmit)) setOpen(false) }}>
-            <div className="-mx-1 min-h-0 overflow-y-auto px-1">{children}</div>
+            <div className="-m-1 min-h-0 overflow-y-auto p-1">{children}</div>
             {err && <div className="mt-3 shrink-0 text-[12.5px] font-semibold text-rose-deep">{err}</div>}
             <div className="mt-5 flex shrink-0 justify-end gap-2">
               <Dialog.Close type="button" className={cancel}>取消</Dialog.Close>
@@ -260,13 +260,13 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
   const blocked = useSnapshot(() => !canPerms && !!cat && Object.keys(catBase()).length > 0, [cat, canPerms, serverId])
   return (
     <FormDialog open={open} setOpen={setOpen} title="创建频道" action="创建" disabled={!name.trim() || blocked} onSubmit={submit}>
-      {/* 宽的时候两张一行（图标和名字一行，说明在下面）；手机上一张一行 */}
-      <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {([['Text', '文字频道', '聊天、图片、文件', Hash], ['Voice', '语音频道', '说话、共享屏幕', Volume2], ['Ann', '公告频道', '管理员发，大家看', Megaphone], ['Forum', '论坛频道', '发帖讨论，每帖单独回复', MessagesSquare]] as const).map(([v, t, d, Icon]) => (
+      {/* 两张一行，图标和名字排一行、上下居中（说明去掉了：名字已经说清楚，留着反而参差不齐） */}
+      <div className="mb-3 grid grid-cols-2 gap-2">
+        {([['Text', '文字频道', Hash], ['Voice', '语音频道', Volume2], ['Ann', '公告频道', Megaphone], ['Forum', '论坛频道', MessagesSquare]] as const).map(([v, t, Icon]) => (
           <button key={v} type="button" onClick={() => setType(v)} aria-pressed={type === v}
-            className={cx('flex min-w-0 items-center gap-2.5 rounded-[14px] p-3 text-left ring-1 transition-colors sm:flex-col sm:items-start sm:gap-1.5', type === v ? 'bg-rose-soft ring-rose-line' : 'ring-edge hover:bg-black/[0.03]')}>
-            <span className="flex min-w-0 items-center gap-2"><Icon size={18} className={cx('shrink-0', type === v ? 'text-rose' : 'text-faint')} /><span className="truncate text-[13.5px] leading-tight font-semibold">{t}</span></span>
-            <span className="min-w-0 text-[11.5px] leading-tight text-faint">{d}</span>
+            className={cx('flex h-11 min-w-0 items-center gap-2 rounded-[12px] px-3 text-left ring-1 transition-colors', type === v ? 'bg-rose-soft ring-rose-line' : 'ring-edge hover:bg-black/[0.03]')}>
+            <Icon size={18} className={cx('shrink-0', type === v ? 'text-rose' : 'text-faint')} />
+            <span className="truncate text-[13.5px] font-semibold">{t}</span>
           </button>
         ))}
       </div>
@@ -319,16 +319,16 @@ function TagAdder({ tags, setTags }: { tags: ForumTag[]; setTags: (t: ForumTag[]
         {tags.map((t) => (
           <span key={t.id} className="flex h-8 max-w-[190px] items-center gap-1 rounded-[10px] bg-black/[0.04] pr-1 pl-2.5 text-[12.5px] font-semibold text-sub">
             <span className="truncate">{t.name}</span>
-            <button type="button" aria-label={`去掉 ${t.name}`} onClick={() => setTags(tags.filter((x) => x.id !== t.id))} className="grid size-6 shrink-0 place-items-center rounded-md text-faint hover:bg-black/[0.06] hover:text-ink"><X size={13} /></button>
+            <button type="button" aria-label={`去掉 ${t.name}`} onClick={() => setTags(tags.filter((x) => x.id !== t.id))} className="grid size-6 shrink-0 place-items-center rounded-md text-faint hover:bg-black/[0.06] hover:text-ink"><X size={14} /></button>
           </span>
         ))}
         {tags.length < 20 && (adding ? (
           <input autoFocus value={text} maxLength={20} placeholder="标签名，回车加上" onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.nativeEvent.isComposing) return; if (e.key === 'Enter') { e.preventDefault(); add() } if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setAdding(false); setText('') } }}
             onBlur={() => { add(); setAdding(false) }}
-            className="well h-8 w-40 rounded-[10px] px-2.5 text-[12.5px] outline-none focus:shadow-[0_0_0_2px_var(--color-rose-line)]" />
+            className="h-8 w-40 rounded-[10px] bg-field px-2.5 text-[12.5px] ring-1 ring-edge outline-none ring-inset focus:ring-2 focus:ring-rose-line" />
         ) : (
-          <button type="button" onClick={() => setAdding(true)} className="well flex h-8 items-center gap-1 rounded-[10px] px-2.5 text-[12.5px] font-semibold text-sub hover:text-ink"><Plus size={13} />标签</button>
+          <button type="button" onClick={() => setAdding(true)} className="flex h-8 items-center gap-1 rounded-[10px] border border-dashed border-dim px-2.5 text-[12.5px] font-semibold text-sub hover:border-faint hover:text-ink"><Plus size={14} />标签</button>
         ))}
       </div>
     </div>
