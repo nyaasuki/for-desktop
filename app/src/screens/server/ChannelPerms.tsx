@@ -144,7 +144,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
 
   const apply = (role: string, want: Ov) => {
     const r = data.roles.find((x) => x.id === role)
-    const next = r ? fitBase(mine, r.base, want, hidden) : want
+    const next = r ? fitBase(mine, r.base, want, Permission.GrantAllSafe) : want
     if (!isCat) { q.change(`${self!.id}|${role}`, next); return }
     if (!inCat.length) {
       const s = { ...pending, [role]: next }
@@ -204,11 +204,11 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   ]
   const hidden = groups.flatMap((g) => g.perms).reduce((m, p) => m & ~Permission[p.k], Permission.GrantAllSafe)
   // 服务端拿身份组在服务器层的那套来比（不是频道里现在这套）：自己没有的项，那边拒绝了这里却没拒绝、或者那边没允许这里却允许了，
-  // 这个身份组在这个频道里的任何改动都会被拒，先提示把这几项改好（看不到的位 apply 里自动对齐了）
+  // 这个身份组在这个频道里的任何改动都会被拒。这些项都不显示了，apply 里自动对齐，提示条说一声会顺带改哪几项
   const shown = groups.flatMap((g) => g.perms)
   const hiddenN = shown.filter((p) => lacks(mine, p.k)).length
   // 「重新同步」：照分类那套改回去。身份组的看不到的位照样对齐；自己改不动的（排名、自己没有的项）先算出来，改不了就别让点
-  const syncWant = (x: Chan, r: string) => { const want = catSet?.[r] ?? zero; const role = data.roles.find((y) => y.id === r); return role ? fitBase(data.owner ? null : data.chPerm[x.id] ?? null, role.base, want, hidden) : want }
+  const syncWant = (x: Chan, r: string) => { const want = catSet?.[r] ?? zero; const role = data.roles.find((y) => y.id === r); return role ? fitBase(data.owner ? null : data.chPerm[x.id] ?? null, role.base, want, Permission.GrantAllSafe) : want }
   const syncBlock = (x: Chan): string | null => {
     if (data.owner || !catSet) return null
     const mx = data.chPerm[x.id] ?? null
@@ -233,14 +233,6 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
     }
   }
   const { deny: stuckDeny, allow: stuckAllow } = stuckOf(selRole, o)
-  // 开关点一下发一整套，对不上的有两项以上时一项项改永远存不上，所以一次全改好
-  const fixStuck = () => {
-    let { a, d } = o
-    for (const p of stuckDeny) { d = withPerm(d, p.k, true); a = withPerm(a, p.k, false) }
-    for (const p of stuckAllow) a = withPerm(a, p.k, false)
-    q.setErr(''); apply(sel, { a, d })
-  }
-  const stuckRole = (r: (typeof data.roles)[number]) => { const x = stuckOf(r, ovOf(r.id)); return x.deny.length + x.allow.length > 0 }
   // 改完我自己会少哪些项（只看这个弹窗里列得出的；分类看所有已同步的频道）
   const myRoles = data.roles.filter((r) => data.myRoles.includes(r.id))
   const lost = (role: string, next: Ov) => {
@@ -387,7 +379,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                   {priv && (
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="-mx-1 -mb-1 overflow-hidden px-1 pb-1">
                       {/* 外扩 4px 再裁：选中的身份组、成员卡片的 2px 描边画在外侧，不会被裁掉 */}
-                      <div className="pt-3.5"><RolePicker roles={data.roles} value={visible} toggle={setVisible} locked={data.roles.filter((r) => tooHigh(r) || stuckRole(r)).map((r) => r.id)} lockedTip={(id) => { const r = data.roles.find((x) => x.id === id)!; return tooHigh(r) ? '排名不比你低，改不了' : '有你自己没有的权限对不上，先在左边选它，点「一次改好」' }} /></div>
+                      <div className="pt-3.5"><RolePicker roles={data.roles} value={visible} toggle={setVisible} locked={data.roles.filter(tooHigh).map((r) => r.id)} lockedTip="排名不比你低，改不了" /></div>
                       {piercing.length > 0 && (
                         <div className="mt-3 rounded-[14px] bg-warn-soft px-3 py-2.5 text-[12.5px] leading-5 text-warn">
                           <div className="flex items-start gap-2.5">
@@ -432,12 +424,12 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                 <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-warn-soft px-4 py-3 text-[12.5px] leading-relaxed text-warn">
                   <ShieldAlert size={16} className="shrink-0" />
                   <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                    服务器检查时拿的是这个身份组在服务器设置里的权限，你自己没有的项要和那边对得上：
-                    {stuckDeny.length > 0 && <>「{stuckDeny.map((p) => p.name).join('、')}」要先改成拒绝；</>}
-                    {stuckAllow.length > 0 && <>「{stuckAllow.map((p) => p.name).join('、')}」要先改成继承或拒绝；</>}
-                    不然这里别的改动都存不上。
+                    下次在这里改动时，没显示的
+                    {stuckDeny.length > 0 && <>「{stuckDeny.map((p) => p.name).join('、')}」会顺带改成拒绝</>}
+                    {stuckDeny.length > 0 && stuckAllow.length > 0 && '、'}
+                    {stuckAllow.length > 0 && <>「{stuckAllow.map((p) => p.name).join('、')}」会顺带改回继承</>}
+                    ，和这个身份组在服务器设置里的一样，服务器要求这样才让存。
                   </span>
-                  <button onClick={fixStuck} className="shrink-0 rounded-[9px] bg-paper/80 px-2.5 py-1 text-[12px] leading-5 font-semibold text-ink hover:bg-paper">一次改好</button>
                 </div>
               )}
               {high && (
