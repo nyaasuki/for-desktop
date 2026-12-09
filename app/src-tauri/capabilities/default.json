@@ -67,6 +67,8 @@
     "allow-update-set-auto",
     "allow-update-set-channel",
     "allow-update-apply",
-    "allow-update-unavailable"
+    "allow-update-unavailable",
+    "allow-webview2-version",
+    "allow-webview2-update"
   ]
 }

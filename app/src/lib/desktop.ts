@@ -44,6 +44,13 @@ export function bindDesktop() {
   }).catch((e) => console.error('[desktop]', e))
 }
 
+/** 和托盘的「退出」一样：先收尾再退出（不管「关闭时缩到托盘」） */
+export async function quitApp() {
+  if (!isTauri) return
+  await beforeQuit()
+  await invoke('quit_app')
+}
+
 export const autostart = {
   get: () => (isTauri ? invoke<boolean>('autostart_get') : Promise.resolve(false)),
   set: (on: boolean) => invoke<boolean>('autostart_set', { on }),

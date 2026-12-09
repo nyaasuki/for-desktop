@@ -27,6 +27,18 @@ const MANIFEST: &str = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    // WebView2 常青引导程序：scripts/build.mjs 下载好、验过签名后用这个环境变量指过来，编进安装程序（main.rs 的 BOOTSTRAPPER）
+    println!("cargo:rustc-check-cfg=cfg(webview2_bootstrapper)");
+    println!("cargo:rerun-if-env-changed=STOAT_WEBVIEW2_BOOTSTRAPPER");
+    if let Some(path) = std::env::var_os("STOAT_WEBVIEW2_BOOTSTRAPPER").filter(|path| !path.is_empty()) {
+        let path = std::path::PathBuf::from(path);
+        if !path.is_file() {
+            panic!("STOAT_WEBVIEW2_BOOTSTRAPPER 指的 {} 不存在", path.display());
+        }
+        println!("cargo:rerun-if-changed={}", path.display());
+        println!("cargo:rustc-cfg=webview2_bootstrapper");
+        println!("cargo:rustc-env=STOAT_WEBVIEW2_BOOTSTRAPPER={}", path.display());
+    }
     println!("cargo:rerun-if-changed=../src-tauri/icons/icon.ico");
     let target_windows = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows");
     if target_windows && cfg!(windows) {

@@ -44,9 +44,11 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
         <motion.div key="card" initial={{ opacity: 0, y: 20, height: 0 }} animate={{ opacity: 1, y: 0, height: 'auto' }} exit={{ opacity: 0, y: 20, height: 0 }} transition={soft} className="shrink-0">
           <div className="raised rounded-[20px] p-2.5">
             <button onClick={() => v.channelId && onOpen(v.channelId)} className="lcd block w-full rounded-[14px] px-3 py-2.5 text-left">
-              <div className="mb-2 flex items-center justify-between font-mono text-[10.5px]">
-                <span className={cx('flex items-center gap-1.5', state.cls)}><span className={cx('size-1.5 animate-pulse rounded-full', state.dot)} />{state.text}{v.since && v.status === 'connected' ? ` · ${clock(now - v.since)}` : ''}</span>
-                <span className={cx(v.dfn === 'failed' ? 'text-rose-deep' : 'text-faint')}>{micText ?? nr}</span>
+              {/* 一行放不下时不折行：左边（状态和通话时长）完整显示，右边（降噪 / 麦克风状态）省略号收起。
+                  平时放得下；最小字号 12px 的内核里 10.5px 的字会被放大，原来会折成两行 */}
+              <div className="mb-2 flex items-center justify-between gap-2 font-mono text-[10.5px] whitespace-nowrap">
+                <span className={cx('flex shrink-0 items-center gap-1.5', state.cls)}><span className={cx('size-1.5 animate-pulse rounded-full', state.dot)} />{state.text}{v.since && v.status === 'connected' ? ` · ${clock(now - v.since)}` : ''}</span>
+                <span className={cx('min-w-0 truncate', v.dfn === 'failed' ? 'text-rose-deep' : 'text-faint')}>{micText ?? nr}</span>
               </div>
               <DotWave live={v.micLive} source={micAnalyser} under={bgm.on ? bgmAnalyser : undefined} />
               <div className="mt-2 flex items-baseline justify-between gap-2">
