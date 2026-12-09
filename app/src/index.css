@@ -170,7 +170,7 @@ body { margin: 0; background: var(--color-body); color: var(--color-ink); font-f
    放在 components 层：同一元素上的 Tailwind 工具类（utilities 层）能照常覆盖它 */
 @layer components {
   .card-scroll { margin: -6px 6px 12px 0; padding: 6px 22px 0 28px; }
-  .card-scroll::after { content: ''; display: block; position: sticky; bottom: 0; height: 16px; background: linear-gradient(to bottom, transparent, var(--color-surface)); pointer-events: none; }
+  .card-scroll::after { content: ''; display: block; position: sticky; bottom: 0; height: 16px; margin: 0 -22px 0 -28px; background: linear-gradient(to bottom, transparent, var(--color-surface)); pointer-events: none; }
 }
 ::selection { background: color-mix(in srgb, var(--color-rose) 25%, transparent); }
 button { cursor: default; }
