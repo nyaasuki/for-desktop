@@ -90,6 +90,7 @@ export function errorText(e: unknown): string {
     InvalidOperation: '不能这样做',
     RoleNotSelfAssignable: '这个身份组不能自己领取',
     SelfRolesUnsupported: '服务器版本太旧，不支持新成员引导和自领身份组',
+    PostNeedsNewerServer: '服务器版本太旧，暂时发不了帖子，过会儿再试',
     SelfAssignableRoleTooPowerful: '可自领的身份组只能开基础权限，先关掉管理类的权限',
     InvalidRole: '身份组不存在，可能刚被删掉了',
     FailedValidation: '格式不对，检查一下填的内容',

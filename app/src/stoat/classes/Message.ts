@@ -304,9 +304,6 @@ export class Message {
   }
 
   /**
-   * Get the avatar URL for this message
-   */
-  /**
    * 本站：真的设置过头像才给地址（伪装、Webhook、服务器头像、用户头像）；
    * 没设置过返回 undefined，界面画首字母头像，不用服务器的默认图（缩小以后只剩一个色块）
    */
@@ -315,6 +312,9 @@ export class Message {
     return has ? this.avatarURL : undefined;
   }
 
+  /**
+   * Get the avatar URL for this message
+   */
   get avatarURL(): string | undefined {
     const webhook = this.webhook;
 
