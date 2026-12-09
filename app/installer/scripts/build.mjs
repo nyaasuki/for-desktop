@@ -55,9 +55,11 @@ function authenticode(file) {
   env.STOAT_CHECK_FILE = file; // 路径放在环境变量里给 PowerShell，不拼进命令
   const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
   const check = spawnSync(existsSync(powershell) ? powershell : 'powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-    '[Console]::OutputEncoding = [Text.Encoding]::UTF8; $ErrorActionPreference = "Stop"; Import-Module Microsoft.PowerShell.Security; $s = Get-AuthenticodeSignature -LiteralPath $env:STOAT_CHECK_FILE; "STOAT|$($s.Status)|$($s.SignerCertificate.Subject)"'],
+    '[Console]::OutputEncoding = (New-Object Text.UTF8Encoding $false); $ErrorActionPreference = "Stop"; Import-Module Microsoft.PowerShell.Security; $s = Get-AuthenticodeSignature -LiteralPath $env:STOAT_CHECK_FILE; "STOAT|$($s.Status)|$($s.SignerCertificate.Subject)"'],
     { encoding: 'utf8', env });
-  const line = (check.stdout ?? '').split(/\r?\n/).find((text) => text.startsWith('STOAT|'));
+  // 用 includes 再从 STOAT| 处切：万一输出开头带 BOM 也认得出
+  const found = (check.stdout ?? '').split(/\r?\n/).find((text) => text.includes('STOAT|'));
+  const line = found?.slice(found.indexOf('STOAT|'));
   if (check.status !== 0 || !line) {
     const detail = (check.stderr || check.error?.message || `退出码 ${check.status}`).trim().split(/\r?\n/).slice(0, 3).join(' ');
     return { error: detail };
