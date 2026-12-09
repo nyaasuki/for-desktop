@@ -243,7 +243,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
               <div className="flex-1" />
               <Dialog.Close aria-label="关闭权限设置" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]"><X size={18} /></Dialog.Close>
             </header>
-            <div className="-mt-1.5 min-h-0 flex-1 overflow-y-auto px-7 pt-1.5 pb-7">
+            <div className="card-scroll min-h-0 flex-1 overflow-y-auto">
               {/* 和分类的同步状态 */}
               {!isCat && data.cat && self && (
                 <div className={cx('mb-4 flex items-center gap-3 rounded-[16px] px-4 py-3 text-[13px]', synced(self) ? 'bg-mint-soft text-mint' : 'bg-warn-soft text-warn')}>

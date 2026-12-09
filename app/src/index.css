@@ -163,6 +163,10 @@ html[data-touch] input[type=range]:not(.crop-range) { height: 28px; }
 }
 body { margin: 0; background: var(--color-body); color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
 * { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
+/* 设置、服务器设置、频道权限这几个弹窗：内容面板是 24px 圆角卡片，滚动区原来贴着卡片右边和底边，
+   Windows 上的滚动条（带上下箭头）会从右下圆角里伸出去。滚动区离右边 6px、离底边 12px，滚动条整条落在卡片直边以内；
+   内容左右仍然离卡片 28px，底部最后 12px 渐隐，不是硬切 */
+.card-scroll { margin: -6px 6px 12px 0; padding: 6px 22px 16px 28px; mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent); }
 ::selection { background: color-mix(in srgb, var(--color-rose) 25%, transparent); }
 button { cursor: default; }
 
