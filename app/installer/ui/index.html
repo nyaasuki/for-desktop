@@ -35,6 +35,8 @@
   .blink { transform-box: fill-box; transform-origin: center; animation: blink 4.5s infinite; }
   @keyframes blink { 0%, 92%, 100% { transform: scaleY(1) } 95% { transform: scaleY(.1) } }
   @media (prefers-reduced-motion: reduce) { .ins-glow, .blink { animation: none; } }
+  /* Windows 对比度主题：墨色猫在黑底上看不见，跟着系统文字色走 */
+  @media (forced-colors: active) { .ins-logo g { fill: CanvasText; stroke: CanvasText; } }
   .ins-name { position: absolute; left: 0; right: 0; top: 136px; text-align: center; font-size: 22px; font-weight: 700; letter-spacing: .01em; }
   .ins-sub { position: absolute; left: 40px; right: 40px; top: 172px; text-align: center; font-size: 12.5px; line-height: 1.55; color: var(--sub); }
   .ins-opt { position: absolute; left: 40px; right: 40px; bottom: 76px; display: flex; justify-content: center; align-items: center; gap: .45em; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
@@ -71,7 +73,7 @@
     <div class="ins-halo"></div>
     <div class="ins-logo">
       <!-- 客户端图标里的那只猫（src-tauri/icons/icon.svg），不带深色圆底；眼睛用遮罩挖空，透出玻璃 -->
-      <svg viewBox="182 180 660 660" role="img" aria-label="Stoat">
+      <svg viewBox="182 183 660 660" role="img" aria-label="Stoat">
         <defs><mask id="eyes" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"/>
           <ellipse class="blink" cx="404" cy="590" rx="44" ry="62" fill="#000"/><ellipse class="blink" cx="620" cy="590" rx="44" ry="62" fill="#000"/></mask></defs>
         <g mask="url(#eyes)" fill="#2f2c2a" stroke="#2f2c2a">
