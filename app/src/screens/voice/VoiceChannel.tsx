@@ -93,7 +93,7 @@ export function VoiceChannel({ id, name, serverId, active }: { id: string; name:
       <AnimatePresence initial={false}>
         {!mine && busy && open && <motion.div key="peek-card" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={soft} className="raised shallow absolute inset-0 rounded-[14px]" />}
       </AnimatePresence>
-      {!mine && active && !(busy && open) && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-x-0 top-0 h-9 rounded-xl" />}
+      {!mine && active && !(busy && open) && <motion.div layoutId="ch-pill" transition={spring} className="raised shallow absolute inset-x-0 top-0 h-9 rounded-xl" />}
       {/* 单击只展开/收起名单；双击加入并打开语音页；右键「加入语音」、浅框里的「加入」只进语音，留在原来的页面 */}
       <motion.button whileTap={{ scale: 0.98 }} onClick={!mine && busy ? () => setOpen((o) => !o) : undefined}
         onDoubleClick={enter} title={mine ? '双击打开语音页' : '双击加入并打开语音页'}
