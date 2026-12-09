@@ -170,8 +170,9 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
     setConfirmKey('')
     for (const x of xs) {
       if (syncBlock(x)) continue
+      // 只给和分类不一样的发，发的就是分类原样那套（同步得了的原样就存得上；存不上的上面 syncBlock 已经拦下了）
       for (const r of roleIds) {
-        const want = syncWant(x, r)
+        const want = catSet[r] ?? zero
         if (!sameOv(x.set[r] ?? zero, want)) q.change(`${x.id}|${r}`, want)
       }
     }
@@ -207,8 +208,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   // 这个身份组在这个频道里的任何改动都会被拒。这些项都不显示了，apply 里自动对齐，提示条说一声会顺带改哪几项
   const shown = groups.flatMap((g) => g.perms)
   const hiddenN = shown.filter((p) => lacks(mine, p.k)).length
-  // 「重新同步」：照分类那套改回去。身份组的看不到的位照样对齐；自己改不动的（排名、自己没有的项）先算出来，改不了就别让点
-  const syncWant = (x: Chan, r: string) => { const want = catSet?.[r] ?? zero; const role = data.roles.find((y) => y.id === r); return role ? fitBase(data.owner ? null : data.chPerm[x.id] ?? null, role.base, want, Permission.GrantAllSafe) : want }
+  // 「重新同步」：照分类那套原样改回去。自己改不动的（排名、自己没有的项）先算出来，改不了就别让点
   const syncBlock = (x: Chan): string | null => {
     if (data.owner || !catSet) return null
     const mx = data.chPerm[x.id] ?? null
@@ -219,7 +219,8 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
       if (sameOv(cur, want)) continue
       const role = data.roles.find((y) => y.id === r)
       if (role && tooHigh(role)) return `「${role.name}」排名不比你低`
-      const got = reachable(mx, role?.base ?? cur, cur, want)
+      // 身份组服务端拿它在服务器层那套比，正好是 fitBase 要对齐的那些位；@所有人 拿频道里现在这套比
+      const got = role ? fitBase(mx, role.base, want, Permission.GrantAllSafe) : reachable(mx, cur, cur, want)
       bits |= (BigInt(got.a) ^ BigInt(want.a)) | (BigInt(got.d) ^ BigInt(want.d))
     }
     return bits ? `「${permNames(bits).join('、') || '一些权限'}」你自己没有` : null
@@ -356,8 +357,8 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
               )}
               {isCat && (
                 <div className="well mb-4 rounded-[16px] p-3">
-                  <div className="mb-2 flex items-center gap-2 px-1 text-[12.5px] text-sub">
-                    <span className="flex-1">分类里的频道</span>
+                  <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 px-1 text-[12.5px] text-sub">
+                    <span className="flex-1 whitespace-nowrap">分类里的频道</span>
                     {canSync.length < unsynced.length && <span className="text-[12px] text-faint" title={unsynced.filter((x) => syncBlock(x)).map((x) => `${x.name}：${syncBlock(x)}`).join('\n')}>{unsynced.length - canSync.length} 个有你改不了的项</span>}
                     {canSync.length > 0 && <button onClick={() => resync(canSync)} className={cx('flex items-center gap-1 rounded-[9px] px-2 py-1 font-semibold', confirmOpen ? 'bg-rose text-white' : 'text-rose-deep hover:bg-rose-soft')}><RefreshCw size={12} />{confirmOpen ? `${canSync.filter((x) => opensUp(x.set, catSet ?? {})).length} 个频道会让更多人看到，确定同步` : canSync.length < unsynced.length ? `同步其余 ${canSync.length} 个` : '全部同步'}</button>}
                   </div>
@@ -426,7 +427,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                 {!high && <>
                 <button onClick={() => bulk('deny')} title={`${COMMON_LABEL}全部拒绝，做隐藏频道用`} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-rose-deep hover:bg-rose-soft">一键关闭常用权限</button>
                 <button onClick={() => bulk('allow')} title={`${COMMON_LABEL}全部允许`} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-mint hover:bg-mint-soft">一键开启常用权限</button>
-                {resettable && <button onClick={() => guard(`${sel}|reset`, reachable(mine, base, o, keepLack(o)))} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">{sel.startsWith('u:') ? '去掉单独设置' : '全部改回继承'}</button>}
+                {resettable && <button onClick={() => guard(`${sel}|reset`, reachable(mine, base, o, keepLack(o)))} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">{sel.startsWith('u:') && isZero(keepLack(o)) ? '去掉单独设置' : '全部改回继承'}</button>}
                 </>}
               </div>
               {(stuckDeny.length > 0 || stuckAllow.length > 0) && (
@@ -437,7 +438,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                     {stuckDeny.length > 0 && <>「{stuckDeny.map((p) => p.name).join('、')}」会顺带改成拒绝</>}
                     {stuckDeny.length > 0 && stuckAllow.length > 0 && '、'}
                     {stuckAllow.length > 0 && <>「{stuckAllow.map((p) => p.name).join('、')}」会顺带改回继承</>}
-                    ，和这个身份组在服务器设置里的一样，服务器要求这样才让存。
+                    ，和这个身份组在服务器设置里的一样，服务器要求这样才让存。{!isCat && data.cat && '改完这个频道可能就和分类对不上了，要服主来同步。'}
                   </span>
                 </div>
               )}
