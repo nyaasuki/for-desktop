@@ -124,7 +124,7 @@ function Webview2Dialog() {
                   <p className="mt-2">可以打开微软的下载页，下载「常青引导程序」（Evergreen Bootstrapper）自己装一下，装好后重新打开 Stoat。</p>
                 </>
               : <>
-                  <p>Stoat 的界面是系统里的 Microsoft Edge WebView2 显示的。这台电脑上的版本低于 {WEBVIEW2_MIN}，缺了不少安全更新，个别界面细节也可能显示不对。</p>
+                  <p>Stoat 的界面是系统里的 Microsoft Edge WebView2 渲染的。这台电脑上的版本低于 {WEBVIEW2_MIN}，缺了不少安全更新，个别界面细节也可能显示不对。</p>
                   <p className="mt-2">{busy ? '微软的安装程序正在另一个窗口里更新，装完会回到这里。' : '更新只要一两分钟，会弹出管理员授权，不用重装 Stoat。'}</p>
                 </>}
           </Dialog.Description>

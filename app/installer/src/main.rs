@@ -358,7 +358,7 @@ mod window {
         let version = match wry::webview_version() {
             Ok(version) => version,
             Err(_) => {
-                if system::ask("这台电脑缺少 Microsoft Edge WebView2，安装程序和 Stoat 都要用它显示界面。\n\n现在打开微软的下载页面吗？装好以后请重新运行安装程序。") {
+                if system::ask("这台电脑缺少 Microsoft Edge WebView2，安装程序和 Stoat 都要用它渲染界面。\n\n现在打开微软的下载页面吗？装好以后请重新运行安装程序。") {
                     system::open_url(WEBVIEW2_DOWNLOAD);
                 }
                 return 2;
