@@ -297,7 +297,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim/55 backdrop-blur-[6px] transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <Dialog.Popup className="dlg-center z-40 flex h-[min(680px,90vh)] w-[min(880px,94vw)] overflow-hidden rounded-[30px] bg-shell shadow-[0_30px_80px_-24px_rgb(60_50_40/.5)] ring-1 ring-black/5 outline-none transition-[scale,opacity] duration-250 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+        <Dialog.Popup className="dlg-center z-40 flex h-[min(680px,90%)] w-[min(880px,94%)] overflow-hidden rounded-[30px] bg-shell shadow-[0_30px_80px_-24px_rgb(60_50_40/.5)] ring-1 ring-black/5 outline-none transition-[scale,opacity] duration-250 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <nav className="flex w-[220px] shrink-0 flex-col gap-1 overflow-y-auto p-4">
             <Dialog.Title className="mb-3 shrink-0 px-2 pt-1 leading-tight">
               <span className="flex items-center gap-1.5 truncate text-[14px] font-bold">

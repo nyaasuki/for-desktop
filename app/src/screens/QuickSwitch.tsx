@@ -114,7 +114,7 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim/45 backdrop-blur-[4px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <Dialog.Popup className="raised fixed top-[14vh] left-1/2 z-40 w-[min(560px,92vw)] -translate-x-1/2 overflow-hidden rounded-[24px] outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+        <Dialog.Popup className="raised fixed top-[14%] left-1/2 z-40 w-[min(560px,92%)] -translate-x-1/2 overflow-hidden rounded-[24px] outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <Dialog.Title className="sr-only">快速跳转</Dialog.Title>
           <div className="p-3">
             <div className="well flex h-12 items-center gap-2.5 rounded-[15px] px-4">
@@ -131,7 +131,7 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
                 className="min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-faint" />
             </div>
           </div>
-          <div ref={listRef} id="qs-list" role="listbox" aria-label="结果" className="max-h-[min(420px,56vh)] overflow-y-auto px-2 pb-2">
+          <div ref={listRef} id="qs-list" role="listbox" aria-label="结果" className="max-h-[min(420px,calc(var(--app-h,100vh)*0.56))] overflow-y-auto px-2 pb-2">
             {!q.trim() && shown.length > 0 && <div className="px-3 pt-1 pb-1.5 font-mono text-[10.5px] tracking-wider text-faint">未读和最近的私信</div>}
             {shown.map((x, i) => {
               const Icon = kindIcon[x.kind]

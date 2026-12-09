@@ -302,7 +302,7 @@ export function DeleteDialog({ open, setOpen, onConfirm, preview }: { open: bool
     <AlertDialog.Root open={open} onOpenChange={setOpen}>
       <AlertDialog.Portal>
         <AlertDialog.Backdrop className="fixed inset-0 z-50 bg-veil/25 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <AlertDialog.Popup className="raised dlg-center z-50 w-[440px] max-w-[calc(100vw-24px)] rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+        <AlertDialog.Popup className="raised dlg-center z-50 w-[440px] max-w-[calc(100%-24px)] rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <AlertDialog.Title className="text-[17px] font-bold">删除这条消息？</AlertDialog.Title>
           <AlertDialog.Description className="mt-1 text-[13px] text-sub">删了就找不回来了。{isTouch() ? '' : '下次可以按住 Shift 点删除，跳过这一步。'}</AlertDialog.Description>
           <div className="lcd mt-3 max-h-[160px] overflow-hidden rounded-[14px] px-3 py-2.5 text-[13.5px]">{preview}</div>
