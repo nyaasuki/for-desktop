@@ -62,7 +62,7 @@ export function Webhooks({ channelId, open, setOpen }: { channelId: string; open
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Backdrop className={backdrop} />
-        <Dialog.Popup className={cx(popup, 'flex max-h-[80vh] w-[560px] flex-col')}>
+        <Dialog.Popup className={cx(popup, 'flex max-h-[80%] w-[560px] flex-col')}>
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
               <Dialog.Title className="text-[17px] font-bold">#{chName} 的 Webhook</Dialog.Title>
