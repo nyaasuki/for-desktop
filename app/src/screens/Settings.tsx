@@ -253,7 +253,7 @@ function Notify() {
         <Row title="服务器里的所有消息" desc="我不推荐你打开"><Switch label="全部消息通知" on={s.notifyAll} set={(v) => setSettings({ notifyAll: v })} /></Row>
       </Block>
       <Block title="样式和声音">
-        {isTauri && <Row title="用 Windows 系统通知" desc="默认是客户端自己画的弹出通知（右下角，带「已读」「打开」）；打开这个换回系统自带的"><Switch label="用系统通知" on={s.notifyNative} set={(v) => setSettings({ notifyNative: v })} /></Row>}
+        {isTauri && <Row title="用 Windows 系统通知" desc="改成系统自带更丑的通知"><Switch label="用系统通知" on={s.notifyNative} set={(v) => setSettings({ notifyNative: v })} /></Row>}
         <Row title="提示音" desc="弹通知时响一下"><Switch label="提示音" on={s.notifySound} set={(v) => setSettings({ notifySound: v })} /></Row>
         {/* 桌面版这个开关在「窗口和启动」里（任务栏角标）；网页端没有那一页，放这里 */}
         {isWeb && <Row title="标签页标题显示提醒数" desc="浏览器标签页上显示「(3) Stoat」：只算 @ 我、私信和群聊"><Switch label="标签页提醒数" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} /></Row>}
@@ -297,13 +297,13 @@ function DesktopSettings() {
         <Row title="开机自动启动" desc="登录 Windows 后自动打开 Stoat">
           <Switch label="开机自动启动" on={!!auto} set={toggleAuto} />
         </Row>
-        <Row title="启动后只放在托盘里" desc="开机自启时不弹窗口，点托盘图标再打开。自己手动打开时不受影响">
+        <Row title="启动后只放在托盘里" desc="开机自启时不弹窗口，点托盘图标再打开">
           <Switch label="启动后只放在托盘里" on={s.startHidden} set={(v) => setSettings({ startHidden: v })} />
         </Row>
         {err && <p className="py-2 text-[12.5px] text-rose-deep">没改成：{err}</p>}
       </Block>
       <Block title="任务栏">
-        <Row title="有人 @ 我时提示" desc="有人 @ 我、发来私信或群聊消息时，任务栏图标显示提醒数、托盘图标带红点；频道里的普通新消息不算。正在语音时显示小绿点">
+        <Row title="有人 @ 我时提示" desc="当有人 @ 你时，图标发生变化">
           <Switch label="任务栏 @ 我提示" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} />
         </Row>
       </Block>
@@ -340,7 +340,7 @@ function Look() {
         </Row>
       </Block>
       <Block title="缩放">
-        <Row title="界面大小" desc={touch ? '整个界面一起放大缩小' : '也可以用 Ctrl + 加号 / 减号 调，Ctrl + 0 恢复'}>
+        <Row title="界面大小" desc={touch ? '整个界面一起放大缩小' : <>也可以用 <span className="whitespace-nowrap">Ctrl + 加号 / 减号</span> 调，<span className="whitespace-nowrap">Ctrl + 0 恢复</span></>}>
           <Seg id="scale" value={s.scale} set={(v) => setSettings({ scale: v })} options={SCALES.map((v) => ({ v, label: v + '%' }))} />
         </Row>
       </Block>

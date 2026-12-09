@@ -45,10 +45,8 @@ export function BadgeSettings() {
           </div>
         ) : <div className="py-3.5 text-[13px] text-faint">{defs === null ? '正在读取…' : '还没有徽章。'}</div>}
       </Block>
-      {me.admin ? (
+      {me.admin && (
         <Admin defs={defs ?? []} sel={sel} setSel={setSel} selected={selected} base={`${apiUrl(instance).replace(/^http:/, 'https:')}/custom/badges`} />
-      ) : (
-        <div className="mt-2 text-[12.5px] leading-relaxed text-faint">徽章是全站共用的（不属于某个服务器）。画新徽章、发给别人要全站管理员账号。</div>
       )}
     </>
   )
