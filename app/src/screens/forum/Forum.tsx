@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { BellRing, ChevronLeft, CircleCheck, LayoutGrid, List, Lock, MessageCircle, MessagesSquare, Pin, Plus, Search, Settings, X } from 'lucide-react'
+import { BellRing, ChevronLeft, CircleCheck, LayoutGrid, List, Lock, MessageCircle, Pin, Plus, Search, Settings, X } from 'lucide-react'
+import { ChannelGlyph } from '../../components/ChannelGlyph'
+import { isPrivateChannel } from '../../lib/privateChannel'
 import type { Channel, Client, ForumTag } from '../../stoat'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
@@ -58,6 +60,7 @@ function rowOf(c: Client, forum: Channel, ch: Channel, replies: Record<string, n
 function ForumList({ channelId, serverId, onBack, backCount }: { channelId: string; serverId: string; onBack?: () => void; backCount: number }) {
   const { client } = useClient()
   const c = client!
+  const priv = useSnapshot(() => isPrivateChannel(c.channels.get(channelId)), [channelId])
   const phone = usePhone()
   const head = useSnapshot(() => {
     const f = c.channels.get(channelId)
@@ -252,7 +255,7 @@ function ForumList({ channelId, serverId, onBack, backCount }: { channelId: stri
                   <span className="grid h-11 w-8 place-items-center"><ChevronLeft size={26} /></span>
                   {backCount > 0 && <span className="-ml-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose px-1.5 font-mono text-[11.5px] leading-none font-bold text-white">{backCount > 99 ? '99+' : backCount}</span>}
                 </button>
-                <div className="ml-1 grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose"><MessagesSquare size={18} /></div>
+                <div className="ml-1 grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose"><ChannelGlyph kind="forum" size={18} locked={priv} /></div>
                 <div className="ml-1.5 min-w-0 flex-1 leading-tight">
                   <div className="truncate text-[16px] font-bold">{head.name}</div>
                   <div className="mt-0.5 flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-faint">{stats}</div>
@@ -262,7 +265,7 @@ function ForumList({ channelId, serverId, onBack, backCount }: { channelId: stri
             </header>
           ) : (
             <header className="flex h-16 shrink-0 items-center gap-3 px-6">
-              <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose"><MessagesSquare size={18} /></div>
+              <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose"><ChannelGlyph kind="forum" size={18} locked={priv} /></div>
               <div className="min-w-0 flex-1 leading-tight">
                 <div className="truncate text-[16px] font-bold">{head.name}</div>
                 <div className="mt-0.5 flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-faint">{stats}</div>

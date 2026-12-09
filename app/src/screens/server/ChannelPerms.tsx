@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { Folder, Hash, Lock, Megaphone, Plus, RefreshCw, Users, Volume2, X } from 'lucide-react'
+import { Folder, Hash, Lock, Megaphone, Plus, RefreshCw, ShieldAlert, Users, Volume2, X } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { Avatar, cx, soft, spring } from '../../ui'
@@ -66,7 +66,12 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
       self: ch ? pack(ch) : null,
       cat: cat ? { id: cat.id, title: cat.title } : null,
       inCat: (cat?.channels ?? []).filter(Boolean).map(pack),
-      roles: s.orderedRoles.filter((r) => r.id).map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined })),
+      roles: s.orderedRoles.filter((r) => r.id).map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined, rank: r.rank ?? 0, srvView: hasPerm(Number(r.permissions?.a ?? 0), 'ViewChannel') })),
+      // 服主什么身份组都能改；别人只能改排名比自己低的（服务端 permissions_set.rs 回 NotElevated），
+      // 也不能挡自己有的身份组（改完自己看不到会回 CannotRemoveOwnChannelView，这里保守地都不放进按钮）
+      owner: s.ownerId === c.user?.id,
+      myRank: s.member?.ranking ?? Infinity,
+      myRoles: s.member?.roles ?? [],
       serverId: s.id,
       /** 按成员的覆盖：'u:用户 id' → 覆盖 */
       users: Object.fromEntries(Object.entries(ch?.userPermissions ?? {}).map(([k, v]) => ['u:' + k, { a: Number(v.a), d: Number(v.d) }])) as OvSet,
@@ -75,6 +80,8 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   const [sel, setSel] = useState('default')
   // 这次打开时新加进来、还没设置的成员（关掉就没了）
   const [added, setAdded] = useState<string[]>([])
+  // 点过「在这里挡住」：失败原因显示在提示条里（滚动区下面那行常在可视范围外）
+  const [tried, setTried] = useState(false)
   const members = useServerMembers(data?.serverId ?? '', open && target.type === 'channel' && !!data)
   const [pending, setPending] = useState<OvSet>(() => (target.type === 'category' ? pendingCat(target.id) : {}))
 
@@ -102,7 +109,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   const [confirmKey, setConfirmKey] = useState('')
   useEffect(() => {
     if (!open) return
-    q.setErr(''); setSel('default'); setConfirmKey(''); setAdded([])
+    q.setErr(''); setSel('default'); setConfirmKey(''); setAdded([]); setTried(false)
     if (target.type === 'category') setPending(pendingCat(target.id))
     // 打开时把现在的分类权限记下来，之后在这里改频道也不会把「分类」认成改过的那套
     if (data?.cat && data.inCat.length) { const cs = catSetOf(data.cat.id, data.inCat.map((x) => x.set)); if (cs) rememberCat(data.cat.id, cs) }
@@ -181,6 +188,17 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   const setPriv = (v: boolean) => { const d = ovOf('default'); apply('default', { a: withPerm(d.a, 'ViewChannel', false), d: withPerm(d.d, 'ViewChannel', v) }) }
   const setVisible = (id: string, on: boolean) => { const x = ovOf(id); apply(id, { a: withPerm(x.a, 'ViewChannel', on), d: withPerm(x.d, 'ViewChannel', false) }) }
   const visibleUsers = userKeys.filter((k) => hasPerm(ovOf(k).a, 'ViewChannel'))
+  // 服务器设置里「查看频道」是允许的身份组：服务端先算频道 @所有人、再算服务器身份组，所以私密挡不住它们（上游故意的）。
+  // 没在这里单独允许、也没在这里拒绝的才提示；在这里拒绝它（频道身份组排在服务器身份组之后）就挡住了
+  const piercing = data.roles.filter((r) => r.srvView && !visible.includes(r.id) && !hasPerm(ovOf(r.id).d, 'ViewChannel'))
+  // 自己挡得了的：服主全部；别人只有排名比自己低、自己又没有的
+  const canBlock = (r: (typeof data.roles)[number]) => data.owner || (r.rank > data.myRank && !data.myRoles.includes(r.id))
+  const blockable = piercing.filter(canBlock)
+  const unblockable = piercing.filter((r) => !canBlock(r))
+  // 频道里身份组按排名叠，排名高的拒绝会盖过排名低的允许：同时带着被挡的身份组和某个选中的、排名更低的身份组的人也会看不到
+  const sideEffect = blockable.some((b) => data.roles.some((v) => visible.includes(v.id) && v.rank > b.rank))
+  const blockPiercing = () => { q.setErr(''); setTried(true); for (const r of blockable) { const x = ovOf(r.id); apply(r.id, { a: withPerm(x.a, 'ViewChannel', false), d: withPerm(x.d, 'ViewChannel', true) }) } }
+  const names = (xs: { name: string }[]) => xs.map((r) => r.name).join('、')
   const addMember = (id: string, view: boolean) => {
     setAdded((xs) => (xs.includes(id) ? xs : [...xs, id]))
     if (view) setVisible('u:' + id, true)
@@ -239,7 +257,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
               <div className="flex-1" />
               <Dialog.Close aria-label="关闭权限设置" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05]"><X size={18} /></Dialog.Close>
             </header>
-            <div className="-mt-1.5 min-h-0 flex-1 overflow-y-auto px-7 pt-1.5 pb-7">
+            <div className="card-scroll min-h-0 flex-1 overflow-y-auto">
               {/* 和分类的同步状态 */}
               {!isCat && data.cat && self && (
                 <div className={cx('mb-4 flex items-center gap-3 rounded-[16px] px-4 py-3 text-[13px]', synced(self) ? 'bg-mint-soft text-mint' : 'bg-warn-soft text-warn')}>
@@ -281,6 +299,20 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="-mx-1 -mb-1 overflow-hidden px-1 pb-1">
                       {/* 外扩 4px 再裁：选中的身份组、成员卡片的 2px 描边画在外侧，不会被裁掉 */}
                       <div className="pt-3.5"><RolePicker roles={data.roles} value={visible} toggle={setVisible} /></div>
+                      {piercing.length > 0 && (
+                        <div className="mt-3 rounded-[14px] bg-warn-soft px-3 py-2.5 text-[12.5px] leading-5 text-warn">
+                          <div className="flex items-start gap-2.5">
+                            <ShieldAlert size={16} className="mt-0.5 shrink-0" />
+                            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                              「{names(piercing)}」在服务器设置里「查看频道」是<b>允许</b>，私密挡不住{piercing.length > 1 ? '它们' : '它'}，照样能看到。
+                              {unblockable.length > 0 && <>{blockable.length ? `「${names(unblockable)}」` : unblockable.length > 1 ? '它们' : '它'}排名不比你低{data.myRoles.some((id) => unblockable.some((r) => r.id === id)) ? '或者你自己也有' : ''}，要服主或排名更高的人来挡。</>}
+                              {sideEffect && <>挡住后，同时带着{blockable.length > 1 ? '这些' : '这个'}身份组和上面选中身份组的人也会看不到，个别人可以用「+ 成员」单独放行。</>}
+                            </span>
+                            {blockable.length > 0 && <button onClick={blockPiercing} className="shrink-0 rounded-[9px] bg-paper/80 px-2.5 py-1 text-[12px] leading-5 font-semibold text-ink hover:bg-paper">{unblockable.length ? '挡住能挡的' : '在这里挡住'}</button>}
+                          </div>
+                          {tried && q.err && <div className="mt-1.5 pl-[26px] font-semibold text-rose-deep [overflow-wrap:anywhere]">没挡住：{q.err}</div>}
+                        </div>
+                      )}
                       {self && (
                         <div className="flex flex-wrap items-center gap-1.5 pt-2.5">
                           {visibleUsers.map((k) => { const m = who(k); return (

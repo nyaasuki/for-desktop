@@ -230,7 +230,7 @@ function Roles({ serverId }: { serverId: string }) {
             {permGroups.map((g) => (
               <Block key={g.title} title={g.title + '权限'}>
                 {g.perms.map((p) => (
-                  <Row key={p.k} title={p.name} desc={p.desc}>
+                  <Row key={p.k} title={p.name} desc={sel !== 'default' && p.k === 'ViewChannel' ? '「允许」= 所有频道都能看，私密频道也挡不住；一般选「继承」，在频道里单独放行' : p.desc}>
                     {sel === 'default'
                       ? <Switch on={hasPerm(cur.a, p.k)} set={() => toggle(p.k)} label={p.name} disabled={!data.canPerm} />
                       : <TriSwitch value={tri(p.k)} set={(v) => setTri(p.k, v)} label={p.name} disabled={!data.canPerm || (!!role?.self && !SELF_SAFE.includes(p.k))} />}
@@ -638,7 +638,7 @@ export function ServerSettings({ serverId, open, setOpen, page, setPage }: { ser
                 <span className="font-mono text-[11px] text-faint">ESC</span><X size={17} />
               </Dialog.Close>
             </header>
-            <div className="-mt-1.5 min-h-0 flex-1 overflow-y-auto px-7 pt-1.5 pb-7">
+            <div className="card-scroll min-h-0 flex-1 overflow-y-auto">
               <AnimatePresence mode="wait">
                 <motion.div key={cur.id} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
                   {cur.id === 'overview' ? <Overview serverId={serverId} /> : cur.id === 'onboarding' ? <OnboardingSettings serverId={serverId} goRoles={() => setPage('roles')} /> : cur.id === 'roles' ? <Roles serverId={serverId} /> : cur.id === 'members' ? <Members serverId={serverId} /> : cur.id === 'emojis' ? <Emojis serverId={serverId} />

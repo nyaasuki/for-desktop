@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { AudioLines, HeadphoneOff, Headphones, Maximize2, Mic, Minimize2, MicOff, MonitorUp, MonitorX, PhoneOff, Video, VideoOff, Volume1, Volume2, VolumeOff, VolumeX } from 'lucide-react'
+import { ChannelGlyph } from '../../components/ChannelGlyph'
+import { isPrivateChannel } from '../../lib/privateChannel'
 import { useClient } from '../../lib/client'
 import { noDfn, setSettings, useSettings } from '../../lib/settings'
 import { useSnapshot } from '../../lib/solid'
@@ -227,6 +229,7 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
   const now = useNow()
   const meId = c.user?.id ?? ''
   const name = useSnapshot(() => c.channels.get(channelId)?.name ?? '', [channelId])
+  const priv = useSnapshot(() => isPrivateChannel(c.channels.get(channelId)), [channelId])
   const otherName = useSnapshot(() => (v.channelId && v.channelId !== channelId ? c.channels.get(v.channelId)?.name : undefined), [v.channelId, channelId])
   const joined = v.channelId === channelId && v.status !== 'idle'
   const server = useVoicePeople(channelId, serverId)
@@ -251,7 +254,7 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
     <main className="flex min-h-0 min-w-0 flex-1 flex-col py-2">
       <div className="raised flex min-h-0 flex-1 flex-col rounded-[26px]">
         <header className="flex h-16 shrink-0 items-center gap-3 px-6">
-          <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose"><Volume2 size={18} /></div>
+          <div className="grid size-9 place-items-center rounded-xl bg-rose-soft text-rose"><ChannelGlyph kind="voice" size={18} locked={priv} /></div>
           <div className="min-w-0 leading-tight">
             <div className="truncate text-[16px] font-bold">{name}</div>
             <div className="font-mono text-[11.5px] text-faint tabular-nums"><Roll value={ppl.length} /> 人{ppl.length ? ` · ${clock(now - start)}` : ''}</div>
