@@ -2,7 +2,7 @@
  * 准备一个版本，放到更新服务器上。不上传任何东西：文件按服务器上的样子摆在 installer/build/publish/，
  * 再打印上传的顺序。
  *
- *   node installer/scripts/publish.mjs [--skip-build] [--skip-app] [--level <1-19>]
+ *   node installer/scripts/publish.mjs [--skip-build] [--skip-app] [--level <1-19>] [--no-webview2]
  *
  * 版本号决定渠道：正式版（0.2.0）写 latest.json，所有客户端都读；候选版（0.2.1-rc.1）写 latest-dev.json，
  * 只有设置里选了「测试版」的客户端读。一次只写自己渠道的那个文件，发候选版不会碰 latest.json。
@@ -61,7 +61,7 @@ const date = section.date ?? new Date().toISOString().slice(0, 10);
 
 // 2. 安装程序
 if (!args.includes('--skip-build')) {
-  const passed = args.filter((arg, at) => arg === '--skip-app' || arg === '--level' || args[at - 1] === '--level');
+  const passed = args.filter((arg, at) => arg === '--skip-app' || arg === '--no-webview2' || arg === '--level' || args[at - 1] === '--level');
   const build = spawnSync(process.execPath, [join(INSTALLER, 'scripts', 'build.mjs'), ...passed], { stdio: 'inherit' });
   if (build.status !== 0) fail('构建失败');
 }
@@ -69,6 +69,10 @@ const setup = join(BUILD, `Stoat-Setup-${version}.exe`);
 if (!existsSync(setup)) fail(`没有 ${setup}：先构建（去掉 --skip-build）`);
 const carried = setupIndex(setup);
 if (carried.version !== version) fail(`安装程序是 ${carried.version}，不是 ${version}：重新构建`);
+// 构建记录里写着带没带 WebView2 引导程序（--skip-build 用的旧包可能没带）
+const built = join(BUILD, `Stoat-Setup-${version}.json`);
+const webview2 = existsSync(built) ? JSON.parse(readFileSync(built, 'utf8')).webview2 : undefined;
+if (webview2 !== '带了') console.warn(`\n!! 注意：这个安装包${webview2 ? `没带 WebView2 引导程序（${webview2.replace(/^没带（|）$/g, '')}）` : '不知道带没带 WebView2 引导程序（没有构建记录，或是旧脚本打的）'}，WebView2 太旧的电脑上安装程序只能打开下载链接\n`);
 // 包里真正的客户端：编译时的版本和公钥都要对（--skip-build / --skip-app 可能用了旧的程序，发出去就再也收不到更新）
 const client = bundledFile(setup, 'Stoat.exe');
 if (!client) fail('安装程序里没有 Stoat.exe');
