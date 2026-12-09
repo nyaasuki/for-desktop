@@ -79,7 +79,9 @@ export function categorySet(channels: Channel[], catId: string): OvSet {
   在本机分类权限里改时，记住的就是新那套，第一个频道一改完它就有人用了，不会被这里改回去。
 */
 export function watchCategoryPerms(c: Client) {
-  const on = (ch: Channel) => {
+  const on = (ch: Channel, prev?: { defaultPermissions?: unknown; rolePermissions?: unknown }) => {
+    // 只看权限真变了的更新：改名字这类不相干的更新不能动记住的那套
+    if (prev && setKey(chSet(prev as Channel)) === setKey(chSet(ch))) return
     const s = ch.server
     const cat = s?.categories?.find((k) => k.channels.includes(ch.id))
     if (!s || !cat) return

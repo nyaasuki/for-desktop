@@ -18,6 +18,7 @@ import { TriSwitch, lackNote, type Tri } from './TriSwitch'
 import { ColourPicker } from './ColourPicker'
 import { LACK, SELF_SAFE, allowed, hasPerm, lacks, myRank, pages, permGroups, permNames, reachable, simServer, triLocks, withPerm, type PermKey, type ServerPage } from './perms'
 import { OnboardingSettings } from './OnboardingSettings'
+import { Permission } from '../../stoat/permissions/definitions'
 import { cropImage, imageSize } from '../../components/Crop'
 export type { ServerPage } from './perms'
 
@@ -190,10 +191,14 @@ function Roles({ serverId }: { serverId: string }) {
     return before & ~after
   }
   const guard = (key: string, next: AD, row?: PermKey) => {
-    const names = permNames(lost(sel, next))
-    if (!names.length || armed?.key === key) { setArmed(null); void perms.change(sel, next); return }
-    setArmed({ key, row, text: `这样改完你自己也会没有「${names.join('、')}」，以后改不回来（服务器只让给出自己有的）。再点一次同一个才改。` })
+    const bits = lost(sel, next)
+    const names = permNames(bits)
+    // 服务器层改完自己没了「查看频道」，服务端直接拒（throw_if_would_lose_server_channel_view），只提醒不提交
+    const view = (bits & Permission.ViewChannel) !== 0n
+    if (!names.length || (armed?.key === key && !view)) { setArmed(null); void perms.change(sel, next); return }
+    setArmed({ key, row, text: view ? '这样改完你自己就看不到频道了，服务器不让这样改。' : `这样改完你自己也会没有「${names.join('、')}」，以后改不回来（服务器只让给出自己有的）。再点一次同一个才改。` })
   }
+  const hiddenN = permGroups.flatMap((g) => g.perms).filter((p) => lacks(data.mine, p.k)).length
   const toggle = (k: PermKey) => { if (!frozen) guard(`${sel}|${k}`, { a: withPerm(cur.a, k, !hasPerm(cur.a, k)), d: 0 }, k) }
   const tri = (k: PermKey): Tri => (hasPerm(cur.d, k) ? 'deny' : hasPerm(cur.a, k) ? 'allow' : 'inherit') // 两位都开时服务器按拒绝算（先允许、后拒绝）
   // 服务端只查「新的整套里每一项我都有」，所以把自己没有的那几项一次都关掉是放行的
@@ -201,7 +206,7 @@ function Roles({ serverId }: { serverId: string }) {
   const setTri = (k: PermKey, v: Tri) => { if (!frozen) guard(`${sel}|${k}|${v}`, { a: withPerm(cur.a, k, v === 'allow'), d: withPerm(cur.d, k, v === 'deny') }, k) }
   const create = () => run(async () => {
     const r = await server().createRole('新身份组')
-    setSel(r.id)
+    setSel(r.id); setArmed(null)
   })
   const move = (dir: -1 | 1) => {
     const ids = data.roles.map((r) => r.id)
@@ -216,7 +221,8 @@ function Roles({ serverId }: { serverId: string }) {
   return (
     <div className="flex gap-5">
       {/* 身份组多的时候名单自己滚动、停在顶上，右边的权限往下翻时名单不跟着翻走 */}
-      <div className="sticky top-0 max-h-[calc(min(700px,var(--app-h,100vh)*0.9)-110px)] w-[200px] shrink-0 narrow:w-[150px] narrow:max-h-[calc(min(900px,var(--app-h,100vh)-32px)-110px)] self-start overflow-y-auto">
+      {/* 四周留 8px 再用负外边距收回：选中卡片的投影画在外面，滚动区会把它裁掉 */}
+      <div className="sticky top-0 -mx-2 -mb-2 max-h-[calc(min(700px,var(--app-h,100vh)*0.9)-110px+8px)] w-[216px] shrink-0 self-start overflow-y-auto px-2 pb-2 narrow:w-[166px] narrow:max-h-[calc(min(900px,var(--app-h,100vh)-32px)-110px+8px)]">
         {data.canRole && <button onClick={create} className="mb-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-[11px] bg-rose text-[13px] font-semibold text-white"><Plus size={15} />新建身份组</button>}
         <LayoutGroup id="roles">
           {[...data.roles, { id: 'default', name: '@所有人', colour: '#8a847e' }].map((r) => (
@@ -249,13 +255,13 @@ function Roles({ serverId }: { serverId: string }) {
                 <span className="flex-1">成员可以自己领取这个身份组，所以它只能开基础权限（看频道、发消息、语音这些）。管理类的开关锁住了，要开先在上面关掉「成员可以自己领取」。</span>
               </div>
             )}
-            {data.canPerm && (above || (sel === 'default' && defLack.length > 0)) && (
+            {(above ? data.canPerm || data.canRole : data.canPerm && sel === 'default' && defLack.length > 0) && (
               <div className={cx('mb-5 flex gap-3 rounded-[16px] bg-warn-soft px-4 py-3 text-[12.5px] leading-relaxed text-warn', above ? 'items-center' : 'items-start')}>
                 <Lock size={16} className={cx('shrink-0', !above && 'mt-[3px]')} />
                 {/* 按钮放在文字下面：窄窗口里放右边会把文字挤成一行几个字 */}
                 <div className="min-w-0 flex-1">
                 <span className="block [overflow-wrap:anywhere]">{above
-                  ? '这个身份组排名不比你低，你改不了它的权限。只能改排在你最高身份组下面的。'
+                  ? '这个身份组排名不比你低，你改不了它（名字、颜色、权限都不行）。只能改排在你最高身份组下面的。'
                   : `「@所有人」里开着你自己没有的权限（${defLack.map((p) => p.name).join('、')}）。服务器每次按整页检查，这几项开着时这一页别的都存不上；可以先把它们一起关掉，但关了你就开不回来，要服主来开。`}</span>
                 {!above && <button onClick={dropDefLack} className="mt-2 rounded-[9px] bg-paper/80 px-2.5 py-1 text-[12px] leading-5 font-semibold text-ink hover:bg-paper">把这几项关掉</button>}
                 </div>
@@ -263,7 +269,8 @@ function Roles({ serverId }: { serverId: string }) {
             )}
             {armed && !armed.row && <div className="mb-3 rounded-[14px] bg-warn-soft px-3 py-2.5 text-[12.5px] leading-5 font-semibold text-warn [overflow-wrap:anywhere]">{armed.text}</div>}
             {(err || perms.err) && <div className="mb-3 text-[12.5px] font-semibold text-rose-deep">{err || `没保存上，开关已经弹回去了：${perms.err}`}</div>}
-            {permGroups.map((g) => (
+            {/* 不是服主时，自己没有的权限不显示（改不了，用户 12-09 要求隐藏）；只在底下说一句藏了几项 */}
+            {permGroups.map((g) => ({ ...g, perms: g.perms.filter((p) => !lacks(data.mine, p.k)) })).filter((g) => g.perms.length).map((g) => (
               <Block key={g.title} title={g.title + '权限'}>
                 {g.perms.map((p) => (
                   <Row key={p.k} title={p.name} desc={armed?.row === p.k ? <span className="font-semibold text-warn">{armed.text}</span> : lackNote(lacks(data.mine, p.k) && !frozen, sel !== 'default' && p.k === 'ViewChannel' ? '「允许」= 所有频道都能看，私密频道也挡不住；一般选「继承」，在频道里单独放行' : p.desc, sel !== 'default' && tri(p.k) !== 'deny')}>
@@ -275,6 +282,7 @@ function Roles({ serverId }: { serverId: string }) {
                 ))}
               </Block>
             ))}
+            {hiddenN > 0 && <div className="mt-1 mb-2 px-1 text-[12px] leading-relaxed text-faint">还有 {hiddenN} 项你自己没有的权限没有显示：服务器只让给出自己有的，这些要服主来设。</div>}
           </motion.div>
         </AnimatePresence>
       </div>

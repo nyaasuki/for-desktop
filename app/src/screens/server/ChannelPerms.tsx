@@ -168,9 +168,12 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
     const key = setKey(catSet) + '|' + xs.map((x) => x.id + setKey(x.set)).join(',')
     if (confirmKey !== key && xs.some((x) => opensUp(x.set, catSet))) { setConfirmKey(key); return }
     setConfirmKey('')
-    for (const x of xs) for (const r of roleIds) {
-      const want = catSet[r] ?? zero
-      if (!sameOv(x.set[r] ?? zero, want)) q.change(`${x.id}|${r}`, want)
+    for (const x of xs) {
+      if (syncBlock(x)) continue
+      for (const r of roleIds) {
+        const want = syncWant(x, r)
+        if (!sameOv(x.set[r] ?? zero, want)) q.change(`${x.id}|${r}`, want)
+      }
     }
   }
 
@@ -203,6 +206,23 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   // 服务端拿身份组在服务器层的那套来比（不是频道里现在这套）：自己没有的项，那边拒绝了这里却没拒绝、或者那边没允许这里却允许了，
   // 这个身份组在这个频道里的任何改动都会被拒，先提示把这几项改好（看不到的位 apply 里自动对齐了）
   const shown = groups.flatMap((g) => g.perms)
+  const hiddenN = shown.filter((p) => lacks(mine, p.k)).length
+  // 「重新同步」：照分类那套改回去。身份组的看不到的位照样对齐；自己改不动的（排名、自己没有的项）先算出来，改不了就别让点
+  const syncWant = (x: Chan, r: string) => { const want = catSet?.[r] ?? zero; const role = data.roles.find((y) => y.id === r); return role ? fitBase(data.owner ? null : data.chPerm[x.id] ?? null, role.base, want, hidden) : want }
+  const syncBlock = (x: Chan): string | null => {
+    if (data.owner || !catSet) return null
+    const mx = data.chPerm[x.id] ?? null
+    let bits = 0n
+    for (const r of roleIds) {
+      const cur = x.set[r] ?? zero, want = syncWant(x, r)
+      if (sameOv(cur, want)) continue
+      const role = data.roles.find((y) => y.id === r)
+      if (role && tooHigh(role)) return `「${role.name}」排名不比你低`
+      const got = reachable(mx, role?.base ?? cur, cur, want)
+      bits |= (BigInt(got.a) ^ BigInt(want.a)) | (BigInt(got.d) ^ BigInt(want.d))
+    }
+    return bits ? `「${permNames(bits).join('、') || '一些权限'}」你自己没有` : null
+  }
   // 附带的后果（上游规则逼的）：非服主改过的身份组会一直带着几位看不到的拒绝，所以它在频道里一直有红点、「全部改回继承」后红点也不消失，频道相对分类算「自定义」
   const stuckOf = (r: (typeof data.roles)[number] | undefined, x: Ov) => {
     if (!r || tooHigh(r)) return { deny: [], allow: [] }
@@ -243,6 +263,9 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
     setArmed({ key, row, names: permNames(bits), view })
   }
   const armedText = armed && (armed.view ? '这样改完你自己就看不到这个频道了，服务器不让这样改。' : `这样改完你自己也会没有「${armed.names.join('、')}」，以后改不回来（服务器只让给出自己有的）。再点一次同一个才改。`)
+  const unsynced = inCat.filter((x) => !synced(x))
+  const canSync = unsynced.filter((x) => !syncBlock(x))
+  const selfBlock = self && !isCat && data.cat ? syncBlock(self) : null
   const changed = (id: string) => !isZero(id.startsWith('u:') ? users[id] : cur[id])
 
   // 「谁能看到」
@@ -265,7 +288,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   const addMember = (id: string, view: boolean) => {
     setAdded((xs) => (xs.includes(id) ? xs : [...xs, id]))
     if (view) setVisible('u:' + id, true)
-    else { setSel('u:' + id); q.setErr('') }
+    else { setSel('u:' + id); q.setErr(''); setArmed(null) }
   }
   const selName = sel === 'default' ? '@所有人' : sel.startsWith('u:') ? who(sel).name : data.roles.find((r) => r.id === sel)?.name
 
@@ -323,17 +346,20 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
             <div className="card-scroll min-h-0 flex-1 overflow-y-auto">
               {/* 和分类的同步状态 */}
               {!isCat && data.cat && self && (
-                <div className={cx('mb-4 flex items-center gap-3 rounded-[16px] px-4 py-3 text-[13px]', synced(self) ? 'bg-mint-soft text-mint' : 'bg-warn-soft text-warn')}>
-                  {synced(self) ? <RefreshCw size={16} /> : <Lock size={16} />}
-                  <span className="flex-1">{synced(self) ? `和分类「${data.cat.title}」同步，改分类权限时这里跟着变。` : `已自定义，不再跟着分类「${data.cat.title}」。`}</span>
-                  {!synced(self) && <button onClick={() => resync([self])} className={cx('rounded-[10px] px-3 py-1.5 text-[12.5px] font-semibold', confirmOpen ? 'bg-rose text-white' : 'bg-paper/80 hover:bg-paper')}>{confirmOpen ? '会让更多人看到这个频道，确定同步' : '重新同步'}</button>}
+                <div className={cx('mb-4 flex min-h-[54px] items-center gap-3 rounded-[16px] px-4 py-2.5 text-[13px] leading-5', synced(self) ? 'bg-mint-soft text-mint' : 'bg-warn-soft text-warn')}>
+                  {synced(self) ? <RefreshCw size={16} className="shrink-0" /> : <Lock size={16} className="shrink-0" />}
+                  <span className="flex-1 [overflow-wrap:anywhere]">{synced(self) ? `和分类「${data.cat.title}」同步，改分类权限时这里跟着变。` : `已自定义，不再跟着分类「${data.cat.title}」。`}</span>
+                  {/* 改不回去时不给按钮，原因放悬停提示，提示条高度和「已同步」那条一样，切换时不跳 */}
+                  {!synced(self) && selfBlock && <span title={`${selfBlock}，同步不回去`} className="shrink-0 cursor-help! rounded-[10px] px-3 py-1.5 text-[12.5px] font-semibold opacity-70">要服主来同步</span>}
+                  {!synced(self) && !selfBlock && <button onClick={() => resync([self])} className={cx('rounded-[10px] px-3 py-1.5 text-[12.5px] font-semibold', confirmOpen ? 'bg-rose text-white' : 'bg-paper/80 hover:bg-paper')}>{confirmOpen ? '会让更多人看到这个频道，确定同步' : '重新同步'}</button>}
                 </div>
               )}
               {isCat && (
                 <div className="well mb-4 rounded-[16px] p-3">
                   <div className="mb-2 flex items-center gap-2 px-1 text-[12.5px] text-sub">
                     <span className="flex-1">分类里的频道</span>
-                    {inCat.length > followers.length && <button onClick={() => resync(inCat.filter((x) => !synced(x)))} className={cx('flex items-center gap-1 rounded-[9px] px-2 py-1 font-semibold', confirmOpen ? 'bg-rose text-white' : 'text-rose-deep hover:bg-rose-soft')}><RefreshCw size={12} />{confirmOpen ? `${inCat.filter((x) => !synced(x) && opensUp(x.set, catSet ?? {})).length} 个频道会让更多人看到，确定同步` : '全部同步'}</button>}
+                    {canSync.length < unsynced.length && <span className="text-[12px] text-faint" title={unsynced.filter((x) => syncBlock(x)).map((x) => `${x.name}：${syncBlock(x)}`).join('\n')}>{unsynced.length - canSync.length} 个有你改不了的项</span>}
+                    {canSync.length > 0 && <button onClick={() => resync(canSync)} className={cx('flex items-center gap-1 rounded-[9px] px-2 py-1 font-semibold', confirmOpen ? 'bg-rose text-white' : 'text-rose-deep hover:bg-rose-soft')}><RefreshCw size={12} />{confirmOpen ? `${canSync.filter((x) => opensUp(x.set, catSet ?? {})).length} 个频道会让更多人看到，确定同步` : canSync.length < unsynced.length ? `同步其余 ${canSync.length} 个` : '全部同步'}</button>}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {!inCat.length && <span className="px-1 text-[12.5px] leading-relaxed text-faint">还没有频道。这里设的权限只存在这台电脑上，之后你在这台电脑上建进这个分类的频道照着用；别的管理员、别的电脑看不到。</span>}
@@ -428,11 +454,13 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
               {q.err && <div className="mb-3 text-[12.5px] font-semibold text-rose-deep">没保存上，已经弹回去了：{q.err}</div>}
               <AnimatePresence mode="wait">
                 <motion.div key={sel} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.15 }}>
-                  {groups.map((g) => (
+                  {/* 不是服主时，自己没有的权限不显示（改不了）；底下说一句藏了几项 */}
+                  {groups.map((g) => ({ ...g, perms: g.perms.filter((p) => !lacks(mine, p.k)) })).filter((g) => g.perms.length).map((g) => (
                     <Block key={g.title} title={g.title}>
                       {g.perms.map((p) => <Row key={p.k} title={p.name} desc={armed?.row === p.k ? <span className="font-semibold text-warn">{armedText}</span> : lackNote(lacks(mine, p.k) && !high, p.desc, !selRole && state(p.k) !== 'deny')}><TriSwitch label={p.name} value={state(p.k)} set={(v) => set(p.k, v)} disabled={high} locked={high ? undefined : triLocks(mine, p.k, base)} /></Row>)}
                     </Block>
                   ))}
+                  {hiddenN > 0 && <div className="mt-1 mb-2 px-1 text-[12px] leading-relaxed text-faint">还有 {hiddenN} 项你自己没有的权限没有显示：服务器只让给出自己有的，这些要服主来设。</div>}
                 </motion.div>
               </AnimatePresence>
             </div>
