@@ -463,7 +463,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
                     {newDay && <DayLine label={dayLabel(x.at)} />}
                     {divider && <UnreadLine />}
                     {kind === 'ann' && !x.sys
-                      ? <div className="raised mx-2 mt-3 rounded-[20px] py-1.5"><MessageItem id={x.id} grouped={false} fresh={!initial.current && !knownIds.current.has(x.id)} /></div>
+                      ? <div className={cx('raised mt-3.5 rounded-[20px]', phone ? 'mx-2' : 'mx-5')}><MessageItem id={x.id} grouped={false} ann isNew={!!unreadFrom && x.id >= unreadFrom && x.author !== me} fresh={!initial.current && !knownIds.current.has(x.id)} /></div>
                       : <MessageItem id={x.id} grouped={grouped} fresh={!initial.current && !knownIds.current.has(x.id)} />}
                     {kind === 'post' && x.id === firstOfPost && <div className="px-4 pt-3"><Label>{replyCount > 0 ? <><span className="font-mono">{replyCount}</span> 条回复</> : '还没有回复'}</Label></div>}
                   </Fragment>

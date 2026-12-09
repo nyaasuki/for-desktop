@@ -194,14 +194,39 @@ function PressSheet({ id, perms, open, onClose, onDelete }: { id: string; perms:
 const SHEET_QUICK = ['👍', '❤️', '😂', '🎉', '😮', '👀']
 
 /** 悬停工具条：回应、回复、编辑、删除（按住 Shift 点删除不弹确认） */
-export function HoverBar({ id, perms, onDelete }: { id: string; perms: Perms; onDelete: (skipConfirm: boolean) => void }) {
+/** 公告卡片：回应那一排最后常驻一个「加表情」小格子（和悬停工具条里的是同一个表情面板） */
+export function AddReaction({ id }: { id: string }) {
   const a = useActions(id)
   const chat = useChat()
   const [open, setOpen] = useState(false)
   return (
-    <div className={cx('raised absolute -top-3.5 right-4 z-10 flex gap-0.5 rounded-[13px] p-1 transition-all duration-150',
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger render={
+        <button type="button" aria-label="添加回应" title="添加回应"
+          className={cx('grid h-7 w-8 place-items-center rounded-[10px] text-faint ring-1 ring-black/[0.06] ring-inset transition-colors hover:bg-card hover:text-sub', open && 'bg-card text-sub')}>
+          <SmilePlus size={16} />
+        </button>} />
+      <Popover.Portal>
+        <Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={8} className="z-50">
+          <Popover.Popup className="raised origin-[var(--transform-origin)] rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+            <EmojiPicker serverId={chat.serverId} onPick={(p: Picked, keep) => { a.react(p.kind === 'unicode' ? p.char : p.id); if (!keep) setOpen(false) }} />
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  )
+}
+
+/** inside：公告卡片里用，工具条收在卡片里面的右上角，不顶出卡片边；表情交给卡片底下常驻的小格子 */
+export function HoverBar({ id, perms, onDelete, inside = false }: { id: string; perms: Perms; onDelete: (skipConfirm: boolean) => void; inside?: boolean }) {
+  const a = useActions(id)
+  const chat = useChat()
+  const [open, setOpen] = useState(false)
+  if (inside && !perms.canReply && !perms.mine && !perms.canDelete) return null
+  return (
+    <div className={cx('raised absolute z-10 flex gap-0.5 rounded-[13px] p-1 transition-all duration-150', inside ? 'top-3 right-3' : '-top-3.5 right-4',
       open ? 'opacity-100' : 'pointer-events-none translate-y-1 opacity-0 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100')}>
-      {perms.canReact && (
+      {perms.canReact && !inside && (
         <Popover.Root open={open} onOpenChange={setOpen}>
           <Popover.Trigger render={<Key label="添加回应" size={28}><SmilePlus size={16} /></Key>} />
           <Popover.Portal>
