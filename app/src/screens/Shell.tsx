@@ -406,6 +406,22 @@ export function Shell() {
 
 /* ---------- 频道列表 ---------- */
 
+/* 分类展开收起：高度动画时裁剪，动完不裁。
+   一直裁着的话，分类最后一个频道的选中条投影（比底下留的 4px 长）会被切出一条硬边的浅色底板。
+   用 transitionEnd 改 overflow 在重新展开时不生效（motion 15 实测停在 hidden），所以自己记状态。
+   刚挂上就带动画时 opacity 从 0 开始，onAnimationStart 之前那一帧不裁也看不见 */
+function Unfold({ className, children }: { className?: string; children: React.ReactNode }) {
+  const [clip, setClip] = useState(false)
+  return (
+    <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft}
+      onAnimationStart={() => setClip(true)}
+      onAnimationComplete={(d) => setClip(!(typeof d === 'object' && d !== null && (d as { height?: unknown }).height === 'auto'))}
+      className={cx(className, clip && 'overflow-hidden')}>
+      {children}
+    </motion.div>
+  )
+}
+
 export function ChannelList({ serverId, active, setActive, phone, onSearch, hold }: {
   /** auto：没选过或选的频道没了，自动选第一个（地址只改写，不新记历史） */
   serverId: string; active?: string; setActive: (id: string, view?: 'stage' | 'chat', auto?: boolean) => void
@@ -496,7 +512,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch, hold
               )}
               <AnimatePresence initial={false}>
                 {!closed[cat.id] && (
-                  <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden px-0.5 pb-1">
+                  <Unfold className="px-0.5 pb-1">
                     {cat.channels.filter((ch) => !hidden(ch)).map((ch) => {
                       const on = active === ch.id
                       const wrap = (node: React.ReactNode) => (
@@ -529,7 +545,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch, hold
                         </ChannelMenu>
                       )
                     })}
-                  </motion.div>
+                  </Unfold>
                 )}
               </AnimatePresence>
             </div>
