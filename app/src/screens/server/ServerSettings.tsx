@@ -16,7 +16,7 @@ import { Confirm, Field, copyText, input, useAction } from './dialogs'
 import { useSaveQueue } from './savequeue'
 import { TriSwitch, lackNote, type Tri } from './TriSwitch'
 import { ColourPicker } from './ColourPicker'
-import { SELF_SAFE, allowed, hasPerm, lacks, myRank, pages, permGroups, reachable, triLocks, withPerm, type PermKey, type ServerPage } from './perms'
+import { LACK, SELF_SAFE, allowed, hasPerm, lacks, myRank, pages, permGroups, permNames, reachable, simServer, triLocks, withPerm, type PermKey, type ServerPage } from './perms'
 import { OnboardingSettings } from './OnboardingSettings'
 import { cropImage, imageSize } from '../../components/Crop'
 export type { ServerPage } from './perms'
@@ -158,7 +158,7 @@ function Roles({ serverId }: { serverId: string }) {
       def: Number(s.defaultPermissions),
       canRole: allowed(s, ['ManageRole']), canPerm: allowed(s, ['ManagePermissions']),
       // 非服主：自己在服务器里有的权限（服务端拿它判断能不能给出去）和排名；服主 null / -Infinity
-      mine: s.ownerId === c.user?.id ? null : s.permission, myRank: myRank(s, c.user?.id),
+      mine: s.ownerId === c.user?.id ? null : s.permission, myRank: myRank(s, c.user?.id), myRoles: s.member?.roles ?? [],
       counts: Object.fromEntries(s.orderedRoles.map((r) => [r.id, c.serverMembers.filter((m) => m.id.server === serverId && m.roles?.includes(r.id)).length])),
     }
   }, [serverId])
@@ -179,11 +179,26 @@ function Roles({ serverId }: { serverId: string }) {
   const above = !!role && role.rank <= data.myRank
   const defLack = permGroups.flatMap((g) => g.perms).filter((p) => hasPerm(perms.local.default?.a ?? data.def, p.k) && lacks(data.mine, p.k))
   const frozen = !data.canPerm || above || (sel === 'default' && defLack.length > 0)
-  const toggle = (k: PermKey) => { if (!frozen) perms.change(sel, { a: withPerm(cur.a, k, !hasPerm(cur.a, k)), d: 0 }) }
+  // 改完我自己也会没了某项（自己没有就给不回来）：第一次点只提醒，再点同一个才改
+  const [armed, setArmed] = useState<{ key: string; row?: PermKey; text: string } | null>(null)
+  const lost = (id: string, next: AD) => {
+    if (data.mine === null) return 0n
+    const ad = (rid: string) => perms.local[rid] ?? serverAD[rid]
+    const mineRoles = (over: boolean) => data.roles.filter((r) => data.myRoles.includes(r.id)).map((r) => ({ id: r.id, rank: r.rank, base: over && r.id === id ? next : ad(r.id) }))
+    const before = simServer(ad('default').a, mineRoles(false))
+    const after = simServer(id === 'default' ? next.a : ad('default').a, mineRoles(true))
+    return before & ~after
+  }
+  const guard = (key: string, next: AD, row?: PermKey) => {
+    const names = permNames(lost(sel, next))
+    if (!names.length || armed?.key === key) { setArmed(null); void perms.change(sel, next); return }
+    setArmed({ key, row, text: `这样改完你自己也会没有「${names.join('、')}」，以后改不回来（服务器只让给出自己有的）。再点一次同一个才改。` })
+  }
+  const toggle = (k: PermKey) => { if (!frozen) guard(`${sel}|${k}`, { a: withPerm(cur.a, k, !hasPerm(cur.a, k)), d: 0 }, k) }
   const tri = (k: PermKey): Tri => (hasPerm(cur.d, k) ? 'deny' : hasPerm(cur.a, k) ? 'allow' : 'inherit') // 两位都开时服务器按拒绝算（先允许、后拒绝）
   // 服务端只查「新的整套里每一项我都有」，所以把自己没有的那几项一次都关掉是放行的
   const dropDefLack = () => { let a = perms.local.default?.a ?? data.def; for (const p of defLack) a = withPerm(a, p.k, false); perms.setErr(''); void perms.change('default', { a, d: 0 }) }
-  const setTri = (k: PermKey, v: Tri) => { if (!frozen) perms.change(sel, { a: withPerm(cur.a, k, v === 'allow'), d: withPerm(cur.d, k, v === 'deny') }) }
+  const setTri = (k: PermKey, v: Tri) => { if (!frozen) guard(`${sel}|${k}|${v}`, { a: withPerm(cur.a, k, v === 'allow'), d: withPerm(cur.d, k, v === 'deny') }, k) }
   const create = () => run(async () => {
     const r = await server().createRole('新身份组')
     setSel(r.id)
@@ -205,7 +220,7 @@ function Roles({ serverId }: { serverId: string }) {
         {data.canRole && <button onClick={create} className="mb-2 flex h-9 w-full items-center justify-center gap-1.5 rounded-[11px] bg-rose text-[13px] font-semibold text-white"><Plus size={15} />新建身份组</button>}
         <LayoutGroup id="roles">
           {[...data.roles, { id: 'default', name: '@所有人', colour: '#8a847e' }].map((r) => (
-            <button key={r.id} onClick={() => { setSel(r.id); setErr(''); perms.setErr('') }} className={cx('relative flex h-10 w-full shrink-0 items-center gap-2.5 rounded-[12px] px-3 text-[13.5px]', sel === r.id ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
+            <button key={r.id} onClick={() => { setSel(r.id); setErr(''); perms.setErr(''); setArmed(null) }} className={cx('relative flex h-10 w-full shrink-0 items-center gap-2.5 rounded-[12px] px-3 text-[13.5px]', sel === r.id ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
               {sel === r.id && <motion.span layoutId="role-pill" transition={spring} className="raised absolute inset-0 rounded-[12px]" />}
               <span className="relative size-2.5 shrink-0 rounded-full" style={{ background: r.colour ?? '#b5b0aa' }} />
               <span className="relative min-w-0 flex-1 truncate text-left">{r.name}</span>
@@ -218,14 +233,14 @@ function Roles({ serverId }: { serverId: string }) {
       <div className="min-w-0 flex-1">
         <AnimatePresence mode="wait">
           <motion.div key={sel} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.15 }}>
-            {role && <RoleHead key={role.id} serverId={serverId} role={role} canEdit={data.canRole} onDelete={() => setDel(true)}
+            {role && <RoleHead key={role.id} serverId={serverId} role={role} canEdit={data.canRole && !above} onDelete={() => setDel(true)}
               onMove={move} first={data.roles[0]?.id === role.id} last={data.roles.at(-1)?.id === role.id} />}
             {sel === 'default' && <div className="lcd mb-5 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">这里的权限每个成员都有。给某些人更多权限，就新建一个身份组再分给他们。</div>}
             {role && (
               <div className="lcd mb-5 flex items-center gap-3 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">
                 <span className="flex shrink-0 gap-2 font-mono text-[11px]"><span className="text-rose-deep">✕ 拒绝</span><span>／ 继承</span><span className="text-mint">✓ 允许</span></span>
                 <span className="flex-1">「继承」就是这个身份组不管这项，照比它低的身份组和「@所有人」来。拒绝会把低一层给的收回。</span>
-                {(cur.a !== 0 || cur.d !== 0) && !frozen && <button onClick={() => perms.change(sel, reachable(data.mine, cur, cur, { a: 0, d: 0 }))} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">全部改回继承</button>}
+                {(cur.a !== 0 || cur.d !== 0) && !frozen && <button onClick={() => guard(`${sel}|reset`, reachable(data.mine, cur, cur, { a: 0, d: 0 }))} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">全部改回继承</button>}
               </div>
             )}
             {role?.self && (
@@ -246,13 +261,15 @@ function Roles({ serverId }: { serverId: string }) {
                 </div>
               </div>
             )}
+            {armed && !armed.row && <div className="mb-3 rounded-[14px] bg-warn-soft px-3 py-2.5 text-[12.5px] leading-5 font-semibold text-warn [overflow-wrap:anywhere]">{armed.text}</div>}
             {(err || perms.err) && <div className="mb-3 text-[12.5px] font-semibold text-rose-deep">{err || `没保存上，开关已经弹回去了：${perms.err}`}</div>}
             {permGroups.map((g) => (
               <Block key={g.title} title={g.title + '权限'}>
                 {g.perms.map((p) => (
-                  <Row key={p.k} title={p.name} desc={lackNote(lacks(data.mine, p.k) && !frozen, sel !== 'default' && p.k === 'ViewChannel' ? '「允许」= 所有频道都能看，私密频道也挡不住；一般选「继承」，在频道里单独放行' : p.desc, sel !== 'default' && tri(p.k) !== 'deny')}>
+                  <Row key={p.k} title={p.name} desc={armed?.row === p.k ? <span className="font-semibold text-warn">{armed.text}</span> : lackNote(lacks(data.mine, p.k) && !frozen, sel !== 'default' && p.k === 'ViewChannel' ? '「允许」= 所有频道都能看，私密频道也挡不住；一般选「继承」，在频道里单独放行' : p.desc, sel !== 'default' && tri(p.k) !== 'deny')}>
                     {sel === 'default'
-                      ? <Switch on={hasPerm(cur.a, p.k)} set={() => toggle(p.k)} label={p.name} disabled={frozen || (!hasPerm(cur.a, p.k) && lacks(data.mine, p.k))} />
+                      ? <Switch on={hasPerm(cur.a, p.k)} set={() => toggle(p.k)} label={p.name} disabled={frozen || (!hasPerm(cur.a, p.k) && lacks(data.mine, p.k))}
+                          tip={!data.canPerm ? undefined : frozen ? '这一页现在存不上，看上面的说明' : lacks(data.mine, p.k) ? LACK : undefined} />
                       : <TriSwitch value={tri(p.k)} set={(v) => setTri(p.k, v)} label={p.name} disabled={frozen || (!!role?.self && !SELF_SAFE.includes(p.k))} locked={frozen ? undefined : triLocks(data.mine, p.k, cur)} />}
                   </Row>
                 ))}
@@ -293,7 +310,7 @@ function RoleHead({ serverId, role, canEdit, onDelete, onMove, first, last }: {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-        <span className="flex items-center gap-2 text-[13px] whitespace-nowrap text-sub"><Switch on={role.hoist} set={(v) => { if (canEdit) void edit({ hoist: v }) }} label="在成员栏单独显示" />在成员栏单独显示</span>
+        <span className="flex items-center gap-2 text-[13px] whitespace-nowrap text-sub"><Switch on={role.hoist} set={(v) => { if (canEdit) void edit({ hoist: v }) }} label="在成员栏单独显示" disabled={!canEdit} />在成员栏单独显示</span>
         {!role.managed && (
           <span className="ml-3 flex items-center gap-2 text-[13px] whitespace-nowrap text-sub" title="成员可以在「频道和身份组」里自己拿或放下，新成员引导里也能选。只能开基础权限。关掉时，已经领了的成员会失去这个身份组。">
             <Switch on={role.self} set={(v) => {

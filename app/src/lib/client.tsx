@@ -98,7 +98,7 @@ export function errorText(e: unknown): string {
     MissingPermission: '你没有这个权限',
     CannotGiveMissingPermissions: '不能给出你自己没有的权限',
     CannotRemoveOwnChannelView: '这样改完你自己就看不到这个频道了',
-    NotElevated: '排名不够：对方或这个身份组排得不比你低，不能这样改（只给允许、或去掉单独设置可以）',
+    NotElevated: '排名不够：对方或这个身份组排得不比你低，你改不了',
     AlreadyInServer: '已经在这个服务器里了',
     BotIsPrivate: '这个机器人是私有的，只有主人能加',
     NotPrivileged: '要全站管理员账号才能做',

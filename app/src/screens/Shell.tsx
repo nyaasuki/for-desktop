@@ -11,6 +11,7 @@ import { forumMentions, resolveKnownPost, resolvePost } from '../lib/forum'
 import type { Channel } from '../stoat'
 import { useOnce } from '../lib/lazy'
 import { bindNotifications, setActiveChannel } from '../lib/notify'
+import { watchCategoryPerms } from './server/catperms'
 import { apply as applySettings, bindZoomKeys, useSettings } from '../lib/settings'
 import { Avatar, Key, Label, Roll, Tip, cx, soft, spring, type Presence } from '../ui'
 import { VoiceChannel } from './voice/VoiceChannel'
@@ -159,6 +160,7 @@ export function Shell() {
   useEffect(() => bindOnboarded(c), [c])
   useEffect(() => bindPresenceExpiry(c), [c])
   useEffect(() => bindNotifications(c), [c])
+  useEffect(() => watchCategoryPerms(c), [c])
   useEffect(() => bindUnreadCounts(c), [c])
   // 提示音先解码、输出先打开稳住，第一次响的时候不卡、不断续
   useEffect(() => { warmSounds() }, [])

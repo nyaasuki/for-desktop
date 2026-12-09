@@ -121,6 +121,29 @@ export function fitBase(mine: bigint | null, base: AD, next: AD, hidden: bigint)
   const d = BigInt(next.d) | (bd & ~mine & hidden)
   return { a: Number(a), d: Number(d) }
 }
+/*
+  预判「改完我自己还剩什么」：照服务端的叠法算一遍。改掉的是自己本来有的项，改完就成了「自己没有」，再也改不回来，所以点之前要提醒
+*/
+type MyRole = { id: string; rank: number; base: AD }
+const ap = (p: bigint, o?: AD) => (o ? (p | BigInt(o.a)) & ~BigInt(o.d) : p)
+/** 服务器层：@所有人 → 我的身份组（排名数字大的先叠，排名高的最后叠） */
+export function simServer(def: number, mine: MyRole[]) {
+  let p = BigInt(def)
+  for (const r of [...mine].sort((a, b) => b.rank - a.rank)) p = ap(p, r.base)
+  return p
+}
+/** 频道里：服务器 @所有人 → 频道 @所有人 → 我的服务器身份组 → 频道里我的身份组 → 频道里单独给我的；看不到频道就什么都没有 */
+export function simChannel(def: number, mine: MyRole[], set: Record<string, AD>, me?: AD) {
+  let p = ap(BigInt(def), set.default)
+  const rs = [...mine].sort((a, b) => b.rank - a.rank)
+  for (const r of rs) p = ap(p, r.base)
+  for (const r of rs) p = ap(p, set[r.id])
+  p = ap(p, me)
+  return (p & Permission.ViewChannel) ? p : 0n
+}
+/** 一组位对应的权限名（界面上列得出的那些） */
+export const permNames = (bits: bigint) => permGroups.flatMap((g) => g.perms).filter((p) => (bits & Permission[p.k]) !== 0n).map((p) => p.name)
+
 /**
   自己在服务器里的排名（越小越高），和服务端 Member::get_ranking 一样：可自领的身份组不算排名。
   服主 -Infinity，没有身份组 Infinity。身份组排名 <= 这个数的，服务端都回 NotElevated
