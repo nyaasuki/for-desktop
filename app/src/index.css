@@ -165,8 +165,13 @@ body { margin: 0; background: var(--color-body); color: var(--color-ink); font-f
 * { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
 /* 设置、服务器设置、频道权限这几个弹窗：内容面板是 24px 圆角卡片，滚动区原来贴着卡片右边和底边，
    Windows 上的滚动条（带上下箭头）会从右下圆角里伸出去。滚动区离右边 6px、离底边 12px，滚动条整条落在卡片直边以内；
-   内容左右仍然离卡片 28px，底部最后 12px 渐隐，不是硬切 */
-.card-scroll { margin: -6px 6px 12px 0; padding: 6px 22px 16px 28px; mask-image: linear-gradient(to bottom, #000 calc(100% - 12px), transparent); }
+   内容左右仍然离卡片 28px。底部 16px 用一条贴底的渐变（卡片底色）盖住，不用 mask：mask 会把滚动条下箭头一起淡掉，
+   还可能让 Windows 上的字从 ClearType 变成灰度抗锯齿。
+   放在 components 层：同一元素上的 Tailwind 工具类（utilities 层）能照常覆盖它 */
+@layer components {
+  .card-scroll { margin: -6px 6px 12px 0; padding: 6px 22px 0 28px; }
+  .card-scroll::after { content: ''; display: block; position: sticky; bottom: 0; height: 16px; background: linear-gradient(to bottom, transparent, var(--color-surface)); pointer-events: none; }
+}
 ::selection { background: color-mix(in srgb, var(--color-rose) 25%, transparent); }
 button { cursor: default; }
 

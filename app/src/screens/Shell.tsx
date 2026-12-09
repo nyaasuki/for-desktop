@@ -500,7 +500,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch, hold
                     {cat.channels.filter((ch) => !hidden(ch)).map((ch) => {
                       const on = active === ch.id
                       const wrap = (node: React.ReactNode) => (
-                        <div key={ch.id} data-ch={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice ? 'voice' : ch.ann ? 'ann' : ch.forum ? 'forum' : undefined)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
+                        <div key={ch.id} data-ch={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice ? 'voice' : ch.ann ? 'ann' : ch.forum ? 'forum' : undefined, ch.priv)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
                           {it?.kind === 'channel' && it.before === ch.id && <DropLine className="top-[1px]" />}
                           {node}
                         </div>

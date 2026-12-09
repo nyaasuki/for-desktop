@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Hash, Megaphone, MessagesSquare, Volume2, Folder } from 'lucide-react'
+import { Folder } from 'lucide-react'
+import { ChannelGlyph } from '../../components/ChannelGlyph'
 import type { Client } from '../../stoat'
 import { errorText } from '../../lib/client'
 
@@ -41,7 +42,7 @@ const same = (a: RawCat[], b: RawCat[]) => JSON.stringify(a) === JSON.stringify(
 export function useChannelDrag(c: Client, serverId: string, enabled: boolean) {
   const rows = useRef(new Map<string, Row>())
   const box = useRef<HTMLElement | null>(null)
-  const [drag, setDrag] = useState<{ id: string; kind: Row['kind']; label: string; glyph?: 'voice' | 'ann' | 'forum'; x: number; y: number } | null>(null)
+  const [drag, setDrag] = useState<{ id: string; kind: Row['kind']; label: string; glyph?: 'voice' | 'ann' | 'forum'; priv?: boolean; x: number; y: number } | null>(null)
   const [intent, setIntent] = useState<ChannelIntent | null>(null)
   const swallow = useRef(false)
   /** 正在拖的那一次的收尾：取消、失焦、卸载都走它 */
@@ -102,7 +103,7 @@ export function useChannelDrag(c: Client, serverId: string, enabled: boolean) {
     })
   }
 
-  const press = (id: string, kind: Row['kind'], label: string, glyph?: 'voice' | 'ann' | 'forum') => (e: React.PointerEvent) => {
+  const press = (id: string, kind: Row['kind'], label: string, glyph?: 'voice' | 'ann' | 'forum', priv?: boolean) => (e: React.PointerEvent) => {
     if (!enabled || e.button !== 0) return
     endDrag.current?.(false)
     const pid = e.pointerId
@@ -119,7 +120,7 @@ export function useChannelDrag(c: Client, serverId: string, enabled: boolean) {
       px = ev.clientX
       py = ev.clientY
       last = intentAt(id, kind, ev.clientX, ev.clientY)
-      setDrag({ id, kind, label, glyph, x: ev.clientX, y: ev.clientY })
+      setDrag({ id, kind, label, glyph, priv, x: ev.clientX, y: ev.clientY })
       setIntent(last)
     }
     const stop = (ok: boolean) => {
@@ -155,7 +156,7 @@ export function useChannelDrag(c: Client, serverId: string, enabled: boolean) {
   const ghost = <>{drag && (
     <div className="pointer-events-none fixed z-[60] flex h-9 max-w-[220px] items-center gap-2 rounded-xl bg-card px-3 text-[14px] font-semibold opacity-90 shadow-lg ring-1 ring-black/10"
       style={{ left: drag.x + 8, top: drag.y - 18 }}>
-      <span className="text-faint">{drag.kind === 'cat' ? <Folder size={15} /> : drag.glyph === 'voice' ? <Volume2 size={16} /> : drag.glyph === 'ann' ? <Megaphone size={16} /> : drag.glyph === 'forum' ? <MessagesSquare size={16} /> : <Hash size={16} />}</span>
+      {drag.kind === 'cat' ? <span className="text-faint"><Folder size={15} /></span> : <ChannelGlyph className="text-faint" kind={drag.glyph === 'voice' ? 'voice' : drag.glyph === 'ann' ? 'ann' : drag.glyph === 'forum' ? 'forum' : 'text'} size={16} locked={drag.priv} />}
       <span className="truncate">{drag.label}</span>
     </div>
   )}{fail && (
