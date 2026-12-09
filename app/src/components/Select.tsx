@@ -78,7 +78,7 @@ function PhoneSelect({ value, onChange, options, label, className, disabled, pla
           {options.map((o) => {
             const on = o.value === value
             return (
-              <button key={o.value || '\u0000'} role="option" aria-selected={on} onClick={() => { onChange(o.value); setOpen(false) }}
+              <button type="button" key={o.value || '\u0000'} role="option" aria-selected={on} onClick={() => { onChange(o.value); setOpen(false) }}
                 className={cx('flex min-h-12 w-full items-center gap-2.5 rounded-[14px] px-3 text-left text-[15px] outline-none active:bg-black/[0.05]', on && 'bg-rose-soft/60 font-semibold')}>
                 {o.hash && <span className="shrink-0 text-faint">#</span>}
                 <span className="min-w-0 flex-1 truncate">{o.label}</span>

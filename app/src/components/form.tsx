@@ -23,7 +23,7 @@ export function Seg<T extends string | number>({ value, set, options, id }: { va
     <LayoutGroup id={'seg-' + id}>
       <div className={cx('well gap-1 rounded-[13px] p-1', !phone ? 'inline-flex flex-wrap' : options.length > 4 ? 'grid w-full grid-cols-3' : 'flex w-full')}>
         {options.map((o) => (
-          <button key={String(o.v)} onClick={() => set(o.v)} aria-pressed={value === o.v}
+          <button type="button" key={String(o.v)} onClick={() => set(o.v)} aria-pressed={value === o.v}
             className={cx('relative rounded-[10px] text-[13px] font-semibold transition-colors', phone ? 'h-10 min-w-0 flex-1 px-1.5' : 'h-8 px-3', value === o.v ? 'text-rose-deep' : 'text-sub hover:text-ink')}>
             {value === o.v && <motion.span layoutId="pill" transition={spring} className="raised absolute inset-0 rounded-[10px]" />}
             <span className={cx('relative flex items-center gap-1.5', phone && 'justify-center whitespace-nowrap')}>{o.label}</span>
