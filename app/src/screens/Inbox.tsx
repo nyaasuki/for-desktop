@@ -47,7 +47,7 @@ export function Inbox() {
         className={cx('well relative grid h-8 w-10 shrink-0 place-items-center rounded-[11px] outline-none', total ? 'text-rose-deep' : 'text-faint hover:text-sub')}>
         <AtSign size={16} />
         {/* 16 高，宽按位数 16 / 20 / 24，离按钮右上各伸出 4；按钮 40×32、图标 16。这些都是 4 的倍数：125%、150%、175% 下角标和图标都落在整像素上
-            （按钮本身由 usePixelSnap 挪到整像素）。数字只有大写高度、在字行框里偏下，底下垫 2 像素才在正中。超过 99 显示「99+」，和频道列表、服务器栏一致 */}
+            （按钮本身由 usePixelSnap 用 left / top 挪到整像素，所以按钮要保持 relative）。数字只有大写高度、在字行框里偏下，底下垫 2 像素才在正中。超过 99 显示「99+」，和频道列表、服务器栏一致 */}
         {total > 0 && <span style={{ width: total < 10 ? 16 : total < 100 ? 20 : 24 }}
           className="absolute -top-1 -right-1 grid h-4 place-items-center rounded-full bg-rose pb-[2px] font-mono text-[10.5px] font-bold text-white"><Roll value={total > 99 ? '99+' : total} /></span>}
       </Popover.Trigger>
