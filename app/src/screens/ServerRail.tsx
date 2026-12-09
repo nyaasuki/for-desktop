@@ -290,12 +290,12 @@ function Badge({ n, inline, phone }: { n: number; inline?: boolean; phone?: bool
   return (
     <AnimatePresence mode="popLayout">
       {n > 0 && (
-        // 20 高，宽度按位数取 4 的倍数（数字是等宽字体）：右边对齐时左边、展开侧栏时在 44 高的行里居中，125%、150%、175% 下都落在整像素上。
+        // 20 高，宽度按位数取 4 的倍数（数字是等宽字体；超过 99 显示「99+」，和频道列表、标题栏 @ 按钮一致）：右边对齐时左边、展开侧栏时在 44 高的行里居中，125%、150%、175% 下都落在整像素上。
         // 数字只有大写高度没有下伸部分，字行框里偏下 1 像素多，底下垫 2 像素把它抬到正中
         <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={spring}
-          style={{ width: n < 10 ? 20 : n < 100 ? 24 : n < 1000 ? 32 : 36 }}
+          style={{ width: n < 10 ? 20 : n < 100 ? 24 : 32 }}
           className={cx('grid h-5 min-w-5 shrink-0 place-items-center rounded-full bg-rose px-1 pb-[2px] font-mono text-[10.5px] font-bold text-white', inline ? 'relative z-[1]' : cx('absolute z-[1] ring-2 ring-body', phone ? 'top-[-2px] right-[8px]' : 'top-[-4px] right-[12px]'))}>
-          <Roll value={n > 999 ? '999+' : n} />
+          <Roll value={n > 99 ? '99+' : n} />
         </motion.span>
       )}
     </AnimatePresence>

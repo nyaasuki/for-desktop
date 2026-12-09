@@ -6,7 +6,7 @@ import { useSnapshot } from '../lib/solid'
 import { plain } from '../lib/markdown'
 import { openMessageLink } from '../lib/invite'
 import { mentionIds } from '../lib/mentionCount'
-import { Avatar, Roll, cx } from '../ui'
+import { Avatar, Roll, cx, usePixelSnap } from '../ui'
 
 /*
   「提到我的」：标题栏上的 @ 按钮，数字是还没看的 @ 我（含 @ 我所在的身份组）。
@@ -39,13 +39,17 @@ export function Inbox() {
   const [open, setOpen] = useState(false)
   const rows = useMentionRows()
   const total = rows.reduce((n, r) => n + r.ids.length, 0)
+  const snap = usePixelSnap<HTMLButtonElement>()
 
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger onDoubleClick={(e) => e.stopPropagation()} aria-label={total ? `提到我的（${total} 条没看）` : '提到我的'}
-        className={cx('well relative grid h-8 w-9 place-items-center rounded-[11px] outline-none', total ? 'text-rose-deep' : 'text-faint hover:text-sub')}>
+      <Popover.Trigger ref={snap} onDoubleClick={(e) => e.stopPropagation()} aria-label={total ? `提到我的（${total} 条没看）` : '提到我的'}
+        className={cx('well relative grid h-8 w-10 shrink-0 place-items-center rounded-[11px] outline-none', total ? 'text-rose-deep' : 'text-faint hover:text-sub')}>
         <AtSign size={16} />
-        {total > 0 && <span className="absolute -top-1.5 -right-1.5 min-w-[18px] rounded-full bg-rose px-1 text-center font-mono text-[10.5px] leading-[18px] font-bold text-white"><Roll value={Math.min(total, 99)} /></span>}
+        {/* 16 高，宽按位数 16 / 20 / 24，离按钮右上各伸出 4；按钮 40×32、图标 16。这些都是 4 的倍数：125%、150%、175% 下角标和图标都落在整像素上
+            （按钮本身由 usePixelSnap 挪到整像素）。数字只有大写高度、在字行框里偏下，底下垫 2 像素才在正中。超过 99 显示「99+」，和频道列表、服务器栏一致 */}
+        {total > 0 && <span style={{ width: total < 10 ? 16 : total < 100 ? 20 : 24 }}
+          className="absolute -top-1 -right-1 grid h-4 place-items-center rounded-full bg-rose pb-[2px] font-mono text-[10.5px] font-bold text-white"><Roll value={total > 99 ? '99+' : total} /></span>}
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner side="bottom" align="center" sideOffset={8} className="z-50">
