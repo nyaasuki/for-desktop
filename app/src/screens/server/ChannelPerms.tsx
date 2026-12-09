@@ -203,14 +203,15 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
     if (!r || tooHigh(r)) return { deny: [], allow: [] }
     return {
       deny: shown.filter((p) => lacks(mine, p.k) && hasPerm(r.base.d, p.k) && !hasPerm(x.d, p.k)),
-      allow: shown.filter((p) => lacks(mine, p.k) && !hasPerm(r.base.a, p.k) && hasPerm(x.a, p.k) && !hasPerm(x.d, p.k)),
+      // 同一项两边都对不上时只算进「要改成拒绝」，提示里不重复
+      allow: shown.filter((p) => lacks(mine, p.k) && !hasPerm(r.base.a, p.k) && hasPerm(x.a, p.k) && !hasPerm(x.d, p.k) && !hasPerm(r.base.d, p.k)),
     }
   }
   const { deny: stuckDeny, allow: stuckAllow } = stuckOf(selRole, o)
   // 开关点一下发一整套，对不上的有两项以上时一项项改永远存不上，所以一次全改好
   const fixStuck = () => {
     let { a, d } = o
-    for (const p of stuckDeny) d = withPerm(d, p.k, true)
+    for (const p of stuckDeny) { d = withPerm(d, p.k, true); a = withPerm(a, p.k, false) }
     for (const p of stuckAllow) a = withPerm(a, p.k, false)
     q.setErr(''); apply(sel, { a, d })
   }
@@ -333,7 +334,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                   {priv && (
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="-mx-1 -mb-1 overflow-hidden px-1 pb-1">
                       {/* 外扩 4px 再裁：选中的身份组、成员卡片的 2px 描边画在外侧，不会被裁掉 */}
-                      <div className="pt-3.5"><RolePicker roles={data.roles} value={visible} toggle={setVisible} locked={data.roles.filter((r) => tooHigh(r) || stuckRole(r)).map((r) => r.id)} lockedTip={(id) => { const r = data.roles.find((x) => x.id === id)!; return tooHigh(r) ? '排名不比你低，改不了' : '有你自己没有的权限对不上，先在下面「高级」里选它点「一次改好」' }} /></div>
+                      <div className="pt-3.5"><RolePicker roles={data.roles} value={visible} toggle={setVisible} locked={data.roles.filter((r) => tooHigh(r) || stuckRole(r)).map((r) => r.id)} lockedTip={(id) => { const r = data.roles.find((x) => x.id === id)!; return tooHigh(r) ? '排名不比你低，改不了' : '有你自己没有的权限对不上，先在左边选它，点「一次改好」' }} /></div>
                       {piercing.length > 0 && (
                         <div className="mt-3 rounded-[14px] bg-warn-soft px-3 py-2.5 text-[12.5px] leading-5 text-warn">
                           <div className="flex items-start gap-2.5">

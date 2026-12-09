@@ -235,12 +235,15 @@ function Roles({ serverId }: { serverId: string }) {
               </div>
             )}
             {data.canPerm && (above || (sel === 'default' && defLack.length > 0)) && (
-              <div className="mb-5 flex items-center gap-3 rounded-[16px] bg-warn-soft px-4 py-3 text-[12.5px] leading-relaxed text-warn">
-                <Lock size={16} className="shrink-0" />
-                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{above
+              <div className={cx('mb-5 flex gap-3 rounded-[16px] bg-warn-soft px-4 py-3 text-[12.5px] leading-relaxed text-warn', above ? 'items-center' : 'items-start')}>
+                <Lock size={16} className={cx('shrink-0', !above && 'mt-[3px]')} />
+                {/* 按钮放在文字下面：窄窗口里放右边会把文字挤成一行几个字 */}
+                <div className="min-w-0 flex-1">
+                <span className="block [overflow-wrap:anywhere]">{above
                   ? '这个身份组排名不比你低，你改不了它的权限。只能改排在你最高身份组下面的。'
                   : `「@所有人」里开着你自己没有的权限（${defLack.map((p) => p.name).join('、')}）。服务器每次按整页检查，这几项开着时这一页别的都存不上；可以先把它们一起关掉，但关了你就开不回来，要服主来开。`}</span>
-                {!above && <button onClick={dropDefLack} className="shrink-0 rounded-[9px] bg-paper/80 px-2.5 py-1 text-[12px] leading-5 font-semibold text-ink hover:bg-paper">把这几项关掉</button>}
+                {!above && <button onClick={dropDefLack} className="mt-2 rounded-[9px] bg-paper/80 px-2.5 py-1 text-[12px] leading-5 font-semibold text-ink hover:bg-paper">把这几项关掉</button>}
+                </div>
               </div>
             )}
             {(err || perms.err) && <div className="mb-3 text-[12.5px] font-semibold text-rose-deep">{err || `没保存上，开关已经弹回去了：${perms.err}`}</div>}
