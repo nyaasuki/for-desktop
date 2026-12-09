@@ -469,7 +469,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
                       ? <div className={cx('raised mt-3.5 rounded-[20px]', phone ? 'mx-2' : 'mx-5')}><MessageItem id={x.id} grouped={false} ann isNew={!!unreadFrom && x.id >= unreadFrom && x.author !== me} fresh={!initial.current && !knownIds.current.has(x.id)} /></div>
                       : kind === 'ann'
                         // 公告频道里的系统消息（置顶了一条消息之类）：和卡片一样的上边距、左右和卡片内容对齐，上下间距才一样
-                        ? <div className={cx(prev?.sys && !newDay && !divider ? 'mt-1' : 'mt-3.5', phone ? 'mx-2 [&>[data-mid]]:px-4' : 'mx-5 [&>[data-mid]]:px-5')}><MessageItem id={x.id} grouped={false} fresh={!initial.current && !knownIds.current.has(x.id)} /></div>
+                        ? <div className={cx('@container', prev?.sys && !newDay && !divider ? 'mt-1' : 'mt-3.5', phone ? 'mx-2 [&>[data-mid]]:px-4' : 'mx-5 [&>[data-mid]]:px-5')}><MessageItem id={x.id} grouped={false} fresh={!initial.current && !knownIds.current.has(x.id)} /></div>
                         : <MessageItem id={x.id} grouped={grouped} fresh={!initial.current && !knownIds.current.has(x.id)} />}
                     {kind === 'post' && x.id === firstOfPost && <div className="px-4 pt-3"><Label>{replyCount > 0 ? <><span className="font-mono">{replyCount}</span> 条回复</> : '还没有回复'}</Label></div>}
                   </Fragment>

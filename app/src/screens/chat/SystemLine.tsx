@@ -131,7 +131,7 @@ export function SystemLine({ id }: { id: string }) {
   }
   return (
     <div data-mid={id} className="group flex items-center gap-3 rounded-2xl px-4 py-1.5 text-[13px] text-sub transition-colors hover:bg-paper/45">
-      <span className="w-[38px] shrink-0 text-center font-mono text-[10.5px] text-faint">{clock(v.at)}</span>
+      <span className="w-[38px] shrink-0 text-center font-mono text-[10.5px] text-faint @max-[340px]:hidden">{clock(v.at)}</span>
       <span className={cx('grid size-[22px] shrink-0 place-items-center rounded-full',
         v.tone === 'mint' ? 'bg-mint-soft text-mint' : v.tone === 'rose' ? 'bg-rose-soft text-rose-deep' : 'bg-black/[0.05] text-faint')}>
         <Icon size={13} strokeWidth={2.4} />
