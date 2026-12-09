@@ -14,7 +14,7 @@ import { QRCodeSVG } from 'qrcode.react'
 */
 
 const backdrop = 'fixed inset-0 z-[60] bg-veil/20 transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0'
-const popup = 'raised dlg-center z-[60] w-[420px] max-w-[calc(100vw-24px)] rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
+const popup = 'raised dlg-center z-[60] w-[420px] max-w-[calc(100%-24px)] rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
 const primary = 'h-9 rounded-[11px] bg-rose px-4 text-[13.5px] font-bold text-white hover:brightness-105 disabled:opacity-50'
 const cancel = 'h-9 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05]'
 

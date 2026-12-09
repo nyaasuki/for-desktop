@@ -23,7 +23,7 @@ const CREATE_OPEN = false
 
 /* 服务器管理用到的小弹窗：确认、表单、建频道、建分类、邀请、创建或加入服务器 */
 
-export const popup = 'raised dlg-center z-[60] max-w-[calc(100vw-24px)] rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
+export const popup = 'raised dlg-center z-[60] max-w-[calc(100%-24px)] rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
 export const backdrop = 'fixed inset-0 z-[60] bg-veil/20 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0'
 export const input = 'well h-10 w-full rounded-[12px] px-3 text-[14px] outline-none focus:shadow-[0_0_0_2px_var(--color-rose-line)]'
 const cancel = 'h-9 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05]'
@@ -84,7 +84,7 @@ export function FormDialog({ open, setOpen, title, desc, action, disabled, onSub
       <Dialog.Portal>
         <Dialog.Backdrop className={backdrop} />
         {/* 内容多（比如身份组很多）时中间滚动，按钮始终在窗口里 */}
-        <Dialog.Popup className={cx(popup, 'flex max-h-[90vh] flex-col')} style={{ width }}>
+        <Dialog.Popup className={cx(popup, 'flex max-h-[90%] flex-col')} style={{ width }}>
           <Dialog.Title className="shrink-0 text-[17px] font-bold [overflow-wrap:anywhere]">{title}</Dialog.Title>
           {desc && <Dialog.Description className="mt-1 shrink-0 text-[13px] leading-relaxed text-sub">{desc}</Dialog.Description>}
           <form className="mt-4 flex min-h-0 flex-col" onSubmit={async (e) => { e.preventDefault(); if (!disabled && !busy && await run(onSubmit)) setOpen(false) }}>

@@ -107,7 +107,7 @@ export function OnboardingDialog({ serverId, open, setOpen, preview }: { serverI
     <Dialog.Root open={open} onOpenChange={(v) => { if (!v) close() }}>
       <Dialog.Portal>
         <Dialog.Backdrop className={backdrop} />
-        <Dialog.Popup className="raised dlg-center z-[60] flex max-h-[88vh] w-[540px] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[28px] outline-none transition-[scale,opacity] duration-200 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+        <Dialog.Popup className="raised dlg-center z-[60] flex max-h-[88%] w-[540px] max-w-[calc(100%-24px)] flex-col overflow-hidden rounded-[28px] outline-none transition-[scale,opacity] duration-200 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <div className="relative h-[132px] shrink-0 overflow-hidden">
             {info.banner ? <img src={info.banner} alt="" className="absolute inset-0 size-full object-cover" />
               : <><div className="absolute inset-0 bg-gradient-to-r from-rose-soft to-rose-pale" /><div className="dots-rose fade-l absolute inset-0 opacity-60" /></>}
@@ -248,7 +248,7 @@ export function SelfRolesDialog({ serverId, open, setOpen }: { serverId: string;
       <Dialog.Root open={open} onOpenChange={setOpen}>
         <Dialog.Portal>
           <Dialog.Backdrop className={backdrop} />
-          <Dialog.Popup className="raised dlg-center z-[60] flex max-h-[86vh] w-[500px] max-w-[calc(100vw-24px)] flex-col rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+          <Dialog.Popup className="raised dlg-center z-[60] flex max-h-[86%] w-[500px] max-w-[calc(100%-24px)] flex-col rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
             <div className="flex shrink-0 items-center">
               <Dialog.Title className="flex-1 text-[17px] font-bold">频道和身份组</Dialog.Title>
               {busy && <span className="mr-2 font-mono text-[11px] text-faint">保存中…</span>}
