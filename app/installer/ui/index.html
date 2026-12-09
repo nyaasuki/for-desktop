@@ -7,7 +7,7 @@
 <!--
   安装程序的窗口（src/main.rs 把它放进 WebView2）。和客户端同一套样子：暖灰机身、樱粉强调、点阵纹理。
   安装程序用 `setup(event)` 告诉页面找到了什么、进行到哪；页面用 `ipc.postMessage` 回话。
-  直接用浏览器打开时（没有 ipc）页面自己演示各种情况，下面有切换按钮；图标那时是空的。
+  直接用浏览器打开时（没有 ipc）页面自己演示各种情况，下面有切换按钮。
 -->
 <style>
   :root { color-scheme: light; --body: #e9e7e3; --card: #f4f3f1; --well: #e4e2de; --ink: #2f2c2a; --sub: #6b6661; --faint: #8a847e; --rose: #e0567a; --rose-deep: #b8325a; --rose-soft: #fbe4ea; --mint: #3aa57a; }
@@ -24,8 +24,17 @@
   .ins-x button { width: 30px; height: 28px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--faint); font: 13px inherit; cursor: pointer; }
   .ins-x button:hover { background: rgb(0 0 0 / .05); color: var(--ink); }
   .ins-x button:disabled { opacity: .35; pointer-events: none; }
-  .ins-logo { position: absolute; left: 50%; top: 46px; width: 76px; height: 76px; transform: translateX(-50%); border-radius: 22px; background: var(--card) center / 76px no-repeat;
-    box-shadow: 0 0 0 1px rgb(60 50 40 / .06), 0 2px 4px rgb(60 50 40 / .06), 0 14px 30px -12px rgb(60 50 40 / .35); }
+  /* 图标：毛玻璃圆片，透出后面一团樱粉光，里面是墨色猫（眼睛挖空，隔几秒眨一下）。
+     位置和大小都取 4 的倍数、圆片和猫差 32：125%/150%/175%/200% 缩放下都落在整像素上、猫正好居中（不用 translate） */
+  .ins-halo { position: absolute; left: calc(50% - 44px); top: 32px; width: 88px; height: 88px; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle at 30% 30%, rgb(239 125 156 / .7), rgb(224 86 122 / .25) 60%, transparent 75%); filter: blur(10px); }
+  .ins-logo { position: absolute; left: calc(50% - 40px); top: 44px; width: 80px; height: 80px; border-radius: 50%; background: rgb(255 255 255 / .5);
+    -webkit-backdrop-filter: blur(10px) saturate(1.3); backdrop-filter: blur(10px) saturate(1.3);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / .9), inset 0 0 0 1px rgb(255 255 255 / .55), 0 0 0 1px rgb(60 50 40 / .05), 0 12px 24px -12px rgb(60 50 40 / .4); }
+  .ins-logo svg { position: absolute; left: 16px; top: 16px; width: 48px; height: 48px; }
+  .blink { transform-box: fill-box; transform-origin: center; animation: blink 4.5s infinite; }
+  @keyframes blink { 0%, 92%, 100% { transform: scaleY(1) } 95% { transform: scaleY(.1) } }
+  @media (prefers-reduced-motion: reduce) { .ins-glow, .blink { animation: none; } }
   .ins-name { position: absolute; left: 0; right: 0; top: 136px; text-align: center; font-size: 22px; font-weight: 700; letter-spacing: .01em; }
   .ins-sub { position: absolute; left: 40px; right: 40px; top: 172px; text-align: center; font-size: 12.5px; line-height: 1.55; color: var(--sub); }
   .ins-opt { position: absolute; left: 40px; right: 40px; bottom: 76px; display: flex; justify-content: center; align-items: center; gap: .45em; font-size: 11.5px; color: var(--faint); white-space: nowrap; }
@@ -59,7 +68,19 @@
   <div class="ins" id="ins">
     <div class="ins-glow"></div>
     <div class="ins-dots"></div>
-    <div class="ins-logo" id="logo"></div>
+    <div class="ins-halo"></div>
+    <div class="ins-logo">
+      <!-- 客户端图标里的那只猫（src-tauri/icons/icon.svg），不带深色圆底；眼睛用遮罩挖空，透出玻璃 -->
+      <svg viewBox="182 180 660 660" role="img" aria-label="Stoat">
+        <defs><mask id="eyes" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#fff"/>
+          <ellipse class="blink" cx="404" cy="590" rx="44" ry="62" fill="#000"/><ellipse class="blink" cx="620" cy="590" rx="44" ry="62" fill="#000"/></mask></defs>
+        <g mask="url(#eyes)" fill="#2f2c2a" stroke="#2f2c2a">
+          <path d="M268 498 L292 242 L470 392 Z" stroke-width="64" stroke-linejoin="round"/>
+          <path d="M756 498 L732 242 L554 392 Z" stroke-width="64" stroke-linejoin="round"/>
+          <ellipse cx="512" cy="590" rx="300" ry="226" stroke="none"/>
+        </g>
+      </svg>
+    </div>
     <div class="ins-name">Stoat</div>
     <div class="ins-sub" id="sub"></div>
     <div class="ins-opt" id="opt"><span id="opt-text"></span><button id="change" hidden>更改</button><label id="purge-box" hidden><input type="checkbox" id="purge">同时清掉登录和本机设置</label></div>
@@ -77,8 +98,6 @@
   const box = $('ins');
   const demo = !window.ipc;
   const send = (cmd, extra) => (demo ? demoHost(cmd) : window.ipc.postMessage(JSON.stringify({ cmd, ...extra })));
-  const logo = '/*LOGO*/';
-  if (logo.startsWith('data:')) $('logo').style.backgroundImage = `url(${logo})`;
 
   const KEEP = '登录和设置都会保留';
   /** 每种情况：名字下面那行、按钮、按钮上面那行、按钮做什么 */

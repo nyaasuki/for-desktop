@@ -280,7 +280,6 @@ mod window {
     use super::{flag, install, launch, launch_after, log, remove_self_later, state_event, system, work, Job, Places};
 
     const PAGE: &str = include_str!("../ui/index.html");
-    const LOGO: &[u8] = include_bytes!("../../src-tauri/icons/128x128@2x.png");
     const WEBVIEW2_DOWNLOAD: &str = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
 
     /// 微软的 WebView2 常青引导程序（MicrosoftEdgeWebview2Setup.exe，约 2 MB）。scripts/build.mjs 构建前下载好、
@@ -335,22 +334,6 @@ mod window {
     enum Tell {
         Page(Value),
         Quit,
-    }
-
-    fn base64(bytes: &[u8]) -> String {
-        const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-        for chunk in bytes.chunks(3) {
-            let n = (chunk[0] as u32) << 16 | (*chunk.get(1).unwrap_or(&0) as u32) << 8 | *chunk.get(2).unwrap_or(&0) as u32;
-            for at in 0..4 {
-                if at <= chunk.len() {
-                    out.push(TABLE[(n >> (18 - 6 * at) & 63) as usize] as char);
-                } else {
-                    out.push('=');
-                }
-            }
-        }
-        out
     }
 
     pub fn run(job: Job, places: Places, dir: PathBuf) -> i32 {
@@ -477,12 +460,11 @@ mod window {
             }
         };
 
-        let page = PAGE.replace("/*LOGO*/", &format!("data:image/png;base64,{}", base64(LOGO)));
         // 和客户端一样关掉「最小字号」：旧版 WebView2 在中文系统上会把 12px 以下的字放大。
         // 设了额外参数就不带 wry 默认的那几个了，照抄回来
         let webview = WebViewBuilder::new_with_web_context(&mut context)
             .with_additional_browser_args("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --blink-settings=minimumFontSize=0")
-            .with_html(page)
+            .with_html(PAGE)
             .with_background_color((0xe9, 0xe7, 0xe3, 0xff))
             .with_ipc_handler(handler)
             .build(&window)
@@ -513,17 +495,5 @@ mod window {
                 _ => {}
             }
         })
-    }
-
-    #[cfg(test)]
-    mod tests {
-        #[test]
-        fn base64_matches_the_standard() {
-            assert_eq!(super::base64(b""), "");
-            assert_eq!(super::base64(b"f"), "Zg==");
-            assert_eq!(super::base64(b"fo"), "Zm8=");
-            assert_eq!(super::base64(b"foo"), "Zm9v");
-            assert_eq!(super::base64(b"foobar"), "Zm9vYmFy");
-        }
     }
 }
