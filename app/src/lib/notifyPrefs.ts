@@ -76,8 +76,9 @@ export function explicitLevel(ch: Channel, firstOfPost = false): Level | undefin
   if (own) return own
   const sv = ch.serverId ? prefs().server[ch.serverId] : undefined
   if (ch.post) {
-    // 帖子：自己发的帖子默认关注（全部提醒）；论坛设了「全部」= 有新帖提醒我，只管每帖第一条，别的回复只提醒 @ 我
-    if (ch.post.author === client?.user?.id) return 'all'
+    // 帖子：自己发的帖子默认关注（全部提醒），和公告一样，设置里三个通知开关全关时不算（用户 12-09 定）；
+    // 论坛设了「全部」= 有新帖提醒我，只管每帖第一条，别的回复只提醒 @ 我
+    if (ch.post.author === client?.user?.id && !notifyAllOff()) return 'all'
     const f = prefs().channel[ch.post.forum]
     if (f) return firstOfPost ? f : f === 'all' ? 'mention' : f
     return sv
