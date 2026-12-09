@@ -177,10 +177,12 @@ function Roles({ serverId }: { serverId: string }) {
   const cur = perms.local[sel] ?? (role ? { a: role.a, d: role.d } : { a: data.def, d: 0 })
   // 排名不比自己低的身份组服务端整个不让改（NotElevated）；@所有人 每次都按整套重新检查，里面有一项自己没有的就整页改不了
   const above = !!role && role.rank <= data.myRank
-  const defLack = permGroups.flatMap((g) => g.perms).filter((p) => hasPerm(data.def, p.k) && lacks(data.mine, p.k))
+  const defLack = permGroups.flatMap((g) => g.perms).filter((p) => hasPerm(perms.local.default?.a ?? data.def, p.k) && lacks(data.mine, p.k))
   const frozen = !data.canPerm || above || (sel === 'default' && defLack.length > 0)
   const toggle = (k: PermKey) => { if (!frozen) perms.change(sel, { a: withPerm(cur.a, k, !hasPerm(cur.a, k)), d: 0 }) }
   const tri = (k: PermKey): Tri => (hasPerm(cur.d, k) ? 'deny' : hasPerm(cur.a, k) ? 'allow' : 'inherit') // 两位都开时服务器按拒绝算（先允许、后拒绝）
+  // 服务端只查「新的整套里每一项我都有」，所以把自己没有的那几项一次都关掉是放行的
+  const dropDefLack = () => { let a = perms.local.default?.a ?? data.def; for (const p of defLack) a = withPerm(a, p.k, false); perms.setErr(''); void perms.change('default', { a, d: 0 }) }
   const setTri = (k: PermKey, v: Tri) => { if (!frozen) perms.change(sel, { a: withPerm(cur.a, k, v === 'allow'), d: withPerm(cur.d, k, v === 'deny') }) }
   const create = () => run(async () => {
     const r = await server().createRole('新身份组')
@@ -237,17 +239,18 @@ function Roles({ serverId }: { serverId: string }) {
                 <Lock size={16} className="shrink-0" />
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{above
                   ? '这个身份组排名不比你低，你改不了它的权限。只能改排在你最高身份组下面的。'
-                  : `「@所有人」里开着你自己没有的权限（${defLack.map((p) => p.name).join('、')}），服务器每次按整页检查，所以这一页你改不了，要服主来改。`}</span>
+                  : `「@所有人」里开着你自己没有的权限（${defLack.map((p) => p.name).join('、')}）。服务器每次按整页检查，这几项开着时这一页别的都存不上；可以先把它们一起关掉，但关了你就开不回来，要服主来开。`}</span>
+                {!above && <button onClick={dropDefLack} className="shrink-0 rounded-[9px] bg-paper/80 px-2.5 py-1 text-[12px] leading-5 font-semibold text-ink hover:bg-paper">把这几项关掉</button>}
               </div>
             )}
             {(err || perms.err) && <div className="mb-3 text-[12.5px] font-semibold text-rose-deep">{err || `没保存上，开关已经弹回去了：${perms.err}`}</div>}
             {permGroups.map((g) => (
               <Block key={g.title} title={g.title + '权限'}>
                 {g.perms.map((p) => (
-                  <Row key={p.k} title={p.name} desc={lackNote(lacks(data.mine, p.k) && !frozen, sel !== 'default' && p.k === 'ViewChannel' ? '「允许」= 所有频道都能看，私密频道也挡不住；一般选「继承」，在频道里单独放行' : p.desc)}>
+                  <Row key={p.k} title={p.name} desc={lackNote(lacks(data.mine, p.k) && !frozen, sel !== 'default' && p.k === 'ViewChannel' ? '「允许」= 所有频道都能看，私密频道也挡不住；一般选「继承」，在频道里单独放行' : p.desc, sel !== 'default' && tri(p.k) !== 'deny')}>
                     {sel === 'default'
                       ? <Switch on={hasPerm(cur.a, p.k)} set={() => toggle(p.k)} label={p.name} disabled={frozen || (!hasPerm(cur.a, p.k) && lacks(data.mine, p.k))} />
-                      : <TriSwitch value={tri(p.k)} set={(v) => setTri(p.k, v)} label={p.name} disabled={frozen || (!!role?.self && !SELF_SAFE.includes(p.k))} locked={triLocks(data.mine, p.k, cur)} />}
+                      : <TriSwitch value={tri(p.k)} set={(v) => setTri(p.k, v)} label={p.name} disabled={frozen || (!!role?.self && !SELF_SAFE.includes(p.k))} locked={frozen ? undefined : triLocks(data.mine, p.k, cur)} />}
                   </Row>
                 ))}
               </Block>

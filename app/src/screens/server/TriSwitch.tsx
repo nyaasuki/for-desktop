@@ -19,7 +19,7 @@ export function TriSwitch({ value, set, label, disabled, locked }: { value: Tri;
         const lk = value !== o.v ? locked?.[o.v] : undefined
         return (
           <button key={o.v} role="radio" aria-checked={value === o.v} aria-label={`${label}：${o.tip}${lk ? `（${lk}）` : ''}`} title={lk ?? o.tip} disabled={disabled || !!lk} onClick={() => set(o.v)}
-            className={cx('grid h-7 w-8 place-items-center rounded-[8px] transition-colors', lk ? 'cursor-not-allowed opacity-30' : disabled && 'cursor-default opacity-60',
+            className={cx('grid h-7 w-8 place-items-center rounded-[8px] transition-colors', lk ? 'cursor-not-allowed! opacity-30' : disabled && 'cursor-default opacity-60',
               value === o.v ? o.on : cx('text-faint', !lk && !disabled && 'hover:text-ink'))}>
             <o.icon size={14} strokeWidth={2.4} />
           </button>
@@ -29,8 +29,8 @@ export function TriSwitch({ value, set, label, disabled, locked }: { value: Tri;
   )
 }
 
-/** 权限行的说明：自己没有这项时在前面加一句「你自己没有这个权限」 */
-export function lackNote(lack: boolean, desc?: ReactNode): ReactNode {
+/** 权限行的说明：自己没有这项时在前面加一句「你自己没有这个权限」；lossy = 改了以后回不到现在这格 */
+export function lackNote(lack: boolean, desc?: ReactNode, lossy?: boolean): ReactNode {
   if (!lack) return desc
-  return <><span className="font-semibold text-warn">{LACK}</span>{desc && <>{' · '}{desc}</>}</>
+  return <><span className="font-semibold text-warn">{LACK}{lossy && '，改了就改不回来'}</span>{desc && <>{' · '}{desc}</>}</>
 }
