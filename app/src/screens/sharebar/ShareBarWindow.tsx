@@ -98,9 +98,12 @@ function Root() {
   )
 }
 
+/** 独立的透明小窗口四周给投影留的位置是按浅投影定的：这里不用加重的那层（不然被窗口边切出直边） */
+const NO_DEPTH = ' :root, :root.dark, .dark { --raised-depth: 0 0 #0000 !important; --well-depth: 0 0 #0000 !important; --lcd-depth: 0 0 #0000 !important; }'
+
 export function mountShareBar(el: HTMLElement) {
   const css = document.createElement('style')
-  css.textContent = 'html, body, #root { background: transparent !important; overflow: hidden; user-select: none; height: auto; }'
+  css.textContent = 'html, body, #root { background: transparent !important; overflow: hidden; user-select: none; height: auto; }' + NO_DEPTH
   document.head.appendChild(css)
   document.title = 'Stoat 正在共享'
   createRoot(el).render(<StrictMode><Root /></StrictMode>)

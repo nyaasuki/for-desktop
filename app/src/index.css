@@ -61,6 +61,10 @@
   color-scheme: light;
   --scroll: #cfccc7;
   --raised-shadow: 0 0 0 1px rgb(60 50 40 / 0.05), 0 1px 2px rgb(60 50 40 / 0.06), 0 8px 20px -10px rgb(60 50 40 / 0.18);
+  /* 轻拟物加深（用户 2026-12-08 定：整个客户端一起加重，只加往外的投影，不做凹陷） */
+  --raised-depth: 0 1px 2px rgb(60 50 40 / 0.08), 0 10px 24px -8px rgb(60 50 40 / 0.2);
+  --well-depth: 0 1px 2px rgb(60 50 40 / 0.05), 0 4px 10px -6px rgb(60 50 40 / 0.12);
+  --lcd-depth: 0 1px 2px rgb(60 50 40 / 0.05), 0 4px 10px -6px rgb(60 50 40 / 0.1);
   --lcd-bg: #f3f1ee;
   --lcd-dot: rgb(60 50 40 / 0.08);
   --ink-dot: rgb(47 44 42 / 0.12);
@@ -109,6 +113,9 @@ html.dark {
   --color-spoiler: #0e0d0c;
   --scroll: #4a4642;
   --raised-shadow: 0 0 0 1px rgb(255 255 255 / 0.05), 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 20px -10px rgb(0 0 0 / 0.6);
+  --raised-depth: 0 1px 2px rgb(0 0 0 / 0.19), 0 10px 24px -8px rgb(0 0 0 / 0.48);
+  --well-depth: 0 1px 2px rgb(0 0 0 / 0.12), 0 4px 10px -6px rgb(0 0 0 / 0.29);
+  --lcd-depth: 0 1px 2px rgb(0 0 0 / 0.12), 0 4px 10px -6px rgb(0 0 0 / 0.24);
   --lcd-bg: #232120;
   --lcd-dot: rgb(255 255 255 / 0.06);
   --ink-dot: rgb(255 255 255 / 0.1);
@@ -162,18 +169,26 @@ button { cursor: default; }
 /* 卡片：平面浅底 + 柔和投影（不做凸起/凹陷） */
 .raised {
   background: var(--color-surface);
-  box-shadow: var(--raised-shadow);
+  box-shadow: var(--raised-shadow), var(--raised-depth);
 }
+/* 放在贴边裁剪的地方（频道、私信列表的选中条，设置窗口里那块内容面板）：只用原来的浅投影，加重那层会被列表边切成硬边 */
+.raised.shallow { box-shadow: var(--raised-shadow); }
 /* 开启状态：樱粉底色 */
-.pressed { background: var(--color-rose-soft); }
+.pressed {
+  background: var(--color-rose-soft);
+  /* 选中的键不往下按，带一层樱粉色的投影浮起来 */
+  /* 颜色跟着强调色走：描边用强调色，光晕用压暗的强调色（深色模式的 rose-deep 是浅色，不能拿来做投影） */
+  --pressed-glow: color-mix(in oklab, var(--color-rose) 72%, black);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-rose) 22%, transparent), 0 2px 4px color-mix(in srgb, var(--pressed-glow) 12%, transparent), 0 6px 14px -6px color-mix(in srgb, var(--pressed-glow) 30%, transparent);
+}
 /* 输入框等：平面浅底 + 细边 */
-.well { background: var(--color-field); box-shadow: 0 0 0 1px var(--color-edge); }
+.well { background: var(--color-field); box-shadow: 0 0 0 1px var(--color-edge), var(--well-depth); }
 /* 屏幕区：平面 + 细点阵 */
 .lcd {
   background-color: var(--lcd-bg);
   background-image: radial-gradient(var(--lcd-dot) 0.8px, transparent 0.9px);
   background-size: 4px 4px;
-  box-shadow: 0 0 0 1px var(--color-edge);
+  box-shadow: 0 0 0 1px var(--color-edge), var(--lcd-depth);
 }
 /* 粉色点阵纹理，渐隐 */
 .dots-rose {

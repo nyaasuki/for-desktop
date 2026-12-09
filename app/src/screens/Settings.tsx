@@ -256,7 +256,7 @@ function Notify() {
         {isTauri && <Row title="用 Windows 系统通知" desc="默认是客户端自己画的弹出通知（右下角，带「已读」「打开」）；打开这个换回系统自带的"><Switch label="用系统通知" on={s.notifyNative} set={(v) => setSettings({ notifyNative: v })} /></Row>}
         <Row title="提示音" desc="弹通知时响一下"><Switch label="提示音" on={s.notifySound} set={(v) => setSettings({ notifySound: v })} /></Row>
         {/* 桌面版这个开关在「窗口和启动」里（任务栏角标）；网页端没有那一页，放这里 */}
-        {isWeb && <Row title="标签页标题显示未读数" desc="浏览器标签页上显示「(3) Stoat」：@ 我、私信和有未读的频道"><Switch label="标签页未读数" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} /></Row>}
+        {isWeb && <Row title="标签页标题显示提醒数" desc="浏览器标签页上显示「(3) Stoat」：只算 @ 我、私信和群聊"><Switch label="标签页提醒数" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} /></Row>}
       </Block>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <button className={cx(btn, 'pointer-coarse:h-10')} onClick={async () => {
@@ -303,8 +303,8 @@ function DesktopSettings() {
         {err && <p className="py-2 text-[12.5px] text-rose-deep">没改成：{err}</p>}
       </Block>
       <Block title="任务栏">
-        <Row title="显示未读提示" desc="任务栏图标上显示未读数（@ 我、私信和有未读的频道），正在语音时显示小绿点；托盘图标有未读时带红点">
-          <Switch label="任务栏未读提示" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} />
+        <Row title="有人 @ 我时提示" desc="有人 @ 我、发来私信或群聊消息时，任务栏图标显示提醒数、托盘图标带红点；频道里的普通新消息不算。正在语音时显示小绿点">
+          <Switch label="任务栏 @ 我提示" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} />
         </Row>
       </Block>
       <p className="mt-2 text-[12.5px] leading-relaxed text-faint">窗口位置会被自动记忆</p>
@@ -503,7 +503,7 @@ export function SettingsDialog({ open, setOpen, page: start, onPage }: { open: b
               ))}
             </LayoutGroup>
           </nav>
-          <div className="raised m-2 ml-0 flex min-w-0 flex-1 flex-col rounded-[24px]">
+          <div className="raised shallow m-2 ml-0 flex min-w-0 flex-1 flex-col rounded-[24px]">
             <header className="flex h-16 shrink-0 items-center px-7">
               <AnimatePresence mode="wait">
                 <motion.h2 key={page} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.15 }} className="text-[18px] font-bold">{title}</motion.h2>
@@ -513,7 +513,7 @@ export function SettingsDialog({ open, setOpen, page: start, onPage }: { open: b
                 <span className="font-mono text-[11px] text-faint">ESC</span><X size={17} />
               </Dialog.Close>
             </header>
-            <div className="min-h-0 flex-1 overflow-y-auto px-7 pb-7">
+            <div className="-mt-1.5 min-h-0 flex-1 overflow-y-auto px-7 pt-1.5 pb-7">
               <AnimatePresence mode="wait">
                 <motion.div key={page} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
                   <SettingsBody page={page} />

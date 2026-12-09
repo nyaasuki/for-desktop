@@ -7,7 +7,7 @@ import { cx, tintFor } from '../../ui'
 import { Pop } from './AudioPop'
 import { SOFT_LONG } from './SoftBadge'
 
-/* 通话卡上「⋯」更多（摄像头、共享屏幕）和「♪」背景音乐的悬停面板 */
+/* 通话卡上「⋯」更多（摄像头、共享屏幕，左键或右键打开）和「♪」背景音乐（右键打开）的面板 */
 
 export function MorePop({ trigger }: { trigger: ReactElement }) {
   const v = useVoice()

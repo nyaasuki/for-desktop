@@ -3,7 +3,7 @@ import { ContextMenu } from '@base-ui/react/context-menu'
 import { Bell, BellOff, Check, CheckCheck, ChevronRight, Copy, Flag, FolderInput, FolderMinus, FolderPlus } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
-import { channelOwnLevel, muteUntil, serverFlag, serverLevel, setLevel, setMute, setServerFlag, untilText, channelMutedOnly, serverMuted, type Level, type ServerFlag } from '../../lib/notifyPrefs'
+import { annDefault, channelOwnLevel, muteUntil, serverFlag, serverLevel, setLevel, setMute, setServerFlag, untilText, channelMutedOnly, serverMuted, type Level, type ServerFlag } from '../../lib/notifyPrefs'
 import { copyText } from './dialogs'
 import { openReport } from '../Report'
 import { LongPressSheet, SheetLabel, SheetRow } from '../../components/Sheet'
@@ -37,15 +37,15 @@ function Sub({ label, icon, children }: { label: string; icon: ReactNode; childr
 }
 
 /** kind=channel 时 serverId 是它所在的服务器（私信、群没有） */
-export function NotifyItems({ kind, id, serverId, what }: { kind: 'server' | 'channel'; id: string; serverId?: string; what: string }) {
+export function NotifyItems({ kind, id, serverId, what, ann = false }: { kind: 'server' | 'channel'; id: string; serverId?: string; what: string; ann?: boolean }) {
   const st = useSnapshot(() => ({
     muted: kind === 'server' ? serverMuted(id) : channelMutedOnly(id),
     until: muteUntil(kind, id),
     byServer: kind === 'channel' && !!serverId && serverMuted(serverId),
     level: (kind === 'server' ? serverLevel(id) : channelOwnLevel(id) ?? 'default') as Level | 'default',
-    parent: serverId ? serverLevel(serverId) : undefined,
+    parent: serverId ? annDefault(ann, serverLevel(serverId)) : undefined,
     flags: { everyone: serverFlag(id, 'everyone'), roles: serverFlag(id, 'roles'), hideMuted: serverFlag(id, 'hideMuted') } as Record<ServerFlag, boolean>,
-  }), [kind, id, serverId])
+  }), [kind, id, serverId, ann])
   const levels: (Level | 'default')[] = kind === 'channel' && serverId ? ['default', 'all', 'mention', 'none'] : ['all', 'mention', 'none']
   return (
     <>
@@ -65,7 +65,7 @@ export function NotifyItems({ kind, id, serverId, what }: { kind: 'server' | 'ch
           {levels.map((l) => (
             <ContextMenu.RadioItem key={l} value={l} closeOnClick className={menuItem}>
               <span className="flex min-w-0 flex-1 flex-col leading-tight">
-                {l === 'default' ? '跟服务器' : LEVEL_NAME[l]}
+                {l === 'default' ? (ann ? '公告默认' : '跟服务器') : LEVEL_NAME[l]}
                 {l === 'default' && st.parent && <span className="font-mono text-[10.5px] text-faint">现在是{LEVEL_NAME[st.parent]}</span>}
               </span>
               <ContextMenu.RadioItemIndicator><Check size={14} /></ContextMenu.RadioItemIndicator>
@@ -87,7 +87,7 @@ export function NotifyItems({ kind, id, serverId, what }: { kind: 'server' | 'ch
 }
 
 /** 手机长按面板里的静音和通知：静音点开一排时长，通知是一排分段按钮 */
-export function NotifySheetRows({ kind, id, serverId, what }: { kind: 'server' | 'channel'; id: string; serverId?: string; what: string }) {
+export function NotifySheetRows({ kind, id, serverId, what, ann = false }: { kind: 'server' | 'channel'; id: string; serverId?: string; what: string; ann?: boolean }) {
   const st = useSnapshot(() => ({
     muted: kind === 'server' ? serverMuted(id) : channelMutedOnly(id),
     until: muteUntil(kind, id),
@@ -96,7 +96,7 @@ export function NotifySheetRows({ kind, id, serverId, what }: { kind: 'server' |
   }), [kind, id, serverId])
   const [muting, setMuting] = useState(false)
   const levels: (Level | 'default')[] = kind === 'channel' && serverId ? ['default', 'all', 'mention', 'none'] : ['all', 'mention', 'none']
-  const short: Record<Level | 'default', string> = { default: '跟服务器', all: '全部', mention: '@ 我', none: '不通知' }
+  const short: Record<Level | 'default', string> = { default: ann ? '默认' : '跟服务器', all: '全部', mention: '@ 我', none: '不通知' }
   return (
     <>
       {st.muted ? (

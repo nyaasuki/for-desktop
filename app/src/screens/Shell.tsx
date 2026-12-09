@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
-import { BellOff, ChevronDown, EyeOff, ChevronLeft, ChevronRight, NotebookPen, Hash, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
+import { BellOff, ChevronDown, EyeOff, ChevronLeft, ChevronRight, NotebookPen, Hash, Megaphone, Phone, Plus, Search, Settings as Gear, Users, Volume2, WifiOff } from 'lucide-react'
 import { useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { TitleBar } from '../components/TitleBar'
@@ -97,14 +97,17 @@ export function Shell() {
 
   // 静音的频道不算未读；设成「不通知」的频道不算 @ 我
   const servers = useSnapshot(() => c.servers.toList().map((s) => {
-    const seen = s.channels.filter((ch) => ch.havePermission('ViewChannel'))
+    const seen = s.channels.filter((ch) => ch.havePermission('ViewChannel')).map((ch) => ({ ch, m: mentionCount(c, ch) }))
+    // ch.muted 也包括整个服务器静音
+    const loud = seen.filter(({ ch }) => !ch.muted)
     return {
       id: s.id, name: s.name, icon: s.iconURL, muted: serverMuted(s.id),
-      unread: seen.some((ch) => ch.unread && !ch.muted),
-      mentions: seen.reduce((n, ch) => n + mentionCount(c, ch), 0),
-      // 任务栏角标：每个没静音的频道算 @ 我的条数，没 @ 我但有未读算 1。
-      // ch.muted 也包括整个服务器静音，静音频道里的 @ 不点亮任务栏和托盘
-      badge: seen.filter((ch) => !ch.muted).reduce((n, ch) => n + (mentionCount(c, ch) || (ch.unread ? 1 : 0)), 0),
+      unread: loud.some(({ ch }) => ch.unread),
+      mentions: seen.reduce((n, { m }) => n + m, 0),
+      // 手机聊天页返回键上的数：每个没静音的频道算 @ 我的条数，没 @ 我但有未读算 1
+      badge: loud.reduce((n, { ch, m }) => n + (m || (ch.unread ? 1 : 0)), 0),
+      // 任务栏和托盘红点只算没静音频道里 @ 我的条数（没 @ 我的普通未读不点亮）
+      pinged: loud.reduce((n, { m }) => n + m, 0),
     }
   }))
   // 和私信列表一样只算打开着的私信（关掉的私信列表里看不到，来了新消息服务器会重新打开）
@@ -152,21 +155,23 @@ export function Shell() {
   useEffect(() => { if (import.meta.env.DEV) Object.assign(window, { __fakeCall: fakeIncoming }) }, [])
   // 退出前清掉「正在玩」（服务器也会在断线时清，这里让别人马上看到）
   useEffect(() => onBeforeQuit(clearActivity), [])
-  // 任务栏角标是一个数字：@ 我的条数 + 有未读的私信 + 其他有未读的频道（每个算 1，静音的频道和服务器不算）；
-  // 没有未读、人在语音里显示小绿点。托盘图标跟着变：有未读红点，只在语音里绿点
+  // 任务栏角标和托盘红点只在有人 @ 我时亮：数字 = 服务器里 @ 我的条数 + 有未读的私信和群聊（每个会话算 1；私信、群聊本来就是发给我的，和 Discord 一样当 @ 算）。
+  // 频道里只是有新消息、没 @ 我的，不亮（频道列表里照样显示未读）。静音的频道和服务器不算。
+  // 没人 @ 我、人在语音里显示小绿点；托盘图标跟着变：被 @ 红点，只在语音里绿点
   const { taskbarBadge } = useSettings()
   const badge = servers.reduce((n, s) => n + s.badge, 0) + dmMentions
+  const pinged = servers.reduce((n, s) => n + s.pinged, 0) + dmMentions
   // 真连上了才算在语音里（还在拿凭据、建立连接时不亮）；已经连上后掉线重连，绿点保留
   const vs = useVoice().status
   const inVoice = vs === 'connected' || vs === 'reconnecting'
   useEffect(() => {
-    const tip = ['Stoat', badge ? `${badge} 条未读` : '', inVoice ? '语音中' : ''].filter(Boolean).join(' · ')
-    setBadge(!taskbarBadge ? 0 : badge || (inVoice ? -2 : 0), tip)
-    // 网页端没有任务栏角标：未读数写在标签页标题上
-    if (isWeb) document.title = taskbarBadge && badge ? `(${badge > 99 ? '99+' : badge}) Stoat` : 'Stoat'
+    const tip = ['Stoat', pinged ? `${pinged} 个提醒` : '', inVoice ? '语音中' : ''].filter(Boolean).join(' · ')
+    setBadge(!taskbarBadge ? 0 : pinged || (inVoice ? -2 : 0), tip)
+    // 网页端没有任务栏角标：@ 我的数写在标签页标题上
+    if (isWeb) document.title = taskbarBadge && pinged ? `(${pinged > 99 ? '99+' : pinged}) Stoat` : 'Stoat'
     // 装成 App 以后图标角上也显示
-    setAppBadge(taskbarBadge ? badge : 0)
-  }, [badge, inVoice, taskbarBadge])
+    setAppBadge(taskbarBadge ? pinged : 0)
+  }, [pinged, inVoice, taskbarBadge])
   useEffect(() => () => { if (isWeb) { document.title = 'Stoat'; setAppBadge(0) } }, [])
   useEffect(() => () => setBadge(0, 'Stoat'), [])
   const open = (sid: string, id: string, view?: 'stage' | 'chat') => {
@@ -386,7 +391,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
       cats: s.orderedChannels.map((cat) => ({
         id: cat.id, title: cat.title,
         channels: cat.channels.filter(Boolean).map((ch) => ({
-          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: mentionCount(c, ch), count: ch.unread && !ch.muted ? unreadCount(ch) : 0, inVoice: ch.voiceParticipants.size, voiceUsers: ch.isVoice ? [...ch.voiceParticipants.keys()] : [],
+          id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, ann: ch.isAnnouncement, unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id), mentions: mentionCount(c, ch), count: ch.unread && !ch.muted ? unreadCount(ch) : 0, inVoice: ch.voiceParticipants.size, voiceUsers: ch.isVoice ? [...ch.voiceParticipants.keys()] : [],
         })),
       })),
     }
@@ -458,7 +463,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
                     {cat.channels.filter((ch) => !hidden(ch)).map((ch) => {
                       const on = active === ch.id
                       const wrap = (node: React.ReactNode) => (
-                        <div key={ch.id} data-ch={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
+                        <div key={ch.id} data-ch={ch.id} ref={dnd.reg(ch.id, 'channel', cat.id)} onPointerDown={dnd.press(ch.id, 'channel', ch.name, ch.voice ? 'voice' : ch.ann ? 'ann' : undefined)} className={cx('relative', manage && 'touch-none', dnd.drag?.id === ch.id && 'opacity-40')}>
                           {it?.kind === 'channel' && it.before === ch.id && <DropLine className="top-[1px]" />}
                           {node}
                         </div>
@@ -469,7 +474,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
                         <motion.button whileTap={{ scale: 0.98 }} onClick={() => setActive(ch.id)}
                           className={cx('relative flex w-full items-center rounded-xl px-3 transition-colors', phone ? 'mt-0.5 h-11 gap-3 text-[15px]' : 'mt-1 h-9 gap-2.5 text-[14px]',
                             on || ch.unread ? 'font-semibold text-ink' : ch.muted ? 'text-faint/80 hover:text-sub' : 'text-sub hover:text-ink')}>
-                          {on && <motion.div layoutId="ch-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+                          {on && <motion.div layoutId="ch-pill" transition={spring} className="raised shallow absolute inset-0 rounded-xl" />}
                           {/* 有没看过的消息：左边一道粉色竖条，整行淡粉底 */}
                           <AnimatePresence>
                             {ch.unread && !on && <motion.i key="bar" initial={{ scaleY: 0, opacity: 0 }} animate={{ scaleY: 1, opacity: 1 }} exit={{ scaleY: 0, opacity: 0 }} transition={spring}
@@ -477,7 +482,7 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch }: {
                           </AnimatePresence>
                           {ch.unread && !on && <i className="absolute inset-0 rounded-xl bg-rose/[0.07]" />}
                           {ch.icon ? <img src={ch.icon} alt="" className="relative size-[18px] shrink-0 rounded-[6px] object-cover" />
-                            : <span className={cx('relative', on ? 'text-rose' : 'text-faint')}>{ch.voice ? <Volume2 size={phone ? 18 : 16} /> : <Hash size={phone ? 18 : 16} />}</span>}
+                            : <span className={cx('relative', on ? 'text-rose' : 'text-faint')}>{ch.voice ? <Volume2 size={phone ? 18 : 16} /> : ch.ann ? <Megaphone size={phone ? 18 : 16} /> : <Hash size={phone ? 18 : 16} />}</span>}
                           <span className="relative min-w-0 flex-1 truncate text-left">{ch.name}</span>
                           {ch.inVoice > 0 && <span className="relative font-mono text-[11px] text-mint">{ch.inVoice} 人</span>}
                           {ch.ownMute && <BellOff size={13} className="relative text-faint" aria-label="已静音" />}
@@ -543,14 +548,14 @@ export function DmList({ active, setActive, phone }: { active?: string; setActiv
         <LayoutGroup id="dms">
         <button onClick={() => setActive(FRIENDS)}
           className={cx('relative mt-1 flex w-full items-center gap-2.5 rounded-xl px-3 transition-colors', phone ? 'h-11 text-[15px]' : 'h-10 text-[14px]', friendsOn && !phone ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
-          {friendsOn && !phone && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+          {friendsOn && !phone && <motion.div layoutId="dm-pill" transition={spring} className="raised shallow absolute inset-0 rounded-xl" />}
           <Users size={phone ? 18 : 17} className={cx('relative', friendsOn && !phone ? 'text-rose' : 'text-faint')} />
           <span className="relative flex-1 text-left">好友</span>
           {incoming > 0 && <span className="relative rounded-md bg-rose px-1.5 font-mono text-[11px] font-bold text-white">{incoming}</span>}
         </button>
         <button onClick={() => void openNotes()}
           className={cx('relative mt-1 flex w-full items-center gap-2.5 rounded-xl px-3 transition-colors', phone ? 'h-11 text-[15px]' : 'h-10 text-[14px]', notesOn && !phone ? 'font-semibold text-ink' : 'text-sub hover:text-ink')}>
-          {notesOn && !phone && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+          {notesOn && !phone && <motion.div layoutId="dm-pill" transition={spring} className="raised shallow absolute inset-0 rounded-xl" />}
           <NotebookPen size={phone ? 18 : 17} className={cx('relative', notesOn && !phone ? 'text-rose' : 'text-faint')} />
           <span className="relative flex-1 text-left">笔记</span>
         </button>
@@ -561,7 +566,7 @@ export function DmList({ active, setActive, phone }: { active?: string; setActiv
             return (
               <DmMenu key={d.id} channelId={d.id} name={d.name}>
               <button onClick={() => setActive(d.id)} className={cx('relative flex w-full items-center rounded-xl px-2.5 text-left transition-colors', phone ? 'mt-0.5 h-14 gap-3' : 'mt-1 h-[48px] gap-2.5', !on && 'hover:bg-paper/45', d.muted && !on && 'opacity-60')}>
-                {on && <motion.div layoutId="dm-pill" transition={spring} className="raised absolute inset-0 rounded-xl" />}
+                {on && <motion.div layoutId="dm-pill" transition={spring} className="raised shallow absolute inset-0 rounded-xl" />}
                 <span className="relative"><Avatar id={d.uid} name={d.name} src={d.avatar} size={phone ? 40 : 32} presence={d.presence} /></span>
                 <span className={cx('relative min-w-0 flex-1 truncate', phone ? 'text-[15px]' : 'text-[13.5px]', on || d.unread ? 'font-semibold text-ink' : 'text-sub')}>{d.name}</span>
                 {d.inCall > 0 && <span className="relative flex items-center gap-1 rounded-md bg-mint/15 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-mint" title="正在通话"><Phone size={11} />{d.inCall}</span>}

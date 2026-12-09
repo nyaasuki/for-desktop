@@ -98,17 +98,19 @@ export function RingAvatar(p: AvatarProps & { size: number }) {
 
 
 
-/** detail：标题下再加一段提醒（黄字、限宽换行），比如共享键上的「正在用软件编码」说明 */
-export function Tip({ label, detail, side = 'top', children }: { label: string; detail?: string; side?: 'top' | 'right' | 'bottom' | 'left'; children: ReactNode }) {
+/** detail：标题下再加一段提醒（黄字、限宽换行），比如共享键上的「正在用软件编码」说明。
+ *  hint：标题下的一行灰色小字（操作提示，比如「右键：设备和音量」）。off：暂时不弹（按键自己的面板开着时） */
+export function Tip({ label, detail, hint, off, side = 'top', children }: { label: string; detail?: string; hint?: string; off?: boolean; side?: 'top' | 'right' | 'bottom' | 'left'; children: ReactNode }) {
   // 手指点的设备没有悬停：不弹提示（按钮本身有 aria-label）
   if (isTouch()) return <span className="inline-flex">{children}</span>
   return (
-    <Tooltip.Root>
+    <Tooltip.Root disabled={off}>
       <Tooltip.Trigger render={<span className="inline-flex" />}>{children}</Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Positioner side={side} sideOffset={10} className="z-[80]">
-          <Tooltip.Popup className={cx('raised origin-[var(--transform-origin)] rounded-xl px-3 text-[13px] font-semibold text-sub transition-[scale,opacity] duration-200 ease-[cubic-bezier(.2,.9,.3,1.3)] data-starting-style:scale-75 data-starting-style:opacity-0 data-ending-style:scale-90 data-ending-style:opacity-0', detail ? 'w-max max-w-[min(260px,calc(100vw-24px))] py-2' : 'py-1.5')}>
+          <Tooltip.Popup className={cx('raised origin-[var(--transform-origin)] rounded-xl px-3 text-[13px] font-semibold text-sub transition-[scale,opacity] duration-200 ease-[cubic-bezier(.2,.9,.3,1.3)] data-starting-style:scale-75 data-starting-style:opacity-0 data-ending-style:scale-90 data-ending-style:opacity-0', detail || hint ? 'w-max max-w-[min(260px,calc(100vw-24px))] py-2' : 'py-1.5')}>
             {label}
+            {hint && <p className="mt-0.5 text-[11.5px] leading-relaxed font-normal text-faint">{hint}</p>}
             {detail && <p className="mt-1 text-[12px] leading-relaxed font-normal text-warn">{detail}</p>}
           </Tooltip.Popup>
         </Tooltip.Positioner>
@@ -121,18 +123,22 @@ export function Tip({ label, detail, side = 'top', children }: { label: string; 
  *  其余属性和 ref 直接给里面的 <button>，所以可以当 Base UI 的 Trigger 用：<Popover.Trigger render={<Key …/>} /> */
 type KeyProps = {
   label: string; on?: boolean; led?: boolean; tone?: 'rose'; size?: number; side?: 'top' | 'bottom' | 'right' | 'left'; children: ReactNode; className?: string
-  /** false：不显示悬停提示（按键自己会弹出面板时用，免得提示和面板叠在一起） */
+  /** false：不显示悬停提示 */
   tip?: boolean
+  /** 悬停提示里标题下的灰色操作提示（比如「右键：设备和音量」） */
+  hint?: string
+  /** 暂时不弹悬停提示（按键自己的面板开着时，免得提示盖住面板） */
+  tipOff?: boolean
   /** 悬停提示里标题下的提醒文字；读屏也会念（aria-description） */
   detail?: string
   ref?: Ref<HTMLButtonElement>
 } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'className' | 'style' | 'onDrag' | 'onDragStart' | 'onDragEnd' | 'onAnimationStart'>
-export function Key({ label, on, led, tone, size = 34, side, tip = true, detail, children, className, ...rest }: KeyProps) {
+export function Key({ label, on, led, tone, size = 34, side, tip = true, detail, hint, tipOff, children, className, ...rest }: KeyProps) {
   const button = (
       <motion.button
         {...rest}
         aria-label={label}
-        aria-description={detail}
+        aria-description={[hint, detail].filter(Boolean).join('。') || undefined}
         aria-pressed={on}
         whileTap={{ scale: 0.93 }}
         transition={spring}
@@ -144,7 +150,7 @@ export function Key({ label, on, led, tone, size = 34, side, tip = true, detail,
         {led && <span className="absolute top-1 right-1 size-1.5 rounded-full bg-rose" />}
       </motion.button>
   )
-  return tip ? <Tip label={label} detail={detail} side={side}>{button}</Tip> : button
+  return tip ? <Tip label={label} detail={detail} hint={hint} off={tipOff} side={side}>{button}</Tip> : button
 }
 
 /** 刻字式分组标题：文字 + 细线 */
@@ -321,4 +327,43 @@ export function Marquee({ children, className }: { children: ReactNode; classNam
       </span>
     </span>
   )
+}
+
+/**
+  把元素挪到整设备像素上：标题栏里的东西是居中排的，左右邻居（STOAT 字样、延迟、搜索框的 40vw）宽度都不是整数，
+  125% 这类缩放下它会落在半个像素上，图标和角标发虚。这里量出离最近整像素差多少，用相对定位的 left / top 补上（最多半个设备像素，不影响别的元素）。
+  元素必须是 relative。不能用 translate：内核先把框和图标对齐到整像素再整体平移小数，反而把边线、图标、角标都弄虚。
+  网页端「界面大小」是 --ui-zoom 缩放，量到的是放大后的像素，写回去要除掉它。
+  窗口大小、缩放、父级和祖父级尺寸（延迟数字变宽、更新提示出现）变了都重算。只用在一两个固定元素上，别大面积用
+*/
+export function usePixelSnap<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let dx = 0, dy = 0, raf = 0
+    const snap = () => {
+      raf = 0
+      const d = window.devicePixelRatio || 1
+      const r = el.getBoundingClientRect()
+      const z = parseFloat(document.documentElement.style.getPropertyValue('--ui-zoom')) || 1
+      const x = r.left - dx * z, y = r.top - dy * z
+      const nx = (Math.round(x * d) / d - x) / z, ny = (Math.round(y * d) / d - y) / z
+      if (Math.abs(nx - dx) < 1e-3 && Math.abs(ny - dy) < 1e-3) return
+      dx = nx; dy = ny
+      el.style.left = dx ? `${dx}px` : ''; el.style.top = dy ? `${dy}px` : ''
+    }
+    const later = () => { if (!raf) raf = requestAnimationFrame(snap) }
+    snap()
+    const ro = new ResizeObserver(later)
+    for (let p = el.parentElement, i = 0; p && i < 2; p = p.parentElement, i++) ro.observe(p)
+    window.addEventListener('resize', later)
+    let mq: MediaQueryList | undefined
+    const watchDpr = () => { mq?.removeEventListener('change', onDpr); mq = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`); mq.addEventListener('change', onDpr) }
+    const onDpr = () => { watchDpr(); later() }
+    watchDpr()
+    document.fonts?.ready.then(later)
+    return () => { ro.disconnect(); window.removeEventListener('resize', later); mq?.removeEventListener('change', onDpr); if (raf) cancelAnimationFrame(raf); el.style.left = ''; el.style.top = '' }
+  }, [])
+  return ref
 }

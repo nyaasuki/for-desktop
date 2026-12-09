@@ -3,7 +3,7 @@ import { Select } from '../../components/Select'
 import { keepOpenForSheet } from '../../components/Sheet'
 import { Dialog } from '@base-ui/react/dialog'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
-import { Check, Copy, Hash, Lock, Volume2 } from 'lucide-react'
+import { Check, Copy, Hash, Lock, Megaphone, Volume2 } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { useNav } from '../../lib/nav'
@@ -143,6 +143,40 @@ function withVisibility(base: OvSet, priv: boolean, roles: string[], allRoles: s
   return out
 }
 
+/**
+ * 公告频道：@所有人 不能发消息，选中的身份组能发（别的身份组从分类继承来的「允许发消息」去掉）。
+ * 服务端算权限时身份组自己在服务器里勾的「发送消息」排在频道的 @所有人 拒绝后面、会把它盖掉，
+ * 所以没选中、服务器权限里又允许发消息的身份组（serverSend），在频道里也补一条拒绝。
+ * 但同一个人有多个身份组时排名高（rank 数字小）的后算、说了算：补的拒绝如果排在某个选中的身份组上面，
+ * 同时带这两个身份组的公告员就发不了。所以只给排在所有选中身份组下面的补（一个都没选时全补），
+ * 排在上面的不补，界面上提示「带它的人也能发」（见 overRanked）。
+ * manageable：自己能改的身份组（排名比自己低；服主全部能改），改不了的不写，不然整个频道建不出来
+ */
+function withAnnouncers(base: OvSet, roles: string[], allRoles: string[], serverSend: string[] = [], manageable: (id: string) => boolean = () => true, rankOf: Record<string, number> = {}): OvSet {
+  const skip = new Set(overRanked(roles, serverSend, rankOf))
+  const out: OvSet = { ...base }
+  const d = out.default ?? zero
+  out.default = { a: withPerm(d.a, 'SendMessage', false), d: withPerm(d.d, 'SendMessage', true) }
+  for (const r of allRoles) {
+    const x = out[r] ?? zero
+    const on = roles.includes(r)
+    if (!manageable(r)) continue
+    const blockServer = !on && serverSend.includes(r) && !skip.has(r)
+    if (!on && !hasPerm(x.a, 'SendMessage') && !blockServer) continue
+    out[r] = { a: withPerm(x.a, 'SendMessage', on), d: on ? withPerm(x.d, 'SendMessage', false) : blockServer ? withPerm(x.d, 'SendMessage', true) : x.d }
+  }
+  return out
+}
+
+/** 没选中、服务器权限里允许发消息、排名又比某个选中身份组高的身份组：不能补拒绝，带它的人也能发 */
+function overRanked(roles: string[], serverSend: string[], rankOf: Record<string, number>): string[] {
+  if (!roles.length) return []
+  const lowest = Math.max(...roles.map((r) => rankOf[r] ?? Infinity))
+  return serverSend.filter((r) => !roles.includes(r) && (rankOf[r] ?? Infinity) < lowest)
+}
+
+type NewKind = 'Text' | 'Voice' | 'Ann'
+
 export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverId: string; categoryId?: string; open: boolean; setOpen: (v: boolean) => void }) {
   const { client } = useClient()
   const c = client!
@@ -150,15 +184,27 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
   const cats = useSnapshot(() => c.servers.get(serverId)?.orderedChannels.filter((k) => k.id !== 'default')
     .map((k) => ({ id: k.id, title: k.title, voice: k.channels.filter((x) => x?.isVoice).length, text: k.channels.filter((x) => x && !x.isVoice).length })) ?? [], [serverId])
   // 没指定分类时，放进同类频道最多的那个分类
-  const guess = (t: 'Text' | 'Voice') => [...cats].sort((a, b) => (t === 'Voice' ? b.voice - a.voice : b.text - a.text))[0]?.id ?? ''
+  const guess = (t: NewKind) => [...cats].sort((a, b) => (t === 'Voice' ? b.voice - a.voice : b.text - a.text))[0]?.id ?? ''
   const [picked, setPicked] = useState(false)
   const [name, setName] = useState('')
-  const [type, setType] = useState<'Text' | 'Voice'>('Text')
+  const [type, setType] = useState<NewKind>('Text')
   const [cat, setCat] = useState(categoryId ?? '')
   const canPerms = useSnapshot(() => !!c.servers.get(serverId)?.havePermission('ManagePermissions'), [serverId])
   const [priv, setPriv] = useState(false)
   const [roles, setRoles] = useState<string[]>([])
-  useEffect(() => { if (open) { setName(''); setType('Text'); setPicked(!!categoryId); setCat(categoryId ?? guess('Text')) } }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [senders, setSenders] = useState<string[]>([])
+  const roleList = useSnapshot(() => c.servers.get(serverId)?.orderedRoles.map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined })) ?? [], [serverId])
+  // 只能给排名比自己低的身份组写权限（服主都能写）：排名不低于自己的在「谁能发公告」里置灰
+  const myRank = useSnapshot(() => { const s = c.servers.get(serverId); return !s || s.ownerId === c.user?.id ? -Infinity : (s.member?.ranking ?? Infinity) }, [serverId])
+  const rankOf = useSnapshot(() => Object.fromEntries(c.servers.get(serverId)?.orderedRoles.map((r) => [r.id, r.rank]) ?? []), [serverId])
+  const manageable = (id: string) => (rankOf[id] ?? -Infinity) > myRank
+  const locked = roleList.filter((r) => !manageable(r.id)).map((r) => r.id)
+  // 排名比选中的身份组高、服务器里又允许发消息的：补不了拒绝，下面提示一句
+  const serverSendIds = useSnapshot(() => c.servers.get(serverId)?.orderedRoles.filter((r) => hasPerm(Number(r.permissions.a), 'SendMessage')).map((r) => r.id) ?? [], [serverId])
+  const over = overRanked(senders, serverSendIds, rankOf)
+  const lowestPicked = [...senders].sort((a, b) => (rankOf[b] ?? 0) - (rankOf[a] ?? 0))[0]
+  const nameOf = (id?: string) => (id ? `「${roleList.find((r) => r.id === id)?.name ?? '身份组'}」` : '')
+  useEffect(() => { if (open) { setName(''); setType('Text'); setSenders([]); setPicked(!!categoryId); setCat(categoryId ?? guess('Text')) } }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!picked) setCat(guess(type)) }, [type]) // eslint-disable-line react-hooks/exhaustive-deps
   // 放进哪个分类，「私密」就先照那个分类的设置
   const catBase = (): OvSet => {
@@ -174,17 +220,26 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
   const submit = async () => {
     const s = c.servers.get(serverId)!
     const base = catBase()
-    // 后端建频道时不能带权限，只能建好马上改。私密的话第一件事就是写「@所有人 不能查看」，
-    // 之后任何一步失败都把这个频道删掉，不留下一个大家都看得到、权限只改了一半的频道
-    const want = canPerms ? withVisibility(base, priv, roles, s.orderedRoles.map((r) => r.id)) : {}
-    const order = Object.entries(want).filter(([, o]) => o.a || o.d).sort(([a], [b]) => (a === 'default' ? -1 : b === 'default' ? 1 : 0))
-    // 要设权限的频道先用一个不透露内容的临时名字建，权限都设好了再改成真名字：
-    // 建好到设上权限之间那一下，别人就算看见了也只是个「新频道」
-    const hide = order.length > 0
-    const ch = await s.createChannel({ type, name: hide ? '新频道' : name.trim() })
+    // 权限建频道时一起带上（服务端 PR 16 起支持）：频道一出现就是设好的样子，
+    // 而且是按建频道的人在服务器里的权限检查，不是按他在新频道里的权限（不会被自己刚写的拒绝挡住）
+    const all = s.orderedRoles.map((r) => r.id)
+    const vis = canPerms ? withVisibility(base, priv, roles, all) : {}
+    const serverSend = s.orderedRoles.filter((r) => hasPerm(Number(r.permissions.a), 'SendMessage')).map((r) => r.id)
+    const want = canPerms && type === 'Ann' ? withAnnouncers(vis, senders, all, serverSend, manageable, rankOf) : vis
+    const entries = Object.entries(want).filter(([, o]) => o.a || o.d)
+    const def = entries.find(([r]) => r === 'default')?.[1]
+    const rolePerms = Object.fromEntries(entries.filter(([r]) => r !== 'default').map(([r, o]) => [r, { allow: o.a, deny: o.d }]))
+    // 不是服主：自己也加一条「能发消息」，不然自己建的公告频道自己发不了，也撤不掉那条拒绝
+    const me = c.user?.id
+    const selfSend = canPerms && type === 'Ann' && me && s.ownerId !== me ? { [me]: { allow: withPerm(0, 'SendMessage', true), deny: 0 } } : undefined
+    const ch = await s.createChannel({
+      type: type === 'Voice' ? 'Voice' : 'Text', name: name.trim(),
+      ...(type === 'Ann' ? { announcement: true } : {}),
+      ...(def ? { default_permissions: { allow: def.a, deny: def.d } } : {}),
+      ...(Object.keys(rolePerms).length ? { role_permissions: rolePerms } : {}),
+      ...(selfSend ? { user_permissions: selfSend } : {}),
+    } as never)
     try {
-      for (const [r, o] of order) await ch.setPermissions(r, { allow: o.a, deny: o.d } as never)
-      if (hide) await ch.edit({ name: name.trim() })
       if (cat) {
         // 用服务器上原始的分类列表，看不到的频道也留在原处
         const raw = (s.categories ?? []).map((k) => ({ id: k.id, title: k.title, channels: [...k.channels] }))
@@ -201,22 +256,42 @@ export function CreateChannel({ serverId, categoryId, open, setOpen }: { serverI
   const blocked = useSnapshot(() => !canPerms && !!cat && Object.keys(catBase()).length > 0, [cat, canPerms, serverId])
   return (
     <FormDialog open={open} setOpen={setOpen} title="创建频道" action="创建" disabled={!name.trim() || blocked} onSubmit={submit}>
-      <div className="mb-3 grid grid-cols-2 gap-2">
-        {([['Text', '文字频道', '发消息、图片、文件', Hash], ['Voice', '语音频道', '一起说话、共享屏幕', Volume2]] as const).map(([v, t, d, Icon]) => (
+      {/* 宽的时候三张卡片并排（图标和名字一行，说明在下面）；手机上一张一行 */}
+      <div className="mb-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+        {([['Text', '文字频道', '聊天、图片、文件', Hash], ['Voice', '语音频道', '说话、共享屏幕', Volume2], ['Ann', '公告频道', '管理员发，大家看', Megaphone]] as const).map(([v, t, d, Icon]) => (
           <button key={v} type="button" onClick={() => setType(v)} aria-pressed={type === v}
-            className={cx('flex items-center gap-2.5 rounded-[14px] p-3 text-left ring-1 transition-colors', type === v ? 'bg-rose-soft ring-rose-line' : 'ring-edge hover:bg-black/[0.03]')}>
-            <Icon size={18} className={type === v ? 'text-rose' : 'text-faint'} />
-            <span className="leading-tight"><span className="block text-[13.5px] font-semibold">{t}</span><span className="text-[11.5px] text-faint">{d}</span></span>
+            className={cx('flex min-w-0 items-center gap-2.5 rounded-[14px] p-3 text-left ring-1 transition-colors sm:flex-col sm:items-start sm:gap-1.5', type === v ? 'bg-rose-soft ring-rose-line' : 'ring-edge hover:bg-black/[0.03]')}>
+            <span className="flex min-w-0 items-center gap-2"><Icon size={18} className={cx('shrink-0', type === v ? 'text-rose' : 'text-faint')} /><span className="truncate text-[13.5px] leading-tight font-semibold">{t}</span></span>
+            <span className="min-w-0 text-[11.5px] leading-tight text-faint">{d}</span>
           </button>
         ))}
       </div>
-      <Field label="频道名称"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} placeholder={type === 'Text' ? '闲聊' : '开黑语音'} className={input} /></Field>
+      <Field label="频道名称"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} placeholder={type === 'Text' ? '闲聊' : type === 'Ann' ? '公告' : '开黑语音'} className={input} /></Field>
       {cats.length > 0 && (
         <Field label="放在哪个分类">
           <Select label="放在哪个分类" value={cat} onChange={(v) => { setCat(v); setPicked(true) }} className="w-full"
             options={[{ value: '', label: '不放进分类' }, ...cats.map((k) => ({ value: k.id, label: k.title }))]} />
         </Field>
       )}
+      {type === 'Ann' && (canPerms ? (
+        <div className="well mb-2 rounded-[14px] p-3">
+          <div className="flex items-center gap-2.5">
+            <Megaphone size={16} className="text-rose" />
+            <span className="min-w-0 flex-1 leading-tight">
+              <span className="block text-[13.5px] font-semibold">谁能发公告</span>
+              <span className="mt-0.5 block text-[11.5px] text-faint">{myRank === -Infinity ? '没选中的人只能看和点表情，服主始终能发' : '没选中的人只能看和点表情；你自己和服主始终能发'}</span>
+            </span>
+          </div>
+          <div className="mt-3"><RolePicker roles={roleList} value={senders} locked={locked} lockedTip="排名不比你低，你改不了它的权限" toggle={(id, on) => setSenders(on ? [...senders, id] : senders.filter((x) => x !== id))} /></div>
+          {over.length > 0 && (
+            <div className="mt-2.5 text-[12px] leading-relaxed text-faint">
+              {over.map((id) => nameOf(id)).join('、')}在服务器权限里允许发消息，排名又比{nameOf(lowestPicked)}高，带{over.length > 1 ? '这些身份组' : '它'}的人也能发。
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="mb-2 text-[12.5px] leading-relaxed text-faint">你没有「管理权限」，建好后大家还是都能发言。想只让管理员发，要找有权限的人在「频道权限」里设置。</div>
+      ))}
       {canPerms && <PrivateBox serverId={serverId} priv={priv} setPriv={setPriv} roles={roles} setRoles={setRoles} />}
       {blocked && <div className="mb-1 text-[12.5px] leading-relaxed text-rose-deep">这个分类设了权限，你没有「管理权限」，建出来的频道带不上这些设置。换个分类，或者找管理员建。</div>}
     </FormDialog>

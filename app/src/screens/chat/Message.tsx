@@ -227,7 +227,7 @@ function Reaction({ r, onToggle }: { r: { emoji: string; count: number; mine: bo
     <Tip label={who}>
     <motion.button layout onClick={onToggle} aria-label={`${who} 回应了 ${custom ? '表情' : r.emoji}`} whileTap={{ scale: 0.9 }} transition={spring}
       className={cx('flex h-7 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] transition-[background,box-shadow]',
-        r.mine ? 'pressed text-rose-deep ring-1 ring-rose/40' : 'bg-card text-sub ring-1 ring-black/[0.06] hover:ring-black/15')}>
+        r.mine ? 'pressed text-rose-deep' : 'bg-card text-sub ring-1 ring-black/[0.06] hover:ring-black/15')}>
       {custom ? <img src={`${client?.configuration?.features.autumn.url}/emojis/${r.emoji}`} alt="" className="size-[18px] object-contain" /> : <span>{r.emoji}</span>}
       <span className="font-mono text-[11.5px] font-bold tabular-nums">{r.count}</span>
     </motion.button>

@@ -581,10 +581,10 @@ export class Channel {
    * Edit a channel
    * @param data Changes
    */
-  async edit(data: DataEditChannel) {
+  async edit(data: DataEditChannel & { announcement?: boolean }) {
     const channel = await this.#collection.client.api.patch(
       `/channels/${this.id as ""}`,
-      data,
+      data as DataEditChannel, // announcement 是本站自加字段，上游类型里没有
     );
 
     this.#collection.updateUnderlyingObject(
@@ -985,6 +985,13 @@ export class Channel {
       "DELETE",
       `/channels/${this.id}/permissions/users/${userId}`,
     );
+  }
+
+  /**
+   * 公告频道（本站自加的字段）。只影响图标、通知默认和只读提示，谁能发言看权限
+   */
+  get isAnnouncement(): boolean {
+    return !!this.#collection.getUnderlyingObject(this.id).announcement && !this.isVoice;
   }
 
   /**
