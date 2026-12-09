@@ -351,7 +351,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                   {synced(self) ? <RefreshCw size={16} className="shrink-0" /> : <Lock size={16} className="shrink-0" />}
                   <span className="flex-1 [overflow-wrap:anywhere]">{synced(self) ? `和分类「${data.cat.title}」同步，改分类权限时这里跟着变。` : `已自定义，不再跟着分类「${data.cat.title}」。`}</span>
                   {/* 改不回去时不给按钮，原因放悬停提示，提示条高度和「已同步」那条一样，切换时不跳 */}
-                  {!synced(self) && selfBlock && <span title={`${selfBlock}，同步不回去`} className="shrink-0 cursor-help! rounded-[10px] px-3 py-1.5 text-[12.5px] font-semibold opacity-70">要服主来同步</span>}
+                  {!synced(self) && selfBlock && <span title={`${selfBlock}，同步不回去`} className="shrink-0 cursor-not-allowed! rounded-[10px] px-3 py-1.5 text-[12.5px] font-semibold opacity-70">要服主来同步</span>}
                   {!synced(self) && !selfBlock && <button onClick={() => resync([self])} className={cx('rounded-[10px] px-3 py-1.5 text-[12.5px] font-semibold', confirmOpen ? 'bg-rose text-white' : 'bg-paper/80 hover:bg-paper')}>{confirmOpen ? '会让更多人看到这个频道，确定同步' : '重新同步'}</button>}
                 </div>
               )}
@@ -359,7 +359,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                 <div className="well mb-4 rounded-[16px] p-3">
                   <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 px-1 text-[12.5px] text-sub">
                     <span className="flex-1 whitespace-nowrap">分类里的频道</span>
-                    {canSync.length < unsynced.length && <span className="text-[12px] text-faint" title={unsynced.filter((x) => syncBlock(x)).map((x) => `${x.name}：${syncBlock(x)}`).join('\n')}>{unsynced.length - canSync.length} 个有你改不了的项</span>}
+                    {canSync.length < unsynced.length && <span className="cursor-not-allowed! text-[12px] text-faint" title={unsynced.filter((x) => syncBlock(x)).map((x) => `${x.name}：${syncBlock(x)}`).join('\n')}>{unsynced.length - canSync.length} 个有你改不了的项</span>}
                     {canSync.length > 0 && <button onClick={() => resync(canSync)} className={cx('flex items-center gap-1 rounded-[9px] px-2 py-1 font-semibold', confirmOpen ? 'bg-rose text-white' : 'text-rose-deep hover:bg-rose-soft')}><RefreshCw size={12} />{confirmOpen ? `${canSync.filter((x) => opensUp(x.set, catSet ?? {})).length} 个频道会让更多人看到，确定同步` : canSync.length < unsynced.length ? `同步其余 ${canSync.length} 个` : '全部同步'}</button>}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
