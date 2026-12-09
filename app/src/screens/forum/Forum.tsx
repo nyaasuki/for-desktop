@@ -48,7 +48,7 @@ function rowOf(c: Client, forum: Channel, ch: Channel, replies: Record<string, n
   const unread = !ch.muted && (ack ? lastId > ack : lastId > forumAck)
   return {
     id: ch.id, title: p.title, tags: tagsOf(forum, p.tags), author: m?.username ?? u?.displayName ?? '有人', authorId: p.author,
-    avatar: m?.avatarURL ?? (u?.avatar ? u.avatarURL : undefined),
+    avatar: m ? m.customAvatarURL : u?.avatar ? u.avatarURL : undefined,
     preview: m ? plain(m.content ?? '', c, serverId) || (m.attachments?.length ? '[图片或文件]' : '') : '',
     img: img?.previewUrl, replies: replies[ch.id] ?? 0, react, reactEmoji, last: ago(lastActive(ch)), unread, mentions: ch.muted ? 0 : mentionCount(c, ch),
     solved: !!p.answer, closed: !!p.closed, pinned: !!p.pinned,
@@ -199,7 +199,8 @@ function ForumList({ channelId, serverId, onBack, backCount }: { channelId: stri
   )
 
   const list = (
-    <div className={cx('min-h-0 flex-1 overflow-y-auto pb-6', phone ? 'px-1.5' : 'px-3')}>
+    // 顶上留 8px：滚动区会把贴着上沿的「发新帖」卡片（和第一行）的边框、投影切掉
+    <div className={cx('min-h-0 flex-1 overflow-y-auto pt-2 pb-6', phone ? 'px-1.5' : 'px-3')}>
       <AnimatePresence initial={false}>
         {composing && (
           <motion.div key="new" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} transition={spring}>

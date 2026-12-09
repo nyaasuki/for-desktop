@@ -49,13 +49,7 @@ export function NewPost({ forumId, canModerate, onClose, onPosted }: { forumId: 
     try {
       const ids: string[] = []
       for (const f of files) ids.push(await uploadFile(c, f, { tag: 'attachments' }))
-      const post = await forum.createPost(title.trim(), tags)
-      try {
-        await post.sendMessage({ content: body.trim() || undefined, attachments: ids.length ? ids : undefined } as never)
-      } catch (e) {
-        await post.delete().catch(() => {})
-        throw e
-      }
+      const post = await forum.createPost(title.trim(), tags, { content: body.trim() || undefined, attachments: ids.length ? ids : undefined })
       drafts.delete(forumId)
       onPosted(post.id)
     } catch (e) {

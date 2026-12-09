@@ -49,7 +49,7 @@ export function PinsPanel({ onClose, full }: { onClose: () => void; full?: boole
     if (!m || !m.pinned) return []
     return [{
       id, uid: m.authorId ?? id, name: m.username ?? '未知用户', at: m.createdAt,
-      avatar: m.author?.avatar || m.masquerade?.avatar ? m.avatarURL : undefined,
+      avatar: m.customAvatarURL,
       text: plain(m.content ?? '', c, chat.serverId) || (m.attachments?.length ? '[图片或文件]' : ''),
     }]
   }), [ids])

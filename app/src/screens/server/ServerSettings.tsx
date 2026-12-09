@@ -607,7 +607,7 @@ export function ServerSettings({ serverId, open, setOpen, page, setPage }: { ser
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim/55 backdrop-blur-[6px] transition-opacity duration-200 data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <Dialog.Popup className="fixed top-1/2 left-1/2 z-40 flex h-[min(700px,90%)] w-[min(1000px,94%)] narrow:h-[min(900px,calc(100%-32px))] narrow:w-[min(1000px,calc(100%-32px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[30px] bg-shell shadow-[0_30px_80px_-24px_rgb(60_50_40/.5)] ring-1 ring-black/5 outline-none transition-[scale,opacity] duration-250 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+        <Dialog.Popup className="dlg-center z-40 flex h-[min(700px,90%)] w-[min(1000px,94%)] narrow:h-[min(900px,calc(100%-32px))] narrow:w-[min(1000px,calc(100%-32px))] overflow-hidden rounded-[30px] bg-shell shadow-[0_30px_80px_-24px_rgb(60_50_40/.5)] ring-1 ring-black/5 outline-none transition-[scale,opacity] duration-250 ease-[cubic-bezier(.2,.9,.3,1.15)] data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <Dialog.Title className="sr-only">服务器设置</Dialog.Title>
           {/* 窄于 940（网页端平板竖屏）左栏收窄，右边内容多留点地方 */}
           <nav className="flex w-[232px] shrink-0 flex-col gap-1 overflow-y-auto p-4 narrow:w-[176px] narrow:p-3">

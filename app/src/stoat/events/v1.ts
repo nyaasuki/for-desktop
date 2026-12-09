@@ -417,20 +417,32 @@ export async function handleEvent(
         triedPosts.add(event.channel);
         await client.channels.fetch(event.channel).catch(() => {});
       }
-      if (!client.messages.has(event._id)) {
+      // 自己发的消息：发送接口的返回常常比这个事件先到，消息已经在本地了，
+      // 但频道的最后一条消息、自己的已读、帖子所在论坛的动静还没跟上，照样要更新（否则自己回帖后帖子不顶上去）
+      const known = client.messages.has(event._id);
+      const knownChannel = client.channels.get(event.channel);
+      const ownCatchUp =
+        known &&
+        !!event.author &&
+        event.author === client.user?.id &&
+        !!knownChannel &&
+        (knownChannel.lastMessageId ?? "").localeCompare(event._id) < 0;
+      if (!known || ownCatchUp) {
         batch(() => {
-          if (event.member) {
-            client.serverMembers.getOrCreate(event.member._id, event.member);
+          if (!known) {
+            if (event.member) {
+              client.serverMembers.getOrCreate(event.member._id, event.member);
+            }
+
+            if (event.user) {
+              client.users.getOrCreate(event.user._id, event.user);
+            }
+
+            delete event.member;
+            delete event.user;
+
+            client.messages.getOrCreate(event._id, event, true);
           }
-
-          if (event.user) {
-            client.users.getOrCreate(event.user._id, event.user);
-          }
-
-          delete event.member;
-          delete event.user;
-
-          client.messages.getOrCreate(event._id, event, true);
 
           const channel = client.channels.get(event.channel);
           if (!channel) return;

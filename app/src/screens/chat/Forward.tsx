@@ -32,7 +32,7 @@ function spots(c: Client): Spot[] {
     .sort((a, b) => ((a.lastMessageId ?? '') < (b.lastMessageId ?? '') ? 1 : -1))
   for (const ch of dms) {
     if (!ch.havePermission('SendMessage')) continue
-    if (ch.type === 'DirectMessage') out.push({ id: ch.id, name: ch.recipient?.displayName ?? '私信', kind: 'dm', avatarId: ch.recipient?.id, avatar: ch.recipient?.avatarURL, canFiles: ch.havePermission('UploadFiles') })
+    if (ch.type === 'DirectMessage') out.push({ id: ch.id, name: ch.recipient?.displayName ?? '私信', kind: 'dm', avatarId: ch.recipient?.id, avatar: ch.recipient?.avatar ? ch.recipient.avatarURL : undefined, canFiles: ch.havePermission('UploadFiles') })
     else out.push({ id: ch.id, name: ch.name ?? '群聊', kind: 'group', canFiles: ch.havePermission('UploadFiles') })
   }
   for (const sid of orderedServerIds(c.servers.toList().map((x) => x.id))) {

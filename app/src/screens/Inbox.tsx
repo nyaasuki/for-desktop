@@ -92,7 +92,7 @@ export function Mention({ cid, id, onOpen, big }: { cid: string; id: string; onO
     const x = c.messages.get(id)
     if (!x) return null
     const sid = x.channel?.serverId || undefined
-    return { name: x.username ?? '有人', author: x.authorId ?? id, avatar: x.avatarURL, at: x.createdAt, text: plain(x.content ?? '', c, sid) || (x.attachments?.length ? '[图片或文件]' : '') }
+    return { name: x.username ?? '有人', author: x.authorId ?? id, avatar: x.customAvatarURL, at: x.createdAt, text: plain(x.content ?? '', c, sid) || (x.attachments?.length ? '[图片或文件]' : '') }
   }, [id])
   useEffect(() => {
     if (m || missing) return

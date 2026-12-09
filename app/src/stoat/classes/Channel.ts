@@ -1076,7 +1076,12 @@ export class Channel {
       // 已经在缓存里的帖子也用新拿到的数据更新（标题、标签、最后活动可能变了）
       const put = (x: APIChannel) => {
         if (client.channels.has(x._id)) {
-          client.channels.updateUnderlyingObject(x._id, hydrate("channel", x as never, client, false));
+          // 服务器记的最后一条消息要攒几秒才写库：刚回完帖马上回列表，拿到的还是回帖前的，
+          // 不能拿它盖掉本地更新的（不然自己刚回的帖子掉回原位、时间也不是「刚刚」）
+          const local = client.channels.get(x._id)!.lastMessageId;
+          const data = hydrate("channel", x as never, client, false) as { lastMessageId?: string };
+          if (local && (!data.lastMessageId || data.lastMessageId < local)) data.lastMessageId = local;
+          client.channels.updateUnderlyingObject(x._id, data as never);
           return client.channels.get(x._id)!;
         }
         return client.channels.getOrCreate(x._id, x);
@@ -1092,11 +1097,17 @@ export class Channel {
   }
 
   /**
-   * 发新帖（论坛）。发完要马上往返回的帖子里发第一条消息，没有第一条的帖子不显示
+   * 发新帖（论坛）。正文（文字、附件至少一样）和帖子一起提交，服务器建帖子时把它发成第一条消息；
+   * 没有正文服务器直接拒绝，不会留下看不见的空帖子
    */
-  async createPost(title: string, tags: string[]): Promise<Channel> {
+  async createPost(title: string, tags: string[], body: { content?: string; attachments?: string[] }): Promise<Channel> {
     const client = this.#collection.client;
-    const data = await rawRequest<APIChannel>(client.api, "POST", `/channels/${this.id}/posts`, { title, tags });
+    const data = await rawRequest<APIChannel>(client.api, "POST", `/channels/${this.id}/posts`, { title, tags, ...body });
+    if (client.channels.has(data._id)) {
+      // 第一条消息的事件可能比接口返回先到，帖子已经在本地了：用返回的补上 first_message 等
+      client.channels.updateUnderlyingObject(data._id, hydrate("channel", data as never, client, false));
+      return client.channels.get(data._id)!;
+    }
     return client.channels.getOrCreate(data._id, data);
   }
 

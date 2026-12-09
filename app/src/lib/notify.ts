@@ -158,7 +158,7 @@ export function bindNotifications(c: Client) {
     const where = ch.type === 'DirectMessage' ? '私信' : ch.type === 'Group' ? ch.name ?? '群聊'
       : ch.post ? `${ch.post.title} · ${forum?.name ?? ''}`
       : `#${ch.name}${ch.server?.name ? ` · ${ch.server.name}` : ''}`
-    show(title, body.slice(0, 180), { sid: dm ? undefined : ch.serverId || undefined, cid: ch.id, mid: m.id }, { who, authorId: m.authorId ?? ch.id, avatar: m.avatarURL, where })
+    show(title, body.slice(0, 180), { sid: dm ? undefined : ch.serverId || undefined, cid: ch.id, mid: m.id }, { who, authorId: m.authorId ?? ch.id, avatar: m.customAvatarURL, where })
   }
   c.on('messageCreate', onMessage)
   return () => { c.off('messageCreate', onMessage) }
