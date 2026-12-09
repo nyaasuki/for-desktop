@@ -323,3 +323,42 @@ export function Marquee({ children, className }: { children: ReactNode; classNam
     </span>
   )
 }
+
+/**
+  把元素挪到整设备像素上：标题栏里的东西是居中排的，左右邻居（STOAT 字样、延迟、搜索框的 40vw）宽度都不是整数，
+  125% 这类缩放下它会落在半个像素上，图标和角标发虚。这里量出离最近整像素差多少，用相对定位的 left / top 补上（最多半个设备像素，不影响别的元素）。
+  元素必须是 relative。不能用 translate：内核先把框和图标对齐到整像素再整体平移小数，反而把边线、图标、角标都弄虚。
+  网页端「界面大小」是 --ui-zoom 缩放，量到的是放大后的像素，写回去要除掉它。
+  窗口大小、缩放、父级和祖父级尺寸（延迟数字变宽、更新提示出现）变了都重算。只用在一两个固定元素上，别大面积用
+*/
+export function usePixelSnap<T extends HTMLElement>() {
+  const ref = useRef<T>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let dx = 0, dy = 0, raf = 0
+    const snap = () => {
+      raf = 0
+      const d = window.devicePixelRatio || 1
+      const r = el.getBoundingClientRect()
+      const z = parseFloat(document.documentElement.style.getPropertyValue('--ui-zoom')) || 1
+      const x = r.left - dx * z, y = r.top - dy * z
+      const nx = (Math.round(x * d) / d - x) / z, ny = (Math.round(y * d) / d - y) / z
+      if (Math.abs(nx - dx) < 1e-3 && Math.abs(ny - dy) < 1e-3) return
+      dx = nx; dy = ny
+      el.style.left = dx ? `${dx}px` : ''; el.style.top = dy ? `${dy}px` : ''
+    }
+    const later = () => { if (!raf) raf = requestAnimationFrame(snap) }
+    snap()
+    const ro = new ResizeObserver(later)
+    for (let p = el.parentElement, i = 0; p && i < 2; p = p.parentElement, i++) ro.observe(p)
+    window.addEventListener('resize', later)
+    let mq: MediaQueryList | undefined
+    const watchDpr = () => { mq?.removeEventListener('change', onDpr); mq = matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`); mq.addEventListener('change', onDpr) }
+    const onDpr = () => { watchDpr(); later() }
+    watchDpr()
+    document.fonts?.ready.then(later)
+    return () => { ro.disconnect(); window.removeEventListener('resize', later); mq?.removeEventListener('change', onDpr); if (raf) cancelAnimationFrame(raf); el.style.left = ''; el.style.top = '' }
+  }, [])
+  return ref
+}
