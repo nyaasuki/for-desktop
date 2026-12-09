@@ -1103,6 +1103,11 @@ export class Channel {
   async createPost(title: string, tags: string[], body: { content?: string; attachments?: string[] }): Promise<Channel> {
     const client = this.#collection.client;
     const data = await rawRequest<APIChannel>(client.api, "POST", `/channels/${this.id}/posts`, { title, tags, ...body });
+    // 服务器是旧版（还不认正文、只建了个空帖子，比如回滚了 api）：删掉这个看不见的空帖子，报错让人稍后再试
+    if (!(data as { post?: { first_message?: string } }).post?.first_message) {
+      await rawRequest(client.api, "DELETE", `/channels/${data._id}`).catch(() => {});
+      throw { type: "PostNeedsNewerServer" };
+    }
     if (client.channels.has(data._id)) {
       // 第一条消息的事件可能比接口返回先到，帖子已经在本地了：用返回的补上 first_message 等
       client.channels.updateUnderlyingObject(data._id, hydrate("channel", data as never, client, false));

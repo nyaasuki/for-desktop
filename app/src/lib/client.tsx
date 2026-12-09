@@ -68,6 +68,7 @@ export function errorText(e: unknown): string {
   const type = typeof e === 'object' && e && 'type' in e ? String((e as { type: unknown }).type) : ''
   const map: Record<string, string> = {
     InvalidCredentials: '邮箱或密码不对',
+    PostNeedsNewerServer: '服务器版本太旧，暂时发不了帖子，过会儿再试',
     InvalidToken: '验证码不对，再试一次',
     InvalidVerificationCode: '验证码已经作废或过期了，点「重新发送」拿个新的',
     UnverifiedAccount: '这个账号还没验证邮箱，先去验证一下',
