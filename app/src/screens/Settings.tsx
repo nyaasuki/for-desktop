@@ -340,7 +340,7 @@ function Look() {
         </Row>
       </Block>
       <Block title="缩放">
-        <Row title="界面大小" desc={touch ? '整个界面一起放大缩小' : '也可以用 Ctrl + 加号 / 减号 调，Ctrl + 0 恢复'}>
+        <Row title="界面大小" desc={touch ? '整个界面一起放大缩小' : <>也可以用 <span className="whitespace-nowrap">Ctrl + 加号 / 减号</span> 调，<span className="whitespace-nowrap">Ctrl + 0 恢复</span></>}>
           <Seg id="scale" value={s.scale} set={(v) => setSettings({ scale: v })} options={SCALES.map((v) => ({ v, label: v + '%' }))} />
         </Row>
       </Block>
