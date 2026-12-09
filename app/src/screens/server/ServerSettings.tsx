@@ -230,7 +230,7 @@ function Roles({ serverId }: { serverId: string }) {
             {permGroups.map((g) => (
               <Block key={g.title} title={g.title + '权限'}>
                 {g.perms.map((p) => (
-                  <Row key={p.k} title={p.name} desc={p.desc}>
+                  <Row key={p.k} title={p.name} desc={sel !== 'default' && p.k === 'ViewChannel' ? '「允许」= 所有频道都能看，私密频道也挡不住；一般选「继承」，在频道里单独放行' : p.desc}>
                     {sel === 'default'
                       ? <Switch on={hasPerm(cur.a, p.k)} set={() => toggle(p.k)} label={p.name} disabled={!data.canPerm} />
                       : <TriSwitch value={tri(p.k)} set={(v) => setTri(p.k, v)} label={p.name} disabled={!data.canPerm || (!!role?.self && !SELF_SAFE.includes(p.k))} />}

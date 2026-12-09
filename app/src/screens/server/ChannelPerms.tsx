@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react'
 import { Dialog } from '@base-ui/react/dialog'
-import { Folder, Hash, Lock, Megaphone, Plus, RefreshCw, Users, Volume2, X } from 'lucide-react'
+import { Folder, Hash, Lock, Megaphone, Plus, RefreshCw, ShieldAlert, Users, Volume2, X } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { Avatar, cx, soft, spring } from '../../ui'
@@ -66,7 +66,7 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
       self: ch ? pack(ch) : null,
       cat: cat ? { id: cat.id, title: cat.title } : null,
       inCat: (cat?.channels ?? []).filter(Boolean).map(pack),
-      roles: s.orderedRoles.filter((r) => r.id).map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined })),
+      roles: s.orderedRoles.filter((r) => r.id).map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined, srvView: hasPerm(Number(r.permissions?.a ?? 0), 'ViewChannel') })),
       serverId: s.id,
       /** 按成员的覆盖：'u:用户 id' → 覆盖 */
       users: Object.fromEntries(Object.entries(ch?.userPermissions ?? {}).map(([k, v]) => ['u:' + k, { a: Number(v.a), d: Number(v.d) }])) as OvSet,
@@ -181,6 +181,10 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
   const setPriv = (v: boolean) => { const d = ovOf('default'); apply('default', { a: withPerm(d.a, 'ViewChannel', false), d: withPerm(d.d, 'ViewChannel', v) }) }
   const setVisible = (id: string, on: boolean) => { const x = ovOf(id); apply(id, { a: withPerm(x.a, 'ViewChannel', on), d: withPerm(x.d, 'ViewChannel', false) }) }
   const visibleUsers = userKeys.filter((k) => hasPerm(ovOf(k).a, 'ViewChannel'))
+  // 服务器设置里「查看频道」是允许的身份组：服务端先算频道 @所有人、再算服务器身份组，所以私密挡不住它们（上游故意的）。
+  // 没在这里单独允许、也没在这里拒绝的才提示；在这里拒绝它（频道身份组排在服务器身份组之后）就挡住了
+  const piercing = data.roles.filter((r) => r.srvView && !visible.includes(r.id) && !hasPerm(ovOf(r.id).d, 'ViewChannel'))
+  const blockPiercing = () => { for (const r of piercing) { const x = ovOf(r.id); apply(r.id, { a: withPerm(x.a, 'ViewChannel', false), d: withPerm(x.d, 'ViewChannel', true) }) } }
   const addMember = (id: string, view: boolean) => {
     setAdded((xs) => (xs.includes(id) ? xs : [...xs, id]))
     if (view) setVisible('u:' + id, true)
@@ -281,6 +285,13 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="-mx-1 -mb-1 overflow-hidden px-1 pb-1">
                       {/* 外扩 4px 再裁：选中的身份组、成员卡片的 2px 描边画在外侧，不会被裁掉 */}
                       <div className="pt-3.5"><RolePicker roles={data.roles} value={visible} toggle={setVisible} /></div>
+                      {piercing.length > 0 && (
+                        <div className="mt-3 flex items-start gap-2.5 rounded-[14px] bg-warn-soft px-3 py-2.5 text-[12.5px] leading-relaxed text-warn">
+                          <ShieldAlert size={16} className="mt-0.5 shrink-0" />
+                          <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">「{piercing.map((r) => r.name).join('、')}」在服务器设置里「查看频道」是<b>允许</b>，私密挡不住{piercing.length > 1 ? '它们' : '它'}，照样能看到。</span>
+                          <button onClick={blockPiercing} className="shrink-0 rounded-[9px] bg-paper/80 px-2.5 py-1 text-[12px] font-semibold text-ink hover:bg-paper">在这里挡住</button>
+                        </div>
+                      )}
                       {self && (
                         <div className="flex flex-wrap items-center gap-1.5 pt-2.5">
                           {visibleUsers.map((k) => { const m = who(k); return (

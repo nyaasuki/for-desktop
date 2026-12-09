@@ -136,11 +136,16 @@ export function calculatePermission(
 
           if (!member) return 0n;
 
-          // 5. Calculate server base permissions.
-          let perm = BigInt(calculatePermission(client, server, options));
+          // 本站：按服务端（crates/core/permissions/src/impl.rs）的顺序算，两边才对得上：
+          // 服务器默认 → 频道 @所有人 → 服务器身份组 → 频道身份组 → 成员 → 禁言 → 没有查看频道就全清。
+          // 上游的 JS 库把服务器身份组排在频道 @所有人 前面，和服务端不一样：服务器层「查看频道=允许」的身份组
+          // 服务端照样能看私密频道，这里却算成看不见。上游这个顺序是故意的（有测试 validate_channel_default_below_server_roles）。
 
-          // 本站：帖子没有自己的权限，一律按所在论坛算
+          // 帖子没有自己的权限，一律按所在论坛算
           const source = target.postForum ?? target;
+
+          // 5. Server default permissions.
+          let perm = BigInt(server.defaultPermissions);
 
           // 6. Apply default allows and denies for channel.
           if (source.defaultPermissions) {
@@ -149,12 +154,17 @@ export function calculatePermission(
               ~BigInt(source.defaultPermissions.d);
           }
 
-          // 7. If user has roles, iterate in order.
-          if (member.roles && source.rolePermissions && server.roles) {
-            // 5. Apply allows and denies from roles.
-            const roles = member.orderedRoles.map(({ id }) => id);
+          // 7. Server role overrides, lowest ranking first (orderedRoles is sorted that way).
+          if (member.roles && server.roles) {
+            for (const role of member.orderedRoles) {
+              const p = role.permissions ?? { a: 0, d: 0 };
+              perm = (perm | BigInt(p.a)) & ~BigInt(p.d);
+            }
+          }
 
-            for (const id of roles) {
+          // 8. Channel role overrides, same order.
+          if (member.roles && source.rolePermissions && server.roles) {
+            for (const { id } of member.orderedRoles) {
               const override = source.rolePermissions[id];
               if (override) {
                 perm = (perm | BigInt(override.a)) & ~BigInt(override.d);
@@ -162,16 +172,19 @@ export function calculatePermission(
             }
           }
 
-          // 7b. 本站：按成员的覆盖，排在身份组之后
+          // 9. 本站：按成员的覆盖，排在身份组之后
           const own = source.userPermissions?.[user.id];
           if (own) {
             perm = (perm | BigInt(own.a)) & ~BigInt(own.d);
           }
 
-          // 8. Revoke permissions if ServerMember is timed out.
+          // 10. Revoke permissions if ServerMember is timed out.
           if (member.timeout && member.timeout > new Date()) {
             perm = perm & BigInt(ALLOW_IN_TIMEOUT);
           }
+
+          // 11. Can't see the channel: nothing else applies.
+          if (!bitwiseAndEq(perm, Permission.ViewChannel)) return 0n;
 
           return perm;
         }

@@ -3,7 +3,7 @@ import { Select } from '../../components/Select'
 import { keepOpenForSheet } from '../../components/Sheet'
 import { Dialog } from '@base-ui/react/dialog'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
-import { Check, Copy, Hash, Lock, Megaphone, MessagesSquare, Plus, Volume2, X } from 'lucide-react'
+import { Check, Copy, Hash, Lock, Megaphone, MessagesSquare, Plus, ShieldAlert, Volume2, X } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { useNav } from '../../lib/nav'
@@ -116,7 +116,9 @@ export function Field({ label, children, hint }: { label: string; children: Reac
 function PrivateBox({ serverId, cat, priv, setPriv, roles, setRoles }: { serverId: string; cat?: boolean; priv: boolean; setPriv: (v: boolean) => void; roles: string[]; setRoles: (v: string[]) => void }) {
   const { client } = useClient()
   const c = client!
-  const list = useSnapshot(() => c.servers.get(serverId)?.orderedRoles.map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined })) ?? [], [serverId])
+  const list = useSnapshot(() => c.servers.get(serverId)?.orderedRoles.map((r) => ({ id: r.id, name: r.name, colour: r.colour ?? undefined, srvView: hasPerm(Number(r.permissions?.a ?? 0), 'ViewChannel') })) ?? [], [serverId])
+  // 服务器设置里「查看频道」是允许的身份组，私密挡不住（服务端先算频道 @所有人、再算服务器身份组）
+  const piercing = list.filter((r) => r.srvView && !roles.includes(r.id))
   return (
     <div className="well mt-1 rounded-[14px] p-3">
       <div className="flex items-center gap-2.5">
@@ -128,6 +130,12 @@ function PrivateBox({ serverId, cat, priv, setPriv, roles, setRoles }: { serverI
         <Switch on={priv} set={setPriv} label={cat ? '私密分类' : '私密频道'} />
       </div>
       {priv && <div className="mt-3"><RolePicker roles={list} value={roles} toggle={(id, on) => setRoles(on ? [...roles, id] : roles.filter((x) => x !== id))} /></div>}
+      {priv && piercing.length > 0 && (
+        <div className="mt-2.5 flex items-start gap-2 text-[12px] leading-relaxed text-warn">
+          <ShieldAlert size={14} className="mt-[3px] shrink-0" />
+          <span className="min-w-0 [overflow-wrap:anywhere]">「{piercing.map((r) => r.name).join('、')}」在服务器设置里「查看频道」是允许，私密挡不住，建好后照样能看到。不想让{piercing.length > 1 ? '它们' : '它'}看，建好后在频道权限里点「在这里挡住」。</span>
+        </div>
+      )}
     </div>
   )
 }
