@@ -334,12 +334,12 @@ function Reaction({ r, canTap, onToggle }: { r: ReactionView; canTap: boolean; o
   const { client } = useClient()
   const custom = /^[0-9A-Z]{26}$/.test(r.emoji)
   // 鼠标停上去看是谁点的（最多列 12 个）；机器人预设的、还没人点：提示点一下
-  const who = r.count === 0 ? (canTap ? '还没人点，点一下回应' : '你在这里不能回应') : r.who.join('、') + (r.count > r.who.length ? ` 等 ${r.count} 人` : '')
+  const who = (r.count === 0 ? (canTap ? '还没人点，点一下回应' : '还没人点') : r.who.join('、') + (r.count > r.who.length ? ` 等 ${r.count} 人` : '')) + (canTap ? '' : '（你在这里不能回应）')
   const empty = r.count === 0
   return (
     <Tip label={who}>
-    <motion.button layout onClick={onToggle} disabled={empty && !canTap} aria-label={empty ? `回应 ${custom ? '表情' : r.emoji}，还没人点` : `${who} 回应了 ${custom ? '表情' : r.emoji}`} whileTap={empty && !canTap ? undefined : { scale: 0.9 }} transition={spring}
-      className={cx('flex h-7 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] transition-[background,box-shadow] disabled:cursor-default',
+    <motion.button layout onClick={onToggle} disabled={!canTap} aria-label={empty ? `回应 ${custom ? '表情' : r.emoji}，还没人点` : `${who} 回应了 ${custom ? '表情' : r.emoji}`} whileTap={canTap ? { scale: 0.9 } : undefined} transition={spring}
+      className={cx('flex h-7 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] transition-[background,box-shadow] disabled:cursor-default disabled:opacity-55',
         r.mine ? 'pressed text-rose-deep' : 'bg-card text-sub ring-1 ring-black/[0.06] enabled:hover:ring-black/15')}>
       {custom ? <img src={`${client?.configuration?.features.autumn.url}/emojis/${r.emoji}`} alt="" className="size-[18px] object-contain" /> : <span>{r.emoji}</span>}
       <span className={cx('font-mono text-[11.5px] font-bold tabular-nums', empty && 'text-faint')}>{r.count}</span>

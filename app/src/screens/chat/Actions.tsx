@@ -35,7 +35,13 @@ function useActions(id: string) {
   const chat = useChat()
   const m = () => c.messages.get(id)
   return {
-    react: (emoji: string) => { const x = m(); if (!x) return; const mine = x.reactions.get(emoji)?.has(c.user?.id ?? ''); (mine ? x.unreact(emoji) : x.react(emoji)).catch(() => {}) },
+    react: (pick: string) => {
+      const x = m(); if (!x) return
+      // ❤ 和 ❤️ 只差一个变体选择符（FE0F）：已有的回应（含机器人预设）里有同一个表情就用它，不另开一格
+      const bare = (e: string) => e.replace(/\uFE0F/g, '')
+      const emoji = [...(x.interactions?.reactions ?? []), ...x.reactions.keys()].find((k) => bare(k) === bare(pick)) ?? pick
+      const mine = x.reactions.get(emoji)?.has(c.user?.id ?? ''); (mine ? x.unreact(emoji) : x.react(emoji)).catch(() => {})
+    },
     reply: () => chat.reply(id),
     edit: () => chat.setEditing(id),
     copyText: () => navigator.clipboard.writeText(m()?.content ?? ''),
@@ -223,7 +229,8 @@ export function HoverBar({ id, perms, onDelete, inside = false }: { id: string; 
   const a = useActions(id)
   const chat = useChat()
   const [open, setOpen] = useState(false)
-  if (inside && !perms.canReply && !perms.mine && !perms.canDelete) return null
+  // 一个键都没有就不画（只读频道里、机器人设了只许点预设的消息：不然剩个空壳小圆点）
+  if (!(perms.canReact && !inside) && !perms.canReply && !perms.mine && !perms.canDelete) return null
   return (
     <div className={cx('raised absolute z-10 flex gap-0.5 rounded-[13px] p-1 transition-all duration-150', inside ? 'top-3 right-3' : '-top-3.5 right-4',
       open ? 'opacity-100' : 'pointer-events-none translate-y-1 opacity-0 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100')}>
