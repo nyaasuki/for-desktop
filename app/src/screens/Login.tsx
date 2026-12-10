@@ -6,7 +6,6 @@ import { cx, spring } from '../ui'
 import { TitleBar } from '../components/TitleBar'
 import { errorText, useClient, type MfaChallenge } from '../lib/client'
 import { apiUrl, normalizeInstance } from '../lib/session'
-import { ensureRoute } from '../lib/relay'
 import { isWeb } from '../lib/native'
 import { currentRoute, type Route } from '../lib/route'
 
@@ -30,7 +29,7 @@ function useFeatures() {
   useEffect(() => {
     let alive = true
     if (!instance) { setF({}); return }
-    ensureRoute(instance).then(() => new API({ baseURL: apiUrl(instance) }).get('/')).then((c) => alive && setF((c as { features?: Features }).features ?? {})).catch(() => alive && setF({}))
+    new API({ baseURL: apiUrl(instance) }).get('/').then((c) => alive && setF((c as { features?: Features }).features ?? {})).catch(() => alive && setF({}))
     return () => { alive = false }
   }, [instance])
   return f

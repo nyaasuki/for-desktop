@@ -6,10 +6,9 @@ import path from 'node:path'
 import pkg from './package.json' with { type: 'json' }
 
 // 默认服务器地址不写在仓库里：从 stoat.config.json（不进 git，见 stoat.config.example.json）或环境变量
-// STOAT_DEFAULT_SERVER 读。都没有就是空的，登录页让用户自己填。配了但不对就构建失败，不悄悄打出一个没有默认地址的版本。
-// 国内中转入口 relayServer（STOAT_RELAY_SERVER）同样读法：没配就没有中转，配了只对默认服务器生效（lib/relay.ts）
-function configUrl(key: 'defaultServer' | 'relayServer', envName: string): string {
-  let value: unknown = process.env[envName]
+// STOAT_DEFAULT_SERVER 读。都没有就是空的，登录页让用户自己填。配了但不对就构建失败，不悄悄打出一个没有默认地址的版本
+function defaultServer(): string {
+  let value: unknown = process.env.STOAT_DEFAULT_SERVER
   if (value === undefined) {
     const file = path.resolve(import.meta.dirname, 'stoat.config.json')
     let text: string
@@ -19,26 +18,19 @@ function configUrl(key: 'defaultServer' | 'relayServer', envName: string): strin
     }
     const config: unknown = JSON.parse(text)
     if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error(`${file} 最外层要是一个对象 { … }`)
-    value = (config as Record<string, unknown>)[key]
-    if (value !== undefined && value !== null && typeof value !== 'string') throw new Error(`stoat.config.json 里的 ${key} 要是字符串`)
+    value = (config as { defaultServer?: unknown }).defaultServer
+    if (value !== undefined && value !== null && typeof value !== 'string') throw new Error('stoat.config.json 里的 defaultServer 要是字符串')
   }
   const raw = typeof value === 'string' ? value.trim() : ''
   if (!raw) return ''
   // 只写主机名就当 HTTPS。桌面端只能连 HTTPS（内容安全策略），本机测试可以用 HTTP
   let u: URL
-  try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : 'https://' + raw) } catch { throw new Error(`${key} ${raw} 不是合法的地址`) }
+  try { u = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : 'https://' + raw) } catch { throw new Error(`默认服务器 ${raw} 不是合法的地址`) }
   // 桌面端的内容安全策略（tauri.conf.json connect-src）只放行 http://localhost 和 ws://localhost，127.0.0.1、[::1] 会被拦
   const local = u.hostname === 'localhost'
-  if (!(u.protocol === 'https:' || (u.protocol === 'http:' && local))) throw new Error(`${key} ${raw} 要是 HTTPS（只有本机测试可以用 http://localhost）`)
-  if (u.username || u.password || u.search || u.hash || (u.pathname !== '/' && u.pathname !== '')) throw new Error(`${key} ${raw} 只写地址就行，不要带路径、查询参数或者用户名`)
+  if (!(u.protocol === 'https:' || (u.protocol === 'http:' && local))) throw new Error(`默认服务器 ${raw} 要是 HTTPS（只有本机测试可以用 http://localhost）`)
+  if (u.username || u.password || u.search || u.hash || (u.pathname !== '/' && u.pathname !== '')) throw new Error(`默认服务器 ${raw} 只写地址就行，不要带路径、查询参数或者用户名`)
   return u.origin
-}
-const defaultServer = () => configUrl('defaultServer', 'STOAT_DEFAULT_SERVER')
-function relayServer(): string {
-  const relay = configUrl('relayServer', 'STOAT_RELAY_SERVER')
-  if (relay && !defaultServer()) throw new Error('配了 relayServer 就要同时配 defaultServer：中转只给默认服务器用')
-  if (relay && relay === defaultServer()) throw new Error('relayServer 不能和 defaultServer 一样')
-  return relay
 }
 
 /*
@@ -77,7 +69,7 @@ export default defineConfig(({ mode, command }) => {
       proxy: devApi ? { '/api': { target: devApi, changeOrigin: true } } : undefined,
     },
     envPrefix: ['VITE_', 'TAURI_ENV_'],
-    define: { __APP_VERSION__: JSON.stringify(pkg.version), __DEFAULT_SERVER__: JSON.stringify(web ? '' : defaultServer()), __RELAY_SERVER__: JSON.stringify(web ? '' : relayServer()) },
+    define: { __APP_VERSION__: JSON.stringify(pkg.version), __DEFAULT_SERVER__: JSON.stringify(web ? '' : defaultServer()) },
     build: { target: 'es2022', chunkSizeWarningLimit: 2000, outDir: web ? 'dist-web' : 'dist' },
   }
 })
