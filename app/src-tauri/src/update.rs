@@ -28,6 +28,8 @@ use tokio::io::AsyncWriteExt;
 /// 更新从哪来：构建时从 stoat.config.json 的 updateUrl 或 STOAT_UPDATE_URL 编进来（build.rs），仓库里不写死。
 /// 空的就是这个版本不检查更新。运行时设 `STOAT_UPDATE_URL` 可以临时指到别处（测试用）
 pub const UPDATE_BASE: &str = env!("STOAT_UPDATE_BASE");
+/// 国内中转上的同一个更新地址（build.rs update_relay）：直连连不上更新服务器时用它再取一次清单。空的就是没有
+pub const UPDATE_RELAY: &str = env!("STOAT_UPDATE_RELAY");
 /// 发布密钥的公钥（installer/scripts/release-key.mjs 生成），64 位十六进制；还没生成时是空的，那就不检查更新
 pub const RELEASE_KEY: &str = include_str!("../update-key.pub");
 /// 构建标记：发布脚本在安装包里的 Stoat.exe 中找这一串，核对它编译时的版本、公钥和更新地址（地址按 UTF-8 字节写成十六进制；installer/scripts/publish.mjs）
@@ -375,6 +377,8 @@ fn reach_error(error: &reqwest::Error) -> String {
 
 pub struct Config {
     pub base: reqwest::Url,
+    /// 直连连不上 base 时，清单改从这里取（国内中转上的同一个地址）。安装包照旧按清单里的完整地址（CDN）下载
+    pub relay: Option<reqwest::Url>,
     /// 没有就不检查（这个版本没带发布公钥）
     pub key: Option<VerifyingKey>,
     pub current: String,
@@ -676,26 +680,38 @@ impl Updater {
         inner.envelope.as_ref().and_then(|bytes| serde_json::from_slice::<Envelope>(bytes).ok()).map(|envelope| envelope.signature)
     }
 
-    /// 从服务器取一个渠道的清单，清单必须说是这个渠道的
+    /// 从服务器取一个渠道的清单，清单必须说是这个渠道的。直连连不上（超时、连接失败，不是服务器回了错误）、
+    /// 又有国内中转时，从中转再取一次；中转也不行就报直连的错
     async fn fetch_manifest(&self, key: &VerifyingKey, channel: Channel) -> Result<(Vec<u8>, Manifest), Unread> {
-        let failed = |message: String| Unread { message, missing: false };
+        match self.fetch_manifest_from(&self.config.base, key, channel).await {
+            Err(direct) if direct.unreachable => match &self.config.relay {
+                Some(relay) => self.fetch_manifest_from(relay, key, channel).await.map_err(|via| if via.unreachable { direct } else { via }),
+                None => Err(direct),
+            },
+            other => other,
+        }
+    }
+
+    async fn fetch_manifest_from(&self, base: &reqwest::Url, key: &VerifyingKey, channel: Channel) -> Result<(Vec<u8>, Manifest), Unread> {
+        let failed = |message: String| Unread { message, missing: false, unreachable: false };
+        let unreachable = |message: String| Unread { message, missing: false, unreachable: true };
         // 不要缓存：请 CDN 和中间的代理回源站拿最新的清单
         let get = |url: reqwest::Url| async move {
             let request = self.http.get(url).header(reqwest::header::CACHE_CONTROL, "no-cache").header(reqwest::header::PRAGMA, "no-cache");
             tokio::time::timeout(Duration::from_secs(30), request.send())
                 .await
-                .map_err(|_| failed("连不上更新服务器（超时）".into()))?
-                .map_err(|error| failed(reach_error(&error)))
+                .map_err(|_| unreachable("连不上更新服务器（超时）".into()))?
+                .map_err(|error| unreachable(reach_error(&error)))
         };
-        let mut response = get(fresh_url(&self.config.base, channel.file())).await?;
+        let mut response = get(fresh_url(base, channel.file())).await?;
         // 带 ?t= 的地址被拒（CDN 鉴权、防火墙规则不认参数之类）：用原来不带参数的地址再试一次，
         // 最坏也只是回到可能拿到旧缓存，不会把检查更新堵死
         if !response.status().is_success() {
-            response = get(join_url(&self.config.base, channel.file())).await?;
+            response = get(join_url(base, channel.file())).await?;
         }
         let status = response.status().as_u16();
         if !response.status().is_success() {
-            return Err(Unread { message: format!("更新服务器没有给出更新信息（HTTP {status}）"), missing: matches!(status, 403 | 404) });
+            return Err(Unread { message: format!("更新服务器没有给出更新信息（HTTP {status}）"), missing: matches!(status, 403 | 404), unreachable: false });
         }
         let too_big = || failed("更新信息太大，已忽略".into());
         if response.content_length().is_some_and(|length| length > MANIFEST_LIMIT as u64) {
@@ -933,6 +949,8 @@ enum Fetch {
 struct Unread {
     message: String,
     missing: bool,
+    /// 根本没连上（超时、连接失败）：可以换条路（国内中转）再试
+    unreachable: bool,
 }
 
 type Found = (Vec<u8>, Manifest);
@@ -955,7 +973,7 @@ pub mod commands {
 
     use tauri::{AppHandle, Emitter, Manager, State};
 
-    use super::{apply_args, base_url, parse_key, Channel, Config, UpdateState, Updater, CHECK_EVERY, RELEASE_KEY, UPDATE_BASE};
+    use super::{apply_args, base_url, parse_key, Channel, Config, UpdateState, Updater, CHECK_EVERY, RELEASE_KEY, UPDATE_BASE, UPDATE_RELAY};
 
     pub struct Update(pub Arc<Updater>);
 
@@ -990,11 +1008,18 @@ pub mod commands {
             return Err("这个版本没有内置更新地址，不会自动更新。".into());
         }
         let base = base_url(&url)?;
+        // 运行时用 STOAT_UPDATE_URL 指到别处（测试）时不用中转；STOAT_UPDATE_RELAY 可以单独指一个（测试用）
+        let relay: Option<String> = match std::env::var("STOAT_UPDATE_RELAY") {
+            Ok(relay) => Some(relay),
+            Err(_) if std::env::var("STOAT_UPDATE_URL").is_err() && !UPDATE_RELAY.is_empty() => Some(UPDATE_RELAY.to_owned()),
+            Err(_) => None,
+        };
+        let relay = relay.map(|relay| base_url(&relay)).transpose()?;
         let key = parse_key(RELEASE_KEY).ok();
         let current = app.package_info().version.to_string();
         let emitter = app.clone();
         let updater = Updater::new(
-            Config { base, key, current, data, can_apply: installed() },
+            Config { base, relay, key, current, data, can_apply: installed() },
             Box::new(move |state| {
                 let _ = emitter.emit("update-state", state);
             }),
@@ -1214,7 +1239,7 @@ mod tests {
             value["version"] = version.into();
             (version.as_bytes().to_vec(), serde_json::from_value(value).unwrap())
         };
-        let unread = |missing: bool| Unread { message: if missing { "没有".into() } else { "签名不对".into() }, missing };
+        let unread = |missing: bool| Unread { message: if missing { "没有".into() } else { "签名不对".into() }, missing, unreachable: false };
         let version = |picked: Result<(Found, Option<String>), String>| picked.unwrap().0 .1.version;
         assert_eq!(version(pick_newer(Ok(found("0.2.0")), Ok(found("0.2.1-rc.1")))), "0.2.1-rc.1");
         assert_eq!(version(pick_newer(Ok(found("0.2.1")), Ok(found("0.2.1-rc.2")))), "0.2.1");
@@ -1307,7 +1332,7 @@ mod tests {
     }
 
     fn updater(base: &str, data: &Path, current: &str) -> Arc<Updater> {
-        let config = Config { base: base_url(base).unwrap(), key: Some(key().verifying_key()), current: current.into(), data: data.to_path_buf(), can_apply: true };
+        let config = Config { base: base_url(base).unwrap(), relay: None, key: Some(key().verifying_key()), current: current.into(), data: data.to_path_buf(), can_apply: true };
         Updater::new(config, Box::new(|_| {})).unwrap()
     }
 
@@ -1422,6 +1447,38 @@ mod tests {
         assert!(!data.join("updates/Stoat-Setup-0.2.1.exe").exists());
         assert!(std::fs::read_to_string(data.join("update.json")).unwrap().contains("rejected"));
         std::fs::remove_dir_all(data).unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_relay_is_used_only_when_the_server_cannot_be_reached() {
+        let body = vec![1u8; 100];
+        let (path, envelope) = package("0.2.1", &body, &key());
+        let (relay, relay_seen) = serve_logged(vec![("latest.json".into(), envelope.clone()), (path.clone(), body.clone())], false, false);
+        // 直连连不上（端口没人听）：清单从中转取到
+        let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let down = format!("http://{}/cdn", closed.local_addr().unwrap());
+        drop(closed);
+        let data = scratch("relay-down");
+        let config = Config { base: base_url(&down).unwrap(), relay: Some(base_url(&relay).unwrap()), key: Some(key().verifying_key()), current: "0.2.0".into(), data: data.clone(), can_apply: true };
+        let up = Updater::new(config, Box::new(|_| {})).unwrap();
+        up.set_auto(false).unwrap();
+        up.check(false).await;
+        let state = up.state();
+        assert_eq!(state.offer.as_ref().map(|offer| offer.version.as_str()), Some("0.2.1"), "{state:?}");
+        assert!(state.check_error.is_none(), "{state:?}");
+        assert!(!relay_seen.lock().unwrap().is_empty());
+        let _ = std::fs::remove_dir_all(&data);
+
+        // 直连连得上、只是没有清单（404）：不去中转，照直连的结果报
+        relay_seen.lock().unwrap().clear();
+        let empty = serve(vec![], false);
+        let data = scratch("relay-404");
+        let config = Config { base: base_url(&empty).unwrap(), relay: Some(base_url(&relay).unwrap()), key: Some(key().verifying_key()), current: "0.2.0".into(), data: data.clone(), can_apply: true };
+        let up = Updater::new(config, Box::new(|_| {})).unwrap();
+        up.check(false).await;
+        assert!(up.state().check_error.unwrap_or_default().contains("404"));
+        assert!(relay_seen.lock().unwrap().is_empty(), "服务器回了 404 不该去中转");
+        let _ = std::fs::remove_dir_all(&data);
     }
 
     #[tokio::test]
