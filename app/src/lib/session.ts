@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import { isTauri, isWeb } from './native'
+import { transportOrigin } from './relay'
 
 /*
   实例地址和登录会话的本地存储。
@@ -48,8 +49,10 @@ export function normalizeInstance(input: string): string {
   return u.origin
 }
 
-/** 自建实例的 API 在 /api 下（stoatchat/self-hosted 的 Caddy 配置） */
-export const apiUrl = (instance: string) => instance + '/api'
+/** 自建实例的 API 在 /api 下（stoatchat/self-hosted 的 Caddy 配置）。默认服务器走国内中转时换成中转入口（lib/relay.ts） */
+export const apiUrl = (instance: string) => transportOrigin(instance) + '/api'
+/** 给别人用的接口地址（比如 Webhook 链接）：永远是服务器自己的域名，不是中转 */
+export const publicApiUrl = (instance: string) => instance + '/api'
 
 export function getInstance(): string {
   if (isWeb) return WEB_INSTANCE

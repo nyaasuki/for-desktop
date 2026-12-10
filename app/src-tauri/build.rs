@@ -2,10 +2,22 @@
 /// 编进程序（update.rs 的 UPDATE_BASE）。都没有就是空的：这个版本不检查更新。配了但不对（读不了、格式错、地址不合规矩）就构建失败，
 /// 不悄悄打出一个没有更新的版本
 fn update_url() -> String {
-    println!("cargo:rerun-if-env-changed=STOAT_UPDATE_URL");
+    let url = config_value("updateUrl", "STOAT_UPDATE_URL");
+    if url.is_empty() {
+        return url;
+    }
+    if let Err(problem) = check_url(&url) {
+        panic!("更新地址 {url} 不行：{problem}");
+    }
+    url
+}
+
+/// 先看环境变量，再看 ../stoat.config.json 里的键；都没有是空的。去掉首尾空白和结尾的 /
+fn config_value(key: &str, env: &str) -> String {
+    println!("cargo:rerun-if-env-changed={env}");
     println!("cargo:rerun-if-changed=../stoat.config.json");
-    let raw = if let Ok(url) = std::env::var("STOAT_UPDATE_URL") {
-        url
+    let raw = if let Ok(value) = std::env::var(env) {
+        value
     } else {
         let text = match std::fs::read_to_string("../stoat.config.json") {
             Ok(text) => text,
@@ -14,18 +26,44 @@ fn update_url() -> String {
         };
         let config: serde_json::Value = serde_json::from_str(&text).unwrap_or_else(|error| panic!("stoat.config.json 不是合法的 JSON：{error}"));
         let config = config.as_object().unwrap_or_else(|| panic!("stoat.config.json 最外层要是一个对象 {{ … }}"));
-        match config.get("updateUrl") {
+        match config.get(key) {
             None | Some(serde_json::Value::Null) => return String::new(),
-            Some(serde_json::Value::String(url)) => url.clone(),
-            Some(_) => panic!("stoat.config.json 里的 updateUrl 要是字符串"),
+            Some(serde_json::Value::String(value)) => value.clone(),
+            Some(_) => panic!("stoat.config.json 里的 {key} 要是字符串"),
         }
     };
-    let url = raw.trim().trim_end_matches('/').to_owned();
-    if url.is_empty() {
-        return url;
+    raw.trim().trim_end_matches('/').to_owned()
+}
+
+/// `https://host[:port]/path` 拆成（小写的 `https://host[:port]`，`/path`）；没写协议的当 https（和 vite.config.ts 读 defaultServer 一样）
+fn split_origin(url: &str) -> (String, String) {
+    let url = if url.contains("://") { url.to_owned() } else { format!("https://{url}") };
+    let (scheme, rest) = url.split_once("://").unwrap_or(("https", &url));
+    let (host, path) = match rest.find('/') { Some(at) => (&rest[..at], &rest[at..]), None => (rest, "") };
+    (format!("{}://{}", scheme.to_ascii_lowercase(), host.to_ascii_lowercase()), path.to_owned())
+}
+
+/// 国内中转上的更新地址：更新清单放在默认服务器上（updateUrl 和 defaultServer 同一个站点）、又配了 relayServer 时，
+/// 把更新地址的站点换成中转入口（中转原样转发 /update/）。直连取不到清单时用它再取一次（update.rs UPDATE_RELAY）。
+/// 别的情况是空的（清单在别处，中转转发不到）
+fn update_relay(update: &str) -> String {
+    let relay = config_value("relayServer", "STOAT_RELAY_SERVER");
+    let server = config_value("defaultServer", "STOAT_DEFAULT_SERVER");
+    if update.is_empty() || relay.is_empty() || server.is_empty() {
+        return String::new();
     }
+    let (update_origin, path) = split_origin(update);
+    let (relay_origin, relay_path) = split_origin(&relay);
+    let (server_origin, _) = split_origin(&server);
+    if update_origin != server_origin || relay_origin == server_origin {
+        return String::new();
+    }
+    if !relay_path.is_empty() {
+        panic!("relayServer {relay} 只能是站点地址（https://域名），不能带路径");
+    }
+    let url = format!("{relay_origin}{path}");
     if let Err(problem) = check_url(&url) {
-        panic!("更新地址 {url} 不行：{problem}");
+        panic!("中转上的更新地址 {url} 不行：{problem}");
     }
     url
 }
@@ -56,6 +94,7 @@ fn main() {
     println!("cargo:rerun-if-changed=icons");
     let url = update_url();
     println!("cargo:rustc-env=STOAT_UPDATE_BASE={url}");
+    println!("cargo:rustc-env=STOAT_UPDATE_RELAY={}", update_relay(&url));
     // 构建标记里用十六进制，什么字符都不会和分隔符撞上
     let hex: String = url.bytes().map(|b| format!("{b:02x}")).collect();
     println!("cargo:rustc-env=STOAT_UPDATE_HEX={hex}");

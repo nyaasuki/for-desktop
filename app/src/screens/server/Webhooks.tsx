@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { Camera, Copy, Plus, Trash2, Webhook, X } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
-import { apiUrl } from '../../lib/session'
+import { publicApiUrl } from '../../lib/session'
 import { useSnapshot } from '../../lib/solid'
 import { uploadFile } from '../../lib/upload'
 import { Avatar, cx } from '../../ui'
@@ -34,7 +34,7 @@ export function Webhooks({ channelId, open, setOpen }: { channelId: string; open
     c.channels.get(channelId)?.fetchWebhooks().then((w) => setIds(w.map((x) => x.id))).catch((e) => { setIds([]); setErr(errorText(e)) })
   }, [open, c, channelId])
   const hooks = useSnapshot(() => (ids ?? []).map((id) => c.channelWebhooks.get(id)).filter((w) => !!w).map((w) => ({ id: w.id, name: w.name, token: w.token, avatar: w.avatarURL })), [ids])
-  const url = (id: string, token: string) => `${apiUrl(instance)}/webhooks/${id}/${token}`
+  const url = (id: string, token: string) => `${publicApiUrl(instance)}/webhooks/${id}/${token}`
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true); setErr('')
