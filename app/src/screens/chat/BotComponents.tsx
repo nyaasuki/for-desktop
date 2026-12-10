@@ -4,7 +4,7 @@ import { Check, ChevronDown, ExternalLink, LoaderCircle, MousePointerClick, Squa
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { openExternal } from '../../lib/native'
-import { clickComponent, useComponentStates, type BotButton, type BotSelect, type ClickState, type ComponentRow, type MessageInteraction } from '../../lib/botComponents'
+import { clickComponent, queueMemberFetch, useComponentStates, type BotButton, type BotSelect, type ClickState, type ComponentRow, type MessageInteraction } from '../../lib/botComponents'
 import { Avatar, cx } from '../../ui'
 import { nameStyle } from './format'
 
@@ -42,14 +42,14 @@ export function BotComponents({ messageId, channelId, serverId, rows, canUse: ca
     const me = c.user?.id
     return (serverId && me ? c.serverMembers.getByKey({ server: serverId, user: me })?.timeout?.getTime() : undefined) ?? 0
   }, [serverId])
-  const [, tick] = useState(0)
+  const [n, tick] = useState(0)
   useEffect(() => {
     const left = until - Date.now()
     if (left <= 0) return
     // setTimeout 最多约 24.8 天，再长就到那时再算一次
     const t = setTimeout(() => tick((n) => n + 1), Math.min(left + 50, 2 ** 31 - 1))
     return () => clearTimeout(t)
-  }, [until])
+  }, [until, n])
   const muted = until > Date.now()
   const canUse = can && !muted
   const states = useComponentStates(messageId)
@@ -160,21 +160,14 @@ const asked = new WeakMap<object, Set<string>>()
 function ensurePerson(c: NonNullable<ReturnType<typeof useClient>['client']>, user: string, server: string | undefined, needUser: boolean) {
   let set = asked.get(c)
   if (!set) asked.set(c, (set = new Set()))
-  const k = `${server ?? ''}/${user}`
-  if (set.has(k)) return
-  set.add(k)
-  if (needUser) queueMicrotask(() => { c.users.fetch(user).catch(() => {}) })
-  // 成员接口和这个服务器的其他请求共用限流（10 秒 5 次）：排队一个一个拉，隔 4 秒；退群的人会 404，只显示用户名
-  if (server && memberQueue.length < 20) { memberQueue.push(() => c.serverMembers.fetch(server, user)); pumpMembers() }
-}
-const memberQueue: (() => Promise<unknown>)[] = []
-let pumping = false
-function pumpMembers() {
-  if (pumping) return
-  const next = memberQueue.shift()
-  if (!next) return
-  pumping = true
-  next().catch(() => {}).finally(() => setTimeout(() => { pumping = false; pumpMembers() }, 4000))
+  if (needUser && !set.has('u/' + user)) {
+    set.add('u/' + user)
+    queueMicrotask(() => { c.users.fetch(user).catch(() => {}) })
+  }
+  // 成员接口和这个服务器的其他请求共用限流（10 秒 5 次）：排队一个一个拉，隔 4 秒；退群的人会 404，只显示用户名。
+  // 队列满了没排上的不记，下次重画再排
+  const k = `m/${server}/${user}`
+  if (server && !set.has(k) && queueMemberFetch(() => c.serverMembers.fetch(server, user))) set.add(k)
 }
 
 /** 机器人公开回复上方的一行：「某某 使用了 /抽签」「某某 点了 报名」 */

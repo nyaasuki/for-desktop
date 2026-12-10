@@ -79,6 +79,24 @@ export const watchBotComponents = watch
 
 export function resetBotComponents() {
   timers.forEach((t) => clearTimeout(t)); timers.clear(); seen.clear(); clicks = {}; emit()
+  memberQueue.length = 0 // 换账号后旧客户端还没发的成员请求不发了
+}
+
+/* 「某某 使用了」补拉成员：一个一个来，隔 4 秒，最多排 20 个（成员接口和这个服务器的其他请求共用 10 秒 5 次的限流） */
+const memberQueue: (() => Promise<unknown>)[] = []
+let pumping = false
+function pumpMembers() {
+  if (pumping) return
+  const next = memberQueue.shift()
+  if (!next) return
+  pumping = true
+  next().catch(() => {}).finally(() => setTimeout(() => { pumping = false; pumpMembers() }, 4000))
+}
+/** 排上了回 true；满了回 false */
+export function queueMemberFetch(run: () => Promise<unknown>): boolean {
+  if (memberQueue.length >= 20) return false
+  memberQueue.push(run); pumpMembers()
+  return true
 }
 
 function errorText(e: unknown): string {
