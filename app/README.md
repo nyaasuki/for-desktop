@@ -181,8 +181,7 @@ docker build -f docker/Dockerfile -t stoat-web .        # 镜像：nginx 监听 
 {
   "defaultServer": "https://chat.example.com",
   "updateUrl": "https://chat.example.com/update",
-  "downloadUrl": "https://cdn.example.com/stoat",
-  "relayServer": "https://chat-cn.example.com"
+  "downloadUrl": "https://cdn.example.com/stoat"
 }
 ```
 
@@ -190,8 +189,7 @@ docker build -f docker/Dockerfile -t stoat-web .        # 镜像：nginx 监听 
 - `updateUrl`：自动更新的清单（`latest.json`、`latest-dev.json`）从哪取（Rust 构建时由 `src-tauri/build.rs` 编进去）。不写的话这个版本不检查更新，设置 → 关于里会说明。
   放在不缓存的地方（自己的服务器），否则 CDN 节点会给旧清单，要点好几次「检查更新」才看到新版本
 - `downloadUrl`：安装包放在哪（可以是 CDN），只有 `publish.mjs` 用，不编进客户端。和 `updateUrl` 不一样时，清单里写安装包的完整地址，客户端去那里下载；不写就和清单放一起
-- `relayServer`（可选）：默认服务器的国内中转入口，给连不上或连得很慢的人用（见 `src/lib/relay.ts`）。启动时直连默认服务器 2 秒没连上、或延迟超过 120 ms 而经中转更快，这次启动就全走中转；接口直连时语音 UDP 不通或通话很卡，语音也改走中转。中转入口要把请求原样转给默认服务器，把 `/api` 和加入语音回应里的推送、文件、语音地址换成自己的域名，并在 `/relay.json` 回 `{"for": "<默认服务器>", "iceServers": [<TURN 地址和账号>]}`（`application/json`、允许跨域）。不写就没有中转，网页版不看这一项（从中转域名打开时自己读 `/relay.json`）。`updateUrl` 和 `defaultServer` 是同一个站点时，直连取不到更新清单会改从中转上的同一路径再取一次（安装包照旧按清单里的完整地址下载）
-- 也可以用环境变量 `STOAT_DEFAULT_SERVER`、`STOAT_UPDATE_URL`、`STOAT_DOWNLOAD_URL`、`STOAT_RELAY_SERVER`，优先于文件
+- 也可以用环境变量 `STOAT_DEFAULT_SERVER`、`STOAT_UPDATE_URL`、`STOAT_DOWNLOAD_URL`，优先于文件
 - 改了这个文件要重新构建；`publish.mjs` 会核对包里的 Stoat.exe 编进去的更新地址和要上传的地址一致
 
 ## 发布

@@ -1,7 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { PublicChannelInvite, type Client, type ServerPublicInvite } from '../stoat'
 import { getInstance } from './session'
-import { aliasHosts } from './relay'
 
 /*
   邀请链接：消息里的「https://服务器/invite/邀请码」显示成卡片，点链接也不去浏览器，直接在客户端里看、加入。
@@ -18,7 +17,7 @@ export function inviteCode(url: string): string | null {
   let host = ''
   try { host = new URL(getInstance()).host } catch { /* 地址不对就什么都不认 */ }
   const official = /(^|\.)(stoat|revolt)\.chat$/.test(host)
-  if (!host || (u.host !== host && !aliasHosts().includes(u.host) && !(official && KNOWN.includes(u.host)))) return null
+  if (!host || (u.host !== host && !(official && KNOWN.includes(u.host)))) return null
   const m = u.host === 'rvlt.gg' ? /^\/([A-Za-z0-9]{4,})\/?$/.exec(u.pathname) : /^\/invite\/([A-Za-z0-9]{4,})\/?$/.exec(u.pathname)
   return m ? m[1] : null
 }
@@ -68,7 +67,6 @@ export function messageLink(c: Client | null, url: string): MsgLink | null {
   try { u = new URL(url) } catch { return null }
   const hosts = new Set<string>()
   try { hosts.add(new URL(getInstance()).host) } catch { /* 忽略 */ }
-  for (const h of aliasHosts()) hosts.add(h)
   try { if (c?.configuration?.app) hosts.add(new URL(c.configuration.app).host) } catch { /* 忽略 */ }
   if (!hosts.has(u.host)) return null
   const m = /^(?:\/server\/([0-9A-Z]+))?\/channel\/([0-9A-Z]+)(?:\/([0-9A-Z]+))?\/?$/.exec(u.pathname)

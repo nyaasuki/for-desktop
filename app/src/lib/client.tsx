@@ -11,7 +11,6 @@ import { expireBeforeConnect, resetPresenceExpiry } from './presence'
 import { resetOutbox } from '../screens/chat/outbox'
 import { resetEphemeral, watchEphemeral } from './ephemeral'
 import { resetBotComponents, watchBotComponents } from './botComponents'
-import { ensureRoute } from './relay'
 import { apiUrl, DEFAULT_INSTANCE, getInstance, getSession, setInstance, setSession, storedInstance, type StoredSession } from './session'
 
 /*
@@ -155,8 +154,6 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   const connect = useCallback(async (session: StoredSession, inst: string) => {
     setPhase('connecting')
     setError(null)
-    // 默认服务器先判断直连还是走国内中转（启动时已经判断过的话直接用结果）
-    await ensureRoute(inst)
     // 重连间隔：SDK 默认是 2^n - 1 秒一直翻倍（断网十次以后要等十几分钟），这里封顶 15 秒
     const c = new Client({ baseURL: apiUrl(inst), autoReconnect: true, syncUnreads: true, heartbeatInterval: 15, channelIsMuted: isMuted, channelExclusiveMuted: (ch) => channelMutedOnly(ch.id), mentionSuppressed,
       retryDelayFunction: (n) => Math.min(15, 2 ** n - 1) * (0.8 + Math.random() * 0.4) })
@@ -236,11 +233,6 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     let hello: { onboarding: boolean } | null = null
     for (let tries = 0; !hello; tries++) {
       if (g !== gen.current) return
-      // 走哪条线路（直连 / 国内中转）：上次两边都不通（开机网络还没好）时会重新判断，网络好了就能用上中转
-      // 判成「两边都不通」时也照样用直连试：「直连不通」只是 2 秒内冷连接没回，慢线路（往返 500 ms 左右）会被误判，
-      // 中转停了、维护时这些人不能因此进不去
-      await ensureRoute(inst)
-      if (g !== gen.current) return
       let status = 0
       const abort = new AbortController()
       const timer = setTimeout(() => abort.abort(new Error('服务器没有回应')), 15_000)
@@ -281,8 +273,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // 开发模式下 StrictMode 会把 effect 跑两遍，不拦的话会建两个连接
     let gone = false
-    // 登录页、连接都要先知道走哪条线路：直连 2 秒没回应或太慢就试国内中转（lib/relay.ts）
-    Promise.all([getSession(), ensureRoute(getInstance())]).then(([s]) => {
+    getSession().then((s) => {
       if (gone) return
       if (!s) { setPhase('login'); return }
       // 以前的版本存的会话没记服务器。本机记着的地址在登录页可以随手改（选了别的服务器、没登录就退出），
