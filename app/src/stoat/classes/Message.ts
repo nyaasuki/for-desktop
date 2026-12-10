@@ -253,6 +253,20 @@ export class Message {
   }
 
   /**
+   * 按钮和下拉菜单（本站）
+   */
+  get components() {
+    return this.#collection.getUnderlyingObject(this.id).components;
+  }
+
+  /**
+   * 机器人公开回复回应的交互（本站）
+   */
+  get interaction() {
+    return this.#collection.getUnderlyingObject(this.id).interaction;
+  }
+
+  /**
    * Masquerade
    */
   get masquerade(): Masquerade | undefined {

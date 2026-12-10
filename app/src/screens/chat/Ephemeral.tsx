@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from 'motion/react'
-import { Eye, SquareSlash } from 'lucide-react'
+import { Eye, MousePointerClick, SquareSlash } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { Markdown } from '../../lib/markdown'
@@ -34,9 +34,9 @@ export function EphemeralItem({ e }: { e: Ephemeral }) {
       className="group relative mt-2 rounded-2xl px-4 pt-1.5 pb-1 transition-colors hover:bg-paper/45">
       {e.command && (
         <div className="mb-1 flex h-5 min-w-0 items-center gap-1.5 pl-[52px] text-[12.5px] text-faint">
-          <SquareSlash size={13} className="shrink-0" />
-          <span className="shrink-0">你使用了</span>
-          <span className="min-w-0 truncate font-semibold text-sub">/{e.command}</span>
+          {e.ikind === 'component' ? <MousePointerClick size={13} className="shrink-0" /> : <SquareSlash size={13} className="shrink-0" />}
+          <span className="shrink-0">{e.ikind === 'component' ? '你点了' : '你使用了'}</span>
+          <span className="min-w-0 truncate font-semibold text-sub">{e.ikind === 'component' ? e.command : '/' + e.command}</span>
         </div>
       )}
       <div className="flex gap-3.5">
@@ -48,12 +48,12 @@ export function EphemeralItem({ e }: { e: Ephemeral }) {
             <span className="shrink-0 font-mono text-[10.5px] leading-none text-faint">{clock(at)}</span>
           </div>
           <div className="mt-0.5">
-            {e.kind === 'pending' && (
+            {(e.kind === 'pending' || e.kind === 'deferred') && (
               <div className="flex items-center gap-2 text-[14px] leading-relaxed text-faint">
                 <span className="flex gap-[3px]">
                   {[0, 1, 2].map((i) => <motion.i key={i} className="block size-[4px] rounded-full bg-faint" animate={{ opacity: [0.25, 1, 0.25] }} transition={{ duration: 0.9, repeat: Infinity, delay: i * 0.15 }} />)}
                 </span>
-                正在等 {bot.name} 回应…
+                {e.kind === 'deferred' ? `${bot.name} 正在处理…` : `正在等 ${bot.name} 回应…`}
               </div>
             )}
             {e.kind === 'timeout' && <div className="text-[14px] leading-relaxed text-sub">机器人没有回应，可能出了问题，过一会儿再试。</div>}
@@ -64,7 +64,7 @@ export function EphemeralItem({ e }: { e: Ephemeral }) {
               </>
             )}
           </div>
-          {e.kind !== 'pending' && (
+          {e.kind !== 'pending' && e.kind !== 'deferred' && (
             <div className="mt-1 flex items-center gap-1.5 text-[11.5px] text-faint">
               <Eye size={13} className="shrink-0" />
               <span>仅你可见</span>

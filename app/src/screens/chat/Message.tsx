@@ -16,6 +16,7 @@ import { AddReaction, DeleteDialog, EditBox, HoverBar, MessageMenu, type Perms }
 import { usePhone, useTouch } from '../../lib/layout'
 import { useChat } from './context'
 import { SystemLine } from './SystemLine'
+import { BotComponents, InteractionLine } from './BotComponents'
 import { clock, nameStyle } from './format'
 export { clock, nameStyle } from './format'
 import { toggleSelect, useIsSelected, useSelecting } from './select'
@@ -88,6 +89,8 @@ function view(c: Client, m: SMessage) {
     }),
     invites: inviteCodes(m.content),
     reactions: reactionList(c, m, me),
+    components: m.components,
+    interaction: m.interaction,
   }
 }
 
@@ -168,6 +171,8 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
       {v.attachments.length > 0 && <div className={cx('flex flex-wrap items-start gap-2', !(ann && !head && !text) && 'mt-1.5')}>{v.attachments.map((a) => <Attachment key={a.id} a={a} mid={id} />)}</div>}
       {v.embeds.map((e, i) => <EmbedView key={i} e={e} />)}
       {v.invites.map((code) => <InviteCard key={code} code={code} />)}
+      {/* 机器人消息带的按钮和下拉：能看见这个频道的人（不是机器人）都能点 */}
+      {v.components && v.components.length > 0 && !editing && <BotComponents messageId={id} channelId={v.channelId} rows={v.components} canUse={!c.user?.bot && !selecting} />}
       {(v.reactions.length > 0 || (post?.defaultReaction && perms.canReact) || (ann && perms.canReact && !editing && !selecting && !touch)) && (
         <div className={cx('flex flex-wrap gap-1.5', ann ? 'mt-2.5' : 'mt-1.5')}>
           {v.reactions.map((r) => <Reaction key={r.emoji} r={r} canTap={perms.canTapReaction} onToggle={() => { const m = c.messages.get(id); if (m) (r.mine ? m.unreact(r.emoji) : m.react(r.emoji)).catch(() => {}) }} />)}
@@ -219,6 +224,7 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
             {/* 悬停工具条出来时「新公告」先让开，免得被盖住 */}
             {isNew && <span className={cx('flex shrink-0', bar && 'transition-opacity duration-150 group-hover:opacity-0')}><Chip tone="rose"><i className="block size-1.5 shrink-0 rounded-full bg-rose" />新公告</Chip></span>}
           </div>
+          {v.interaction && <div className="mt-2"><InteractionLine i={v.interaction} serverId={chat.serverId} /></div>}
           {v.replyIds.length > 0 && <div className="mt-2">{v.replyIds.map((r) => <ReplyLine key={r} id={r} channelId={v.channelId} />)}</div>}
           <div className="mt-2.5">{body}</div>
           {bar && <HoverBar id={id} perms={perms} onDelete={del} inside />}
@@ -254,6 +260,7 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
               : <Avatar id={v.authorId} name={v.name} src={v.avatar} size={38} />}</div>
           )}
           <div className="min-w-0 flex-1">
+            {!grouped && v.interaction && <InteractionLine i={v.interaction} serverId={chat.serverId} />}
             {!grouped && v.replyIds.length > 0 && v.replyIds.map((r) => <ReplyLine key={r} id={r} channelId={v.channelId} />)}
             {!grouped && (
               <div className="flex h-5 items-center gap-2">

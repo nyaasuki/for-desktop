@@ -8,6 +8,7 @@ import { MessageWebhook } from "../classes/Message.js";
 import { MessageEmbed } from "../classes/MessageEmbed.js";
 import { SystemMessage } from "../classes/SystemMessage.js";
 import type { Merge } from "../lib/merge.js";
+import type { ComponentRow, MessageInteraction } from "../../lib/botComponents.js";
 
 import type { Hydrate } from "./index.js";
 
@@ -27,6 +28,10 @@ export type HydratedMessage = {
   replyIds?: string[];
   reactions: ReactiveMap<string, ReactiveSet<string>>;
   interactions?: Interactions;
+  /** 机器人消息上的按钮和下拉（本站） */
+  components?: ComponentRow[];
+  /** 机器人公开回复回应的是谁的哪次交互（本站） */
+  interaction?: MessageInteraction;
   masquerade?: Masquerade;
   pinned?: boolean;
   flags?: MessageFlags;
@@ -73,6 +78,10 @@ export const messageHydration: Hydrate<Merge<Message>, HydratedMessage> = {
       return map;
     },
     interactions: (message) => message.interactions,
+    components: (message) =>
+      (message as unknown as { components?: ComponentRow[] }).components,
+    interaction: (message) =>
+      (message as unknown as { interaction?: MessageInteraction }).interaction,
     masquerade: (message) => message.masquerade!,
     pinned: (message) => message.pinned!,
     flags: (message) => message.flags!,
