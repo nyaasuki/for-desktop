@@ -20,7 +20,8 @@ import { useBackClose } from '../../lib/backstack'
 /* 消息上的操作：右键菜单、鼠标悬停时右上角的小工具条、行内编辑、删除确认 */
 
 export type Perms = {
-  mine: boolean; canReply: boolean; canReact: boolean; canDelete: boolean; canPin: boolean
+  /** canReact：能自己挑表情回应（有回应权限，且机器人没设「只许点预设」）；canTapReaction：能点消息下面已有的回应 */
+  mine: boolean; canReply: boolean; canReact: boolean; canTapReaction: boolean; canDelete: boolean; canPin: boolean
   /** 论坛帖子里：发帖人和能管理消息的人能把一条回复标为答案（mark），已经是答案的能取消（unmark） */
   answer?: 'mark' | 'unmark'
 }

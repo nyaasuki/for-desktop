@@ -119,13 +119,12 @@ function BotDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
   const b = useSnapshot(() => {
     const x = c.bots.get(id)
     const u = c.users.get(id)
-    return x ? { token: x.token, public: x.public, url: x.interactionsUrl ?? '', name: u?.username ?? '' } : null
+    return x ? { token: x.token, public: x.public, name: u?.username ?? '' } : null
   }, [id])
   const servers = useSnapshot(() => c.servers.toList().filter((s) => s.havePermission('ManageServer')).map((s) => ({ id: s.id, name: s.name })))
   const [show, setShow] = useState(false)
   const [copied, setCopied] = useState(false)
   const [name, setName] = useState(b?.name ?? '')
-  const [url, setUrl] = useState(b?.url ?? '')
   const [target, setTarget] = useState('')
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -177,11 +176,7 @@ function BotDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
         <Row title="公开" desc="打开后别人知道 ID 也能把它加到自己的服务器；关着只有你能加。">
           <Switch label="公开" on={b.public} set={(v) => run(() => bot().edit({ public: v }), v ? '已公开' : '已设为私有')} />
         </Row>
-        <div className="flex items-end gap-2 py-3">
-          <label className="block flex-1"><div className="mb-1.5 text-[13px] font-semibold text-sub">交互地址（可以不填）</div>
-            <input className={field} value={url} placeholder="https://…" onChange={(e) => setUrl(e.target.value)} /></label>
-          <button disabled={busy || url.trim() === b.url} onClick={() => run(() => bot().edit(url.trim() ? { interactions_url: url.trim() } : { remove: ['InteractionsURL'] }))} className={btn}>保存地址</button>
-        </div>
+        {/* 上游的「交互地址」（interactions URL）服务器从来不用，填了也没效果，不再显示；机器人收命令走 WebSocket，见开发者文档 */}
       </Block>
       <Block title="加到服务器">
         {servers.length === 0 ? <div className="py-3 text-[13px] text-faint">你还没有能管理的服务器（要有「管理服务器」权限）。</div> : (

@@ -87,8 +87,23 @@ function view(c: Client, m: SMessage) {
       return []
     }),
     invites: inviteCodes(m.content),
-    reactions: [...m.reactions.entries()].map(([emoji, users]) => ({ emoji, count: users.size, mine: !!me && users.has(me), who: [...users].slice(0, 12).map((id) => (id === me ? '你' : c.users.get(id)?.displayName ?? '有人')) })).filter((r) => r.count > 0),
+    reactions: reactionList(c, m, me),
   }
+}
+
+type ReactionView = { emoji: string; count: number; mine: boolean; who: string[]; preset: boolean }
+
+/** 回应一排：机器人发消息时带的预设回应（interactions.reactions）按它给的顺序排前面，没人点也显示；后面是别人加的、有人点的 */
+function reactionList(c: Client, m: SMessage, me: string | undefined): ReactionView[] {
+  const preset = m.interactions?.reactions ?? []
+  const one = (emoji: string, users: Iterable<string> | undefined, isPreset: boolean): ReactionView => {
+    const list = [...(users ?? [])]
+    return { emoji, count: list.length, mine: !!me && list.includes(me), who: list.slice(0, 12).map((id) => (id === me ? '你' : c.users.get(id)?.displayName ?? '有人')), preset: isPreset }
+  }
+  return [
+    ...preset.map((e) => one(e, m.reactions.get(e), true)),
+    ...[...m.reactions.entries()].filter(([e]) => !preset.includes(e)).map(([e, u]) => one(e, u, false)).filter((r) => r.count > 0),
+  ]
 }
 
 const fullTime = (d: Date) => d.toLocaleString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long', hour: '2-digit', minute: '2-digit' })
@@ -109,7 +124,10 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
     // 帖子里：第一条（楼主正文）和系统消息不能标为答案
     const p = ch?.post
     const answer = p && m && !m.systemMessage && p.first_message !== id && (mod || p.author === c.user?.id) ? (p.answer === id ? 'unmark' as const : 'mark' as const) : undefined
-    return { mine, canReply: !!ch?.havePermission('SendMessage'), canReact: !!ch?.havePermission('React'), canDelete: mine || mod, canPin: mod, answer }
+    const react = !!ch?.havePermission('React')
+    // 机器人设了「只许点预设回应」：不给选别的表情（服务器也会拒），预设的照样能点
+    const restrict = !!m?.interactions?.restrict_reactions
+    return { mine, canReply: !!ch?.havePermission('SendMessage'), canReact: react && !restrict, canTapReaction: react, canDelete: mine || mod, canPin: mod, answer }
   }, [id])
   // 论坛帖子里的消息：楼主标记、答案、第一条下面的默认表情
   const post = useSnapshot(() => {
@@ -152,7 +170,7 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
       {v.invites.map((code) => <InviteCard key={code} code={code} />)}
       {(v.reactions.length > 0 || (post?.defaultReaction && perms.canReact) || (ann && perms.canReact && !editing && !selecting && !touch)) && (
         <div className={cx('flex flex-wrap gap-1.5', ann ? 'mt-2.5' : 'mt-1.5')}>
-          {v.reactions.map((r) => <Reaction key={r.emoji} r={r} onToggle={() => { const m = c.messages.get(id); if (m) (r.mine ? m.unreact(r.emoji) : m.react(r.emoji)).catch(() => {}) }} />)}
+          {v.reactions.map((r) => <Reaction key={r.emoji} r={r} canTap={perms.canTapReaction} onToggle={() => { const m = c.messages.get(id); if (m) (r.mine ? m.unreact(r.emoji) : m.react(r.emoji)).catch(() => {}) }} />)}
           {/* 论坛设了默认表情：楼主正文下面先摆一个空的，点一下就是 +1 */}
           {post?.defaultReaction && perms.canReact && <GhostReaction emoji={post.defaultReaction} onClick={() => void c.messages.get(id)?.react(post.defaultReaction!).catch(() => {})} />}
           {ann && perms.canReact && !editing && !selecting && !touch && <AddReaction id={id} />}
@@ -312,18 +330,19 @@ function ReplyLine({ id, channelId }: { id: string; channelId: string }) {
   )
 }
 
-function Reaction({ r, onToggle }: { r: { emoji: string; count: number; mine: boolean; who: string[] }; onToggle: () => void }) {
+function Reaction({ r, canTap, onToggle }: { r: ReactionView; canTap: boolean; onToggle: () => void }) {
   const { client } = useClient()
   const custom = /^[0-9A-Z]{26}$/.test(r.emoji)
-  // 鼠标停上去看是谁点的（最多列 12 个）
-  const who = r.who.join('、') + (r.count > r.who.length ? ` 等 ${r.count} 人` : '')
+  // 鼠标停上去看是谁点的（最多列 12 个）；机器人预设的、还没人点：提示点一下
+  const who = r.count === 0 ? (canTap ? '还没人点，点一下回应' : '你在这里不能回应') : r.who.join('、') + (r.count > r.who.length ? ` 等 ${r.count} 人` : '')
+  const empty = r.count === 0
   return (
     <Tip label={who}>
-    <motion.button layout onClick={onToggle} aria-label={`${who} 回应了 ${custom ? '表情' : r.emoji}`} whileTap={{ scale: 0.9 }} transition={spring}
-      className={cx('flex h-7 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] transition-[background,box-shadow]',
-        r.mine ? 'pressed text-rose-deep' : 'bg-card text-sub ring-1 ring-black/[0.06] hover:ring-black/15')}>
+    <motion.button layout onClick={onToggle} disabled={empty && !canTap} aria-label={empty ? `回应 ${custom ? '表情' : r.emoji}，还没人点` : `${who} 回应了 ${custom ? '表情' : r.emoji}`} whileTap={empty && !canTap ? undefined : { scale: 0.9 }} transition={spring}
+      className={cx('flex h-7 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] transition-[background,box-shadow] disabled:cursor-default',
+        r.mine ? 'pressed text-rose-deep' : 'bg-card text-sub ring-1 ring-black/[0.06] enabled:hover:ring-black/15')}>
       {custom ? <img src={`${client?.configuration?.features.autumn.url}/emojis/${r.emoji}`} alt="" className="size-[18px] object-contain" /> : <span>{r.emoji}</span>}
-      <span className="font-mono text-[11.5px] font-bold tabular-nums">{r.count}</span>
+      <span className={cx('font-mono text-[11.5px] font-bold tabular-nums', empty && 'text-faint')}>{r.count}</span>
     </motion.button>
     </Tip>
   )
