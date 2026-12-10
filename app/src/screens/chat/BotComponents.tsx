@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Popover } from '@base-ui/react/popover'
 import { Check, ChevronDown, ExternalLink, LoaderCircle, MousePointerClick, SquareSlash } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { openExternal } from '../../lib/native'
-import { clickComponent, useComponentStates, type BotButton, type BotSelect, type ClickState, type ComponentRow, type MessageInteraction } from '../../lib/botComponents'
+import { clickComponent, queueMemberFetch, useComponentStates, type BotButton, type BotSelect, type ClickState, type ComponentRow, type MessageInteraction } from '../../lib/botComponents'
 import { Avatar, cx } from '../../ui'
 import { nameStyle } from './format'
 
@@ -37,12 +37,20 @@ const emojiOk = (e?: string) => !!e && (/^[0-9A-Z]{26}$/.test(e) || EMOJI_LIKE.t
 export function BotComponents({ messageId, channelId, serverId, rows, canUse: can }: { messageId: string; channelId: string; serverId?: string; rows: ComponentRow[]; canUse: boolean }) {
   const { client } = useClient()
   const c = client!
-  // 被禁言了不能点（服务端也会拒）；禁言到期自己变回来要等下一次重画，够用
-  const muted = useSnapshot(() => {
+  // 被禁言了不能点（服务端也会拒）；到期时自己重画一次变回来
+  const until = useSnapshot(() => {
     const me = c.user?.id
-    const t = serverId && me ? c.serverMembers.getByKey({ server: serverId, user: me })?.timeout : undefined
-    return !!t && t.getTime() > Date.now()
+    return (serverId && me ? c.serverMembers.getByKey({ server: serverId, user: me })?.timeout?.getTime() : undefined) ?? 0
   }, [serverId])
+  const [n, tick] = useState(0)
+  useEffect(() => {
+    const left = until - Date.now()
+    if (left <= 0) return
+    // setTimeout 最多约 24.8 天，再长就到那时再算一次
+    const t = setTimeout(() => tick((n) => n + 1), Math.min(left + 50, 2 ** 31 - 1))
+    return () => clearTimeout(t)
+  }, [until, n])
+  const muted = until > Date.now()
   const canUse = can && !muted
   const states = useComponentStates(messageId)
   const errors = Object.values(states).filter((s) => s.state === 'failed' && s.error).map((s) => s.error!)
@@ -64,7 +72,9 @@ export function BotComponents({ messageId, channelId, serverId, rows, canUse: ca
   )
 }
 
-function BotButtonView({ b, state, disabled, onClick }: { b: BotButton; state?: ClickState; disabled: boolean; onClick: () => void }) {
+function BotButtonView({ b: raw, state, disabled, onClick }: { b: BotButton; state?: ClickState; disabled: boolean; onClick: () => void }) {
+  // 只有「表情」没有标题、表情又不像表情（老服务端会收「报名」这种字）：把它当标题，免得是个空白方块
+  const b = !raw.label && raw.emoji && !emojiOk(raw.emoji) ? { ...raw, label: raw.emoji, emoji: undefined } : raw
   const busy = state?.state === 'waiting' || state?.state === 'deferred'
   const style = b.style ?? 'secondary'
   return (
@@ -150,14 +160,14 @@ const asked = new WeakMap<object, Set<string>>()
 function ensurePerson(c: NonNullable<ReturnType<typeof useClient>['client']>, user: string, server: string | undefined, needUser: boolean) {
   let set = asked.get(c)
   if (!set) asked.set(c, (set = new Set()))
-  const k = `${server ?? ''}/${user}`
-  if (set.has(k)) return
-  set.add(k)
-  queueMicrotask(() => {
-    if (needUser) c.users.fetch(user).catch(() => {})
-    // 退群的人拉成员会 404，只显示用户名
-    if (server) c.serverMembers.fetch(server, user).catch(() => {})
-  })
+  if (needUser && !set.has('u/' + user)) {
+    set.add('u/' + user)
+    queueMicrotask(() => { c.users.fetch(user).catch(() => {}) })
+  }
+  // 成员接口和这个服务器的其他请求共用限流（10 秒 5 次）：排队一个一个拉，隔 4 秒；退群的人会 404，只显示用户名。
+  // 队列满了没排上的不记，下次重画再排
+  const k = `m/${server}/${user}`
+  if (server && !set.has(k) && queueMemberFetch(() => c.serverMembers.fetch(server, user))) set.add(k)
 }
 
 /** 机器人公开回复上方的一行：「某某 使用了 /抽签」「某某 点了 报名」 */
