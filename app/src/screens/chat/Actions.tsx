@@ -39,7 +39,8 @@ function useActions(id: string) {
       const x = m(); if (!x) return
       // ❤ 和 ❤️ 只差一个变体选择符（FE0F）：已有的回应（含机器人预设）里有同一个表情就用它，不另开一格
       const bare = (e: string) => e.replace(/\uFE0F/g, '')
-      const emoji = [...(x.interactions?.reactions ?? []), ...x.reactions.keys()].find((k) => bare(k) === bare(pick)) ?? pick
+      const keys = [...(x.interactions?.reactions ?? []), ...x.reactions.keys()]
+      const emoji = keys.includes(pick) ? pick : keys.find((k) => bare(k) === bare(pick)) ?? pick
       const mine = x.reactions.get(emoji)?.has(c.user?.id ?? ''); (mine ? x.unreact(emoji) : x.react(emoji)).catch(() => {})
     },
     reply: () => chat.reply(id),
