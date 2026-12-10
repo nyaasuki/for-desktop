@@ -7,6 +7,7 @@ import { VoiceParticipant, type Client } from '../../stoat'
 import { errorText } from '../client'
 import { rawResponse } from '../../stoat/lib/rawRequest'
 import { isTauri, isWeb } from '../native'
+import { RELAY_SERVER, relayIce, relayRtt, voiceRelayIce } from '../relay'
 import { getSettings, setSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
 import { chooseShare, nativeShareAvailable, onShareHold, onShareStop, setChoice } from './nativeShare'
 import { VoiceProcessor, type DfnState } from './processor'
@@ -45,6 +46,8 @@ export type VoiceSnap = {
   camera: boolean
   dfn: DfnState
   error?: string
+  /** 这次通话的声音、画面走国内中转（右上角延迟的点变蓝，lib/relay.ts） */
+  viaRelay: boolean
   /** 不是错误的一句提示（网页端断开后自动重新连上了） */
   notice?: string
   /** 正在说话的人（用户 ID，包括自己） */
@@ -79,7 +82,7 @@ export const isBgm = (pub: { kind: unknown; source: unknown; trackName: string }
   pub.kind === LK.Track.Kind.Audio && pub.source === LK.Track.Source.Unknown && pub.trackName === BGM_TRACK
 
 // channelId、since、error 也要写出来：set() 是合并，不写的话挂断后还留着上一次的
-const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, notice: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, shareSoftware: false, camera: false, dfn: 'off', speaking: [], micOff: [], streams: [], streamAudio: [], streamOn: [], streamHold: [], cams: [], music: [], canSpeak: true, canVideo: true, canListen: true }
+const IDLE: VoiceSnap = { status: 'idle', channelId: undefined, since: undefined, error: undefined, notice: undefined, muted: false, deafened: false, talking: false, micLive: false, sharing: false, shareSoftware: false, camera: false, viaRelay: false, dfn: 'off', speaking: [], micOff: [], streams: [], streamAudio: [], streamOn: [], streamHold: [], cams: [], music: [], canSpeak: true, canVideo: true, canListen: true }
 
 /*
   LiveKit 的库很大（占了主包一半），只在第一次进语音时才加载，启动更快。
@@ -153,7 +156,8 @@ async function pickNode(nodes: { name: string; public_url: string }[]) {
   }
 }
 
-export async function joinVoice(c: Client, channelId: string) {
+/** forceRelay：直连进不去时自动用中转再进一次（只在下面 catch 里用） */
+export async function joinVoice(c: Client, channelId: string, forceRelay = false) {
   if (snap.channelId === channelId && snap.status !== 'idle') return
   const channel = c.channels.get(channelId)
   if (!channel) return
@@ -190,10 +194,15 @@ export async function joinVoice(c: Client, channelId: string) {
     })
     room = r
     bindRoom(r)
-    await r.connect(auth.url, auth.token, { autoSubscribe: false })
+    // 接口走国内中转（或直连进不去在重试）时声音也绕中转：只用中转的 TURN，不试直连东京（试了只会拖慢）
+    const ice = relayIce() ?? (forceRelay ? await voiceRelayIce() : null)
+    if (mine !== attempt || room !== r) { r.disconnect(); return }
+    await r.connect(auth.url, auth.token, { autoSubscribe: false, ...(ice ? { rtcConfig: relayConfig(ice) } : {}) })
     if (mine !== attempt || room !== r) { r.disconnect(); return }
 
-    set({ status: 'connected', since: Date.now() })
+    set({ status: 'connected', since: Date.now(), viaRelay: !!ice })
+    // 直连的：盯着 UDP 和卡不卡，不行就换中转（startRouteWatch）
+    if (!ice) startRouteWatch(r)
     syncDeaf()
     r.startAudio().catch(() => {})
     startWatch()
@@ -210,6 +219,10 @@ export async function joinVoice(c: Client, channelId: string) {
     if (mine !== attempt) return
     console.error('[voice] 加入失败', e)
     disconnect(false)
+    // 直连的语音服务器连不上（UDP、TCP 都不通）：有中转就用中转再进一次
+    if (!forceRelay && !relayIce() && canRelay() && (e as Error)?.name === 'ConnectionError' && await voiceRelayIce()) {
+      if (mine === attempt - 1 && snap.status === 'idle') { void joinVoice(c, channelId, true); return }
+    }
     const msg = (e as Error)?.name === 'ConnectionError' ? '连不上语音服务器，稍后再试'
       : e instanceof Error && !(e as { type?: string }).type ? e.message : errorText(e)
     set({ ...IDLE, muted: snap.muted, deafened: snap.deafened, error: msg })
@@ -271,6 +284,7 @@ function disconnect(withSound: boolean) {
   unwatchDeaf = null
   clearTimeout(releaseTimer)
   stopWatch()
+  stopRouteWatch()
   // 麦克风队列跟着房间走：旧房间还卡在等设备的操作不会挡住新房间
   micBusy = Promise.resolve()
   const r = room
@@ -738,6 +752,124 @@ function stopWatch() {
   serverSpeaking = []
   lastLoud.clear()
   loudRun.clear()
+}
+
+/* ---------- 语音走国内中转 ---------- */
+
+/*
+  接口直连时语音也先直连。桌面版配了中转（lib/relay.ts）就盯着这条连接，两种情况改走中转：
+    - 进语音 5 秒后还没走 UDP 连上（没连上，或者只靠 TCP 7881 连上）
+    - 通话中连续 10 秒（每 2 秒看一次，连着 5 次）很差：往返超过 300 ms 或收到的声音丢包超过 5%，
+      并且量下来经中转更快（离东京远的海外成员直连本来就慢，绕到国内只会更慢，不换；量过不换的一分钟内不再量）
+    直播画面冻住不单独算：共享的画面不动时本来就不出新帧，分不清是卡了还是没变化；网络卡住时往返、丢包会先变差
+  改走中转不重新进房：把 LiveKit 的连接设置换成只用中转的 TURN，让它整条重连一次，
+  麦克风、直播、背景音乐都由它自己重新发出去，只断 1～2 秒。每次通话最多换一次，换过去不再换回来。
+  界面上只有右上角延迟的点变蓝（viaRelay），没有提示。
+*/
+const canRelay = () => isTauri && !!RELAY_SERVER
+const relayConfig = (ice: RTCIceServer[]): RTCConfiguration => ({ iceServers: ice, iceTransportPolicy: 'relay' })
+const ROUTE_TICK = 2000
+const UDP_GRACE = 5000
+const BAD_TICKS = 5
+const BAD_RTT = 0.3
+const BAD_LOSS = 0.05
+let routeTimer: ReturnType<typeof setInterval> | undefined
+let routeRoom: Room | null = null
+
+type RouteSample = { udp: boolean | null; rtt?: number; lost: number; got: number }
+let lastSample: RouteSample | null = null
+let badTicks = 0
+/** 量过经中转不更快的时间：一分钟内不再量 */
+let comparedAt = 0
+const COMPARE_COOLDOWN = 60_000
+
+function stopRouteWatch() {
+  clearInterval(routeTimer)
+  routeTimer = undefined
+  routeRoom = null
+  lastSample = null
+  badTicks = 0
+  comparedAt = 0
+}
+
+function startRouteWatch(r: Room) {
+  stopRouteWatch()
+  if (!canRelay()) return
+  routeRoom = r
+  const since = Date.now()
+  let busy = false
+  routeTimer = setInterval(() => {
+    if (busy || room !== r || routeRoom !== r || snap.status !== 'connected') return
+    // LiveKit 自己在重连时不算
+    if (r.state !== LK.ConnectionState.Connected) { lastSample = null; return }
+    busy = true
+    void routeTick(r, Date.now() - since).finally(() => { busy = false })
+  }, ROUTE_TICK)
+}
+
+async function routeTick(r: Room, elapsed: number) {
+  const s = await sampleRoute(r).catch(() => null)
+  if (!s || room !== r || routeRoom !== r) return
+  const prev = lastSample
+  lastSample = s
+  // 第一道：进来 5 秒还没走 UDP 连上
+  if (elapsed >= UDP_GRACE && s.udp !== true) return switchToRelay(r, s.udp === false ? '只连上了 TCP，UDP 不通' : '5 秒还没连上')
+  if (!prev) return
+  const got = s.got - prev.got, lost = s.lost - prev.lost
+  const loss = got + lost >= 50 ? lost / (got + lost) : 0
+  const bad = (s.rtt ?? 0) > BAD_RTT || loss > BAD_LOSS
+  badTicks = bad ? badTicks + 1 : 0
+  if (badTicks < BAD_TICKS || Date.now() - comparedAt < COMPARE_COOLDOWN) return
+  // 换之前比一比：经中转（国内入口再到东京）要比现在直连的往返短才换
+  badTicks = 0
+  comparedAt = Date.now()
+  const now = (s.rtt ?? 0) * 1000
+  const via = await relayRtt()
+  if (room !== r || routeRoom !== r) return
+  if (via === null || via >= Math.max(now, BAD_RTT * 1000)) { console.info(`[voice] 直连很卡（${Math.round(now)} ms，丢包 ${(loss * 100).toFixed(1)}%），经中转 ${via === null ? '不通' : Math.round(via) + ' ms'}，不换`); return }
+  return switchToRelay(r, `连续 10 秒很差（往返 ${Math.round(now)} ms，丢包 ${(loss * 100).toFixed(1)}%，经中转 ${Math.round(via)} ms）`)
+}
+
+/** 读 LiveKit 两条连接的统计：选中的线路是不是 UDP、往返、收到的声音丢包 */
+async function sampleRoute(r: Room): Promise<RouteSample> {
+  const pcm = r.engine.pcManager
+  const out: RouteSample = { udp: null, lost: 0, got: 0 }
+  for (const tp of [pcm?.subscriber, pcm?.publisher]) {
+    const stats = await tp?.getStats()
+    if (!stats) continue
+    let pairId: string | undefined
+    const pairs: RTCIceCandidatePairStats[] = []
+    stats.forEach((v) => {
+      if (v.type === 'transport' && v.selectedCandidatePairId) pairId = v.selectedCandidatePairId
+      else if (v.type === 'candidate-pair') pairs.push(v as RTCIceCandidatePairStats)
+      else if (v.type === 'inbound-rtp' && v.kind === 'audio') { out.got += v.packetsReceived ?? 0; out.lost += Math.max(0, v.packetsLost ?? 0) }
+    })
+    const pair = (pairId ? pairs.find((x) => x.id === pairId) : undefined) ?? pairs.find((x) => (x as { selected?: boolean }).selected)
+    if (out.udp === null || out.udp === false) {
+      if (pair?.state === 'succeeded') {
+        const local = stats.get(pair.localCandidateId) as { protocol?: string; relayProtocol?: string } | undefined
+        out.udp = local?.protocol === 'udp'
+        if (pair.currentRoundTripTime !== undefined) out.rtt = Math.max(out.rtt ?? 0, pair.currentRoundTripTime)
+      }
+    }
+  }
+  return out
+}
+
+async function switchToRelay(r: Room, why: string) {
+  stopRouteWatch()
+  const ice = await voiceRelayIce()
+  if (!ice || room !== r || snap.status !== 'connected') return
+  console.warn(`[voice] 直连${why}，改走国内中转`)
+  try {
+    // 之后 LiveKit 每次建连接（包括它自己断线重连）都只用中转的 TURN
+    r.engine.rtcConfig = { ...r.engine.rtcConfig, ...relayConfig(ice) }
+    // 整条连接重来一次：麦克风、直播、背景音乐由 LiveKit 自己重新发出去
+    r.engine.reconnect()
+    set({ viaRelay: true })
+  } catch (e) {
+    console.error('[voice] 换中转失败', e)
+  }
 }
 
 if (typeof window !== 'undefined') {
