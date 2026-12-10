@@ -21,21 +21,35 @@ const STYLE: Record<string, string> = {
   link: 'bg-card text-link ring-1 ring-black/[0.08] ring-inset enabled:hover:ring-black/15',
 }
 
+/** 像表情的才画（自定义表情 id、或带表情字符的），写成 :smile: 这种一串字的不画，免得撑开、盖住按钮文字 */
+const EMOJI_LIKE = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u
 function Emoji({ e, size = 16 }: { e: string; size?: number }) {
   const { client } = useClient()
   if (/^[0-9A-Z]{26}$/.test(e)) return <img src={`${client?.configuration?.features.autumn.url}/emojis/${e}`} alt="" className="shrink-0 object-contain" style={{ width: size, height: size }} />
-  return <span className="shrink-0 leading-none" style={{ fontSize: size - 1 }}>{e}</span>
+  if (!EMOJI_LIKE.test(e)) return null
+  // 一串好几个表情只画第一个，格子大小不变
+  return <span className="shrink-0 leading-none whitespace-nowrap" style={{ fontSize: size - 1 }}>{firstGrapheme(e)}</span>
 }
+const graphemes = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
+const firstGrapheme = (e: string) => (graphemes ? graphemes.segment(e)[Symbol.iterator]().next().value?.segment : undefined) ?? [...e][0] ?? e
+const emojiOk = (e?: string) => !!e && (/^[0-9A-Z]{26}$/.test(e) || EMOJI_LIKE.test(e))
 
-export function BotComponents({ messageId, channelId, rows, canUse }: { messageId: string; channelId: string; rows: ComponentRow[]; canUse: boolean }) {
+export function BotComponents({ messageId, channelId, serverId, rows, canUse: can }: { messageId: string; channelId: string; serverId?: string; rows: ComponentRow[]; canUse: boolean }) {
   const { client } = useClient()
   const c = client!
+  // 被禁言了不能点（服务端也会拒）；禁言到期自己变回来要等下一次重画，够用
+  const muted = useSnapshot(() => {
+    const me = c.user?.id
+    const t = serverId && me ? c.serverMembers.getByKey({ server: serverId, user: me })?.timeout : undefined
+    return !!t && t.getTime() > Date.now()
+  }, [serverId])
+  const canUse = can && !muted
   const states = useComponentStates(messageId)
   const errors = Object.values(states).filter((s) => s.state === 'failed' && s.error).map((s) => s.error!)
   const working = Object.values(states).some((s) => s.state === 'deferred')
   const click = (id: string, values?: string[]) => { if (canUse) void clickComponent(c, channelId, messageId, id, values) }
   return (
-    <div data-bot-components="" className="mt-1.5 flex max-w-[560px] flex-col gap-1.5">
+    <div data-bot-components="" title={muted ? '你被禁言了，暂时不能点' : undefined} className="mt-1.5 flex max-w-[560px] flex-col gap-1.5">
       {rows.map((row, i) => (
         <div key={i} className="flex min-w-0 flex-wrap gap-1.5">
           {row.items.map((item, j) => item.type === 'select'
@@ -54,11 +68,11 @@ function BotButtonView({ b, state, disabled, onClick }: { b: BotButton; state?: 
   const busy = state?.state === 'waiting' || state?.state === 'deferred'
   const style = b.style ?? 'secondary'
   return (
-    <button type="button" disabled={b.disabled || disabled} aria-busy={busy || undefined} onClick={() => { if (!busy) onClick() }} title={b.label && b.label.length > 24 ? b.label : style === 'link' ? b.url : undefined}
+    <button type="button" disabled={b.disabled || disabled} aria-busy={busy || undefined} onClick={() => { if (!busy) onClick() }} title={style === 'link' ? (b.label && b.label.length > 24 ? `${b.label}\n${b.url}` : b.url) : b.label && b.label.length > 24 ? b.label : undefined}
       className={cx('relative flex h-8 max-w-full min-w-0 items-center justify-center rounded-[10px] px-3 text-[13px] font-semibold transition-[filter,box-shadow,background,opacity] active:enabled:scale-[0.97] disabled:cursor-default disabled:opacity-50', STYLE[style] ?? STYLE.secondary, busy && 'cursor-progress')}>
       {/* 转圈时文字隐身但还占着地方，按钮不变宽变窄，旁边的按钮不跳 */}
       <span className={cx('flex min-w-0 items-center gap-1.5', busy && 'invisible')}>
-        {b.emoji && <span className="grid size-4 shrink-0 place-items-center"><Emoji e={b.emoji} /></span>}
+        {emojiOk(b.emoji) && <span className="grid size-4 shrink-0 place-items-center"><Emoji e={b.emoji!} /></span>}
         {b.label && <span className="min-w-0 truncate">{b.label}</span>}
         {style === 'link' && <ExternalLink size={14} className="shrink-0 opacity-70" />}
       </span>
@@ -105,7 +119,7 @@ function BotSelectMenu({ s, state, disabled, onPick }: { s: BotSelect; state?: C
                 return (
                   <button key={o.value} type="button" role="option" aria-selected={on} aria-disabled={full || undefined} onClick={() => { if (!full) toggle(o.value) }}
                     className={cx('flex w-full min-w-0 items-center gap-2.5 rounded-[10px] px-2.5 py-1.5 text-left outline-none select-none', full ? 'cursor-default opacity-45' : 'hover:bg-black/[0.05] focus-visible:bg-black/[0.05]', on ? 'text-ink' : 'text-sub')}>
-                    {o.emoji && <span className="grid size-5 shrink-0 place-items-center"><Emoji e={o.emoji} size={18} /></span>}
+                    {emojiOk(o.emoji) && <span className="grid size-5 shrink-0 place-items-center"><Emoji e={o.emoji!} size={18} /></span>}
                     <span className="min-w-0 flex-1">
                       <span className={cx('block truncate text-[13.5px]', on && 'font-semibold')}>{o.label}</span>
                       {o.description && <span className="block truncate text-[12px] text-faint">{o.description}</span>}
@@ -131,6 +145,21 @@ function BotSelectMenu({ s, state, disabled, onPick }: { s: BotSelect; state?: C
   )
 }
 
+// 「某某 使用了」里的人不在缓存里（成员栏没开、手机、已退群）就拉一次：每个人每次登录只拉一次，免得撞限流
+const asked = new WeakMap<object, Set<string>>()
+function ensurePerson(c: NonNullable<ReturnType<typeof useClient>['client']>, user: string, server: string | undefined, needUser: boolean) {
+  let set = asked.get(c)
+  if (!set) asked.set(c, (set = new Set()))
+  const k = `${server ?? ''}/${user}`
+  if (set.has(k)) return
+  set.add(k)
+  queueMicrotask(() => {
+    if (needUser) c.users.fetch(user).catch(() => {})
+    // 退群的人拉成员会 404，只显示用户名
+    if (server) c.serverMembers.fetch(server, user).catch(() => {})
+  })
+}
+
 /** 机器人公开回复上方的一行：「某某 使用了 /抽签」「某某 点了 报名」 */
 export function InteractionLine({ i, serverId }: { i: MessageInteraction; serverId?: string }) {
   const { client } = useClient()
@@ -138,6 +167,7 @@ export function InteractionLine({ i, serverId }: { i: MessageInteraction; server
   const u = useSnapshot(() => {
     const user = c.users.get(i.user)
     const member = serverId ? c.serverMembers.getByKey({ server: serverId, user: i.user }) : undefined
+    if (!user || (serverId && !member)) ensurePerson(c, i.user, serverId, !user)
     return { name: member?.nickname ?? user?.displayName ?? '有人', avatar: member?.avatarURL ?? user?.avatarURL, colour: member?.roleColour ?? undefined }
   }, [i.user, serverId])
   const comp = i.kind === 'component'

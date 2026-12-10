@@ -172,7 +172,7 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
       {v.embeds.map((e, i) => <EmbedView key={i} e={e} />)}
       {v.invites.map((code) => <InviteCard key={code} code={code} />)}
       {/* 机器人消息带的按钮和下拉：能看见这个频道的人（不是机器人）都能点 */}
-      {v.components && v.components.length > 0 && !editing && <BotComponents messageId={id} channelId={v.channelId} rows={v.components} canUse={!c.user?.bot && !selecting} />}
+      {v.components && v.components.length > 0 && !editing && <BotComponents messageId={id} channelId={v.channelId} serverId={chat.serverId} rows={v.components} canUse={!c.user?.bot && !selecting} />}
       {(v.reactions.length > 0 || (post?.defaultReaction && perms.canReact) || (ann && perms.canReact && !editing && !selecting && !touch)) && (
         <div className={cx('flex flex-wrap gap-1.5', ann ? 'mt-2.5' : 'mt-1.5')}>
           {v.reactions.map((r) => <Reaction key={r.emoji} r={r} canTap={perms.canTapReaction} onToggle={() => { const m = c.messages.get(id); if (m) (r.mine ? m.unreact(r.emoji) : m.react(r.emoji)).catch(() => {}) }} />)}

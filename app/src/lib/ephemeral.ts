@@ -38,6 +38,8 @@ const WAIT_MS = 15_000
 const DEFER_MS = 15 * 60_000
 /** 接口返回前就收到的「处理中」 */
 const deferredEarly = new Set<string>()
+/** 公开回复比运行接口的返回先到时记下它回应的交互 id（30 秒） */
+const answeredEarly = new Set<string>()
 let items: Ephemeral[] = []
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
@@ -78,9 +80,14 @@ function watch(c: Client) {
       if (waiting) deferItem(waiting.id)
       else { deferredEarly.add(id); setTimeout(() => deferredEarly.delete(id), 30_000) }
     } else if (ev.type === 'Message') {
-      // 机器人公开回复了：不再等
+      // 机器人公开回复了：不再等。新服务端的回复带 interaction，只收这一次的等待行（机器人给别人的回复不算）；
+      // 旧服务端不带，就照老办法：这个机器人在这个频道发了消息就收掉
       const before = items.length
-      items = items.filter((x) => !(x.owner === c && (x.kind === 'pending' || x.kind === 'deferred') && x.channelId === ev.channel && x.bot === ev.author))
+      const iid = (ev.interaction as { id?: string } | undefined)?.id
+      if (iid) {
+        items = items.filter((x) => !(x.owner === c && x.interaction === iid && (x.kind === 'pending' || x.kind === 'deferred' || x.kind === 'timeout')))
+        if (items.length === before && ev.author !== c.user?.id) { answeredEarly.add(iid); setTimeout(() => answeredEarly.delete(iid), 30_000) }
+      } else items = items.filter((x) => !(x.owner === c && (x.kind === 'pending' || x.kind === 'deferred') && x.channelId === ev.channel && x.bot === ev.author))
       if (items.length !== before) emit()
     }
   }) as never)
@@ -107,7 +114,7 @@ export function addPending(c: Client, channelId: string, bot: string, command: s
 
 export function attachInteraction(id: string, interaction: string) {
   // 机器人的回复比运行接口的返回先到：回复已经在了，等待行直接去掉
-  if (items.some((x) => x.interaction === interaction && x.kind === 'message')) { dismiss(id); return }
+  if (items.some((x) => x.interaction === interaction && x.kind === 'message') || answeredEarly.delete(interaction)) { dismiss(id); return }
   items = items.map((x) => (x.id === id ? { ...x, interaction, sort: interaction } : x))
   emit()
   if (deferredEarly.delete(interaction)) deferItem(id)
@@ -139,6 +146,7 @@ export function resetEphemeral() {
   timers.forEach((t) => clearTimeout(t))
   timers.clear()
   deferredEarly.clear()
+  answeredEarly.clear()
   items = []
   emit()
 }
