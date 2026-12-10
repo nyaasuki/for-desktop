@@ -236,10 +236,15 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     let hello: { onboarding: boolean } | null = null
     for (let tries = 0; !hello; tries++) {
       if (g !== gen.current) return
+      // 走哪条线路（直连 / 国内中转）：上次两边都不通（开机网络还没好）时会重新判断，网络好了就能用上中转
+      const routed = await ensureRoute(inst)
+      if (g !== gen.current) return
       let status = 0
       const abort = new AbortController()
       const timer = setTimeout(() => abort.abort(new Error('服务器没有回应')), 15_000)
       try {
+        // 直连、中转刚才都不通：不用再去直连白等 15 秒，直接隔一会儿再判断
+        if (!routed) throw new Error('连不上服务器')
         // 自己发请求：stoat-api 出错时只抛响应正文，看不到状态码。带着令牌，不跟随重定向（免得令牌被带去别的地方）
         const res = await fetch(`${apiUrl(inst)}/onboard/hello`, { headers: { 'X-Session-Token': s.token }, redirect: 'error', signal: abort.signal })
         status = res.status
@@ -276,7 +281,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     // 开发模式下 StrictMode 会把 effect 跑两遍，不拦的话会建两个连接
     let gone = false
-    // 登录页、连接都要先知道走哪条线路：直连 3 秒没回应就试国内中转（lib/relay.ts）
+    // 登录页、连接都要先知道走哪条线路：直连 2 秒没回应或太慢就试国内中转（lib/relay.ts）
     Promise.all([getSession(), ensureRoute(getInstance())]).then(([s]) => {
       if (gone) return
       if (!s) { setPhase('login'); return }

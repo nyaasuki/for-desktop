@@ -32,8 +32,10 @@ export const RELAY_SERVER: string = isWeb ? '' : __RELAY_SERVER__
 const CONNECT_MS = 2000
 /** 延迟超过这个就去比一比中转（用户定的 120 ms） */
 const SLOW_MS = 120
-/** 中转入口在国内，正常很快；给宽一点，免得网络刚好抖一下就当它也不通 */
+/** 中转入口在国内，正常很快；直连不通时给宽一点，免得网络刚好抖一下就当它也不通 */
 const RELAY_MS = 6000
+/** 直连通、只是慢时读中转最多等多久：离东京远的海外成员每次启动都要走这一步，不能让他们多等 */
+const RELAY_SLOW_MS = 2000
 /** 量延迟时每一次小请求最多等多久 */
 const PING_MS = 1000
 
@@ -109,9 +111,9 @@ async function loadRelay(origin: string, ms: number, forInstance?: string): Prom
 
 let relayInfo: Promise<Relay | null> | null = null
 /** 桌面版的中转信息，读一次就记着（读不到下次再试） */
-function desktopRelay(instance: string): Promise<Relay | null> {
+function desktopRelay(instance: string, ms = RELAY_MS): Promise<Relay | null> {
   if (!relayInfo) {
-    relayInfo = loadRelay(RELAY_SERVER, RELAY_MS, instance)
+    relayInfo = loadRelay(RELAY_SERVER, ms, instance)
     void relayInfo.then((r) => { if (!r) relayInfo = null })
   }
   return relayInfo
@@ -130,32 +132,45 @@ export async function relayRtt(): Promise<number | null> {
   return await hit(RELAY_SERVER, RELAY_MS) ? warmRtt(RELAY_SERVER) : null
 }
 
-async function decide(instance: string): Promise<Relay | null> {
+/** relay：走哪条（null = 直连）；settled：结果能不能记住（两边都不通时不记，下次连之前再判断） */
+type Decision = { relay: Relay | null; settled: boolean }
+
+async function decide(instance: string): Promise<Decision> {
   // 网页端：从中转入口打开的页面能读到 /relay.json，接口本来就走它，只有语音要用里面的 TURN
-  if (isWeb) return loadRelay(location.origin, CONNECT_MS)
-  if (!RELAY_SERVER || instance !== DEFAULT_INSTANCE) return null
+  if (isWeb) return { relay: await loadRelay(location.origin, CONNECT_MS), settled: true }
+  if (!RELAY_SERVER || instance !== DEFAULT_INSTANCE) return { relay: null, settled: true }
   const direct = await hit(instance, CONNECT_MS) ? await warmRtt(instance) : null
-  if (direct !== null && direct <= SLOW_MS) return null
-  const relay = await desktopRelay(instance)
-  if (!relay) { if (direct === null) console.warn('[relay] 默认服务器连不上，中转也不通，按直连走'); return null }
+  if (direct !== null && direct <= SLOW_MS) return { relay: null, settled: true }
+  const relay = await desktopRelay(instance, direct === null ? RELAY_MS : RELAY_SLOW_MS)
+  if (!relay) {
+    // 两边都不通：多半是开机自启网络还没好。这次按直连走但不记住，网络好了以后下一次连之前重新判断
+    if (direct === null) { console.warn('[relay] 默认服务器连不上，中转也不通，先按直连走，下次再判断'); return { relay: null, settled: false } }
+    return { relay: null, settled: true }
+  }
   // 直连不通：中转能读到就走它。直连只是慢：经中转再量一次，更快才走
-  if (direct === null) return relay
+  if (direct === null) return { relay, settled: true }
   const via = await warmRtt(relay.origin)
   console.info(`[relay] 直连 ${Math.round(direct)} ms，经中转 ${via === null ? '不通' : Math.round(via) + ' ms'}`)
-  return via !== null && via < direct ? relay : null
+  return { relay: via !== null && via < direct ? relay : null, settled: true }
 }
 
-let decided: Promise<void> | null = null
+let decided: Promise<boolean> | null = null
 
 /**
-  连服务器之前调一次：这次启动里第一次连默认服务器时判断走哪条路，之后直接用结果。
+  连服务器之前调（每次重试前也调）：这次启动里第一次连默认服务器时判断走哪条路，之后直接用结果。
+  两边都不通时结果不记住，下次调用重新判断（开机自启网络还没好的情况），所以连不上时的重试循环每次都要先调它。
   别的服务器不走中转，不用判断。
+  返回 false：两边都不通（这次没判断出来），调用方可以直接当「连不上」处理，不用再去连直连白等
 */
-export function ensureRoute(instance: string): Promise<void> {
-  if (!instance || (!isWeb && instance !== DEFAULT_INSTANCE)) return Promise.resolve()
-  decided ??= decide(instance).then((r) => {
-    active = r
-    if (r) console.info('[relay] 走国内中转', r.origin)
+export function ensureRoute(instance: string): Promise<boolean> {
+  if (!instance || (!isWeb && instance !== DEFAULT_INSTANCE)) return Promise.resolve(true)
+  if (decided) return decided
+  const p: Promise<boolean> = decide(instance).then(({ relay, settled }) => {
+    active = relay
+    if (relay) console.info('[relay] 走国内中转', relay.origin)
+    if (!settled && decided === p) decided = null
+    return settled
   })
-  return decided
+  decided = p
+  return p
 }
