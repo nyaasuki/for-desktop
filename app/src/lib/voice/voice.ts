@@ -12,6 +12,7 @@ import { chooseShare, nativeShareAvailable, onShareHold, onShareStop, setChoice 
 import { VoiceProcessor, type DfnState } from './processor'
 import { VP8, forgetProfiles, isHardware, negotiatedCodec, preferProfiles, shareCodec, type CodecChoice } from './shareCodec'
 import { setCueContext, sounds } from './sounds'
+import { STREAM_BUFFER_MS, setReceiverBuffer } from './streamBuffer'
 import { fitStream, videoLimit, type VideoLimit } from './videoLimit'
 
 /*
@@ -454,13 +455,18 @@ function bindRoom(r: Room) {
   r.on(LK.RoomEvent.TrackMuted, () => live() && recompute())
   r.on(LK.RoomEvent.TrackUnmuted, () => live() && recompute())
   r.on(LK.RoomEvent.TrackSubscribed, (track, pub, p) => {
-    if (!live() || track.kind !== LK.Track.Kind.Audio) return
+    if (!live()) return
+    // 直播的画面和声音多缓冲 1 秒，盖住大关键帧晚到和短暂断档；其余轨道明确交回默认（通道会被复用，见 streamBuffer.ts）
+    const stream = pub.source === LK.Track.Source.ScreenShare || pub.source === LK.Track.Source.ScreenShareAudio
+    setReceiverBuffer(track.receiver, stream ? STREAM_BUFFER_MS : null)
+    if (track.kind !== LK.Track.Kind.Audio) return
     const el = track.attach()
     audioBox?.appendChild(el)
     applyVolume(p)
     if (pub.source === LK.Track.Source.Microphone) addMeter(p.identity, track.mediaStreamTrack)
   })
   r.on(LK.RoomEvent.TrackUnsubscribed, (track, pub, p) => {
+    setReceiverBuffer(track.receiver, null)
     track.detach().forEach((el) => el.remove())
     if (pub.source === LK.Track.Source.Microphone) dropMeter(p.identity, track.mediaStreamTrack)
   })
