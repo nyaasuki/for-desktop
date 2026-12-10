@@ -466,6 +466,7 @@ function bindRoom(r: Room) {
     if (pub.source === LK.Track.Source.Microphone) addMeter(p.identity, track.mediaStreamTrack)
   })
   r.on(LK.RoomEvent.TrackUnsubscribed, (track, pub, p) => {
+    // 只是顺手（主播停播这条路还拿得到 receiver）；观众退订时 LiveKit 已经清过，订阅时也一定重设
     setReceiverBuffer(track.receiver, null)
     track.detach().forEach((el) => el.remove())
     if (pub.source === LK.Track.Source.Microphone) dropMeter(p.identity, track.mediaStreamTrack)
