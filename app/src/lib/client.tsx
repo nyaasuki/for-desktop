@@ -10,6 +10,7 @@ import { resetMemberRoles } from './memberRoles'
 import { expireBeforeConnect, resetPresenceExpiry } from './presence'
 import { resetOutbox } from '../screens/chat/outbox'
 import { resetEphemeral, watchEphemeral } from './ephemeral'
+import { resetBotComponents, watchBotComponents } from './botComponents'
 import { apiUrl, DEFAULT_INSTANCE, getInstance, getSession, setInstance, setSession, storedInstance, type StoredSession } from './session'
 
 /*
@@ -136,7 +137,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
 
   /** 退出登录、会话失效时清掉跟账号有关的本地状态 */
   const teardown = useCallback(() => {
-    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOnboarded(); resetOutbox(); resetMemberRoles(); resetPresenceExpiry(); resetEphemeral()
+    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOnboarded(); resetOutbox(); resetMemberRoles(); resetPresenceExpiry(); resetEphemeral(); resetBotComponents()
     pending.current = null
     // 还在等的启动检查、登录结果都作废
     gen.current++
@@ -159,6 +160,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
     c.useExistingSession(session)
     // 机器人主动发来的「仅你可见」提醒，没运行过命令也要收
     watchEphemeral(c)
+    watchBotComponents(c)
     // 心跳 15 秒一次，顺便给右上角的延迟用；连上就先测一次，不用等 15 秒
     c.on('ready', () => { setReconnecting(false); setPhase('ready'); try { c.events.send({ type: 'Ping', data: Date.now() }) } catch { /* 刚好断了 */ } })
     c.on('connected', () => setReconnecting(false))

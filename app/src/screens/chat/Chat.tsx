@@ -306,7 +306,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   useEffect(() => { if (waitJoin.current && joinFloor) { waitJoin.current = false; setLastRead(markerFrom()) } }, [joinFloor]) // eslint-disable-line react-hooks/exhaustive-deps
   const meta = useSnapshot(() => ids.map((id) => {
     const m = c.messages.get(id)
-    return { id, author: m?.authorId ?? m?.masquerade?.name ?? '', at: m?.createdAt ?? new Date(0), sys: !!m?.systemMessage, reply: !!m?.replyIds?.length, masq: m?.masquerade?.name }
+    return { id, author: m?.authorId ?? m?.masquerade?.name ?? '', at: m?.createdAt ?? new Date(0), sys: !!m?.systemMessage, reply: !!m?.replyIds?.length || !!m?.interaction, masq: m?.masquerade?.name }
   }), [ids])
   // 帖子：第一条消息（楼主的正文）下面写「N 条回复」。列表总是从最新连续往上加载，看得到第一条时后面的回复都在
   const firstOfPost = useSnapshot(() => c.channels.get(channelId)?.post?.first_message, [channelId])

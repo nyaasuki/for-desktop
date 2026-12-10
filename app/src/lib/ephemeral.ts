@@ -8,6 +8,8 @@ import type { Client } from '../stoat'
   - 机器人私密回复（EphemeralMessage 事件）到了：替换掉对应的 pending，位置不变
   - 机器人在这个频道发了普通消息：认为它公开回复了，pending 去掉
   - 15 秒没回应：pending 变成「没有回应」
+  - 机器人说「处理中」（InteractionDeferred）：pending 变成 deferred，最多再等 15 分钟
+  - 机器人改了私密回复（EphemeralMessageUpdate）：按消息 id 换内容
   - 「忽略」：去掉
   每条记着是哪个登录收到的，换账号以后不显示。
 */
@@ -23,14 +25,21 @@ export type Ephemeral = {
   owner: Client
   channelId: string
   bot: string
-  kind: 'pending' | 'message' | 'timeout'
-  /** 回应的是哪个命令（主动发来的提醒没有） */
+  kind: 'pending' | 'deferred' | 'message' | 'timeout'
+  /** 回应的是哪个命令（主动发来的提醒没有）；点按钮的是按钮上的字 */
   command?: string
+  /** command 是斜杠命令还是按钮 / 下拉 */
+  ikind?: 'command' | 'component'
   interaction?: string
   message?: EphemeralMsg
 }
 
 const WAIT_MS = 15_000
+const DEFER_MS = 15 * 60_000
+/** 接口返回前就收到的「处理中」 */
+const deferredEarly = new Set<string>()
+/** 公开回复比运行接口的返回先到时记下它回应的交互 id（30 秒） */
+const answeredEarly = new Set<string>()
 let items: Ephemeral[] = []
 const subs = new Set<() => void>()
 const emit = () => subs.forEach((f) => f())
@@ -46,18 +55,39 @@ function watch(c: Client) {
       const message = ev.message as EphemeralMsg & { channel: string }
       const interaction = ev.interaction as string | undefined
       const command = ev.command as string | undefined
+      const ikind = ev.kind === 'component' ? 'component' as const : 'command' as const
       const waiting = interaction ? items.find((x) => x.owner === c && x.interaction === interaction && x.kind !== 'message') : undefined
       if (waiting) {
         clear(waiting.id)
         items = items.map((x) => (x === waiting ? { ...x, kind: 'message', message } : x))
       } else {
-        items = [...items, { id: message._id, sort: message._id, owner: c, channelId: message.channel, bot: message.author, kind: 'message', command, interaction, message }]
+        items = [...items, { id: message._id, sort: message._id, owner: c, channelId: message.channel, bot: message.author, kind: 'message', command, ikind, interaction, message }]
       }
       emit()
+    } else if (ev.type === 'EphemeralMessageUpdate') {
+      // 机器人改了私密回复（「处理中…」换成结果）
+      const id = ev.id as string
+      let hit = false
+      items = items.map((x) => {
+        if (x.owner !== c || x.message?._id !== id) return x
+        hit = true
+        return { ...x, message: { ...x.message, content: ev.content as string | undefined, embeds: ev.embeds as EphemeralMsg['embeds'] } }
+      })
+      if (hit) emit()
+    } else if (ev.type === 'InteractionDeferred') {
+      const id = ev.id as string
+      const waiting = items.find((x) => x.owner === c && x.interaction === id && (x.kind === 'pending' || x.kind === 'timeout'))
+      if (waiting) deferItem(waiting.id)
+      else { deferredEarly.add(id); setTimeout(() => deferredEarly.delete(id), 30_000) }
     } else if (ev.type === 'Message') {
-      // 机器人公开回复了：不再等
+      // 机器人公开回复了：不再等。新服务端的回复带 interaction，只收这一次的等待行（机器人给别人的回复不算）；
+      // 旧服务端不带，就照老办法：这个机器人在这个频道发了消息就收掉
       const before = items.length
-      items = items.filter((x) => !(x.owner === c && x.kind === 'pending' && x.channelId === ev.channel && x.bot === ev.author))
+      const iid = (ev.interaction as { id?: string } | undefined)?.id
+      if (iid) {
+        items = items.filter((x) => !(x.owner === c && x.interaction === iid && (x.kind === 'pending' || x.kind === 'deferred' || x.kind === 'timeout')))
+        if (items.length === before && ev.author !== c.user?.id) { answeredEarly.add(iid); setTimeout(() => answeredEarly.delete(iid), 30_000) }
+      } else items = items.filter((x) => !(x.owner === c && (x.kind === 'pending' || x.kind === 'deferred') && x.channelId === ev.channel && x.bot === ev.author))
       if (items.length !== before) emit()
     }
   }) as never)
@@ -84,8 +114,21 @@ export function addPending(c: Client, channelId: string, bot: string, command: s
 
 export function attachInteraction(id: string, interaction: string) {
   // 机器人的回复比运行接口的返回先到：回复已经在了，等待行直接去掉
-  if (items.some((x) => x.interaction === interaction && x.kind === 'message')) { dismiss(id); return }
+  if (items.some((x) => x.interaction === interaction && x.kind === 'message') || answeredEarly.delete(interaction)) { dismiss(id); return }
   items = items.map((x) => (x.id === id ? { ...x, interaction, sort: interaction } : x))
+  emit()
+  if (deferredEarly.delete(interaction)) deferItem(id)
+}
+
+/** 机器人说在处理：等待行改成「正在处理」，最多再等 15 分钟 */
+function deferItem(id: string) {
+  clear(id)
+  items = items.map((x) => (x.id === id ? { ...x, kind: 'deferred' } : x))
+  timers.set(id, setTimeout(() => {
+    timers.delete(id)
+    items = items.map((x) => (x.id === id && x.kind === 'deferred' ? { ...x, kind: 'timeout' } : x))
+    emit()
+  }, DEFER_MS))
   emit()
 }
 
@@ -102,6 +145,8 @@ export const watchEphemeral = watch
 export function resetEphemeral() {
   timers.forEach((t) => clearTimeout(t))
   timers.clear()
+  deferredEarly.clear()
+  answeredEarly.clear()
   items = []
   emit()
 }

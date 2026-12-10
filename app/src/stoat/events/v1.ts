@@ -525,6 +525,9 @@ export async function handleEvent(
           ),
           ...(edited ? { editedAt: new Date() } : {}),
           ...(event.clear?.includes("Pinned") ? { pinned: false } : {}),
+          ...((event.clear as string[] | undefined)?.includes("Components")
+            ? { components: undefined }
+            : {}),
         });
 
         client.emit("messageUpdate", message, previousMessage);

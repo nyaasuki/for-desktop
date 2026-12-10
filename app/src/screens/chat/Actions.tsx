@@ -20,7 +20,8 @@ import { useBackClose } from '../../lib/backstack'
 /* 消息上的操作：右键菜单、鼠标悬停时右上角的小工具条、行内编辑、删除确认 */
 
 export type Perms = {
-  mine: boolean; canReply: boolean; canReact: boolean; canDelete: boolean; canPin: boolean
+  /** canReact：能自己挑表情回应（有回应权限，且机器人没设「只许点预设」）；canTapReaction：能点消息下面已有的回应 */
+  mine: boolean; canReply: boolean; canReact: boolean; canTapReaction: boolean; canDelete: boolean; canPin: boolean
   /** 论坛帖子里：发帖人和能管理消息的人能把一条回复标为答案（mark），已经是答案的能取消（unmark） */
   answer?: 'mark' | 'unmark'
 }
@@ -34,7 +35,14 @@ function useActions(id: string) {
   const chat = useChat()
   const m = () => c.messages.get(id)
   return {
-    react: (emoji: string) => { const x = m(); if (!x) return; const mine = x.reactions.get(emoji)?.has(c.user?.id ?? ''); (mine ? x.unreact(emoji) : x.react(emoji)).catch(() => {}) },
+    react: (pick: string) => {
+      const x = m(); if (!x) return
+      // ❤ 和 ❤️ 只差一个变体选择符（FE0F）：已有的回应（含机器人预设）里有同一个表情就用它，不另开一格
+      const bare = (e: string) => e.replace(/\uFE0F/g, '')
+      const keys = [...(x.interactions?.reactions ?? []), ...x.reactions.keys()]
+      const emoji = keys.includes(pick) ? pick : keys.find((k) => bare(k) === bare(pick)) ?? pick
+      const mine = x.reactions.get(emoji)?.has(c.user?.id ?? ''); (mine ? x.unreact(emoji) : x.react(emoji)).catch(() => {})
+    },
     reply: () => chat.reply(id),
     edit: () => chat.setEditing(id),
     copyText: () => navigator.clipboard.writeText(m()?.content ?? ''),
@@ -222,7 +230,8 @@ export function HoverBar({ id, perms, onDelete, inside = false }: { id: string; 
   const a = useActions(id)
   const chat = useChat()
   const [open, setOpen] = useState(false)
-  if (inside && !perms.canReply && !perms.mine && !perms.canDelete) return null
+  // 一个键都没有就不画（只读频道里、机器人设了只许点预设的消息：不然剩个空壳小圆点）
+  if (!(perms.canReact && !inside) && !perms.canReply && !perms.mine && !perms.canDelete) return null
   return (
     <div className={cx('raised absolute z-10 flex gap-0.5 rounded-[13px] p-1 transition-all duration-150', inside ? 'top-3 right-3' : '-top-3.5 right-4',
       open ? 'opacity-100' : 'pointer-events-none translate-y-1 opacity-0 group-hover:pointer-events-auto group-hover:translate-y-0 group-hover:opacity-100')}>
