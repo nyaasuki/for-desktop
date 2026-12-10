@@ -160,7 +160,7 @@ let decided: Promise<boolean> | null = null
   连服务器之前调（每次重试前也调）：这次启动里第一次连默认服务器时判断走哪条路，之后直接用结果。
   两边都不通时结果不记住，下次调用重新判断（开机自启网络还没好的情况），所以连不上时的重试循环每次都要先调它。
   别的服务器不走中转，不用判断。
-  返回 false：两边都不通（这次没判断出来），调用方可以直接当「连不上」处理，不用再去连直连白等
+  返回 false：两边都不通（这次没判断出来，先按直连走）。调用方仍要照常试直连：慢线路的直连会被误判成不通
 */
 export function ensureRoute(instance: string): Promise<boolean> {
   if (!instance || (!isWeb && instance !== DEFAULT_INSTANCE)) return Promise.resolve(true)
