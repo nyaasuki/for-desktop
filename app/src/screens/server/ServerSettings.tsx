@@ -247,10 +247,11 @@ function Roles({ serverId }: { serverId: string }) {
               onMove={move} first={data.roles[0]?.id === role.id} last={data.roles.at(-1)?.id === role.id} />}
             {sel === 'default' && <div className="lcd mb-5 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">这里的权限每个成员都有。给某些人更多权限，就新建一个身份组再分给他们。</div>}
             {role && (
-              <div className="lcd mb-5 flex items-center gap-3 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">
+              // 放不下时（说明不到 240px 宽）图例单独一行、说明占满整行，不把说明挤成窄窄一列
+              <div className="lcd mb-5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">
                 <span className="flex shrink-0 gap-2 font-mono text-[11px]"><span className="text-rose-deep">✕ 拒绝</span><span>／ 继承</span><span className="text-mint">✓ 允许</span></span>
-                <span className="flex-1">「继承」就是这个身份组不管这项，照比它低的身份组和「@所有人」来。拒绝会把低一层给的收回。</span>
-                {!sameAd(cur, keepLack(cur)) && !frozen && <button onClick={() => guard(`${sel}|reset`, reachable(data.mine, cur, cur, keepLack(cur)))} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">全部改回继承</button>}
+                <span className="min-w-0 flex-1 basis-[240px]">「继承」就是这个身份组不管这项，照比它低的身份组和「@所有人」来。拒绝会把低一层给的收回。</span>
+                {!sameAd(cur, keepLack(cur)) && !frozen && <button onClick={() => guard(`${sel}|reset`, reachable(data.mine, cur, cur, keepLack(cur)))} className="ml-auto h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">全部改回继承</button>}
               </div>
             )}
             {role?.self && (
@@ -322,9 +323,10 @@ function RoleHead({ serverId, role, canEdit, onDelete, onMove, first, last }: {
         </div>
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
-        <span className="flex items-center gap-2 text-[13px] whitespace-nowrap text-sub"><Switch on={role.hoist} set={(v) => { if (canEdit) void edit({ hoist: v }) }} label="在成员栏单独显示" disabled={!canEdit} />在成员栏单独显示</span>
+        {/* 两个开关之间的间距放在前一个的右边：窄的时候第二个折到下一行，和第一个左边对齐 */}
+        <span className="mr-3 flex items-center gap-2 text-[13px] whitespace-nowrap text-sub"><Switch on={role.hoist} set={(v) => { if (canEdit) void edit({ hoist: v }) }} label="在成员栏单独显示" disabled={!canEdit} />在成员栏单独显示</span>
         {!role.managed && (
-          <span className="ml-3 flex items-center gap-2 text-[13px] whitespace-nowrap text-sub" title="成员可以在「频道和身份组」里自己拿或放下，新成员引导里也能选。只能开基础权限。关掉时，已经领了的成员会失去这个身份组。">
+          <span className="flex items-center gap-2 text-[13px] whitespace-nowrap text-sub" title="成员可以在「频道和身份组」里自己拿或放下，新成员引导里也能选。只能开基础权限。关掉时，已经领了的成员会失去这个身份组。">
             <Switch on={role.self} set={(v) => {
               if (!canEdit) return
               void run(async () => {

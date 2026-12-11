@@ -105,7 +105,8 @@ function Panel({ value, onChange, name }: { value: string; onChange: (hex: strin
 export function ColourPicker({ value, onChange, disabled, name }: { value?: string; onChange: (hex: string | null) => void; disabled?: boolean; name: string }) {
   const custom = !!value && !COLOURS.includes(value)
   return (
-    <div className="flex h-10 items-center gap-1.5">
+    // 窄的时候（最小窗口 + 界面大小 125%）一排放不下就换行；行距留够选中色块的外圈（ring 2 + offset 2）
+    <div className="flex min-h-10 min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2.5 py-1.5">
       {COLOURS.map((col) => (
         <button key={col} type="button" disabled={disabled} aria-label={col} aria-pressed={value === col} onClick={() => onChange(col)}
           className={cx('grid size-7 place-items-center rounded-full transition-transform hover:scale-110 disabled:opacity-60 disabled:hover:scale-100', value === col && 'ring-2 ring-offset-2 ring-offset-paper')}
