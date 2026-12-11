@@ -73,6 +73,17 @@ export function resolveOptions(p: Parsed, lookup: Lookup): { options: { name: st
   return { options }
 }
 
+/** 问候选时顺带给机器人的「已经填好的其他参数」：认得出的才给，认不出的跳过（不报错） */
+export function filledOptions(p: Parsed, lookup: Lookup, except: string): { name: string; value: CommandValue }[] {
+  const out: { name: string; value: CommandValue }[] = []
+  for (const s of p.segs) {
+    if (s.opt.name === except || !s.value || out.some((x) => x.name === s.opt.name)) continue
+    const value = toValue(s.opt, s.value, lookup)
+    if (value !== undefined) out.push({ name: s.opt.name, value })
+  }
+  return out
+}
+
 function toValue(o: CommandOption, v: string, lookup: Lookup): CommandValue | undefined {
   if (o.choices?.length) {
     const c = o.choices.find((x) => x.name === v) ?? o.choices.find((x) => String(x.value) === v) ?? o.choices.find((x) => x.name.toLowerCase() === v.toLowerCase())

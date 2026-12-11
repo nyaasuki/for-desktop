@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Popover } from '@base-ui/react/popover'
-import { ArrowUp, AtSign, FileText, Hash, Lock, Paperclip, Reply, Shield, Smile, SquareSlash, X } from 'lucide-react'
+import { ArrowUp, AtSign, FileText, Hash, LoaderCircle, Lock, Paperclip, Reply, Search, Shield, Smile, SquareSlash, X } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { humanSize, uploadFile } from '../../lib/upload'
@@ -15,9 +15,10 @@ import { nameStyle } from './Message'
 import { enqueue, onRestore } from './outbox'
 import { usePhone, useTouch } from '../../lib/layout'
 import { Sheet } from '../../components/Sheet'
-import { channelCommands, commandError, forgetCommands, runCommand, type ChannelCommand } from '../../lib/commands'
+import { autocompleteError, channelCommands, commandError, forgetCommands, requestAutocomplete, runCommand, type ChannelCommand, type CommandChoice } from '../../lib/commands'
 import { addPending, attachInteraction, dismiss } from '../../lib/ephemeral'
-import { parseCommand, resolveOptions, segAt, TYPE_ZH, type Parsed } from './commandText'
+import { noteInteraction } from '../../lib/botModals'
+import { filledOptions, parseCommand, resolveOptions, segAt, TYPE_ZH, type Parsed } from './commandText'
 
 /*
   输入框：
@@ -210,6 +211,28 @@ export function Composer({ title, canSend, canUpload, ann = false, hint, closed 
   }, [slash, cmds.ok, cmds.loading])
   const parsed = useMemo(() => (slash ? parseCommand(text, commands, picked) : null), [slash, text, commands, picked])
   const seg = parsed ? segAt(parsed, caret) : undefined
+  /* 参数自动补全：光标在机器人标了 autocomplete 的参数里，停 0.3 秒问一次机器人，候选放进下面的列表 */
+  // 光标在最后、前面是空格（这个参数已经填完，接着列「还可以填」）时不问
+  const acOpt = parsed && seg?.opt.autocomplete && !seg.opt.choices?.length && !(caret === text.length && /\s$/.test(text) && seg.value) ? seg.opt : undefined
+  const acValue = acOpt && seg ? [...text.slice(seg.valueStart, caret).trim()].slice(0, 100).join('') : ''
+  const acScope = acOpt && parsed ? `${channelId}/${parsed.cmd.bot}/${parsed.cmd.name}/${acOpt.name}` : ''
+  const acKey = acScope ? `${acScope}\u0000${acValue}` : ''
+  const [ac, setAc] = useState<{ scope: string; key: string; loading: boolean; choices: CommandChoice[]; note?: string } | null>(null)
+  useEffect(() => {
+    if (!acKey || !acOpt || !parsed) { setAc(null); return }
+    // 还在问的时候先留着上一次的候选（同一个参数），免得列表一闪一闪
+    setAc((x) => ({ scope: acScope, key: acKey, loading: true, choices: x?.scope === acScope ? x.choices : [] }))
+    const ctl = new AbortController()
+    const t = setTimeout(() => {
+      const p = parseCommand(withMarks(text), commands, parsed.cmd)
+      const others = p ? filledOptions(p, lookup, acOpt.name) : []
+      requestAutocomplete(c, channelId, parsed.cmd.bot, parsed.cmd.name, acOpt.name, acValue, others, ctl.signal)
+        .then((choices) => { if (!ctl.signal.aborted) setAc({ scope: acScope, key: acKey, loading: false, choices }) })
+        .catch((e) => { if (!ctl.signal.aborted) setAc({ scope: acScope, key: acKey, loading: false, choices: [], note: autocompleteError(e) }) })
+    }, 300)
+    return () => { clearTimeout(t); ctl.abort() }
+  }, [acKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const acNow = ac && ac.scope === acScope ? ac : null
   // 还在打命令名：`/xx`，光标在最后
   const pickerQ = slash && !parsed?.segs.length && /^\/\S*$/u.test(text) && caret === text.length && dismissed !== '/' ? text.slice(1).toLowerCase() : null
 
@@ -301,6 +324,14 @@ export function Composer({ title, canSend, canUpload, ann = false, hint, closed 
     if (!seg) return null
     const q = text.slice(seg.valueStart, caret).trim().replace(/^[@#]/, '').toLowerCase()
     const o = seg.opt
+    if (acOpt && acNow?.choices.length) {
+      return acNow.choices.map((x): Suggest => {
+        const v = String(x.value)
+        return { key: 'ac:' + v, label: x.name, icon: <span className="grid size-[26px] place-items-center rounded-lg bg-rose-soft text-rose"><Search size={14} /></span>, insert: '',
+          // 显示候选的名字，发出去是它的值（名字和值不一样时记一个标记，和 @ 人一样）
+          apply: () => fillSeg(p, seg, x.name, v === x.name ? undefined : v) }
+      })
+    }
     if (o.choices?.length) {
       return o.choices.filter((x) => !q || x.name.toLowerCase().includes(q) || String(x.value).toLowerCase().includes(q)).slice(0, 25)
         .map((x): Suggest => ({ key: 'choice:' + x.name, label: x.name, sub: String(x.value) === x.name ? undefined : String(x.value), icon: <span className="grid size-[26px] place-items-center rounded-lg bg-rose-soft text-rose"><SquareSlash size={14} /></span>, insert: '', apply: () => fillSeg(p, seg, x.name) }))
@@ -328,9 +359,15 @@ export function Composer({ title, canSend, canUpload, ann = false, hint, closed 
     }
     // 文字、整数：没有补全（文字里照常可以 @ 人）
     return null
-  }, [pickerQ, commands, parsed, seg, caret, text, people, c, serverId, dismissed, listingOpts]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [pickerQ, commands, parsed, seg, caret, text, people, c, serverId, dismissed, listingOpts, acOpt, acNow]) // eslint-disable-line react-hooks/exhaustive-deps
   const suggestions = cmdSuggestions ?? baseSuggestions
-  const panelTitle = pickerQ !== null ? '命令' : cmdSuggestions && listingOpts ? '还可以填' : cmdSuggestions && seg ? seg.opt.name :  trigger?.kind === '@' ? '提及' : trigger?.kind === '#' ? '频道' : '表情'
+  /** 补全参数还没有候选时，列表里的一行说明（正在问 / 没找到 / 出错） */
+  const acBot = useSnapshot(() => (parsed ? c.users.get(parsed.cmd.bot)?.displayName ?? '机器人' : ''), [parsed?.cmd.bot])
+  const acStatus = !acOpt || dismissed === `/${caret}` || suggestions.length ? null
+    : !acNow || acNow.loading ? { loading: true, text: `正在问 ${acBot} 要候选…` }
+    : acNow.note ? { loading: false, text: acNow.note }
+    : { loading: false, text: acValue ? '机器人没有找到候选，可以直接打' : '先打几个字，机器人会给出候选' }
+  const panelTitle = pickerQ !== null ? '命令' : cmdSuggestions && listingOpts ? '还可以填' : (cmdSuggestions || acStatus) && seg ? seg.opt.name :  trigger?.kind === '@' ? '提及' : trigger?.kind === '#' ? '频道' : '表情'
   // 「还可以填」不默认选中：参数都是可选的，回车直接运行；要填再按 Tab、方向键或点一下
   const optsList = !!cmdSuggestions && listingOpts
   useEffect(() => setSel(optsList ? -1 : 0), [trigger?.kind, trigger?.q, pickerQ, seg?.opt.name, cmdSuggestions?.length, optsList])
@@ -436,14 +473,18 @@ export function Composer({ title, canSend, canUpload, ann = false, hint, closed 
       return hit.length === 1 ? hit[0].id : undefined
     },
   }
-  /** 运行斜杠命令：频道里不发消息，先显示「正在等机器人」，机器人私密回复到了替换掉 */
-  const runParsed = () => {
-    if (!parsed) return
-    let raw = text
+  /** 补全插进去的名字换回要发的值（@人换成 <@id>、补全候选换成它的值） */
+  const withMarks = (t: string) => {
+    let raw = t
     for (const m of [...marks.current].sort((x, y) => y.start - x.start)) {
       if (raw.slice(m.start, m.start + m.display.length) === m.display) raw = raw.slice(0, m.start) + m.token + raw.slice(m.start + m.display.length)
     }
-    const p = parseCommand(raw, commands, parsed.cmd)
+    return raw
+  }
+  /** 运行斜杠命令：频道里不发消息，先显示「正在等机器人」，机器人私密回复到了替换掉 */
+  const runParsed = () => {
+    if (!parsed) return
+    const p = parseCommand(withMarks(text), commands, parsed.cmd)
     if (!p) return
     const r = resolveOptions(p, lookup)
     if ('error' in r) { setErr(r.error); return }
@@ -453,7 +494,7 @@ export function Composer({ title, canSend, canUpload, ann = false, hint, closed 
     setText(''); marks.current = []; pendingMarks.current = []; setPicked(null)
     window.dispatchEvent(new CustomEvent('stoat:sent', { detail: channelId }))
     runCommand(c, channelId, p.cmd.bot, p.cmd.name, r.options)
-      .then((id) => attachInteraction(pid, id))
+      .then((id) => { noteInteraction(c, id); attachInteraction(pid, id) })
       .catch((e) => {
         dismiss(pid)
         // 命令可能刚被机器人改掉：下次打 / 重新拿列表
@@ -507,12 +548,21 @@ export function Composer({ title, canSend, canUpload, ann = false, hint, closed 
   return (
     <div className={cx('relative pt-1', phone ? 'px-2 pb-[calc(env(safe-area-inset-bottom)+8px)]' : 'px-4 pb-4')}>
       <AnimatePresence>
-        {suggestions.length > 0 && (
+        {(suggestions.length > 0 || acStatus) && (
           <motion.div key="suggest" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 6 }} transition={{ duration: 0.14 }}
-            className={cx('raised absolute bottom-full z-20 mb-2 max-h-[min(420px,60vh)] overflow-y-auto rounded-[18px] p-1.5', phone ? 'inset-x-2' : cmdSuggestions ? 'left-4 w-[min(420px,calc(100%-32px))]' : 'left-4 w-[340px]')} role="listbox">
-            <div className="truncate px-2.5 pt-1 pb-1.5 font-mono text-[10.5px] tracking-wider text-faint">
-              {panelTitle}{touch ? ' · 点一下选择' : optsList ? ' · Tab 或 ↑↓ 选 · 回车直接运行 · Esc 关闭' : ' · ↑↓ 选择 · Tab 或回车确认 · Esc 关闭'}
+            className={cx('raised absolute bottom-full z-20 mb-2 max-h-[min(420px,60vh)] overflow-y-auto rounded-[18px] p-1.5', phone ? 'inset-x-2' : cmdSuggestions || acStatus ? 'left-4 w-[min(420px,calc(100%-32px))]' : 'left-4 w-[340px]')} role="listbox">
+            <div className="flex min-w-0 items-center gap-1.5 px-2.5 pt-1 pb-1.5 font-mono text-[10.5px] tracking-wider text-faint">
+              <span className="min-w-0 flex-1 truncate">{panelTitle}{acStatus ? (touch ? '' : ' · 回车直接运行 · Esc 关闭') : touch ? ' · 点一下选择' : optsList ? ' · Tab 或 ↑↓ 选 · 回车直接运行 · Esc 关闭' : ' · ↑↓ 选择 · Tab 或回车确认 · Esc 关闭'}</span>
+              {acOpt && acNow?.loading && suggestions.length > 0 && <LoaderCircle size={12} aria-label="正在更新候选" className="shrink-0 animate-spin" />}
             </div>
+            {acStatus && (
+              <div role="status" className={cx('flex min-w-0 items-center gap-2.5 rounded-[12px] px-2.5 text-faint', phone ? 'h-11 text-[14px]' : 'h-10 text-[13px]')}>
+                <span className="grid size-[26px] shrink-0 place-items-center rounded-lg bg-black/[0.04]">
+                  {acStatus.loading ? <LoaderCircle size={14} className="animate-spin" /> : <Search size={14} />}
+                </span>
+                <span className="min-w-0 flex-1 truncate">{acStatus.text}</span>
+              </div>
+            )}
             {suggestions.map((s, i) => (
               <button key={s.key} role="option" aria-selected={i === sel} onMouseDown={(e) => { e.preventDefault(); choose(s) }} onMouseEnter={() => setSel(i)}
                 className={cx('flex w-full items-center gap-2.5 rounded-[12px] px-2.5 text-left', phone ? 'text-[15px]' : 'text-[13.5px]', s.desc ? 'h-12' : phone ? 'h-11' : 'h-10', i === sel ? 'bg-rose-soft text-rose-deep' : 'text-ink')}>
@@ -573,6 +623,8 @@ export function Composer({ title, canSend, canUpload, ann = false, hint, closed 
                   if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && sel >= 0)) { e.preventDefault(); choose(suggestions[Math.max(sel, 0)]); return }
                   if (e.key === 'Escape') { e.preventDefault(); setDismissed(pickerQ !== null ? '/' : cmdSuggestions ? `/${caret}` : `${trigger!.start}${trigger!.kind}`); return }
                 }
+                // 补全参数只有一行说明（正在问 / 没找到）：Esc 收起
+                if (e.key === 'Escape' && acStatus) { e.preventDefault(); setDismissed(`/${caret}`); return }
                 // 手指输入回车换行；接了实体键盘的平板可以用 Ctrl + 回车发送
                 if (e.key === 'Enter' && !e.shiftKey && (!touch || e.ctrlKey || e.metaKey)) { e.preventDefault(); submit(); return }
                 if (e.key === 'Tab' && parsed && !e.shiftKey) {
@@ -703,7 +755,7 @@ function CommandBar({ p, seg }: { p: Parsed; seg?: { opt: { name: string } } }) 
         ))}
       </div>
       <div className="mt-1 truncate text-[12px] text-faint">
-        {cur ? <><b className="font-semibold text-sub">{cur.name}</b>（{TYPE_ZH[cur.type]}{cur.required ? '，必填' : ''}）：{cur.description}</> : <>{p.cmd.description}{(p.cmd.options ?? []).length ? ' · Tab 下一个参数' : ''} · 回车运行，只有机器人收到</>}
+        {cur ? <><b className="font-semibold text-sub">{cur.name}</b>（{TYPE_ZH[cur.type]}{cur.required ? '，必填' : ''}{cur.autocomplete ? '，机器人给候选' : ''}）：{cur.description}</> : <>{p.cmd.description}{(p.cmd.options ?? []).length ? ' · Tab 下一个参数' : ''} · 回车运行，只有机器人收到</>}
       </div>
     </div>
   )

@@ -7,6 +7,7 @@ import type { Client } from '../stoat'
   - 运行斜杠命令后先放一条「正在等 机器人…」（pending）
   - 机器人私密回复（EphemeralMessage 事件）到了：替换掉对应的 pending，位置不变
   - 机器人在这个频道发了普通消息：认为它公开回复了，pending 去掉
+  - 机器人用表单回应（ModalOpen）：pending 去掉，表单由 botModals 弹出；提交后再放一条等待行
   - 15 秒没回应：pending 变成「没有回应」
   - 机器人说「处理中」（InteractionDeferred）：pending 变成 deferred，最多再等 15 分钟
   - 机器人改了私密回复（EphemeralMessageUpdate）：按消息 id 换内容
@@ -28,8 +29,8 @@ export type Ephemeral = {
   kind: 'pending' | 'deferred' | 'message' | 'timeout'
   /** 回应的是哪个命令（主动发来的提醒没有）；点按钮的是按钮上的字 */
   command?: string
-  /** command 是斜杠命令还是按钮 / 下拉 */
-  ikind?: 'command' | 'component'
+  /** command 是斜杠命令、按钮 / 下拉，还是提交的表单（command 是表单标题） */
+  ikind?: 'command' | 'component' | 'modal'
   interaction?: string
   message?: EphemeralMsg
 }
@@ -55,7 +56,7 @@ function watch(c: Client) {
       const message = ev.message as EphemeralMsg & { channel: string }
       const interaction = ev.interaction as string | undefined
       const command = ev.command as string | undefined
-      const ikind = ev.kind === 'component' ? 'component' as const : 'command' as const
+      const ikind = ev.kind === 'component' ? 'component' as const : ev.kind === 'modal' ? 'modal' as const : 'command' as const
       const waiting = interaction ? items.find((x) => x.owner === c && x.interaction === interaction && x.kind !== 'message') : undefined
       if (waiting) {
         clear(waiting.id)
@@ -79,6 +80,13 @@ function watch(c: Client) {
       const waiting = items.find((x) => x.owner === c && x.interaction === id && (x.kind === 'pending' || x.kind === 'timeout'))
       if (waiting) deferItem(waiting.id)
       else { deferredEarly.add(id); setTimeout(() => deferredEarly.delete(id), 30_000) }
+    } else if (ev.type === 'ModalOpen' && typeof ev.interaction === 'string') {
+      // 机器人用表单回应了：不再等（表单由 botModals 弹出）
+      const iid = ev.interaction
+      const before = items.length
+      items = items.filter((x) => !(x.owner === c && x.interaction === iid && (x.kind === 'pending' || x.kind === 'deferred' || x.kind === 'timeout')))
+      if (items.length !== before) emit()
+      else { answeredEarly.add(iid); setTimeout(() => answeredEarly.delete(iid), 30_000) }
     } else if (ev.type === 'Message') {
       // 机器人公开回复了：不再等。新服务端的回复带 interaction，只收这一次的等待行（机器人给别人的回复不算）；
       // 旧服务端不带，就照老办法：这个机器人在这个频道发了消息就收掉
@@ -99,10 +107,10 @@ function clear(id: string) {
 }
 
 /** 运行命令前放一条等待中的；返回它的 id，拿到调用 id 后用 attach 关联 */
-export function addPending(c: Client, channelId: string, bot: string, command: string): string {
+export function addPending(c: Client, channelId: string, bot: string, command: string, ikind?: Ephemeral['ikind']): string {
   watch(c)
   const id = ulid()
-  items = [...items, { id, sort: id, owner: c, channelId, bot, kind: 'pending', command }]
+  items = [...items, { id, sort: id, owner: c, channelId, bot, kind: 'pending', command, ikind }]
   timers.set(id, setTimeout(() => {
     timers.delete(id)
     items = items.map((x) => (x.id === id && x.kind === 'pending' ? { ...x, kind: 'timeout' } : x))

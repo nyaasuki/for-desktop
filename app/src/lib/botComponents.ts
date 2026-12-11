@@ -1,12 +1,14 @@
 import { useSyncExternalStore } from 'react'
 import type { Client } from '../stoat'
 import { rawRequest } from '../stoat/lib/rawRequest'
+import { noteInteraction } from './botModals'
 
 /*
   机器人消息上的按钮和下拉菜单（本站服务端，stoatchat PR 24）。
   - 点了：POST /channels/{频道}/messages/{消息}/interact，服务端只推给机器人，返回交互 id
   - 按钮转圈，直到收到这次交互的回应：私密回复（EphemeralMessage 带同一个 interaction）、
-    公开回复（Message.interaction.id 相同）、机器人改了这条消息（MessageUpdate）、或机器人说「处理中」（InteractionDeferred）
+    公开回复（Message.interaction.id 相同）、机器人改了这条消息（MessageUpdate）、机器人说「处理中」（InteractionDeferred）、
+    或机器人弹了表单（ModalOpen）
   - 15 秒什么都没收到：按钮下面提示「机器人没有回应」；处理中最多等 15 分钟
   回应可能比接口返回先到：最近 30 秒见过的交互 id 记一下，接口回来时先查。
 */
@@ -17,7 +19,7 @@ export type BotSelectOption = { label: string; value: string; description?: stri
 export type BotSelect = { type: 'select'; id: string; placeholder?: string; options: BotSelectOption[]; min?: number; max?: number; disabled?: boolean }
 export type ComponentRow = { type: 'row'; items: (BotButton | BotSelect)[] }
 /** 机器人公开回复回应的是哪次交互：谁用了哪个命令 / 点了哪个按钮 */
-export type MessageInteraction = { id: string; user: string; kind?: 'command' | 'component'; name: string }
+export type MessageInteraction = { id: string; user: string; kind?: 'command' | 'component' | 'modal'; name: string }
 
 export type ClickState = { state: 'waiting' | 'deferred' | 'failed'; interaction?: string; error?: string }
 
@@ -67,6 +69,8 @@ function watch(c: Client) {
     if (ev.type === 'EphemeralMessage' && typeof ev.interaction === 'string') resolve(ev.interaction, 'done')
     else if (ev.type === 'Message' && (ev.interaction as MessageInteraction | undefined)?.id) resolve((ev.interaction as MessageInteraction).id, 'done')
     else if (ev.type === 'InteractionDeferred' && typeof ev.id === 'string') resolve(ev.id, 'deferred')
+    // 机器人用表单回应：按钮不再转圈，表单由 botModals 弹出
+    else if (ev.type === 'ModalOpen' && typeof ev.interaction === 'string') resolve(ev.interaction, 'done')
     else if (ev.type === 'MessageUpdate' && typeof ev.id === 'string') {
       // 机器人改了这条消息（人数 +1、按钮变成已结束）：这条上所有转圈的都算回应了
       for (const [k, v] of Object.entries(clicks)) if (k.startsWith(ev.id + '\u0000') && v.state !== 'failed') set(k, null)
@@ -122,6 +126,7 @@ export async function clickComponent(c: Client, channelId: string, messageId: st
   set(k, { state: 'waiting' }, WAIT_MS)
   try {
     const r = await rawRequest<{ id: string }>(c.api, 'POST', `/channels/${channelId}/messages/${messageId}/interact`, values ? { component, values } : { component })
+    noteInteraction(c, r.id)
     const cur = clicks[k]
     if (!cur || cur.state === 'failed') return // 已经被消息更新收掉了
     const early = seen.get(r.id)

@@ -5,12 +5,17 @@ import { rawRequest, rawResponse } from '../stoat/lib/rawRequest'
   机器人斜杠命令（本站服务端自加，见 stoatchat developers/llm.md 第 7 节）：
   - GET  /channels/{id}/commands  这个频道里我能用的命令，按机器人分组
   - POST /channels/{id}/commands  运行，不往频道发消息，只转给机器人
+  - POST /channels/{id}/autocomplete  打标了 autocomplete 的参数时问机器人要候选；机器人 3 秒内回，
+    候选从 AutocompleteResult 事件里来（按返回的 id 对上）
   列表按频道缓存一分钟；服务器太旧（没有这个接口）时记住，不再问。
 */
 
 export type OptionType = 'string' | 'integer' | 'boolean' | 'user' | 'channel' | 'role'
 export type CommandValue = string | number | boolean
-export type CommandOption = { name: string; description: string; type: OptionType; required?: boolean; choices?: { name: string; value: string | number }[] }
+export type CommandChoice = { name: string; value: string | number }
+export type CommandOption = { name: string; description: string; type: OptionType; required?: boolean; choices?: CommandChoice[]
+  /** 打这个参数时边打边问机器人要候选（7.10） */
+  autocomplete?: boolean }
 export type BotCommand = { name: string; description: string; options?: CommandOption[]; permissions?: number }
 export type ChannelCommand = BotCommand & { bot: string }
 
@@ -97,4 +102,68 @@ const PERM_ZH: Record<string, string> = {
   ManageChannel: '管理频道', ManageServer: '管理服务器', ManagePermissions: '管理权限', ManageRole: '管理身份组',
   KickMembers: '踢出成员', BanMembers: '封禁成员', TimeoutMembers: '禁言成员', AssignRoles: '分配身份组',
   ManageMessages: '管理消息', SendMessage: '发送消息', ViewChannel: '查看频道', MuteMembers: '闭麦成员', MoveMembers: '移动成员',
+}
+
+/* ---------- 参数自动补全 ---------- */
+
+const AC_WAIT_MS = 3_500
+const AC_CACHE_MS = 30_000
+/** 接口返回前就到了的候选 */
+const acEarly = new Map<string, { choices: CommandChoice[]; at: number }>()
+const acWaiting = new Map<string, (choices: CommandChoice[]) => void>()
+const acCache = new Map<string, { choices: CommandChoice[]; at: number }>()
+const acWatching = new WeakSet<Client>()
+
+function watchAutocomplete(c: Client) {
+  if (acWatching.has(c)) return
+  acWatching.add(c)
+  c.events.on('event', ((ev: { type: string; id?: unknown; choices?: unknown }) => {
+    if (ev.type !== 'AutocompleteResult' || typeof ev.id !== 'string' || !Array.isArray(ev.choices)) return
+    const choices = (ev.choices as CommandChoice[]).filter((x) => x && typeof x.name === 'string' && (typeof x.value === 'string' || typeof x.value === 'number')).slice(0, 25)
+    const w = acWaiting.get(ev.id)
+    if (w) { acWaiting.delete(ev.id); w(choices) }
+    else {
+      const now = Date.now()
+      for (const [k, x] of acEarly) if (now - x.at > 10_000) acEarly.delete(k)
+      acEarly.set(ev.id, { choices, at: now })
+    }
+  }) as never)
+}
+
+export class AutocompleteTimeout extends Error {}
+
+/** 问机器人要候选。同一个问题 30 秒内问过就用上次的（退格回去不再问） */
+export async function requestAutocomplete(c: Client, channelId: string, bot: string, command: string, focused: string, value: string,
+  options: { name: string; value: CommandValue }[], signal?: AbortSignal): Promise<CommandChoice[]> {
+  watchAutocomplete(c)
+  const key = JSON.stringify([channelId, bot, command, focused, value, options])
+  const now = Date.now()
+  for (const [k, x] of acCache) if (now - x.at > AC_CACHE_MS) acCache.delete(k)
+  const hit = acCache.get(key)
+  if (hit) return hit.choices
+  const r = await rawRequest<{ id: string }>(c.api, 'POST', `/channels/${channelId}/autocomplete`, { bot, command, focused, value, options })
+  const early = acEarly.get(r.id)
+  const choices = early ? (acEarly.delete(r.id), early.choices) : await new Promise<CommandChoice[]>((res, rej) => {
+    const t = setTimeout(() => { acWaiting.delete(r.id); rej(new AutocompleteTimeout()) }, AC_WAIT_MS)
+    acWaiting.set(r.id, (x) => { clearTimeout(t); res(x) })
+    signal?.addEventListener('abort', () => { clearTimeout(t); acWaiting.delete(r.id); rej(new DOMException('aborted', 'AbortError')) })
+  })
+  acCache.set(key, { choices, at: Date.now() })
+  return choices
+}
+
+/** 补全失败时候选框里的一行小字 */
+export function autocompleteError(e: unknown): string {
+  if (e instanceof AutocompleteTimeout) return '机器人没有及时给出候选，可以直接打'
+  if (typeof e === 'string') { try { e = JSON.parse(e) } catch { /* 不是 JSON */ } }
+  const x = (typeof e === 'object' && e ? e : {}) as { type?: string; retry_after?: number }
+  if (x.type === 'BotOffline') return '机器人不在线，没有候选'
+  if (x.retry_after !== undefined) return '问得太快了，停一下再看候选'
+  if (x.type === 'InvalidOperation' || (x.type === undefined && !(e instanceof TypeError))) return '服务器不支持候选，可以直接打'
+  return '没拿到候选，可以直接打'
+}
+
+export function resetAutocomplete() {
+  acEarly.clear(); acCache.clear()
+  acWaiting.clear()
 }
