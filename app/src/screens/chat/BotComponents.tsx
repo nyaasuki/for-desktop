@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Popover } from '@base-ui/react/popover'
-import { Check, ChevronDown, ExternalLink, LoaderCircle, MousePointerClick, SquareSlash } from 'lucide-react'
+import { Check, ChevronDown, ClipboardList, ExternalLink, LoaderCircle, MousePointerClick, SquareSlash } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { openExternal } from '../../lib/native'
@@ -23,7 +23,7 @@ const STYLE: Record<string, string> = {
 
 /** 像表情的才画（自定义表情 id、或带表情字符的），写成 :smile: 这种一串字的不画，免得撑开、盖住按钮文字 */
 const EMOJI_LIKE = /\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20E3/u
-function Emoji({ e, size = 16 }: { e: string; size?: number }) {
+export function Emoji({ e, size = 16 }: { e: string; size?: number }) {
   const { client } = useClient()
   if (/^[0-9A-Z]{26}$/.test(e)) return <img src={`${client?.configuration?.features.autumn.url}/emojis/${e}`} alt="" className="shrink-0 object-contain" style={{ width: size, height: size }} />
   if (!EMOJI_LIKE.test(e)) return null
@@ -32,7 +32,7 @@ function Emoji({ e, size = 16 }: { e: string; size?: number }) {
 }
 const graphemes = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null
 const firstGrapheme = (e: string) => (graphemes ? graphemes.segment(e)[Symbol.iterator]().next().value?.segment : undefined) ?? [...e][0] ?? e
-const emojiOk = (e?: string) => !!e && (/^[0-9A-Z]{26}$/.test(e) || EMOJI_LIKE.test(e))
+export const emojiOk = (e?: string) => !!e && (/^[0-9A-Z]{26}$/.test(e) || EMOJI_LIKE.test(e))
 
 export function BotComponents({ messageId, channelId, serverId, rows, canUse: can }: { messageId: string; channelId: string; serverId?: string; rows: ComponentRow[]; canUse: boolean }) {
   const { client } = useClient()
@@ -180,14 +180,14 @@ export function InteractionLine({ i, serverId }: { i: MessageInteraction; server
     if (!user || (serverId && !member)) ensurePerson(c, i.user, serverId, !user)
     return { name: member?.nickname ?? user?.displayName ?? '有人', avatar: member?.avatarURL ?? user?.avatarURL, colour: member?.roleColour ?? undefined }
   }, [i.user, serverId])
-  const comp = i.kind === 'component'
+  const comp = i.kind === 'component', form = i.kind === 'modal'
   return (
     <div className="mb-0.5 flex min-w-0 items-center gap-1.5 text-[12.5px] text-faint">
-      {comp ? <MousePointerClick size={12} className="shrink-0" /> : <SquareSlash size={12} className="shrink-0" />}
+      {comp ? <MousePointerClick size={12} className="shrink-0" /> : form ? <ClipboardList size={12} className="shrink-0" /> : <SquareSlash size={12} className="shrink-0" />}
       <Avatar id={i.user} name={u.name} src={u.avatar} size={16} />
       <span className="max-w-[50%] shrink-0 truncate font-semibold" style={nameStyle(u.colour)}>{u.name}</span>
-      <span className="shrink-0">{comp ? '点了' : '使用了'}</span>
-      <span className="min-w-0 truncate font-semibold text-sub">{comp ? i.name : '/' + i.name}</span>
+      <span className="shrink-0">{comp ? '点了' : form ? '提交了' : '使用了'}</span>
+      <span className="min-w-0 truncate font-semibold text-sub">{comp || form ? i.name : '/' + i.name}</span>
     </div>
   )
 }

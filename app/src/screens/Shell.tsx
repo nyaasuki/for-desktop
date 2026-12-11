@@ -41,6 +41,7 @@ import { OnboardingHost } from './server/Onboarding'
 import { CreateGroup, DmMenu } from './chat/Group'
 import { InviteJoin } from './chat/InviteCard'
 import { ReportHost } from './Report'
+import { BotModalHost } from './chat/BotModal'
 import { CropHost } from '../components/Crop'
 import { ForwardHost } from './chat/Forward'
 import { SharePickerHost } from './voice/SharePicker'
@@ -289,6 +290,7 @@ export function Shell() {
       <QuickSwitch open={switchOpen} setOpen={setSwitchOpen} openServer={setServer} />
       <InviteJoin />
       <ReportHost />
+      <BotModalHost />
       <CropHost />
       <OnboardingHost serverId={server === HOME ? null : server} />
       <ForwardHost />

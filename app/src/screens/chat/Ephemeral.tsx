@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from 'motion/react'
-import { Eye, MousePointerClick, SquareSlash } from 'lucide-react'
+import { ClipboardList, Eye, MousePointerClick, SquareSlash } from 'lucide-react'
 import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { Markdown } from '../../lib/markdown'
@@ -34,9 +34,9 @@ export function EphemeralItem({ e }: { e: Ephemeral }) {
       className="group relative mt-2 rounded-2xl px-4 pt-1.5 pb-1 transition-colors hover:bg-paper/45">
       {e.command && (
         <div className="mb-1 flex h-5 min-w-0 items-center gap-1.5 pl-[52px] text-[12.5px] text-faint">
-          {e.ikind === 'component' ? <MousePointerClick size={13} className="shrink-0" /> : <SquareSlash size={13} className="shrink-0" />}
-          <span className="shrink-0">{e.ikind === 'component' ? '你点了' : '你使用了'}</span>
-          <span className="min-w-0 truncate font-semibold text-sub">{e.ikind === 'component' ? e.command : '/' + e.command}</span>
+          {e.ikind === 'component' ? <MousePointerClick size={13} className="shrink-0" /> : e.ikind === 'modal' ? <ClipboardList size={13} className="shrink-0" /> : <SquareSlash size={13} className="shrink-0" />}
+          <span className="shrink-0">{e.ikind === 'component' ? '你点了' : e.ikind === 'modal' ? '你提交了' : '你使用了'}</span>
+          <span className="min-w-0 truncate font-semibold text-sub">{e.ikind === 'command' || !e.ikind ? '/' + e.command : e.command}</span>
         </div>
       )}
       <div className="flex gap-3.5">

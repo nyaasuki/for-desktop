@@ -66,13 +66,17 @@ function drop(id: number) {
   }, 0)
 }
 
-/** 面板开着时占一条历史，返回键关掉它。只在网页端生效；默认只管手机布局，anySize 时平板/电脑宽度也管（右边滑出的抽屉） */
-export function useBackClose(open: boolean, close: () => void, anySize = false) {
+/**
+ * 面板开着时占一条历史，返回键关掉它。只在网页端生效；默认只管手机布局，anySize 时平板/电脑宽度也管（右边滑出的抽屉）。
+ * 按了返回但面板没关（比如先问一句「确定不填了？」）：那条历史已经用掉了，改一下 rearm 就重新占一条，
+ * 不然再按返回就把底下的页面退走了。
+ */
+export function useBackClose(open: boolean, close: () => void, anySize = false, rearm = 0) {
   const ref = useRef(close)
   ref.current = close
   useEffect(() => {
     if (!open || !isWeb || (!anySize && !isPhone())) return
     const id = push(() => ref.current())
     return () => drop(id)
-  }, [open])
+  }, [open, rearm])
 }
