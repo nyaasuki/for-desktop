@@ -8,10 +8,12 @@ import { usePhone } from '../lib/layout'
 /** tip：锁住时鼠标停上去的说明（同时显示禁止手势） */
 export function Switch({ on, set, label, disabled, tip }: { on: boolean; set: (v: boolean) => void; label: string; disabled?: boolean; tip?: string }) {
   // 手指设备上按的范围往外扩到 60×44（看起来还是原来大小）
+  // 尺寸都取 4 的倍数（44×28、圆钮 20、四周留 4）：125%、150%、175% 缩放下每段都是整设备像素，圆钮上下留边一样；
+  // 原来 26 高、留 3，在这些缩放下是 32.5 / 3.75 这种半像素，圆钮会上下差 1 个像素
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={tip && disabled ? `${label}（${tip}）` : label} title={disabled ? tip : undefined} disabled={disabled} onClick={() => { if (!disabled) set(!on) }}
-      className={cx('relative h-[26px] w-[44px] shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50', tip && disabled && 'cursor-not-allowed!', 'pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-[9px]', on ? 'bg-rose' : 'bg-dim')}>
-      <motion.span layout transition={spring} className="absolute top-[3px] size-5 rounded-full bg-white shadow-[0_1px_3px_rgb(60_50_40/.3)]" style={{ left: on ? 21 : 3 }} />
+      className={cx('relative h-7 w-[44px] shrink-0 rounded-full transition-colors duration-200 disabled:opacity-50', tip && disabled && 'cursor-not-allowed!', 'pointer-coarse:after:absolute pointer-coarse:after:-inset-x-2 pointer-coarse:after:-inset-y-2', on ? 'bg-rose' : 'bg-dim')}>
+      <motion.span layout transition={spring} className="absolute top-1 size-5 rounded-full bg-white shadow-[0_1px_3px_rgb(60_50_40/.3)]" style={{ left: on ? 20 : 4 }} />
     </button>
   )
 }
