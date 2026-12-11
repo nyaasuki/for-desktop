@@ -688,7 +688,7 @@ export function ServerSettings({ serverId, open, setOpen, page, setPage }: { ser
                 <span className="font-mono text-[11px] text-faint">ESC</span><X size={17} />
               </Dialog.Close>
             </header>
-            {/* 各分页共用一个滚动区：旧页淡出完、新页挂上之前回到顶部 */}
+            {/* 各分页共用一个滚动区：旧页淡出完、新页刚挂上还没显示时回到顶部 */}
             <div ref={scrollRef} className="card-scroll min-h-0 flex-1 overflow-y-auto">
               <AnimatePresence mode="wait" onExitComplete={() => scrollRef.current?.scrollTo(0, 0)}>
                 <motion.div key={cur.id} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
