@@ -478,6 +478,7 @@ export function SettingsDialog({ open, setOpen, page: start, onPage }: { open: b
   // 从别处点进来指定了页面（比如个人卡片的「编辑个人资料」）就跳过去；网页端没有的页面不跳
   useEffect(() => { if (open && start && !(isWeb && DESKTOP_ONLY.has(start))) setShown(start) }, [open, start])
   const title = nav.flatMap((g) => g.items).find((i) => i.id === page)?.label ?? ''
+  const scrollRef = useRef<HTMLDivElement>(null)
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
@@ -513,8 +514,9 @@ export function SettingsDialog({ open, setOpen, page: start, onPage }: { open: b
                 <span className="font-mono text-[11px] text-faint">ESC</span><X size={17} />
               </Dialog.Close>
             </header>
-            <div className="card-scroll min-h-0 flex-1 overflow-y-auto">
-              <AnimatePresence mode="wait">
+            {/* 各分页共用一个滚动区：旧页淡出完、新页刚挂上还没显示时回到顶部，不然新页停在上一页滚到的位置 */}
+            <div ref={scrollRef} className="card-scroll min-h-0 flex-1 overflow-y-auto">
+              <AnimatePresence mode="wait" onExitComplete={() => scrollRef.current?.scrollTo(0, 0)}>
                 <motion.div key={page} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
                   <SettingsBody page={page} />
                 </motion.div>

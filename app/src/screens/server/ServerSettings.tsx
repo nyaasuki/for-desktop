@@ -647,6 +647,7 @@ export function ServerSettings({ serverId, open, setOpen, page, setPage }: { ser
     return x ? { name: x.name, icon: x.iconURL, owner: x.ownerId === c.user?.id, pages: pages.filter((p) => allowed(x, p.need)).map((p) => p.id) } : null
   }, [serverId])
   const [del, setDel] = useState(false)
+  const scrollRef = useRef<HTMLDivElement>(null)
   const shown = pages.filter((p) => s?.pages.includes(p.id))
   const cur = shown.find((p) => p.id === page) ?? shown[0]
   // 服务器没了（被删、被踢）就关掉
@@ -687,8 +688,9 @@ export function ServerSettings({ serverId, open, setOpen, page, setPage }: { ser
                 <span className="font-mono text-[11px] text-faint">ESC</span><X size={17} />
               </Dialog.Close>
             </header>
-            <div className="card-scroll min-h-0 flex-1 overflow-y-auto">
-              <AnimatePresence mode="wait">
+            {/* 各分页共用一个滚动区：旧页淡出完、新页刚挂上还没显示时回到顶部 */}
+            <div ref={scrollRef} className="card-scroll min-h-0 flex-1 overflow-y-auto">
+              <AnimatePresence mode="wait" onExitComplete={() => scrollRef.current?.scrollTo(0, 0)}>
                 <motion.div key={cur.id} initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={{ duration: 0.18 }}>
                   {cur.id === 'overview' ? <Overview serverId={serverId} /> : cur.id === 'onboarding' ? <OnboardingSettings serverId={serverId} goRoles={() => setPage('roles')} /> : cur.id === 'roles' ? <Roles serverId={serverId} /> : cur.id === 'members' ? <Members serverId={serverId} /> : cur.id === 'emojis' ? <Emojis serverId={serverId} />
                     : cur.id === 'bans' ? <Bans serverId={serverId} /> : <Invites serverId={serverId} />}
