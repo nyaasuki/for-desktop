@@ -61,7 +61,13 @@ function BotModalView({ m }: { m: BotModal }) {
   const finish = () => setOpen(false)
   useEffect(() => { if (!open) { const t = setTimeout(() => closeModal(m.id), 160); return () => clearTimeout(t) } }, [open, m.id])
   const tryClose = () => { if (busy) return; if (dirty && !askClose) setAskClose(true); else finish() }
-  useBackClose(open, tryClose)
+  // 返回键：和点「取消」一样；没关掉（先问一句，或者正在提交）就重新占一条历史，再按返回才关
+  const [backGen, setBackGen] = useState(0)
+  useBackClose(open, () => {
+    const closes = !busy && !(dirty && !askClose)
+    tryClose()
+    if (!closes) setBackGen((g) => g + 1)
+  }, false, backGen)
 
   const set = (id: string, a: Partial<ModalAnswer>) => { setAnswers((x) => ({ ...x, [id]: { ...x[id], ...a, id } })); setErr(''); setAskClose(false) }
 
@@ -107,7 +113,7 @@ function BotModalView({ m }: { m: BotModal }) {
               ))}
             </div>
             {err && <div role="alert" className="mt-3 shrink-0 text-[12.5px] font-semibold text-rose-deep [overflow-wrap:anywhere]">{err}</div>}
-            {askClose && <div role="alert" className="mt-3 shrink-0 text-[12.5px] text-sub">填的内容会丢掉，再点一次「取消」就关掉。</div>}
+            {askClose && <div role="alert" className="mt-3 shrink-0 text-[12.5px] text-sub">填的内容会丢掉，点「确定不填了」就关掉。</div>}
             <div className="mt-5 flex shrink-0 justify-end gap-2">
               <button type="button" className={cancelBtn} onClick={tryClose} disabled={busy}>{askClose ? '确定不填了' : '取消'}</button>
               <button type="submit" disabled={busy || (tried && !ok)} className={primaryBtn}>{busy ? '提交中…' : '提交'}</button>

@@ -233,6 +233,8 @@ export function Composer({ title, canSend, canUpload, ann = false, hint, closed 
     return () => { clearTimeout(t); ctl.abort() }
   }, [acKey]) // eslint-disable-line react-hooks/exhaustive-deps
   const acNow = ac && ac.scope === acScope ? ac : null
+  /** 列出来的候选是之前打的字问来的，新的还没回来 */
+  const acStale = !!acOpt && !!acNow?.loading && acNow.choices.length > 0
   // 还在打命令名：`/xx`，光标在最后
   const pickerQ = slash && !parsed?.segs.length && /^\/\S*$/u.test(text) && caret === text.length && dismissed !== '/' ? text.slice(1).toLowerCase() : null
 
@@ -620,6 +622,8 @@ export function Composer({ title, canSend, canUpload, ann = false, hint, closed 
                 if (suggestions.length && !e.altKey && !e.ctrlKey && !e.metaKey) {
                   if (e.key === 'ArrowDown') { e.preventDefault(); setSel((i) => (i + 1) % suggestions.length); return }
                   if (e.key === 'ArrowUp') { e.preventDefault(); setSel((i) => (i <= 0 ? suggestions.length - 1 : i - 1)); return }
+                  // 候选还是上一次打的字的（新的在路上）：回车和 Tab 先不选，免得把刚打的字换成旧候选
+                  if ((e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey)) && acStale) { e.preventDefault(); return }
                   if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && sel >= 0)) { e.preventDefault(); choose(suggestions[Math.max(sel, 0)]); return }
                   if (e.key === 'Escape') { e.preventDefault(); setDismissed(pickerQ !== null ? '/' : cmdSuggestions ? `/${caret}` : `${trigger!.start}${trigger!.kind}`); return }
                 }
