@@ -12,6 +12,7 @@ import { resetOutbox } from '../screens/chat/outbox'
 import { resetEphemeral, watchEphemeral } from './ephemeral'
 import { resetBotComponents, watchBotComponents } from './botComponents'
 import { resetBotModals, watchBotModals } from './botModals'
+import { resetAutocomplete } from './commands'
 import { apiUrl, DEFAULT_INSTANCE, getInstance, getSession, setInstance, setSession, storedInstance, type StoredSession } from './session'
 
 /*
@@ -138,7 +139,7 @@ export function ClientProvider({ children }: { children: ReactNode }) {
 
   /** 退出登录、会话失效时清掉跟账号有关的本地状态 */
   const teardown = useCallback(() => {
-    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOnboarded(); resetOutbox(); resetMemberRoles(); resetPresenceExpiry(); resetEphemeral(); resetBotComponents(); resetBotModals()
+    resetNotifyPrefs(); resetMentionReasons(); resetOrdering(); resetOnboarded(); resetOutbox(); resetMemberRoles(); resetPresenceExpiry(); resetEphemeral(); resetBotComponents(); resetBotModals(); resetAutocomplete()
     pending.current = null
     // 还在等的启动检查、登录结果都作废
     gen.current++
