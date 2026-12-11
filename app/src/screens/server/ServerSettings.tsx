@@ -251,7 +251,7 @@ function Roles({ serverId }: { serverId: string }) {
               <div className="lcd mb-5 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-[16px] p-3 text-[12.5px] leading-relaxed text-sub">
                 <span className="flex shrink-0 gap-2 font-mono text-[11px]"><span className="text-rose-deep">✕ 拒绝</span><span>／ 继承</span><span className="text-mint">✓ 允许</span></span>
                 <span className="min-w-0 flex-1 basis-[240px]">「继承」就是这个身份组不管这项，照比它低的身份组和「@所有人」来。拒绝会把低一层给的收回。</span>
-                {!sameAd(cur, keepLack(cur)) && !frozen && <button onClick={() => guard(`${sel}|reset`, reachable(data.mine, cur, cur, keepLack(cur)))} className="h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">全部改回继承</button>}
+                {!sameAd(cur, keepLack(cur)) && !frozen && <button onClick={() => guard(`${sel}|reset`, reachable(data.mine, cur, cur, keepLack(cur)))} className="ml-auto h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:bg-black/[0.05]">全部改回继承</button>}
               </div>
             )}
             {role?.self && (
