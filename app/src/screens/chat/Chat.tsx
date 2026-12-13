@@ -417,7 +417,14 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
     // 刚打开、往上加载更早的、列表被裁：最后一条没变或者还没定位好，不算新来的
     if (!positioned || !prev || !last || last <= prev) return
     const fresh = ids.some((id) => { if (id <= prev) return false; const m = c.messages.get(id); return !!m && m.authorId !== me && !m.systemMessage })
-    if (!fresh || !isAway() || placedEpoch.current === awayEpoch()) return
+    if (!fresh) return
+    // 人在看着、贴着底：这些新消息当场看到了，不画线。已读位置跟到最新（上面还有没看完的未读线就不动它）
+    if (!isAway()) {
+      const pending = !!lastRead && meta.some((x) => x.id > lastRead && x.id <= prev && x.author !== me)
+      if (stick.current && !pending) setLastRead(last)
+      return
+    }
+    if (placedEpoch.current === awayEpoch()) return
     placedEpoch.current = awayEpoch()
     // 人走开之前没看到底（往上翻着、或者打开时的未读还没看完）：原来的分隔线还有用，不挪
     if (!stick.current || (lastRead && lastRead >= prev)) return
