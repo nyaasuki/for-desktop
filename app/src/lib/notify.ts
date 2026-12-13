@@ -2,8 +2,8 @@ import type { Client, Message } from '../stoat'
 import { openPostOf } from './forum'
 import { getSettings } from './settings'
 import { play } from './sounds'
-import { isTauri, isWeb } from './native'
-import { isPhone } from './layout'
+import { isTauri } from './native'
+import { windowShown } from './attention'
 import { plain } from './markdown'
 import { explicitLevel } from './notifyPrefs'
 import { openMessageLink, type MsgLink } from './invite'
@@ -11,8 +11,9 @@ import { dismissToast, onToastAction, showToast } from './toast'
 
 /*
   系统通知：私信、@ 我（含 @ 我所在的身份组）、可选的全部消息。
-  正在看的那个频道也照样弹（用户 2026-12-08 要的）；只有手机网页版上正开着这个频道的聊天页时只响不弹（卡片会盖住顶栏）。
-  软件不在前台（最小化、收进托盘、切到别的程序）时照样弹，不看焦点。
+  正在看的那个频道：窗口露着（没最小化、没收进托盘；网页端标签页在前台）就不弹也不响，聊天区自己标已读，
+  人没在操作时在新消息上面画一条「新消息」分隔线（用户 2026-12-13 要的，推翻了 12-08「正在看的也弹」）。
+  最小化、收进托盘、网页端切到别的标签页时照样弹。
   自己发的、静音的频道不弹；频道、服务器设成「不通知」的不弹（lib/notifyPrefs）。
   桌面版默认用客户端自己画的弹出通知（lib/toast.ts，带「已读」「打开」），设置里可以换回 Windows 系统通知；
   两种都会闪一下任务栏。浏览器里用网页通知。
@@ -144,11 +145,6 @@ export function bindNotifications(c: Client) {
       : dm ? s.notifyDM
       : s.notifyAll || (m.mentioned && s.notifyMention)
     if (!want || m.isSuppressed) return
-    // 手机网页版：正开着这个频道、页面在前台，卡片会盖住顶栏的返回和通话键，只响一声
-    if (isWeb && isPhone() && (activeChannel === ch.id || (!!ch.post && activeChannel === ch.post.forum && openPostOf(ch.post.forum) === ch.id)) && document.visibilityState === 'visible' && document.hasFocus()) {
-      if (s.notifySound) ding()
-      return
-    }
     const who = m.username ?? '有人'
     const forum = ch.postForum
     const title = ch.type === 'DirectMessage' ? who : ch.type === 'Group' ? `${who} · ${ch.name}`
@@ -158,7 +154,12 @@ export function bindNotifications(c: Client) {
     const where = ch.type === 'DirectMessage' ? '私信' : ch.type === 'Group' ? ch.name ?? '群聊'
       : ch.post ? `${ch.post.title} · ${forum?.name ?? ''}`
       : `#${ch.name}${ch.server?.name ? ` · ${ch.server.name}` : ''}`
-    show(title, body.slice(0, 180), { sid: dm ? undefined : ch.serverId || undefined, cid: ch.id, mid: m.id }, { who, authorId: m.authorId ?? ch.id, avatar: m.customAvatarURL, where })
+    const to = { sid: dm ? undefined : ch.serverId || undefined, cid: ch.id, mid: m.id }
+    const card = { who, authorId: m.authorId ?? ch.id, avatar: m.customAvatarURL, where }
+    // 正在看的频道（论坛里正开着的帖子也算）、窗口露着：不弹不响，聊天区会标已读、人不在时画分隔线
+    const viewing = activeChannel === ch.id || (!!ch.post && activeChannel === ch.post.forum && openPostOf(ch.post.forum) === ch.id)
+    if (!viewing) { void show(title, body.slice(0, 180), to, card); return }
+    void windowShown().then((shown) => { if (!shown) void show(title, body.slice(0, 180), to, card) })
   }
   c.on('messageCreate', onMessage)
   return () => { c.off('messageCreate', onMessage) }
