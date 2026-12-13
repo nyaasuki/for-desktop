@@ -42,7 +42,7 @@ export function plain(text: string, c?: Client | null, serverId?: string) {
       .replace(new RegExp(`:(${ULID}):`, 'g'), (_, id) => `:${c.emojis.get(id)?.name ?? '表情'}:`)
   }
   return text
-    .replace(/```[^\n`]*\n?([\s\S]*?)```/g, '$1')
+    .replace(/```[\s\S]*?```/g, (f) => parseFence(f).code)
     .replace(/(\*\*|__|~~|\|\||!!|`)/g, '')
     .replace(/^>\s?|^#{1,3}\s+/gm, '')
     // [文字](链接) 只留文字；列表开头的 - * 1. 去掉
@@ -58,10 +58,9 @@ const HEAD = /^(#{1,3})\s+(\S.*)$/
 function blocks(text: string): ReactNode[] {
   const out: ReactNode[] = []
   // 先切出代码块，代码块里面什么都不解析
-  const parts = text.split(/(```[^\n`]*\n?[\s\S]*?```)/g)
+  const parts = text.split(/(```[\s\S]*?```)/g)
   parts.forEach((part, pi) => {
-    const fence = /^```([^\n`]*)\n?([\s\S]*?)```$/.exec(part)
-    if (fence) { out.push(<CodeBlock key={'c' + pi} lang={fence[1].trim()} code={fence[2].replace(/\n$/, '')} />); return }
+    if (pi % 2) { const f = parseFence(part); out.push(<CodeBlock key={'c' + pi} lang={f.lang} code={f.code} />); return }
     if (!part) return
     // 代码块前后的空行不算内容，不然代码块上下会多出一大块空白
     const trimmed = part.replace(/^\n+|\n+$/g, '')
@@ -108,18 +107,69 @@ function blocks(text: string): ReactNode[] {
   return out
 }
 
-function CodeBlock({ lang, code }: { lang: string; code: string }) {
+/**
+  拆开一个 ```…``` 代码块（含两头的 ```）。和 Discord 一样：
+  - 开头 ``` 后面紧跟换行之前的那段，是不带空格的一个词才算语言名（```js、```c++）；
+  - 整块只有一行（```测试文本```）时里面全是代码，没有语言名。以前这种会把「测试文本」当成语言名，代码是空的。
+*/
+export function parseFence(fence: string): { lang: string; code: string } {
+  const inner = fence.slice(3, -3)
+  const nl = inner.indexOf('\n')
+  let lang = ''
+  let code = inner
+  if (nl >= 0) {
+    const first = inner.slice(0, nl).trim()
+    if (!first || /^[\w+#.-]+$/.test(first)) { lang = first; code = inner.slice(nl + 1) }
+  }
+  return { lang, code: code.replace(/^\n+|\n+$/g, '') }
+}
+
+/** 复制到剪贴板，成功后 1.2 秒内 copied 为 true（按钮换成对勾） */
+function useCopy() {
   const [copied, setCopied] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const copy = (text: string) => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopied(true)
+      clearTimeout(timer.current)
+      timer.current = setTimeout(() => setCopied(false), 1200)
+    }, () => {})
+  }
+  return [copied, copy] as const
+}
+
+/*
+  复制键常驻在右上角（以前只在鼠标悬停时出现，触屏上根本点不到），平时是淡色，悬停代码块时变深。
+  复制键单占右边一列，代码的横向滚动区到它左边为止，长行横着滚的时候字不会从键底下穿过去。
+  没有语言名时：行高固定 20，单行代码块正好 40 高，28 的键上下各 6 居中；有语言名时：语言名那一行 32 高，键和它同一中线。
+*/
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const [copied, copy] = useCopy()
   const toks = useMemo(() => (lang ? highlight(code, lang) : null), [lang, code])
   return (
-    <div className="lcd group/code relative my-1.5 max-w-[720px] rounded-xl">
-      {lang && <div className="px-3.5 pt-2 font-mono text-[10.5px] tracking-wider text-faint uppercase">{lang}</div>}
-      <pre className="overflow-x-auto px-3.5 py-2.5 font-mono text-[12.5px] leading-relaxed text-text"><code>{toks ? toks.map((t, i) => (t.k ? <span key={i} className={TOK_CLASS[t.k]}>{t.v}</span> : t.v)) : code}</code></pre>
-      <button aria-label="复制代码" onClick={() => { navigator.clipboard.writeText(code); setCopied(true); setTimeout(() => setCopied(false), 1200) }}
-        className="absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-lg bg-paper/80 text-faint opacity-0 transition-opacity group-hover/code:opacity-100 hover:text-ink">
+    <div className="lcd group/code my-1.5 flex max-w-[720px] rounded-xl">
+      <div className="min-w-0 flex-1">
+        {lang && <div className="truncate py-2 pl-3.5 font-mono text-[10.5px] leading-4 tracking-wider text-faint uppercase">{lang}</div>}
+        <pre className={cx('overflow-x-auto py-2.5 pr-2 pl-3.5 font-mono text-[12.5px] leading-5 text-text', lang && 'pt-0.5')}><code>{toks ? toks.map((t, i) => (t.k ? <span key={i} className={TOK_CLASS[t.k]}>{t.v}</span> : t.v)) : code}</code></pre>
+      </div>
+      <button type="button" aria-label={copied ? '已复制' : '复制代码'} title={copied ? '已复制' : '复制代码'} onClick={() => copy(code)}
+        className={cx('mr-1.5 grid size-7 shrink-0 place-items-center rounded-lg text-faint transition-colors group-hover/code:text-sub hover:bg-black/[0.06] hover:text-ink', lang ? 'mt-0.5' : 'mt-1.5')}>
         {copied ? <Check size={14} className="text-mint" /> : <Copy size={14} />}
       </button>
     </div>
+  )
+}
+
+/** 行内代码：点一下复制里面的字（拖选文字时、在链接文字里时不复制），复制后短暂变绿 */
+function InlineCode({ text }: { text: string }) {
+  const [copied, copy] = useCopy()
+  return (
+    <code role="button" tabIndex={0} title={copied ? '已复制' : '点击复制'}
+      onClick={(e) => { if (!(e.target as Element).closest('a') && !window.getSelection()?.toString()) copy(text) }}
+      onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); copy(text) } }}
+      className={cx('cursor-pointer rounded-md px-1.5 py-px font-mono text-[0.88em] transition-colors',
+        copied ? 'bg-mint/15 text-mint' : 'bg-black/[0.06] text-rose-deep hover:bg-black/[0.1]')}>{text}</code>
   )
 }
 
@@ -158,7 +208,7 @@ function inline(text: string, depth = 0): ReactNode[] {
     const g = m[1] ?? m[2]
     const k = key++
     switch (kind) {
-      case 'code': out.push(<code key={k} className="rounded-md bg-black/[0.06] px-1.5 py-px font-mono text-[0.88em] text-rose-deep">{g}</code>); break
+      case 'code': out.push(<InlineCode key={k} text={g} />); break
       case 'user': out.push(<UserMention key={k} id={g} />); break
       case 'role': out.push(<RoleMention key={k} id={g} />); break
       case 'channel': out.push(<ChannelMention key={k} id={g} />); break
