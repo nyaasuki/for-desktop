@@ -163,17 +163,21 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
 
 /**
   行内代码：点一下复制里面的字（拖选文字时、在链接文字里时不复制），复制后短暂变绿。
-  点下去先等 250 毫秒：双击是为了选中一个词，这时第二下来了就取消，不复制整段。
+  鼠标点下去先等 250 毫秒：双击是为了选中一个词，这时第二下来了就取消，不复制整段。手指和触控笔点了当场复制（见下）。
 */
 function InlineCode({ text }: { text: string }) {
   const [copied, copy] = useCopy()
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const pointer = useRef('mouse')
   useEffect(() => () => clearTimeout(wait.current), [])
   return (
     <code role="button" tabIndex={0} title={copied ? '已复制' : '点击复制'}
+      onPointerDown={(e) => { pointer.current = e.pointerType }}
       onClick={(e) => {
         clearTimeout(wait.current)
         if (e.detail > 1 || (e.target as Element).closest('a')) return
+        // 手指、触控笔当场复制：Safari / iPhone 只许在点击处理里当场写剪贴板，放进定时器会被拒
+        if (pointer.current !== 'mouse') { if (!window.getSelection()?.toString()) copy(text); return }
         wait.current = setTimeout(() => { if (!window.getSelection()?.toString()) copy(text) }, 250)
       }}
       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); copy(text) } }}
