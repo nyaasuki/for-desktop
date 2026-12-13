@@ -31,6 +31,7 @@ import { useEphemeral } from '../../lib/ephemeral'
 import { ChatContext, useChat, type ChatCtx } from './context'
 import { useNarrowLayout, usePhone, useSize } from '../../lib/layout'
 import { isWeb } from '../../lib/native'
+import { awayEpoch, isAway, onShownChange, windowShown } from '../../lib/attention'
 import { SideDrawer } from '../../components/SideDrawer'
 import { PhonePage } from '../../components/PhonePage'
 import { PhoneCallStrip } from '../mobile/PhoneVoice'
@@ -393,15 +394,36 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
     if (el.scrollTop < 400 && !atStart && !loading) loadOlder()
   }, [atStart, loading, loadOlder, lastRead, ids])
 
-  // 看到底了而且窗口在前台 → 标为已读
+  // 看到底了而且窗口露着（没最小化、没收进托盘；不用有焦点）→ 标为已读
   const unread = useSnapshot(() => c.channels.get(channelId)?.unread ?? false, [channelId])
   useEffect(() => {
     const seen = positioned || (!loading && !ids.length)
-    const ack = () => { if (seen && atBottom && document.hasFocus() && c.channels.get(channelId)?.unread) c.channels.get(channelId)?.ack() }
+    let live = true
+    const ack = () => { if (live && seen && atBottom && c.channels.get(channelId)?.unread) void windowShown().then((ok) => { if (ok && live && c.channels.get(channelId)?.unread) void c.channels.get(channelId)?.ack() }) }
     ack()
     window.addEventListener('focus', ack)
-    return () => window.removeEventListener('focus', ack)
+    const off = onShownChange(ack)
+    return () => { live = false; window.removeEventListener('focus', ack); off() }
   }, [c, channelId, atBottom, unread, ids.length, positioned, loading])
+
+  // 人没在操作（窗口没焦点、最小化、两分钟没动）时来了别人的消息：分隔线挪到这条上面，回来一眼看到从哪开始是新的。
+  // 同一次走开只挪一次（第一条），人回来以后再走开、再来消息才挪到新位置
+  const placedEpoch = useRef(-1)
+  const lastSeen = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    const prev = lastSeen.current
+    const last = ids[ids.length - 1]
+    lastSeen.current = last
+    // 刚打开、往上加载更早的、列表被裁：最后一条没变或者还没定位好，不算新来的
+    if (!positioned || !prev || !last || last <= prev) return
+    const fresh = ids.some((id) => { if (id <= prev) return false; const m = c.messages.get(id); return !!m && m.authorId !== me && !m.systemMessage })
+    if (!fresh || !isAway() || placedEpoch.current === awayEpoch()) return
+    placedEpoch.current = awayEpoch()
+    // 人走开之前没看到底（往上翻着、或者打开时的未读还没看完）：原来的分隔线还有用，不挪
+    if (!stick.current || (lastRead && lastRead >= prev)) return
+    setLastRead(prev)
+    setBannerOff(false)
+  }, [ids, positioned]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 跳到某条消息：先确保加载到了，再滚到中间闪一下
   const chat = useChat()
@@ -543,11 +565,17 @@ function DayLine({ label }: { label: string }) {
   )
 }
 
+// 「新消息」两边的波浪线：一段 12×6 的波形横着铺，颜色用遮罩从背景色里抠出来（跟着主题色和深浅色走）
+const WAVE = `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='6' viewBox='0 0 12 6'%3E%3Cpath d='M0 3Q3 .6 6 3T12 3' fill='none' stroke='%23000' stroke-width='1.1'/%3E%3C/svg%3E")`
+const wave = (side: 'left' | 'right') => ({ maskImage: WAVE, WebkitMaskImage: WAVE, maskRepeat: 'repeat-x', WebkitMaskRepeat: 'repeat-x', maskSize: '12px 6px', WebkitMaskSize: '12px 6px', maskPosition: `${side} center`, WebkitMaskPosition: `${side} center` }) as const
+
 function UnreadLine() {
   return (
-    <div data-divider className="flex items-center gap-3 px-5 pt-3 pb-1">
-      <span className="h-px flex-1 bg-rose/50" />
-      <span className="rounded-md bg-rose px-1.5 py-px font-mono text-[10.5px] font-bold text-white">新消息</span>
+    <div data-divider className="flex items-center gap-2.5 px-5 pt-3 pb-1">
+      {/* 左边从右往左铺、右边从左往右铺：两段波浪在字的两边是同一个相位，看着对称 */}
+      <span className="h-1.5 min-w-4 flex-1 bg-rose/55" style={wave('right')} />
+      <span className="shrink-0 text-[12px] leading-4 font-semibold text-rose">新消息</span>
+      <span className="h-1.5 min-w-4 flex-1 bg-rose/55" style={wave('left')} />
     </div>
   )
 }
