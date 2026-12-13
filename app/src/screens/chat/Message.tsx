@@ -276,7 +276,7 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
               </div>
             )}
             {grouped && v.pinned && <div className="flex h-5 items-center"><Pinned /></div>}
-            <div className={grouped ? '' : 'mt-0.5'}>{body}</div>
+            <div className={grouped ? 'msg-cont' : 'mt-0.5'}>{body}</div>
           </div>
           {!editing && !selecting && !touch && <HoverBar id={id} perms={perms} onDelete={del} />}
         </div>
