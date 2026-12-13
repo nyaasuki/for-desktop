@@ -98,7 +98,7 @@ export function Bots() {
                 <AnimatePresence initial={false}>
                   {open === b.id && (
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden">
-                      <BotDetail id={b.id} typed={typed?.id === b.id ? typed.name : undefined} onDeleted={() => setIds((l) => (l ?? []).filter((x) => x !== b.id))} />
+                      <BotDetail id={b.id} typed={typed?.id === b.id ? typed.name : undefined} onRenamed={() => setTyped(null)} onDeleted={() => setIds((l) => (l ?? []).filter((x) => x !== b.id))} />
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -115,7 +115,7 @@ export function Bots() {
   )
 }
 
-function BotDetail({ id, typed, onDeleted }: { id: string; typed?: string; onDeleted: () => void }) {
+function BotDetail({ id, typed, onRenamed, onDeleted }: { id: string; typed?: string; onRenamed: () => void; onDeleted: () => void }) {
   const { client } = useClient()
   const c = client!
   const b = useSnapshot(() => {
@@ -173,23 +173,27 @@ function BotDetail({ id, typed, onDeleted }: { id: string; typed?: string; onDel
           <button disabled={busy} onClick={() => fileRef.current?.click()} className={cx(btn, 'flex items-center gap-1.5')}><Camera size={14} />{pct !== null ? `${pct}%` : '换头像'}</button>
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { pickAvatar(e.target.files?.[0]); e.target.value = '' }} />
         </Row>
-        <div className="flex items-end gap-2 py-3">
-          <label className="block flex-1"><div className="mb-1.5 text-[13px] font-semibold text-sub">名字</div>
-            <input className={field} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} /></label>
-          <button disabled={busy || !name.trim() || name.trim() === b.name} onClick={() => run(async () => {
-            const want = name.trim()
-            await bot().edit({ name: want })
-            const u = await c.api.get(`/users/${id as ''}` as never) as { username?: string }
-            syncUser(u)
-            setAsked(want)
-            if (u.username) setName(u.username)
-          }, '名字已保存')} className={btn}>保存名字</button>
-        </div>
-        {asked && asked !== b.name && (
-          <div className="-mt-1.5 pb-3 text-[12.5px] leading-relaxed text-rose-deep [overflow-wrap:anywhere]">
-            你填的是「{asked}」，服务器存成了「{b.name}」：长得像英文字母的字（全角字母、花体字等）会被换成普通字母。
+        {/* 输入行和提示放同一格：Block 是 divide-y，提示单独一格会被分隔线划过 */}
+        <div className="py-3">
+          <div className="flex items-end gap-2">
+            <label className="block flex-1"><div className="mb-1.5 text-[13px] font-semibold text-sub">名字</div>
+              <input className={field} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} /></label>
+            <button disabled={busy || !name.trim() || name.trim() === b.name} onClick={() => run(async () => {
+              const want = name.trim()
+              await bot().edit({ name: want })
+              const u = await c.api.get(`/users/${id as ''}` as never) as { username?: string }
+              syncUser(u)
+              setAsked(want)
+              onRenamed() // 新建时记下的名字已经过时，收起再展开不再拿它当「你填的」
+              if (u.username) setName(u.username)
+            }, '名字已保存')} className={btn}>保存名字</button>
           </div>
-        )}
+          {asked && asked !== b.name && (
+            <div className="mt-1.5 text-[12.5px] leading-relaxed text-rose-deep [overflow-wrap:anywhere]">
+              你填的是「{asked}」，服务器存成了「{b.name}」：形近字（全角字母、花体字等）会被换成普通字母，太短会补下划线。
+            </div>
+          )}
+        </div>
         <Row title="公开" desc="打开后别人知道 ID 也能把它加到自己的服务器；关着只有你能加。">
           <Switch label="公开" on={b.public} set={(v) => run(() => bot().edit({ public: v }), v ? '已公开' : '已设为私有')} />
         </Row>
