@@ -443,7 +443,8 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch, hold
       name: s.name,
       banner: s.bannerURL,
       channels: s.channels.length,
-      cats: s.orderedChannels.map((cat) => ({
+      // 分类里本来有频道、但自己一个都看不到（私密分类）：整个分类不显示；本来就空的分类照常显示
+      cats: s.orderedChannels.filter((cat) => cat.channels.length > 0 || !s.categories?.find((k) => k.id === cat.id)?.channels.length).map((cat) => ({
         id: cat.id, title: cat.title,
         channels: cat.channels.filter(Boolean).map((ch) => ({
           id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, ann: ch.isAnnouncement, forum: ch.isForum, priv: isPrivateChannel(ch), unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id),
