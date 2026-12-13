@@ -282,6 +282,13 @@ html.dark[data-accent="sky"], html.dark[data-accent="violet"] { --color-music: #
 /* 关掉动效：切换、弹出不过渡（加载中的点阵动画保留，不然看不出在加载） */
 [data-reduce-motion] *, [data-reduce-motion] *::before, [data-reduce-motion] *::after { transition-duration: 0s !important; transition-delay: 0s !important; scroll-behavior: auto !important; }
 
+/*
+  接在同一个人后面、不带名字那一行的消息（.msg-cont）以代码块开头时：悬停操作栏在这一行顶上 -14 到 +22，
+  会压住代码块右上角的复制键（没有语言名时键在行顶 +14，有语言名时 +10）。代码块往下让开，键离操作栏下边 2 像素。
+  触屏没有悬停操作栏，不用让。
+*/
+html:not([data-touch]) .msg-cont > .msg-text:first-child > .md > [data-code]:first-child { margin-top: 16px; }
+html:not([data-touch]) .msg-cont > .msg-text:first-child > .md > [data-code][data-lang]:first-child { margin-top: 20px; }
 [data-compact] .msg-head { margin-top: 2px; padding-top: 4px; padding-bottom: 2px; }
 [data-compact] .msg-avatar > div { width: 28px !important; height: 28px !important; }
 [data-compact] .msg-avatar { padding-top: 2px; }

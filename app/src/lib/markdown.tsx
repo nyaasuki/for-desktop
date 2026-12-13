@@ -148,7 +148,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   const [copied, copy] = useCopy()
   const toks = useMemo(() => (lang ? highlight(code, lang) : null), [lang, code])
   return (
-    <div className="lcd group/code my-1.5 flex max-w-[720px] rounded-xl">
+    <div data-code data-lang={lang || undefined} className="lcd group/code my-1.5 flex max-w-[720px] rounded-xl">
       <div className="min-w-0 flex-1">
         {lang && <div className="truncate py-2 pl-3.5 font-mono text-[10.5px] leading-4 tracking-wider text-faint uppercase">{lang}</div>}
         <pre className={cx('overflow-x-auto py-2.5 pr-2 pl-3.5 font-mono text-[12.5px] leading-5 text-text', lang && 'pt-0.5')}><code>{toks ? toks.map((t, i) => (t.k ? <span key={i} className={TOK_CLASS[t.k]}>{t.v}</span> : t.v)) : code}</code></pre>
