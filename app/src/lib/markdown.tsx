@@ -161,12 +161,21 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   )
 }
 
-/** 行内代码：点一下复制里面的字（拖选文字时、在链接文字里时不复制），复制后短暂变绿 */
+/**
+  行内代码：点一下复制里面的字（拖选文字时、在链接文字里时不复制），复制后短暂变绿。
+  点下去先等 250 毫秒：双击是为了选中一个词，这时第二下来了就取消，不复制整段。
+*/
 function InlineCode({ text }: { text: string }) {
   const [copied, copy] = useCopy()
+  const wait = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(wait.current), [])
   return (
     <code role="button" tabIndex={0} title={copied ? '已复制' : '点击复制'}
-      onClick={(e) => { if (!(e.target as Element).closest('a') && !window.getSelection()?.toString()) copy(text) }}
+      onClick={(e) => {
+        clearTimeout(wait.current)
+        if (e.detail > 1 || (e.target as Element).closest('a')) return
+        wait.current = setTimeout(() => { if (!window.getSelection()?.toString()) copy(text) }, 250)
+      }}
       onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); copy(text) } }}
       className={cx('cursor-pointer rounded-md px-1.5 py-px font-mono text-[0.88em] transition-colors',
         copied ? 'bg-mint/15 text-mint' : 'bg-black/[0.06] text-rose-deep hover:bg-black/[0.1]')}>{text}</code>
