@@ -177,7 +177,11 @@ function BotDetail({ id, typed, onRenamed, onDeleted }: { id: string; typed?: st
         <div className="py-3">
           <div className="flex items-end gap-2">
             <label className="block flex-1"><div className="mb-1.5 text-[13px] font-semibold text-sub">名字</div>
-              <input className={field} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} /></label>
+              <input className={field} value={name} maxLength={32} onChange={(e) => {
+              setName(e.target.value)
+              // 开始改下一个名字，上一次「你填的 / 存成了」的说明就过时了，马上清掉
+              if (asked) { setAsked(''); onRenamed() }
+            }} /></label>
             <button disabled={busy || !name.trim() || name.trim() === b.name} onClick={() => run(async () => {
               const want = name.trim()
               await bot().edit({ name: want })
