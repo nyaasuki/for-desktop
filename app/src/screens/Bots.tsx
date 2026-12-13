@@ -59,6 +59,8 @@ export function Bots() {
   const [open, setOpen] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [name, setName] = useState('')
+  // 刚建的机器人：记下用户填的名字，服务器存的不一样时在详情里说一声
+  const [typed, setTyped] = useState<{ id: string; name: string } | null>(null)
   useEffect(() => {
     c.bots.fetchOwned().then((b) => setIds(b.map((x) => x.id))).catch((e) => { setIds([]); setErr(errorText(e)) })
   }, [c])
@@ -96,7 +98,7 @@ export function Bots() {
                 <AnimatePresence initial={false}>
                   {open === b.id && (
                     <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={soft} className="overflow-hidden">
-                      <BotDetail id={b.id} onDeleted={() => setIds((l) => (l ?? []).filter((x) => x !== b.id))} />
+                      <BotDetail id={b.id} typed={typed?.id === b.id ? typed.name : undefined} onRenamed={() => setTyped(null)} onDeleted={() => setIds((l) => (l ?? []).filter((x) => x !== b.id))} />
                     </motion.div>
                   )}
                 </AnimatePresence>
@@ -105,15 +107,15 @@ export function Bots() {
           </div>
         )}
       <FormDialog open={creating} setOpen={setCreating} title="创建机器人" action="创建" disabled={!name.trim()}
-        desc="名字就是机器人的用户名，2 到 32 个字，只能用字母、数字、下划线、点和短横线。"
-        onSubmit={async () => { const b = await c.bots.createBot(name.trim()); setIds((l) => [b.id, ...(l ?? [])]); setOpen(b.id) }}>
+        desc="名字就是机器人的用户名，2 到 32 个字，可以用中文、字母、数字、下划线、点和短横线，不能有空格。"
+        onSubmit={async () => { const b = await c.bots.createBot(name.trim()); setTyped({ id: b.id, name: name.trim() }); setIds((l) => [b.id, ...(l ?? [])]); setOpen(b.id) }}>
         <Field label="名字"><input autoFocus value={name} onChange={(e) => setName(e.target.value)} maxLength={32} placeholder="比如 daofeng_bot" className={input} /></Field>
       </FormDialog>
     </>
   )
 }
 
-function BotDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
+function BotDetail({ id, typed, onRenamed, onDeleted }: { id: string; typed?: string; onRenamed: () => void; onDeleted: () => void }) {
   const { client } = useClient()
   const c = client!
   const b = useSnapshot(() => {
@@ -125,6 +127,9 @@ function BotDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
   const [show, setShow] = useState(false)
   const [copied, setCopied] = useState(false)
   const [name, setName] = useState(b?.name ?? '')
+  // 用户最后一次要的名字。服务器会把全角字母、花体字这类「长得像英文字母」的字换成普通字母，
+  // 存下来的和填的可能不一样；不一样时在输入框下面说清楚，不然按钮一直亮着、点了像没反应
+  const [asked, setAsked] = useState(typed ?? '')
   const [target, setTarget] = useState('')
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
@@ -168,10 +173,30 @@ function BotDetail({ id, onDeleted }: { id: string; onDeleted: () => void }) {
           <button disabled={busy} onClick={() => fileRef.current?.click()} className={cx(btn, 'flex items-center gap-1.5')}><Camera size={14} />{pct !== null ? `${pct}%` : '换头像'}</button>
           <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { pickAvatar(e.target.files?.[0]); e.target.value = '' }} />
         </Row>
-        <div className="flex items-end gap-2 py-3">
-          <label className="block flex-1"><div className="mb-1.5 text-[13px] font-semibold text-sub">名字</div>
-            <input className={field} value={name} maxLength={32} onChange={(e) => setName(e.target.value)} /></label>
-          <button disabled={busy || !name.trim() || name.trim() === b.name} onClick={() => run(async () => { await bot().edit({ name: name.trim() }); syncUser(await c.api.get(`/users/${id as ''}` as never)) })} className={btn}>保存名字</button>
+        {/* 输入行和提示放同一格：Block 是 divide-y，提示单独一格会被分隔线划过 */}
+        <div className="py-3">
+          <div className="flex items-end gap-2">
+            <label className="block flex-1"><div className="mb-1.5 text-[13px] font-semibold text-sub">名字</div>
+              <input className={field} value={name} maxLength={32} onChange={(e) => {
+              setName(e.target.value)
+              // 开始改下一个名字，上一次「你填的 / 存成了」的说明就过时了，马上清掉
+              if (asked) { setAsked(''); onRenamed() }
+            }} /></label>
+            <button disabled={busy || !name.trim() || name.trim() === b.name} onClick={() => run(async () => {
+              const want = name.trim()
+              await bot().edit({ name: want })
+              const u = await c.api.get(`/users/${id as ''}` as never) as { username?: string }
+              syncUser(u)
+              setAsked(want)
+              onRenamed() // 新建时记下的名字已经过时，收起再展开不再拿它当「你填的」
+              if (u.username) setName(u.username)
+            }, '名字已保存')} className={btn}>保存名字</button>
+          </div>
+          {asked && asked !== b.name && (
+            <div className="mt-1.5 text-[12.5px] leading-relaxed text-rose-deep [overflow-wrap:anywhere]">
+              你填的是「{asked}」，服务器存成了「{b.name}」：形近字（全角字母、花体字等）会被换成普通字母，太短会补下划线。
+            </div>
+          )}
         </div>
         <Row title="公开" desc="打开后别人知道 ID 也能把它加到自己的服务器；关着只有你能加。">
           <Switch label="公开" on={b.public} set={(v) => run(() => bot().edit({ public: v }), v ? '已公开' : '已设为私有')} />
