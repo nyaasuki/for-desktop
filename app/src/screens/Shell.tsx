@@ -443,8 +443,10 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch, hold
       name: s.name,
       banner: s.bannerURL,
       channels: s.channels.length,
-      // 分类里本来有频道、但自己一个都看不到（私密分类）：整个分类不显示；本来就空的分类照常显示
-      cats: s.orderedChannels.filter((cat) => cat.channels.length > 0 || !s.categories?.find((k) => k.id === cat.id)?.channels.length).map((cat) => ({
+      // 分类里本来有频道、但自己一个都看不到（私密分类）：整个分类不显示；本来就空的分类照常显示。
+      // 有管理频道权限的照常全显示：服务端删频道不会把 ID 从分类里删掉，删光频道的分类不能被藏起来，不然改不了名、删不掉
+      // （用 s.havePermission 而不是上面的 manage，手机上 manage 恒为 false）
+      cats: s.orderedChannels.filter((cat) => s.havePermission('ManageChannel') || cat.channels.length > 0 || !s.categories?.find((k) => k.id === cat.id)?.channels.length).map((cat) => ({
         id: cat.id, title: cat.title,
         channels: cat.channels.filter(Boolean).map((ch) => ({
           id: ch.id, name: ch.name, icon: ch.icon ? ch.iconURL : undefined, voice: ch.isVoice, ann: ch.isAnnouncement, forum: ch.isForum, priv: isPrivateChannel(ch), unread: ch.unread && !ch.muted, muted: ch.muted, ownMute: channelMutedOnly(ch.id),
