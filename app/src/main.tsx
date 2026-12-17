@@ -14,7 +14,7 @@ if (label === 'sharebar' || (import.meta.env.DEV && location.hash === '#sharebar
   // 自绘通知窗口（标签 toast）：同一份页面，只渲染通知卡片
   import('./screens/toast/ToastWindow').then(({ mountToast }) => mountToast(root))
 } else {
-  Promise.all([import('./App'), import('./lib/voice/sysaudio'), import('./lib/desktop'), import('./lib/update'), import('./lib/pwa')]).then(([{ App }, { installSystemAudio }, { bindDesktop }, { bindUpdates }, { registerServiceWorker }]) => {
+  Promise.all([import('./App'), import('./lib/voice/sysaudio'), import('./lib/desktop'), import('./lib/update'), import('./lib/pwa'), import('./lib/dlgSnap')]).then(([{ App }, { installSystemAudio }, { bindDesktop }, { bindUpdates }, { registerServiceWorker }, { startDialogSnap }]) => {
     // 网页端：装成 App 用的 Service Worker（断网时的提示页）
     registerServiceWorker()
     // 共享屏幕时用原生方式抓系统声音（只在桌面版生效）
@@ -23,6 +23,8 @@ if (label === 'sharebar' || (import.meta.env.DEV && location.hash === '#sharebar
     bindDesktop()
     // 自动升级的状态
     bindUpdates()
+    // 居中弹窗对齐到整设备像素（窗口高度是奇数时不发虚）
+    startDialogSnap()
     createRoot(root).render(
       <StrictMode>
         <App />
