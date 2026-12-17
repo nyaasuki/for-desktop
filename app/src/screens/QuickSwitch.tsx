@@ -115,7 +115,7 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
         <Dialog.Backdrop className="fixed inset-0 z-40 bg-scrim/45 backdrop-blur-[4px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0" />
-        <Dialog.Popup className="raised fixed top-[14%] left-1/2 z-40 w-[min(560px,92%)] -translate-x-1/2 overflow-hidden rounded-[24px] outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+        <Dialog.Popup className="raised dlg-top z-40 w-[min(560px,92%)] overflow-hidden rounded-[24px] outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
           <Dialog.Title className="sr-only">快速跳转</Dialog.Title>
           <div className="p-3">
             <div className="well flex h-12 items-center gap-2.5 rounded-[15px] px-4">
