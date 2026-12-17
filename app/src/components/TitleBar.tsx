@@ -4,7 +4,7 @@ import { cx } from '../ui'
 import { isMacApp, isTauri, windowControls } from '../lib/native'
 
 /** 自绘标题栏：整条可以拖动窗口，双击最大化；右边三个窗口按钮。
-    Mac 上窗口按钮是系统的红黄绿，盖在左上角（lib.rs 里 traffic_light_position 18,18），左边让出位置；
+    Mac 上窗口按钮是系统的红黄绿，盖在左上角（lib.rs 里 traffic_light_position 18,26），左边让出位置；
     双击交给 Tauri 的拖动脚本（Mac 上它在松开鼠标时缩放窗口），这里再切一次就抵消了 */
 export function TitleBar({ children, right }: { children?: ReactNode; right?: ReactNode }) {
   const btn = 'grid h-9 w-11 place-items-center rounded-[10px] text-faint transition-colors'

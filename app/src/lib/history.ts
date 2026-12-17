@@ -48,7 +48,7 @@ export function useNavHistory(loc: Loc, go: (l: Loc) => void, valid: (l: Loc) =>
       if (e.defaultPrevented) return
       // Mac 上 ⌥← / → 是输入框里按词移动光标，后退前进用系统的习惯 ⌘[ / ⌘]
       const dir = isMac
-        ? (e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && (e.key === '[' || e.key === ']') ? (e.key === '[' ? -1 : 1) : 0)
+        ? (e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight') ? (e.code === 'BracketLeft' ? -1 : 1) : 0)
         : (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') ? (e.key === 'ArrowLeft' ? -1 : 1) : 0)
       if (!dir || overlayOpen()) return
       e.preventDefault()

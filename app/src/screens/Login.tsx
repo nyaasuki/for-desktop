@@ -689,7 +689,7 @@ export function Login({ link, onLinkDone }: { link?: EmailLink; onLinkDone?: () 
   return (
     <div className="flex h-full flex-col bg-body" onContextMenu={(e) => e.preventDefault()}>
       <TitleBar />
-      <div className="grid min-h-0 flex-1 grid-cols-1 place-items-center overflow-y-auto p-6 short:py-4 max-md:px-3 max-md:pt-2 max-md:pb-[calc(env(safe-area-inset-bottom)+12px)]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 place-items-center overflow-y-auto p-6 md:short:py-4 max-md:px-3 max-md:pt-2 max-md:pb-[calc(env(safe-area-inset-bottom)+12px)]">
         <motion.div initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring}
           className="raised flex w-[min(940px,100%)] gap-2 rounded-[32px] p-2">
           <div className="relative hidden w-[min(440px,calc(100%-480px))] shrink-0 flex-col justify-between overflow-hidden rounded-[26px] bg-field p-8 ring-1 ring-edge short:py-6 md:flex">
