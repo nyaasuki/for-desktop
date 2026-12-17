@@ -1,4 +1,4 @@
-import { isTauri } from '../native'
+import { isMacApp, isTauri } from '../native'
 import workletUrl from './pcmWorklet.ts?worker&url'
 import type { PcmOptions, PcmStats } from './pcmWorklet'
 
@@ -125,7 +125,8 @@ function wrap(track: MediaStreamTrack, ctx: AudioContext, first: number, firstPi
 /** 启动时调一次：替换 getDisplayMedia，要声音时换成原生抓的系统声音 */
 export function installSystemAudio() {
   const md = navigator.mediaDevices
-  if (!isTauri || !md?.getDisplayMedia) return
+  // Mac 不套：系统声音由 WebKit 自己给；而且套了以后中间有 await，点击就不算数了（见 voice.ts 的 macPicked）
+  if (!isTauri || isMacApp || !md?.getDisplayMedia) return
   const original = md.getDisplayMedia.bind(md)
   md.getDisplayMedia = async (options?: DisplayMediaStreamOptions) => {
     // 在我们自己的选择窗里选好了：不弹 WebView2 的窗口，用原生抓的画面和声音

@@ -1013,13 +1013,23 @@ let shareLimit: VideoLimit | null = null
 // 这次共享要优先协商的 H.264 档次（走硬件的那几档，见 shareCodec.ts）
 let shareProfiles: string[] = []
 let displayWrapped = false
+// 没套之前的 getDisplayMedia（Mac 上要在点击的那一刻直接调它，见 macPicked）
+let rawDisplay: ((o?: DisplayMediaStreamOptions) => Promise<MediaStream>) | null = null
+/*
+  Mac：WebKit 只在用户刚点过的那一下里让网页调 getDisplayMedia，中间隔了几次 await（查编码等）就会被拒。
+  所以点共享键时先直接弹系统的选择窗，拿到的流放在这里，等 LiveKit 自己调 getDisplayMedia 时交给它
+*/
+let macPicked: Promise<MediaStream> | null = null
 function wrapDisplayMedia() {
   const md = navigator.mediaDevices
   if (displayWrapped || !md?.getDisplayMedia) return
   displayWrapped = true
   const inner = md.getDisplayMedia.bind(md)
+  rawDisplay = inner
   md.getDisplayMedia = async (options?: DisplayMediaStreamOptions) => {
-    const stream = await inner(options)
+    const picked = macPicked
+    macPicked = null
+    const stream = await (picked ?? inner(options))
     if (shareLimit) await fitStream(stream, shareLimit)
     for (const t of stream.getVideoTracks()) preferProfiles(t, shareProfiles)
     return stream
@@ -1038,8 +1048,20 @@ export async function toggleShare() {
     return
   }
   if (!snap.canVideo) { deviceError('share', '这里没有共享屏幕的权限'); return }
-  // Mac 版的内嵌浏览器不让网页自己抓屏幕，要等原生的 ScreenCaptureKit 共享做好
-  if (isMacApp) { deviceError('share', 'Mac 版暂时还不能共享屏幕'); return }
+  // Mac：趁这一下点击还算数，先弹系统的选择窗（见 macPicked）；选了什么、点没点取消，等下 LiveKit 那边一起处理
+  if (isMacApp) {
+    const md = navigator.mediaDevices
+    if (!md?.getDisplayMedia) { deviceError('share', '这个 macOS 版本不支持共享屏幕'); return }
+    const s = getSettings()
+    const q = quality(s.shareQuality)
+    const picked = (rawDisplay ?? md.getDisplayMedia.bind(md))({
+      video: q.capture ? { width: q.capture.width, height: q.capture.height, frameRate: q.capture.frameRate } : true,
+      audio: s.shareAudio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
+    })
+    // 先挂上空的 catch：后面要是在 LiveKit 调之前就退出了，被拒不会变成没人接的错误
+    picked.catch(() => {})
+    macPicked = picked
+  }
   const limit = videoLimit(cli)
   // 桌面版：先弹我们自己的选择窗，选好的来源由 getDisplayMedia（sysaudio.ts 里替换过的）接走
   if (await nativeShareAvailable()) {
@@ -1059,7 +1081,7 @@ export async function toggleShare() {
     width: q.capture?.width ?? 1920, height: q.capture?.height ?? 1080,
     framerate: q.capture?.frameRate ?? 30, bitrate: q.encoding.maxBitrate, av1: s.shareAv1,
   })
-  if (room !== r || snap.status !== 'connected' || r.localParticipant.isScreenShareEnabled) { setChoice(null); return }
+  if (room !== r || snap.status !== 'connected' || r.localParticipant.isScreenShareEnabled) { setChoice(null); dropMacPicked(); return }
   wrapDisplayMedia()
   shareLimit = limit
   shareProfiles = choice.profiles
@@ -1083,10 +1105,18 @@ export async function toggleShare() {
     if ((e as Error)?.name !== 'NotAllowedError' && (e as Error)?.name !== 'AbortError') deviceError('share', '共享屏幕失败：' + ((e as Error)?.message ?? ''))
   } finally {
     setChoice(null)
+    dropMacPicked()
     shareLimit = null
     shareProfiles = []
   }
   recompute()
+}
+
+/** Mac：先弹选择窗拿到的流最后没交给 LiveKit（中途退出了）：停掉，不然系统一直显示在共享 */
+function dropMacPicked() {
+  const picked = macPicked
+  macPicked = null
+  void picked?.then((stream) => { for (const t of stream.getTracks()) t.stop() }, () => {})
 }
 
 function publishOptions(choice: CodecChoice, encoding: VideoEncoding) {
