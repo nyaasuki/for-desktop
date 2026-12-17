@@ -7,6 +7,10 @@
 //!
 //! 本机，在 `%LOCALAPPDATA%\com.nyaasuki.stoat\`：
 //!
+//! Mac 版读另外两个文件 `latest-mac.json`、`latest-mac-dev.json`，升级包是整个 Stoat.app 压成的 zip
+//! （`Stoat-<ver>-mac.zip`，installer/scripts/build-mac.mjs 打的）；Windows 的清单和 Mac 的互相不收（看升级包的后缀）。
+//! Mac 上本机文件在 `~/Library/Application Support/com.nyaasuki.stoat/`，样子和下面一样，只是名字换成 zip。
+//!
 //! ```text
 //! update.json                        { "auto": true, "channel": "stable" }：设置 → 关于里的开关
 //! updates/latest.json                下面那个安装程序的信封，收到时的原样
@@ -110,7 +114,11 @@ impl Channel {
     }
 
     pub fn file(self) -> &'static str {
-        match self { Channel::Stable => "latest.json", Channel::Dev => "latest-dev.json" }
+        if cfg!(target_os = "macos") {
+            match self { Channel::Stable => "latest-mac.json", Channel::Dev => "latest-mac-dev.json" }
+        } else {
+            match self { Channel::Stable => "latest.json", Channel::Dev => "latest-dev.json" }
+        }
     }
 
     /// 这个渠道的客户端收不收 `other` 渠道的清单
@@ -140,6 +148,12 @@ pub fn parse_key(text: &str) -> Result<VerifyingKey, String> {
     let bytes = hex_bytes::<32>(text).ok_or("更新公钥不是 64 位十六进制")?;
     VerifyingKey::from_bytes(&bytes).map_err(|_| "更新公钥不是 ed25519 公钥".to_string())
 }
+
+/// 升级包的后缀：Windows 是安装程序，Mac 是压成 zip 的 Stoat.app。清单里的升级包不是这个后缀就不收，
+/// 所以 Windows 的清单放错到 Mac 的位置（或者反过来）只会被忽略
+pub const PACKAGE_EXT: &str = if cfg!(target_os = "macos") { ".zip" } else { ".exe" };
+/// 提示里怎么叫升级包：Mac 上没有安装程序
+const PKG: &str = if cfg!(target_os = "macos") { "新版本" } else { "安装程序" };
 
 /// 清单里的一个文件
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -175,13 +189,13 @@ fn safe_path(path: &str) -> bool {
     !path.is_empty() && path.split('/').all(|part| !part.is_empty() && part != "." && part != ".." && part.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte)))
 }
 
-/// 清单里安装程序的完整地址：HTTPS（测试可以是本机的 HTTP），不带用户名、查询参数、#，指向一个 .exe
+/// 清单里安装程序的完整地址：HTTPS（测试可以是本机的 HTTP），不带用户名、查询参数、#，指向一个 .exe（Mac 是 .zip）
 fn package_url(text: &str) -> Option<reqwest::Url> {
     if !text.bytes().all(|byte| byte.is_ascii_graphic()) {
         return None;
     }
     let url = reqwest::Url::parse(text).ok()?;
-    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() || !url.path().ends_with(".exe") {
+    if !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() || !url.path().ends_with(PACKAGE_EXT) {
         return None;
     }
     let loopback = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
@@ -209,11 +223,11 @@ pub fn open_envelope(bytes: &[u8], key: &VerifyingKey, channels: &[Channel]) -> 
     if !channels.iter().any(|&wanted| Some(wanted) == channel) {
         return Err("更新信息不是给这个更新渠道的".into());
     }
-    if !safe_path(&manifest.package.path) || manifest.package.size == 0 || hex_bytes::<32>(&manifest.package.sha256).is_none() || !manifest.package.path.ends_with(".exe") {
-        return Err("更新信息里的安装程序不对".into());
+    if !safe_path(&manifest.package.path) || manifest.package.size == 0 || hex_bytes::<32>(&manifest.package.sha256).is_none() || !manifest.package.path.ends_with(PACKAGE_EXT) {
+        return Err(format!("更新信息里的{PKG}不对"));
     }
     if manifest.package.url.as_deref().is_some_and(|url| package_url(url).is_none()) {
-        return Err("更新信息里的安装程序地址不对".into());
+        return Err(format!("更新信息里的{PKG}地址不对"));
     }
     Ok(manifest)
 }
@@ -304,6 +318,7 @@ fn reader_sha256(file: &mut impl Read) -> std::io::Result<String> {
 }
 
 /// 启动安装程序的参数：等这个客户端退出，开着窗口更新，再启动客户端（installer/src/main.rs）
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn apply_args(pid: u32) -> Vec<String> {
     vec!["--update".into(), "--wait".into(), pid.to_string(), "--launch".into()]
 }
@@ -340,6 +355,8 @@ pub struct UpdateState {
     pub channel: Channel,
     /// 是用安装程序装的，能换上新版本（开发版、旧的 MSI 版只能看）
     pub can_apply: bool,
+    /// `can_apply` 为假的具体原因（Mac 上分「不在应用程序文件夹」和「没有写权限」）
+    pub cannot_apply: Option<String>,
     pub checking: bool,
     /// 上次连上更新服务器的时间，1970 年以来的毫秒
     pub checked_at: Option<u64>,
@@ -381,6 +398,8 @@ pub struct Config {
     /// `%LOCALAPPDATA%\com.nyaasuki.stoat`
     pub data: PathBuf,
     pub can_apply: bool,
+    /// 不能自动更新的原因，界面上显示；没有就用通用的说法（Windows：不是用安装程序装的）
+    pub cannot_apply: Option<String>,
 }
 
 struct Inner {
@@ -407,7 +426,7 @@ fn now_ms() -> u64 {
 }
 
 fn package_name(version: &str) -> String {
-    format!("Stoat-Setup-{version}.exe")
+    if cfg!(target_os = "macos") { format!("Stoat-{version}-mac.zip") } else { format!("Stoat-Setup-{version}.exe") }
 }
 
 impl Updater {
@@ -424,6 +443,7 @@ impl Updater {
             auto: settings.as_ref().is_none_or(|settings| settings.auto),
             channel: settings.as_ref().map_or_else(Channel::default, |settings| settings.channel),
             can_apply: config.can_apply,
+            cannot_apply: config.cannot_apply.clone(),
             checking: false,
             checked_at: None,
             phase: Phase::Idle,
@@ -562,7 +582,7 @@ impl Updater {
                 });
             }
             None => {
-                let parts: Vec<String> = std::fs::read_dir(self.dir()).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name.ends_with(".exe.part")).collect();
+                let parts: Vec<String> = std::fs::read_dir(self.dir()).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).filter(|name| name.ends_with(&format!("{PACKAGE_EXT}.part"))).collect();
                 self.clean(&parts.iter().map(String::as_str).collect::<Vec<_>>());
             }
         }
@@ -777,7 +797,7 @@ impl Updater {
             self.change(|state| {
                 state.phase = Phase::Available;
                 state.received = 0;
-                state.download_error = Some("下载的安装程序校验不对，已删除。下次检查不会再自动下它，可以按「检查更新」重试。".into());
+                state.download_error = Some(format!("下载的{PKG}校验不对，已删除。下次检查不会再自动下它，可以按「检查更新」重试。"));
             });
             return;
         }
@@ -785,7 +805,7 @@ impl Updater {
         if let Err(error) = saved {
             self.change(|state| {
                 state.phase = Phase::Available;
-                state.download_error = Some(format!("存不下安装程序：{error}"));
+                state.download_error = Some(format!("存不下{PKG}：{error}"));
             });
             return;
         }
@@ -833,7 +853,7 @@ impl Updater {
                 let _ = std::fs::remove_file(part);
                 return Err(Fetch::Retry("续传失败，重新下载".into()));
             }
-            403 | 404 => return Err(Fetch::Stop(format!("更新服务器上没有这个安装程序（HTTP {status}）"))),
+            403 | 404 => return Err(Fetch::Stop(format!("更新服务器上没有这个{PKG}（HTTP {status}）"))),
             _ => return Err(Fetch::Retry(format!("下载失败（HTTP {status}）"))),
         };
         let mut file = tokio::fs::OpenOptions::new()
@@ -854,7 +874,7 @@ impl Updater {
                     if received + bytes.len() as u64 > size {
                         drop(file);
                         let _ = std::fs::remove_file(part);
-                        return Err(Fetch::Stop("下载的安装程序比更新信息里说的大，已删除".into()));
+                        return Err(Fetch::Stop(format!("下载的{PKG}比更新信息里说的大，已删除")));
                     }
                     file.write_all(&bytes).await.map_err(|error| Fetch::Stop(format!("写不了下载文件：{error}")))?;
                     received += bytes.len() as u64;
@@ -882,7 +902,7 @@ impl Updater {
     /// 拿着它直到进程起来，核对过的字节就是运行的字节。`Err` 说明为什么不行；核对失败会回到「有新版本」，可以重新下
     pub async fn ready_package(self: &Arc<Self>) -> Result<(PathBuf, std::fs::File), String> {
         if !self.config.can_apply {
-            return Err("这个副本不是用安装程序装的，不能自动更新".into());
+            return Err(self.config.cannot_apply.clone().unwrap_or_else(|| "这个副本不是用安装程序装的，不能自动更新".into()));
         }
         let key = self.config.key.ok_or("这个版本没有带发布公钥")?;
         let _work = self.work.lock().await;
@@ -895,12 +915,12 @@ impl Updater {
                 return Err("下载好的更新不比现在的版本新".to_string());
             }
             let package = me.dir().join(package_name(&manifest.version));
-            let mut file = open_locked(&package).map_err(|_| "找不到下载好的安装程序".to_string())?;
-            let hash = reader_sha256(&mut file).map_err(|_| "读不了下载好的安装程序".to_string())?;
+            let mut file = open_locked(&package).map_err(|_| format!("找不到下载好的{PKG}"))?;
+            let hash = reader_sha256(&mut file).map_err(|_| format!("读不了下载好的{PKG}"))?;
             if hash != manifest.package.sha256.to_ascii_lowercase() {
                 drop(file);
                 let _ = std::fs::remove_file(&package);
-                return Err("安装程序校验不对，已删除；请重新检查更新".to_string());
+                return Err(format!("{PKG}校验不对，已删除；请重新检查更新"));
             }
             Ok((package, file))
         })
@@ -950,19 +970,179 @@ fn pick_newer(stable: Result<Found, Unread>, dev: Result<Found, Unread>) -> Resu
 
 // ---- Tauri 命令 ------------------------------------------------------------------------------------------------
 
+/// Mac 上换新版本：没有安装程序，自己把下好的 zip 解开、换掉正在运行的 Stoat.app，等这个进程退出后再打开它。
+/// 只换 .app 本身，设置、登录都不在里面（登录在 secrets.json，见 lib.rs 的 secret）。新旧两个 .app 用同一张证书签名，系统给的麦克风权限才认得出是同一个程序
+#[cfg(target_os = "macos")]
+pub mod mac {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::process::CommandExt;
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+
+    const BUNDLE_ID: &str = "com.nyaasuki.stoat";
+
+    /// 正在运行的 .app：`…/Stoat.app/Contents/MacOS/stoat-next` 往上三层
+    pub fn bundle() -> Option<PathBuf> {
+        let exe = std::env::current_exe().ok()?;
+        let macos = exe.parent()?;
+        let contents = macos.parent()?;
+        let app = contents.parent()?;
+        (macos.file_name()? == "MacOS" && contents.file_name()? == "Contents" && app.extension()? == "app").then(|| app.to_path_buf())
+    }
+
+    fn writable(path: &Path) -> bool {
+        let Ok(text) = CString::new(path.as_os_str().as_bytes()) else { return false };
+        // SAFETY: 传进去的是以 0 结尾的路径，access 不留着它
+        unsafe { libc::access(text.as_ptr(), libc::W_OK) == 0 }
+    }
+
+    /// 能不能自己换：正式构建、在 .app 里、不是直接在下载文件夹里打开被系统挪到临时位置跑的（App Translocation）、
+    /// 不在只读的 dmg 里、.app 和它所在的文件夹都能写。不能就返回给用户看的原因
+    pub fn why_not() -> Option<String> {
+        if cfg!(debug_assertions) {
+            return Some("开发版不能自动更新。".into());
+        }
+        let place = "先把 Stoat 拖进「应用程序」文件夹，再从那里打开，以后就能自动更新了。直接在下载文件夹或安装盘里打开的只能看有没有新版本。";
+        let Some(app) = bundle() else { return Some(place.into()) };
+        let text = app.to_string_lossy();
+        if text.contains("/AppTranslocation/") || text.starts_with("/Volumes/") && !app.parent().is_some_and(writable) {
+            return Some(place.into());
+        }
+        if !writable(&app) || !app.parent().is_some_and(writable) {
+            return Some(format!("你的账号没有权限替换 {}（可能是管理员装的），只能看有没有新版本。请管理员装新版本，或者把 Stoat 放到个人文件夹里的「应用程序」再打开。", app.display()));
+        }
+        None
+    }
+
+    /// 上次换版本时的旧 .app 和临时文件夹：脚本被打断（比如那一刻注销了）会留下，启动时删掉
+    pub fn cleanup() {
+        let Some(app) = bundle() else { return };
+        let (Some(parent), Some(stem)) = (app.parent(), app.file_stem()) else { return };
+        let stem = stem.to_string_lossy();
+        for leftover in [format!(".{stem}-old"), format!(".{stem}-update")] {
+            let _ = std::fs::remove_dir_all(parent.join(leftover));
+        }
+    }
+
+    /// 正在运行的这个 .app 的指定要求（`identifier "…" and certificate leaf = H"…"`）。adhoc 签名的（cdhash）不算
+    fn requirement(app: &Path) -> Option<String> {
+        let output = Command::new("/usr/bin/codesign").args(["-d", "-r-"]).arg(app).stdin(Stdio::null()).output().ok()?;
+        let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        let line = text.lines().find_map(|line| line.strip_prefix("designated => "))?.trim().to_string();
+        line.contains("certificate leaf").then_some(line)
+    }
+
+    fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<String, String> {
+        let output = Command::new(program).args(args).stdin(Stdio::null()).output().map_err(|error| format!("运行不了 {program}：{error}"))?;
+        if output.status.success() {
+            Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+        } else {
+            let err = String::from_utf8_lossy(&output.stderr);
+            Err(format!("{program} 失败：{}", err.trim().chars().take(300).collect::<String>()))
+        }
+    }
+
+    /// 解开 zip、核对、换上，再起一个等这个进程退出就打开新版本的小脚本。成功后调用方马上退出
+    pub fn apply(zip: &Path, app: &Path, pid: u32) -> Result<(), String> {
+        let parent = app.parent().ok_or("找不到 Stoat.app 所在的文件夹")?;
+        let stem = app.file_stem().map_or_else(|| "Stoat".into(), |stem| stem.to_string_lossy().into_owned());
+        let stage = parent.join(format!(".{stem}-update"));
+        let old = parent.join(format!(".{stem}-old"));
+        let _ = std::fs::remove_dir_all(&stage);
+        let _ = std::fs::remove_dir_all(&old);
+        std::fs::create_dir(&stage).map_err(|error| format!("在 {} 里建不了临时文件夹（{error}）；把 Stoat 拖进「应用程序」文件夹再试", parent.display()))?;
+        let staged = (|| {
+            // ditto 解 zip 会保留签名需要的扩展属性
+            run("/usr/bin/ditto", &["-x".as_ref(), "-k".as_ref(), zip.as_os_str(), stage.as_os_str()])?;
+            let mut apps = std::fs::read_dir(&stage).map_err(|error| error.to_string())?.flatten().map(|entry| entry.path()).filter(|path| path.extension().is_some_and(|ext| ext == "app"));
+            let new = match (apps.next(), apps.next()) {
+                (Some(one), None) => one,
+                _ => return Err("升级包里应该正好有一个 .app".to_string()),
+            };
+            let plist = new.join("Contents/Info.plist");
+            let id = run("/usr/bin/plutil", &["-extract".as_ref(), "CFBundleIdentifier".as_ref(), "raw".as_ref(), "-o".as_ref(), "-".as_ref(), plist.as_os_str()])?;
+            if id != BUNDLE_ID {
+                return Err(format!("升级包里的程序不是 Stoat（{id}）"));
+            }
+            run("/usr/bin/codesign", &["--verify".as_ref(), "--deep".as_ref(), "--strict".as_ref(), new.as_os_str()]).map_err(|error| format!("升级包的签名不对：{error}"))?;
+            // 还要是同一张证书签的：换了证书，系统会当成另一个程序，麦克风权限都要重新给
+            if let Some(requirement) = requirement(app) {
+                let test = format!("={requirement}");
+                run("/usr/bin/codesign", &["--verify".as_ref(), "-R".as_ref(), test.as_ref(), new.as_os_str()]).map_err(|_| "升级包不是用同一张证书签的，没有换".to_string())?;
+            }
+            Ok(new)
+        })();
+        let new = match staged {
+            Ok(new) => new,
+            Err(error) => {
+                let _ = std::fs::remove_dir_all(&stage);
+                return Err(error);
+            }
+        };
+        // 换：旧的先挪开（正在运行的程序挪了也照样跑），新的放到原来的位置；第二步失败就挪回去
+        if let Err(error) = std::fs::rename(app, &old) {
+            let _ = std::fs::remove_dir_all(&stage);
+            return Err(format!("挪不动现在的 Stoat.app（{error}）"));
+        }
+        if let Err(error) = std::fs::rename(&new, app) {
+            let _ = std::fs::rename(&old, app);
+            let _ = std::fs::remove_dir_all(&stage);
+            return Err(format!("放不进新版本（{error}）"));
+        }
+        // 等这个进程退出再打开新版本，然后删掉旧的和临时文件夹。脚本自成一组，这边退出不会带走它。
+        // 进程没了，LaunchServices 还要几百毫秒才记下「Stoat 退出了」；这期间 open 会当成「切到已经开着的那个」，什么都不启动
+        // （实测碰到过）。所以多等一会儿、用 -n 一定新开一个，3 秒后还没起来就再开一次（单实例插件会合并多开的）
+        let started = Command::new("/bin/sh")
+            .arg("-c")
+            .arg(r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; sleep 0.5; /usr/bin/open -n "$2"; sleep 3; /usr/bin/pgrep -f "$2/Contents/MacOS/" >/dev/null || /usr/bin/open -n "$2"; shift 2; rm -rf "$@""#)
+            .arg("stoat-update")
+            .arg(pid.to_string())
+            .arg(app)
+            .arg(&old)
+            .arg(&stage)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn();
+        if let Err(error) = started {
+            // 起不来就当没换过
+            let _ = std::fs::rename(app, &new);
+            let _ = std::fs::rename(&old, app);
+            let _ = std::fs::remove_dir_all(&stage);
+            return Err(format!("启动不了换版本的脚本：{error}"));
+        }
+        Ok(())
+    }
+}
+
 pub mod commands {
     use std::sync::Arc;
 
     use tauri::{AppHandle, Emitter, Manager, State};
 
-    use super::{apply_args, base_url, parse_key, Channel, Config, UpdateState, Updater, CHECK_EVERY, RELEASE_KEY, UPDATE_BASE};
+    use super::{base_url, parse_key, Channel, Config, UpdateState, Updater, CHECK_EVERY, RELEASE_KEY, UPDATE_BASE};
 
     pub struct Update(pub Arc<Updater>);
 
-    /// 是不是用安装程序装的：程序旁边有安装清单（开发时跑的、旧的 MSI 版都没有）
-    fn installed() -> bool {
-        !cfg!(debug_assertions) && std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("install-manifest.json").is_file())).unwrap_or(false)
+    /// 能不能换上新版本，不能的话原因（None 用界面上的通用说法）。Windows：程序旁边有安装清单（开发时跑的、旧的 MSI 版都没有）；
+    /// Mac：能不能换掉 Stoat.app
+    fn applicable() -> (bool, Option<String>) {
+        #[cfg(target_os = "macos")]
+        {
+            let why = super::mac::why_not();
+            if why.is_none() {
+                super::mac::cleanup();
+            }
+            (why.is_none(), why)
+        }
+        #[cfg(not(target_os = "macos"))]
+        (!cfg!(debug_assertions) && std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("install-manifest.json").is_file())).unwrap_or(false), None)
     }
+
+    /// 「重启更新」正在进行：连点两次不能起两次（Mac 上两次换 .app 会互相删掉对方的文件）
+    static APPLYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
     /// 没开自动更新的原因（这个版本没配更新地址、或者启动更新出错），界面上「更新」一栏显示
     pub struct Unavailable(pub String);
@@ -983,10 +1163,6 @@ pub mod commands {
     fn start(app: &AppHandle) -> Result<(), String> {
         // 让构建标记一定留在程序里
         std::hint::black_box(super::BUILD_STAMP);
-        // 现在的升级包是 Windows 的安装程序；Mac 版的升级另外做（latest-mac.json，换掉整个 Stoat.app），做好之前不检查
-        if cfg!(target_os = "macos") {
-            return Err("Mac 版暂时不能自动更新，有新版本要重新下载安装。".into());
-        }
         let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
         let url = std::env::var("STOAT_UPDATE_URL").unwrap_or_else(|_| UPDATE_BASE.into());
         // 没配更新地址的构建（别人从仓库自己编的）：不检查更新，界面上「更新」一栏说明这一点
@@ -998,7 +1174,10 @@ pub mod commands {
         let current = app.package_info().version.to_string();
         let emitter = app.clone();
         let updater = Updater::new(
-            Config { base, key, current, data, can_apply: installed() },
+            {
+                let (can_apply, cannot_apply) = applicable();
+                Config { base, key, current, data, can_apply, cannot_apply }
+            },
             Box::new(move |state| {
                 let _ = emitter.emit("update-state", state);
             }),
@@ -1058,9 +1237,25 @@ pub mod commands {
     /// 重启更新：界面先做完退出前的事（离开语音、清掉「正在玩」），再调这个。启动安装程序，然后退出
     #[tauri::command]
     pub async fn update_apply(app: AppHandle, update: State<'_, Update>) -> Result<(), String> {
+        use std::sync::atomic::Ordering;
+        if APPLYING.swap(true, Ordering::SeqCst) {
+            return Err("正在更新，请稍等".into());
+        }
         let updater = update.0.clone();
-        let (package, lock) = updater.ready_package().await?;
-        let started = std::process::Command::new(&package).args(apply_args(std::process::id())).spawn();
+        let (package, lock) = match updater.ready_package().await {
+            Ok(ready) => ready,
+            Err(error) => {
+                APPLYING.store(false, Ordering::SeqCst);
+                return Err(error);
+            }
+        };
+        #[cfg(target_os = "macos")]
+        let started = match super::mac::bundle() {
+            Some(app) => tauri::async_runtime::spawn_blocking(move || super::mac::apply(&package, &app, std::process::id())).await.map_err(|error| error.to_string()).and_then(|result| result),
+            None => Err("找不到正在运行的 Stoat.app".to_string()),
+        };
+        #[cfg(not(target_os = "macos"))]
+        let started = std::process::Command::new(&package).args(super::apply_args(std::process::id())).spawn().map_err(|error| format!("启动不了安装程序：{error}"));
         // 进程起来了（或者没起来）才放开文件
         drop(lock);
         match started {
@@ -1069,8 +1264,8 @@ pub mod commands {
                 app.exit(0);
                 Ok(())
             }
-            Err(error) => {
-                let message = format!("启动不了安装程序：{error}");
+            Err(message) => {
+                APPLYING.store(false, Ordering::SeqCst);
                 updater.failed_to_apply(message.clone());
                 Err(message)
             }
@@ -1078,7 +1273,8 @@ pub mod commands {
     }
 }
 
-#[cfg(test)]
+// 这些测试按 Windows 的升级包（.exe、latest.json）写的；Mac 的在下面 mac_tests
+#[cfg(all(test, not(target_os = "macos")))]
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
@@ -1311,7 +1507,7 @@ mod tests {
     }
 
     fn updater(base: &str, data: &Path, current: &str) -> Arc<Updater> {
-        let config = Config { base: base_url(base).unwrap(), key: Some(key().verifying_key()), current: current.into(), data: data.to_path_buf(), can_apply: true };
+        let config = Config { base: base_url(base).unwrap(), key: Some(key().verifying_key()), current: current.into(), data: data.to_path_buf(), can_apply: true, cannot_apply: None };
         Updater::new(config, Box::new(|_| {})).unwrap()
     }
 
@@ -1512,5 +1708,31 @@ mod tests {
         assert!(up.ready_package().await.is_err());
         assert_eq!(up.state().phase, Phase::Available, "核对失败以后可以重新下载");
         std::fs::remove_dir_all(data).unwrap();
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod mac_tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    fn sealed(path: &str) -> Vec<u8> {
+        let text = serde_json::json!({ "product": "stoat", "channel": "stable", "version": "0.2.13", "date": "2026-12-17", "notes": "",
+            "package": { "path": path, "size": 1234, "sha256": "ab".repeat(32) } })
+        .to_string();
+        let signature = SigningKey::from_bytes(&[7u8; 32]).sign(text.as_bytes());
+        serde_json::to_vec(&serde_json::json!({ "manifest": text, "signature": hex(&signature.to_bytes()) })).unwrap()
+    }
+
+    #[test]
+    fn mac_takes_only_its_own_zip() {
+        let key = SigningKey::from_bytes(&[7u8; 32]).verifying_key();
+        assert!(open_envelope(&sealed("releases/0.2.13/Stoat-0.2.13-mac.zip"), &key, &[Channel::Stable]).is_ok());
+        assert!(open_envelope(&sealed("releases/0.2.13/Stoat-Setup-0.2.13.exe"), &key, &[Channel::Stable]).is_err(), "Windows 的清单 Mac 不收");
+        assert_eq!(Channel::Stable.file(), "latest-mac.json");
+        assert_eq!(Channel::Dev.file(), "latest-mac-dev.json");
+        assert_eq!(package_name("0.2.13"), "Stoat-0.2.13-mac.zip");
+        assert!(package_url("https://cdn.example/stoat/releases/0.2.13/Stoat-0.2.13-mac.zip").is_some());
+        assert!(package_url("https://cdn.example/stoat/releases/0.2.13/Stoat-Setup-0.2.13.exe").is_none());
     }
 }

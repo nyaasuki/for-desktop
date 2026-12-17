@@ -50,6 +50,33 @@ Windows 上还会开真窗口、试「重启更新」那样的启动和「正在
 
 单元测试：在 `installer/` 里 `cargo test --features pack`。
 
+## Mac 版
+
+Mac 上没有安装程序：第一次装用 dmg（打开后把 Stoat 拖进「应用程序」），以后客户端自己换掉整个 Stoat.app（`src-tauri/src/update.rs` 的 `mac`）。
+清单是另外两个文件 `latest-mac.json`、`latest-mac-dev.json`，升级包是 `Stoat-<版本>-mac.zip`；和 Windows 的互不影响。
+
+```bash
+node installer/scripts/build-mac.mjs      # 在 Mac 上：出 installer/build/mac/Stoat-<版本>-mac.{dmg,zip,json}
+node installer/scripts/publish-mac.mjs    # 在放着发布密钥的电脑上：出 installer/build/publish-mac/，打印上传顺序
+```
+
+签名用自签名证书「Stoat Self-Signed」（不用被信任，也不用 Apple 开发者账号），证书和私钥在 Mac 的 `~/.stoat-mac-signing/`
+（`stoat-signing.p12` 和它的密码 `p12-password`），**要备份**：系统按「程序标识 + 证书指纹」认程序，换了证书，每个用户都要重新给
+麦克风、摄像头权限（指纹固定在 `release-lib.mjs` 的 `MAC_SIGNING_CERT`，构建和发布都核对，签错证书会停下）。
+发布默认只收通用包（Intel 和 Apple 芯片都能跑）。
+
+登录信息在 Mac 上不放钥匙串：自签名的程序没有苹果的团队号，钥匙串按每个版本自己的指纹认程序，每次更新后都会弹「允许访问」。
+所以存在 `~/Library/Application Support/com.nyaasuki.stoat/secrets.json`（文件夹 700、文件 600，不进时间机器备份）。
+
+换一台 Mac 构建时把 p12 导入登录钥匙串：
+
+```bash
+security import ~/.stoat-mac-signing/stoat-signing.p12 -k ~/Library/Keychains/login.keychain-db -P "$(cat ~/.stoat-mac-signing/p12-password)" -T /usr/bin/codesign
+```
+
+没有经过苹果公证，用户第一次打开会被系统拦下：「系统设置 → 隐私与安全性」最下面点「仍要打开」（macOS 15 起右键「打开」不再管用）。
+自动更新下载的包不带「来自网络」的标记，不会再被拦。
+
 ## 手动试
 
 ```powershell

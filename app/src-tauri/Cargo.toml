@@ -22,7 +22,6 @@ tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-window-state = "2"
-keyring = { version = "3", features = ["windows-native", "apple-native"] }
 # 下载附件：Windows 上走系统自带的 TLS（schannel），不用额外装构建工具
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "system-proxy"] }
 tokio = { version = "1", features = ["fs", "io-util", "time", "sync", "macros", "rt"] }
@@ -57,6 +56,11 @@ base64 = "0.23"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
+libc = "0.2"
+
+# 登录信息：Windows 存凭据管理器；Mac 不用钥匙串（自签名的程序每次更新都会弹「允许访问」，见 lib.rs 的 secret）
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
 
 [profile.release]
 codegen-units = 1

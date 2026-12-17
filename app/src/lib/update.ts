@@ -17,6 +17,8 @@ export type UpdateState = {
   channel: UpdateChannel
   /** 用安装程序装的，能换上新版本（开发版、旧的 MSI 版只能看） */
   canApply: boolean
+  /** 不能自动更新的具体原因（Mac 上有）；没有就用通用的说法 */
+  cannotApply?: string | null
   checking: boolean
   checkedAt: number | null
   phase: UpdatePhase
@@ -78,22 +80,28 @@ const run = async (cmd: string, args?: Record<string, unknown>) => {
   if (next) set(next)
 }
 
+let applying: Promise<void> | null = null
+
 export const updates = {
   check: () => run('update_check'),
   download: () => invoke('update_download'),
   setAuto: (auto: boolean) => run('update_set_auto', { auto }),
   setChannel: (channel: UpdateChannel) => run('update_set_channel', { channel }),
-  /** 重启更新：记下更新说明，收尾，然后交给安装程序（成功的话程序会退出） */
-  async apply() {
-    const offer = state?.offer
-    if (offer) localStorage.setItem(NEWS, JSON.stringify({ from: state!.current, version: offer.version, notes: offer.notes }))
-    try {
-      await beforeQuit()
-      await invoke('update_apply')
-    } catch (e) {
-      localStorage.removeItem(NEWS)
-      throw e
-    }
+  /** 重启更新：记下更新说明，收尾，然后交给安装程序（成功的话程序会退出）。进行中再点返回同一个 Promise，不会起两次 */
+  apply() {
+    applying ??= (async () => {
+      const offer = state?.offer
+      if (offer) localStorage.setItem(NEWS, JSON.stringify({ from: state!.current, version: offer.version, notes: offer.notes }))
+      try {
+        await beforeQuit()
+        await invoke('update_apply')
+      } catch (e) {
+        localStorage.removeItem(NEWS)
+        applying = null
+        throw e
+      }
+    })()
+    return applying
   },
 }
 

@@ -72,16 +72,19 @@ export function channelOf(version) {
 }
 
 /** 更新服务器上放某个渠道清单的文件。发布只写自己渠道的那个 */
-export const manifestFile = (channel) => (channel === 'dev' ? 'latest-dev.json' : 'latest.json');
+export const manifestFile = (channel, platform = 'windows') => platform === 'mac'
+  ? (channel === 'dev' ? 'latest-mac-dev.json' : 'latest-mac.json')
+  : (channel === 'dev' ? 'latest-dev.json' : 'latest.json');
 const SAFE_PATH = /^(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/;
 
-/** 清单，按客户端的标准检查一遍（在上传之前发现错误） */
-export function makeManifest({ version, date, notes, package: pkg }) {
-  if (!pkg || !SAFE_PATH.test(pkg.path) || pkg.path.split('/').some((part) => part === '..' || part === '.') || !pkg.path.endsWith('.exe')) throw new Error(`安装程序要是一个相对路径的 .exe，现在是 ${pkg?.path}`);
+/** 清单，按客户端的标准检查一遍（在上传之前发现错误）。`platform` 是 'mac' 时升级包是 .zip（客户端 update.rs PACKAGE_EXT） */
+export function makeManifest({ version, date, notes, package: pkg }, platform = 'windows') {
+  const ext = platform === 'mac' ? '.zip' : '.exe';
+  if (!pkg || !SAFE_PATH.test(pkg.path) || pkg.path.split('/').some((part) => part === '..' || part === '.') || !pkg.path.endsWith(ext)) throw new Error(`安装程序要是一个相对路径的 ${ext}，现在是 ${pkg?.path}`);
   if (pkg.url !== undefined) {
     let url;
     try { url = new URL(checkUpdateUrl(pkg.url)); } catch (error) { throw new Error(`安装程序的完整地址不对：${error.message}`); }
-    if (url.href !== pkg.url || !url.pathname.endsWith('.exe')) throw new Error(`安装程序的完整地址要是规范写法、指向 .exe，现在是 ${pkg.url}`);
+    if (url.href !== pkg.url || !url.pathname.endsWith(ext)) throw new Error(`安装程序的完整地址要是规范写法、指向 ${ext}，现在是 ${pkg.url}`);
   }
   if (!Number.isSafeInteger(pkg.size) || pkg.size <= 0) throw new Error(`安装程序大小不对：${pkg.size}`);
   if (typeof pkg.sha256 !== 'string' || pkg.sha256.length !== 64 || !HEX.test(pkg.sha256)) throw new Error('安装程序的 SHA-256 不对');
@@ -180,6 +183,24 @@ export function bundledFile(setupPath, name) {
     }
   }
   return files.get(name) ?? null;
+}
+
+/** Mac 版签名证书的 SHA-1 指纹（钥匙串里的「Stoat Self-Signed」，私钥在发版 Mac 的 ~/.stoat-mac-signing/）。
+ *  系统按「程序标识 + 这个指纹」认 Stoat：换了证书，所有用户更新后都要重新给麦克风权限，所以构建和发布都核对它。
+ *  真要换证书时在 stoat.config.json 写 macSigningCert（或环境变量 STOAT_MAC_SIGNING_CERT） */
+export const MAC_SIGNING_CERT = '962f71049ce8661778e042fa0adeb163aa744523';
+export function macSigningCert() {
+  const value = process.env.STOAT_MAC_SIGNING_CERT ?? readConfig()?.macSigningCert ?? MAC_SIGNING_CERT;
+  if (typeof value !== 'string' || !/^[0-9a-f]{40}$/i.test(value)) throw new Error(`macSigningCert 要是 40 位十六进制的 SHA-1，现在是 ${value}`);
+  return value.toLowerCase();
+}
+
+/** 程序里所有的构建标记（Mac 通用包里 x86_64 和 arm64 各一份），每个都按 buildStamp 的样子 */
+export function buildStamps(program) {
+  const text = program.toString('latin1');
+  const stamps = [];
+  for (let at = text.indexOf('STOAT-BUILD['); at >= 0; at = text.indexOf('STOAT-BUILD[', at + 1)) stamps.push(buildStamp(Buffer.from(text.slice(at), 'latin1')));
+  return stamps;
 }
 
 /** 客户端程序里的构建标记（src-tauri/src/update.rs BUILD_STAMP）：编译时的版本、发布公钥和更新地址（十六进制）。没有就是 null；
