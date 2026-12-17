@@ -121,13 +121,15 @@ pub fn run() {
                 })
                 .on_navigation(own_page);
             // Mac：用系统的红黄绿三个按钮（左上角），标题栏透明盖在界面上，界面自己画的标题栏在左边给它们让出位置（TitleBar.tsx）。
-            // 系统边框带圆角和阴影；Windows 那边照旧是无边框窗口 + 自己画的三个按钮
+            // 系统边框带圆角和阴影；Windows 那边照旧是无边框窗口 + 自己画的三个按钮。
+            // 第二个数不是按钮到顶边的距离：tao 把标题栏容器加高这么多，按钮贴着容器底部不动，
+            // 所以它每加 1 按钮往下 1。26 是在 Mac 上截图量过、让按钮中心对上 48 高标题栏中线的值
             #[cfg(target_os = "macos")]
             let builder = builder
                 .decorations(true)
                 .title_bar_style(tauri::TitleBarStyle::Overlay)
                 .hidden_title(true)
-                .traffic_light_position(tauri::LogicalPosition::new(18.0, 18.0));
+                .traffic_light_position(tauri::LogicalPosition::new(18.0, 26.0));
             let window = builder.build()?;
             // 主窗口没了（不是缩到托盘）就把覆盖层也关掉，程序才能退出
             let handle = app.handle().clone();
