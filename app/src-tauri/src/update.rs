@@ -316,6 +316,7 @@ fn reader_sha256(file: &mut impl Read) -> std::io::Result<String> {
 }
 
 /// 启动安装程序的参数：等这个客户端退出，开着窗口更新，再启动客户端（installer/src/main.rs）
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn apply_args(pid: u32) -> Vec<String> {
     vec!["--update".into(), "--wait".into(), pid.to_string(), "--launch".into()]
 }
