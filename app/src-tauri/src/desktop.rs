@@ -63,8 +63,8 @@ pub fn show_main(app: &AppHandle) {
     apply_overlay(app, app.state::<Desktop>().badge.load(Ordering::SeqCst));
 }
 
-/// 托盘的「退出」：先让界面收尾，界面没反应也在 2 秒后退出
-fn request_quit(app: &AppHandle) {
+/// 托盘的「退出」（Mac 上还有菜单栏的「退出 Stoat」和 ⌘Q）：先让界面收尾，界面没反应也在 2 秒后退出
+pub fn request_quit(app: &AppHandle) {
     let state = app.state::<Desktop>();
     if state.quitting.swap(true, Ordering::SeqCst) {
         return;
@@ -100,7 +100,16 @@ pub fn init_tray(app: &AppHandle) -> tauri::Result<()> {
         });
     #[cfg(windows)]
     app.state::<Desktop>().light_tray.store(tray_theme::light().unwrap_or(false), Ordering::SeqCst);
-    builder = builder.icon(Image::from_bytes(tray_png(0, app.state::<Desktop>().light_tray.load(Ordering::SeqCst)))?);
+    let icon = Image::from_bytes(tray_png(0, app.state::<Desktop>().light_tray.load(Ordering::SeqCst)))?;
+    // Mac 菜单栏图标用模板图：只看形状，颜色由系统按菜单栏深浅色上
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.icon_templated(icon);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        builder = builder.icon(icon);
+    }
     builder.build(app)?;
     #[cfg(windows)]
     tray_theme::watch(app.clone());
@@ -112,6 +121,9 @@ fn refresh_tray(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY) else { return };
     let state = app.state::<Desktop>();
     let png = tray_png(state.badge.load(Ordering::SeqCst), state.light_tray.load(Ordering::SeqCst));
+    #[cfg(target_os = "macos")]
+    let _ = Image::from_bytes(png).map(|i| tray.set_icon_templated(Some(i)));
+    #[cfg(not(target_os = "macos"))]
     let _ = Image::from_bytes(png).map(|i| tray.set_icon(Some(i)));
 }
 
@@ -267,6 +279,8 @@ pub fn refresh_autostart(app: &AppHandle) {
     }
 }
 
+// 任务栏叠加角标和托盘图标只有 Windows（和别的非 Mac 系统）用；Mac 是程序坞的系统角标 + 菜单栏模板图
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const BADGES: [&[u8]; 10] = [
     include_bytes!("../icons/badges/1.png"),
     include_bytes!("../icons/badges/2.png"),
@@ -279,9 +293,12 @@ const BADGES: [&[u8]; 10] = [
     include_bytes!("../icons/badges/9.png"),
     include_bytes!("../icons/badges/10.png"),
 ];
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const BADGE_DOT: &[u8] = include_bytes!("../icons/badges/dot.png");
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const BADGE_VOICE: &[u8] = include_bytes!("../icons/badges/voice.png");
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn badge_png(count: i32) -> Option<&'static [u8]> {
     match count {
         0 => None,
@@ -292,11 +309,27 @@ fn badge_png(count: i32) -> Option<&'static [u8]> {
 }
 
 /// 托盘图标：[深色托盘用的白猫, 浅色托盘用的深色猫]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const TRAY_NORMAL: [&[u8]; 2] = [include_bytes!("../icons/tray/normal.png"), include_bytes!("../icons/tray/normal-light.png")];
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const TRAY_UNREAD: [&[u8]; 2] = [include_bytes!("../icons/tray/unread.png"), include_bytes!("../icons/tray/unread-light.png")];
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const TRAY_VOICE: [&[u8]; 2] = [include_bytes!("../icons/tray/voice.png"), include_bytes!("../icons/tray/voice-light.png")];
 
+/// Mac 菜单栏的模板图（44×44，icons/mac/render.cjs 生成）：模板图只有形状没有颜色，有提醒就在右下角加一个点，在语音里不另外标
+#[cfg(target_os = "macos")]
+const MAC_TRAY: &[u8] = include_bytes!("../icons/mac/tray.png");
+#[cfg(target_os = "macos")]
+const MAC_TRAY_DOT: &[u8] = include_bytes!("../icons/mac/tray-dot.png");
+
 /// 托盘图标和 Discord 一样：有提醒（@ 我、私信、群聊）右下角一个红点，只在语音里是绿点；系统是浅色主题时换成深色猫
+#[cfg(target_os = "macos")]
+fn tray_png(count: i32, _light: bool) -> &'static [u8] {
+    if count > 0 || count == -1 { MAC_TRAY_DOT } else { MAC_TRAY }
+}
+
+/// 托盘图标和 Discord 一样：有提醒（@ 我、私信、群聊）右下角一个红点，只在语音里是绿点；系统是浅色主题时换成深色猫
+#[cfg(not(target_os = "macos"))]
 fn tray_png(count: i32, light: bool) -> &'static [u8] {
     let set = match count {
         0 => TRAY_NORMAL,
@@ -330,8 +363,67 @@ fn apply_overlay(app: &AppHandle, count: i32) {
         let icon = badge_png(count).and_then(|b| Image::from_bytes(b).ok());
         let _ = w.set_overlay_icon(icon);
     }
-    #[cfg(not(windows))]
+    // Mac 是程序坞图标上的红色角标：有数字显示数字，只有提醒没有数字（-1）显示一个点，在语音里（-2）不显示
+    #[cfg(target_os = "macos")]
+    let _ = match count {
+        n if n > 0 => w.set_badge_count(Some(n as i64)),
+        -1 => w.set_badge_label(Some("•".into())),
+        _ => w.set_badge_count(None),
+    };
+    #[cfg(not(any(windows, target_os = "macos")))]
     let _ = w.set_badge_count(if count > 0 { Some(count as i64) } else { None });
+}
+
+/// Mac 菜单栏「退出 Stoat」（⌘Q）的 id：和托盘的「退出」一样先让界面收尾
+#[cfg(target_os = "macos")]
+pub const MAC_QUIT: &str = "mac-quit";
+
+/// Mac 顶部菜单栏：应用、编辑、窗口三个菜单，全是中文。「编辑」必须有，输入框里的 ⌘C / ⌘V / ⌘Z 靠它
+#[cfg(target_os = "macos")]
+pub fn mac_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    use tauri::menu::Submenu;
+    let sep = || PredefinedMenuItem::separator(app);
+    let stoat = Submenu::with_items(
+        app,
+        "Stoat",
+        true,
+        &[
+            &PredefinedMenuItem::about(app, Some("关于 Stoat"), None)?,
+            &sep()?,
+            &PredefinedMenuItem::hide(app, Some("隐藏 Stoat"))?,
+            &PredefinedMenuItem::hide_others(app, Some("隐藏其他"))?,
+            &PredefinedMenuItem::show_all(app, Some("全部显示"))?,
+            &sep()?,
+            &MenuItem::with_id(app, MAC_QUIT, "退出 Stoat", true, Some("CmdOrCtrl+Q"))?,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        "编辑",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, Some("撤销"))?,
+            &PredefinedMenuItem::redo(app, Some("重做"))?,
+            &sep()?,
+            &PredefinedMenuItem::cut(app, Some("剪切"))?,
+            &PredefinedMenuItem::copy(app, Some("拷贝"))?,
+            &PredefinedMenuItem::paste(app, Some("粘贴"))?,
+            &PredefinedMenuItem::select_all(app, Some("全选"))?,
+        ],
+    )?;
+    let window = Submenu::with_items(
+        app,
+        "窗口",
+        true,
+        &[
+            &PredefinedMenuItem::minimize(app, Some("最小化"))?,
+            &PredefinedMenuItem::maximize(app, Some("缩放"))?,
+            &PredefinedMenuItem::fullscreen(app, Some("进入全屏幕"))?,
+            &sep()?,
+            &PredefinedMenuItem::close_window(app, Some("关闭窗口"))?,
+        ],
+    )?;
+    Menu::with_items(app, &[&stoat, &edit, &window])
 }
 
 #[cfg(test)]
@@ -345,10 +437,21 @@ mod tests {
         assert_eq!(badge_png(-2), Some(BADGE_VOICE));
         assert_eq!(badge_png(1), Some(BADGES[0]));
         assert_eq!(badge_png(99), Some(BADGES[9]));
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(tray_png(0, false), MAC_TRAY);
+            assert_eq!(tray_png(3, false), MAC_TRAY_DOT);
+            assert_eq!(tray_png(-2, false), MAC_TRAY);
+            assert!(Image::from_bytes(MAC_TRAY).is_ok() && Image::from_bytes(MAC_TRAY_DOT).is_ok());
+        }
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(tray_png(0, false), TRAY_NORMAL[0]);
-        assert_eq!(tray_png(5, false), TRAY_UNREAD[0]);
-        assert_eq!(tray_png(-1, true), TRAY_UNREAD[1]);
-        assert_eq!(tray_png(-2, true), TRAY_VOICE[1]);
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert_eq!(tray_png(5, false), TRAY_UNREAD[0]);
+            assert_eq!(tray_png(-1, true), TRAY_UNREAD[1]);
+            assert_eq!(tray_png(-2, true), TRAY_VOICE[1]);
+        }
         let trays = [TRAY_NORMAL, TRAY_UNREAD, TRAY_VOICE].concat();
         for b in BADGES.iter().chain([&BADGE_DOT, &BADGE_VOICE]).chain(trays.iter()) {
             assert!(Image::from_bytes(b).is_ok());

@@ -4,6 +4,7 @@ import { useSettings } from '../../lib/settings'
 import { toggleCamera, toggleShare, useVoice } from '../../lib/voice/voice'
 import { bgmSupported, clearBgmError, listBgmSources, setBgmVolume, sourceName, startBgm, stopBgm, useBgm, type BgmSource } from '../../lib/voice/bgm'
 import { cx, tintFor } from '../../ui'
+import { isMacApp } from '../../lib/native'
 import { Pop } from './AudioPop'
 import { SOFT_LONG } from './SoftBadge'
 
@@ -60,7 +61,7 @@ export function BgmPop({ trigger, open, setOpen }: { trigger: ReactElement; open
     <Pop trigger={trigger} icon={<Music2 size={14} />} title="背景音乐" value={s.bgmVolume} open={open} onOpenChange={setOpen} width={272}>
       <div className="px-0.5 text-[11.5px] leading-5 text-faint">把一个软件的声音放进通话，大家都能听到。</div>
       {ok === false ? (
-        <div className="mt-2 rounded-[10px] bg-warn-soft px-2.5 py-2 text-[12px] leading-relaxed text-warn">这台电脑用不了：要 Windows 11。</div>
+        <div className="mt-2 rounded-[10px] bg-warn-soft px-2.5 py-2 text-[12px] leading-relaxed text-warn">{isMacApp ? 'Mac 版暂时还不能放背景音乐。' : '这台电脑用不了：要 Windows 11。'}</div>
       ) : (
         <>
           <div className="mt-2 mb-0.5 px-1 text-[11px] leading-4 font-semibold tracking-wide text-faint">声音来源</div>

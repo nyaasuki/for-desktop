@@ -9,7 +9,7 @@ import type { Session } from '../stoat'
 import { errorText, useClient } from '../lib/client'
 import { useSnapshot } from '../lib/solid'
 import { uploadFile } from '../lib/upload'
-import { isTauri, isWeb, openExternal } from '../lib/native'
+import { isMac, isMacApp, isTauri, isWeb, keyCaps, openExternal } from '../lib/native'
 import { ACCENTS, FONT_SIZES, SCALES, setSettings, useSettings, type Theme } from '../lib/settings'
 import { autostart } from '../lib/desktop'
 import { ding, ensurePermission, show } from '../lib/notify'
@@ -253,7 +253,7 @@ function Notify() {
         <Row title="服务器里的所有消息" desc="我不推荐你打开"><Switch label="全部消息通知" on={s.notifyAll} set={(v) => setSettings({ notifyAll: v })} /></Row>
       </Block>
       <Block title="样式和声音">
-        {isTauri && <Row title="用 Windows 系统通知" desc="改成系统自带更丑的通知"><Switch label="用系统通知" on={s.notifyNative} set={(v) => setSettings({ notifyNative: v })} /></Row>}
+        {isTauri && <Row title={isMacApp ? '用 macOS 系统通知' : '用 Windows 系统通知'} desc="改成系统自带更丑的通知"><Switch label="用系统通知" on={s.notifyNative} set={(v) => setSettings({ notifyNative: v })} /></Row>}
         <Row title="提示音" desc="弹通知时响一下"><Switch label="提示音" on={s.notifySound} set={(v) => setSettings({ notifySound: v })} /></Row>
         {/* 桌面版这个开关在「窗口和启动」里（任务栏角标）；网页端没有那一页，放这里 */}
         {isWeb && <Row title="标签页标题显示提醒数" desc="浏览器标签页上显示「(3) Stoat」：只算 @ 我、私信和群聊"><Switch label="标签页提醒数" on={s.taskbarBadge} set={(v) => setSettings({ taskbarBadge: v })} /></Row>}
@@ -289,16 +289,16 @@ function DesktopSettings() {
     <>
       {!isTauri && <p className="mb-5 rounded-[12px] bg-rose-soft px-3.5 py-2.5 text-[12.5px] text-rose-deep">这一页只在桌面版里有用，浏览器里改了不生效。</p>}
       <Block title="关闭窗口">
-        <Row title="关闭时缩到托盘" desc="保持在线喵">
-          <Switch label="关闭时缩到托盘" on={s.closeToTray} set={(v) => setSettings({ closeToTray: v })} />
+        <Row title={isMacApp ? '关闭窗口后继续运行' : '关闭时缩到托盘'} desc={isMacApp ? '保持在线喵，点程序坞或菜单栏的图标再打开' : '保持在线喵'}>
+          <Switch label={isMacApp ? '关闭窗口后继续运行' : '关闭时缩到托盘'} on={s.closeToTray} set={(v) => setSettings({ closeToTray: v })} />
         </Row>
       </Block>
       <Block title="开机启动">
-        <Row title="开机自动启动" desc="登录 Windows 后自动打开 Stoat">
+        <Row title="开机自动启动" desc={isMacApp ? '登录 Mac 后自动打开 Stoat' : '登录 Windows 后自动打开 Stoat'}>
           <Switch label="开机自动启动" on={!!auto} set={toggleAuto} />
         </Row>
-        <Row title="启动后只放在托盘里" desc="开机自启时不弹窗口，点托盘图标再打开">
-          <Switch label="启动后只放在托盘里" on={s.startHidden} set={(v) => setSettings({ startHidden: v })} />
+        <Row title={isMacApp ? '启动后不弹窗口' : '启动后只放在托盘里'} desc={isMacApp ? '开机自启时不弹窗口，点程序坞或菜单栏的图标再打开' : '开机自启时不弹窗口，点托盘图标再打开'}>
+          <Switch label={isMacApp ? '启动后不弹窗口' : '启动后只放在托盘里'} on={s.startHidden} set={(v) => setSettings({ startHidden: v })} />
         </Row>
         {err && <p className="py-2 text-[12.5px] text-rose-deep">没改成：{err}</p>}
       </Block>
@@ -320,7 +320,7 @@ function Look() {
   return (
     <>
       <Block title="主题">
-        <Row title="颜色" desc={s.theme === 'system' ? (isWeb ? '跟着系统的浅色、深色模式变' : '跟着 Windows 的「选择你的模式」变') : s.theme === 'dark' ? '暖灰色的深色界面，晚上不刺眼' : '默认的浅色界面'}>
+        <Row title="颜色" desc={s.theme === 'system' ? (isWeb || isMacApp ? '跟着系统的浅色、深色模式变' : '跟着 Windows 的「选择你的模式」变') : s.theme === 'dark' ? '暖灰色的深色界面，晚上不刺眼' : '默认的浅色界面'}>
           <Seg<Theme> id="theme" value={s.theme} set={(v) => setSettings({ theme: v })} options={[{ v: 'light', label: '浅色' }, { v: 'dark', label: '深色' }, { v: 'system', label: '跟随系统' }]} />
         </Row>
       </Block>
@@ -340,7 +340,7 @@ function Look() {
         </Row>
       </Block>
       <Block title="缩放">
-        <Row title="界面大小" desc={touch ? '整个界面一起放大缩小' : <>也可以用 <span className="whitespace-nowrap">Ctrl + 加号 / 减号</span> 调，<span className="whitespace-nowrap">Ctrl + 0 恢复</span></>}>
+        <Row title="界面大小" desc={touch ? '整个界面一起放大缩小' : <>也可以用 <span className="whitespace-nowrap">{isMac ? '⌘ + 加号 / 减号' : 'Ctrl + 加号 / 减号'}</span> 调，<span className="whitespace-nowrap">{isMac ? '⌘ + 0' : 'Ctrl + 0'} 恢复</span></>}>
           <Seg id="scale" value={s.scale} set={(v) => setSettings({ scale: v })} options={SCALES.map((v) => ({ v, label: v + '%' }))} />
         </Row>
       </Block>
@@ -405,7 +405,7 @@ function Keys() {
         <Block key={g.group} title={g.group}>
           {g.items.map(([k, what]) => (
             <Row key={k} title={what}>
-              <span className="flex shrink-0 gap-1">{k.split(' ').map((part, i) => part === '/' ? <span key={i} className="self-center text-faint">/</span>
+              <span className="flex shrink-0 gap-1">{keyCaps(k).split(' ').map((part, i) => part === '/' ? <span key={i} className="self-center text-faint">/</span>
                 : <kbd key={i} className="well min-w-7 rounded-[8px] px-2 py-1 text-center font-mono text-[11.5px] font-semibold text-sub">{part}</kbd>)}</span>
             </Row>
           ))}

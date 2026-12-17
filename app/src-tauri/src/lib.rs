@@ -15,7 +15,7 @@ mod toast;
 mod update;
 mod webview2;
 
-/// 登录会话存在系统钥匙串里（Windows 是「凭据管理器」），不放 localStorage。
+/// 登录会话存在系统钥匙串里（Windows 是「凭据管理器」，Mac 是「钥匙串」），不放 localStorage。
 /// account 用实例地址区分，同一台电脑可以登录不同服务器。
 mod secret {
     const SERVICE: &str = "com.nyaasuki.stoat";
@@ -61,7 +61,15 @@ fn own_page(url: &tauri::Url) -> bool {
 /// 界面全在 React 里，这里只放必须由系统做的事：窗口、托盘、开机自启、单实例、外链、通知、钥匙串、下载附件、按键说话、列出进程（识别游戏）。
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Mac 的菜单栏：中文的应用、编辑、窗口菜单（没有「编辑」菜单 ⌘C / ⌘V 在输入框里不好用）。Windows 上不设，设了窗口顶上会多一条菜单
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(desktop::mac_menu).on_menu_event(|app, event| {
+        if event.id().as_ref() == desktop::MAC_QUIT {
+            desktop::request_quit(app);
+        }
+    });
+    builder
         // 已经开着就把旧窗口拉到前面，不开第二个
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| desktop::show_main(app)))
         // 记住窗口位置、大小、是否最大化；主窗口自己在 setup 里恢复（隐藏启动时不能直接最大化）
@@ -96,7 +104,7 @@ pub fn run() {
                 .cloned()
                 .expect("tauri.conf.json 里缺少 main 窗口");
             // 先不显示，恢复好位置再显示；开机自启的话交给界面决定要不要只待在托盘里
-            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?
+            let builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?
                 .visible(false)
                 // 只给我们自己的界面放行；万一页面跑到了别的地址，权限照样问用户，也不让主窗口离开自己的界面
                 .on_permission_request(|webview, kind| match kind {
@@ -111,8 +119,18 @@ pub fn run() {
                     }
                     _ => PermissionResponse::Default,
                 })
-                .on_navigation(own_page)
-                .build()?;
+                .on_navigation(own_page);
+            // Mac：用系统的红黄绿三个按钮（左上角），标题栏透明盖在界面上，界面自己画的标题栏在左边给它们让出位置（TitleBar.tsx）。
+            // 系统边框带圆角和阴影；Windows 那边照旧是无边框窗口 + 自己画的三个按钮。
+            // 第二个数不是按钮到顶边的距离：tao 把标题栏容器加高这么多，按钮贴着容器底部不动，
+            // 所以它每加 1 按钮往下 1。26 是在 Mac 上截图量过、让按钮中心对上 48 高标题栏中线的值
+            #[cfg(target_os = "macos")]
+            let builder = builder
+                .decorations(true)
+                .title_bar_style(tauri::TitleBarStyle::Overlay)
+                .hidden_title(true)
+                .traffic_light_position(tauri::LogicalPosition::new(18.0, 26.0));
+            let window = builder.build()?;
             // 主窗口没了（不是缩到托盘）就把覆盖层也关掉，程序才能退出
             let handle = app.handle().clone();
             window.on_window_event(move |e| {
@@ -191,11 +209,15 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("启动 Stoat 失败")
-        .run(|app, event| {
-            if matches!(event, tauri::RunEvent::Exit) {
+        .run(|app, event| match event {
+            tauri::RunEvent::Exit => {
                 screencap::close_with_main();
                 app.state::<sysaudio::SysAudio>().close_with_main();
                 app.state::<sysaudio::Bgm>().0.close_with_main();
             }
+            // Mac：窗口关掉（藏起来）以后点程序坞里的图标，把窗口拿出来
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => desktop::show_main(app),
+            _ => {}
         });
 }

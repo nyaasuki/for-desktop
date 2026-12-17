@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- macOS 应用图标：按苹果的图标模板，1024 画布里居中 824×824 的圆角方形（圆角 185），留出四周的透明边和投影位置。
+       猫和 icon.svg 一样。改完在 app/ 里跑 node src-tauri/icons/mac/render.mjs 重新生成 icon.icns -->
+  <defs>
+    <filter id="s" x="-10%" y="-10%" width="120%" height="130%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#000" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#2B2D31" filter="url(#s)"/>
+  <g transform="translate(512 528) scale(0.6) translate(-512 -528)">
+    <path d="M268 498 L292 242 L470 392 Z" fill="#fff" stroke="#fff" stroke-width="64" stroke-linejoin="round"/>
+    <path d="M756 498 L732 242 L554 392 Z" fill="#fff" stroke="#fff" stroke-width="64" stroke-linejoin="round"/>
+    <ellipse cx="512" cy="590" rx="300" ry="226" fill="#fff"/>
+    <ellipse cx="404" cy="590" rx="44" ry="62" fill="#2B2D31"/>
+    <ellipse cx="620" cy="590" rx="44" ry="62" fill="#2B2D31"/>
+  </g>
+</svg>

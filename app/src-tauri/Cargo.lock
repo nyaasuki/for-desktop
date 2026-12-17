@@ -3775,6 +3775,8 @@ dependencies = [
  "ed25519-dalek",
  "image",
  "keyring",
+ "objc2",
+ "objc2-foundation",
  "reqwest",
  "serde",
  "serde_json",

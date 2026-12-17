@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { isWeb } from './native'
+import { isMac, isWeb } from './native'
 
 /*
   前进 / 后退：记住看过的地方（服务器 + 频道），像浏览器一样来回跳。
@@ -45,11 +45,14 @@ export function useNavHistory(loc: Loc, go: (l: Loc) => void, valid: (l: Loc) =>
   useEffect(() => {
     if (isWeb) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
-      if (overlayOpen()) return
+      if (e.defaultPrevented) return
+      // Mac 上 ⌥← / → 是输入框里按词移动光标，后退前进用系统的习惯 ⌘[ / ⌘]
+      const dir = isMac
+        ? (e.metaKey && !e.altKey && !e.ctrlKey && !e.shiftKey && (e.code === 'BracketLeft' || e.code === 'BracketRight') ? (e.code === 'BracketLeft' ? -1 : 1) : 0)
+        : (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight') ? (e.key === 'ArrowLeft' ? -1 : 1) : 0)
+      if (!dir || overlayOpen()) return
       e.preventDefault()
-      step(e.key === 'ArrowLeft' ? -1 : 1)
+      step(dir)
     }
     // 鼠标侧键：3 后退、4 前进。mousedown 也要拦，不然 WebView 自己会去翻页面历史
     const onDown = (e: MouseEvent) => { if (e.button === 3 || e.button === 4) e.preventDefault() }

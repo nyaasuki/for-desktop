@@ -58,7 +58,7 @@ import { PageHead } from '../components/PhonePage'
 import { MobileInbox, MobileMe, MobileSettings, TabBar } from './mobile/MobileShell'
 import { PhoneCallBar, PhoneVoiceStage } from './mobile/PhoneVoice'
 import { bindWakeLock } from '../lib/voice/wakeLock'
-import { isWeb } from '../lib/native'
+import { isWeb, kbd } from '../lib/native'
 import { allServerFlags, bindNotifyPrefs, channelMutedOnly, serverFlag, serverMuted, setServerFlag } from '../lib/notifyPrefs'
 import { bindUnreadCounts, unreadCount } from '../lib/unreadCount'
 import { warmSounds } from '../lib/sounds'
@@ -364,11 +364,11 @@ export function Shell() {
         <div className="flex min-w-0 items-center gap-3">
           {/* 网页端用浏览器自己的后退、前进 */}
           {!isWeb && <div className="flex shrink-0 items-center" onDoubleClick={(e) => e.stopPropagation()}>
-            <Tip side="bottom" label="后退（Alt ←）"><button onClick={hist.back} disabled={!hist.canBack} aria-label="后退" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronLeft size={18} /></button></Tip>
-            <Tip side="bottom" label="前进（Alt →）"><button onClick={hist.forward} disabled={!hist.canForward} aria-label="前进" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronRight size={18} /></button></Tip>
+            <Tip side="bottom" label={kbd('后退（Alt ←）')}><button onClick={hist.back} disabled={!hist.canBack} aria-label="后退" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronLeft size={18} /></button></Tip>
+            <Tip side="bottom" label={kbd('前进（Alt →）')}><button onClick={hist.forward} disabled={!hist.canForward} aria-label="前进" className="grid h-8 w-7 place-items-center rounded-[9px] text-faint hover:text-ink disabled:opacity-35 disabled:hover:text-faint"><ChevronRight size={18} /></button></Tip>
           </div>}
           <button onClick={() => setSwitchOpen(true)} onDoubleClick={(e) => e.stopPropagation()} className="well flex h-8 w-[min(420px,40vw)] min-w-0 shrink items-center gap-2 rounded-[11px] px-3 text-[12.5px] text-faint hover:text-sub">
-            <Search size={14} className="shrink-0" /><span className="min-w-0 truncate">跳到频道、私信、服务器…</span><span className="ml-auto shrink-0 rounded-md bg-black/[0.05] px-1.5 font-mono text-[10.5px] narrow:hidden">Ctrl K</span>
+            <Search size={14} className="shrink-0" /><span className="min-w-0 truncate">跳到频道、私信、服务器…</span><span className="ml-auto shrink-0 rounded-md bg-black/[0.05] px-1.5 font-mono text-[10.5px] narrow:hidden">{kbd('Ctrl K')}</span>
           </button>
           <Inbox />
           <UpdateChip />

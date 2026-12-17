@@ -30,7 +30,7 @@ import { EphemeralItem } from './Ephemeral'
 import { useEphemeral } from '../../lib/ephemeral'
 import { ChatContext, useChat, type ChatCtx } from './context'
 import { useNarrowLayout, usePhone, useSize } from '../../lib/layout'
-import { isWeb } from '../../lib/native'
+import { isWeb, kbd } from '../../lib/native'
 import { awayEpoch, isAway, onShownChange, windowShown } from '../../lib/attention'
 import { SideDrawer } from '../../components/SideDrawer'
 import { PhonePage } from '../../components/PhonePage'
@@ -244,7 +244,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
             )}
             {head.kind === 'ann' && <Key label={head.annMuted ? '新公告提醒我（静音中，先解除静音）' : head.annBell ? '新公告提醒我（开）' : '新公告提醒我（关）'} side="bottom" on={head.annBell} led={head.annBell} onClick={() => { if (!head.annMuted) toggleAnnBell(c, channelId) }}><BellRing size={16} /></Key>}
             <Key label="置顶消息" side="bottom" on={panel === 'pins'} onClick={() => toggle('pins')}><Pin size={16} /></Key>
-            <Key label="搜索消息（Ctrl F）" side="bottom" on={panel === 'search'} onClick={() => toggle('search')}><Search size={16} /></Key>
+            <Key label={kbd('搜索消息（Ctrl F）')} side="bottom" on={panel === 'search'} onClick={() => toggle('search')}><Search size={16} /></Key>
             {head.post && <PostMenu postId={channelId} size={34} />}
             {membersAllowed && (drawer
               ? <Key label="成员" side="bottom" on={membersPage} onClick={() => { setPanel(''); setMembersPage((v) => !v) }}><Users size={16} /></Key>

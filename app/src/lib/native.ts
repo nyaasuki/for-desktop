@@ -6,6 +6,25 @@ export const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in
 /** 网页端（chat2 域名直接打开的那一份）：同一套代码，不在 Tauri 里跑就是网页端 */
 export const isWeb = !isTauri
 
+/** 在 Mac 上（桌面版或者 Mac 上的浏览器；iPad 的 UA 也写 Macintosh，用触点数排除）：快捷键显示 ⌘ ⌥ ⇧ */
+export const isMac = typeof navigator !== 'undefined' && /Macintosh|Mac OS X/.test(navigator.userAgent) && (navigator.maxTouchPoints ?? 0) <= 1
+/** Mac 桌面版：窗口按钮用系统的红黄绿、系统设置的说法、Windows 专有的功能（共享屏幕、背景音乐）先不开 */
+export const isMacApp = isTauri && isMac
+
+const MAC_KEY: Record<string, string> = { Ctrl: '⌘', Alt: '⌥', Shift: '⇧' }
+/** 设置里快捷键表的写法（空格分开，每段画成一个键帽）：Mac 上换成 ⌘ ⌥ ⇧；后退、前进在 Mac 上是 ⌘ [ / ] */
+export function keyCaps(k: string) {
+  if (!isMac) return k
+  if (k === 'Alt ← / →') return '⌘ [ / ]'
+  return k.split(' ').map((p) => MAC_KEY[p] ?? p).join(' ')
+}
+/** 句子、提示里的快捷键：Mac 上 Ctrl K → ⌘K、Ctrl+V → ⌘V、Alt ← → ⌘[、Ctrl Shift M → ⌘⇧M */
+export function kbd(s: string) {
+  if (!isMac) return s
+  return s.replace(/Alt ←/g, '⌘[').replace(/Alt →/g, '⌘]').replace(/Ctrl ?\+ ?(?=[A-Za-z0-9])/g, '⌘')
+    .replace(/Ctrl /g, '⌘').replace(/Alt /g, '⌥').replace(/([⌘⌥])Shift /g, '$1⇧')
+}
+
 async function win() {
   const { getCurrentWindow } = await import('@tauri-apps/api/window')
   return getCurrentWindow()
