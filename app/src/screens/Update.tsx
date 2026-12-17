@@ -244,7 +244,8 @@ export function UpdateBlock() {
       )}
       {!u.canApply && (
         <Row title="这个副本不能自动更新" desc={u.cannotApply
-          ?? (isMacApp
+          ? <span className="[overflow-wrap:anywhere]">{u.cannotApply}</span>
+          : (isMacApp
           ? '先把 Stoat 拖进「应用程序」文件夹，再从那里打开，以后就能自动更新了。直接在下载文件夹或安装盘里打开的只能看有没有新版本。'
           : '开发版和旧的 MSI 安装版只能看有没有新版本。用新的安装程序装一次（会自动替换旧版本，聊天记录和设置都保留），以后就能自动更新了。')} />
       )}
