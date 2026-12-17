@@ -3775,6 +3775,7 @@ dependencies = [
  "ed25519-dalek",
  "image",
  "keyring",
+ "libc",
  "objc2",
  "objc2-foundation",
  "reqwest",
