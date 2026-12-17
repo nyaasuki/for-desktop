@@ -19,7 +19,7 @@ mod webview2;
 ///
 /// Mac 不用钥匙串：钥匙串只认苹果发的团队号，自签名的程序没有，它就按每个版本自己的指纹认，每次更新后第一次读都会弹
 /// 「允许访问钥匙串」。所以 Mac 上存在 `~/Library/Application Support/com.nyaasuki.stoat/secrets.json`，文件夹 700、文件 600，
-/// 只有这个系统用户能读（和 Discord 这些软件的做法一样）。以后换成苹果开发者证书签名，可以再挪回钥匙串
+/// 只有这个系统用户能读（和 Discord 这些软件的做法一样），也不进时间机器备份。以后换成苹果开发者证书签名，可以再挪回钥匙串
 mod secret {
     #[cfg(not(target_os = "macos"))]
     mod store {
@@ -69,9 +69,11 @@ mod secret {
             Ok(dir.join("secrets.json"))
         }
 
+        /// 没有文件、或者内容坏了（读不出来的登录本来就用不了）都当成空的；读不了（权限、磁盘出错）要报错，
+        /// 不然写的时候会把别的服务器的登录一起盖掉
         fn read(path: &PathBuf) -> Result<BTreeMap<String, String>, String> {
             match std::fs::read(path) {
-                Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "登录信息文件坏了".to_string()),
+                Ok(bytes) => Ok(serde_json::from_slice(&bytes).unwrap_or_default()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
                 Err(e) => Err(e.to_string()),
             }
@@ -83,6 +85,8 @@ mod secret {
             let _ = std::fs::remove_file(&part);
             let mut out = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&part).map_err(|e| e.to_string())?;
             out.write_all(&serde_json::to_vec(all).map_err(|e| e.to_string())?).and_then(|()| out.sync_all()).map_err(|e| e.to_string())?;
+            // 不进时间机器备份（明文的登录令牌）。标记跟着文件走，改名后还在；做不到也不要紧
+            let _ = std::process::Command::new("/usr/bin/tmutil").arg("addexclusion").arg(&part).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
             std::fs::rename(&part, path).map_err(|e| e.to_string())
         }
 
@@ -94,7 +98,7 @@ mod secret {
         pub fn set(app: &tauri::AppHandle, account: &str, value: &str) -> Result<(), String> {
             let _held = LOCK.lock().unwrap();
             let path = file(app)?;
-            let mut all = read(&path).unwrap_or_default();
+            let mut all = read(&path)?;
             all.insert(account.to_string(), value.to_string());
             write(&path, &all)
         }
@@ -102,7 +106,7 @@ mod secret {
         pub fn delete(app: &tauri::AppHandle, account: &str) -> Result<(), String> {
             let _held = LOCK.lock().unwrap();
             let path = file(app)?;
-            let mut all = read(&path).unwrap_or_default();
+            let mut all = read(&path)?;
             if all.remove(account).is_some() {
                 write(&path, &all)?;
             }

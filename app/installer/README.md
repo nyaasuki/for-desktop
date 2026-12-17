@@ -62,7 +62,13 @@ node installer/scripts/publish-mac.mjs    # 在放着发布密钥的电脑上：
 
 签名用自签名证书「Stoat Self-Signed」（不用被信任，也不用 Apple 开发者账号），证书和私钥在 Mac 的 `~/.stoat-mac-signing/`
 （`stoat-signing.p12` 和它的密码 `p12-password`），**要备份**：系统按「程序标识 + 证书指纹」认程序，换了证书，每个用户都要重新给
-麦克风、摄像头权限，也要重新允许读钥匙串里的登录。换一台 Mac 构建时把 p12 导入登录钥匙串：
+麦克风、摄像头权限（指纹固定在 `release-lib.mjs` 的 `MAC_SIGNING_CERT`，构建和发布都核对，签错证书会停下）。
+发布默认只收通用包（Intel 和 Apple 芯片都能跑）。
+
+登录信息在 Mac 上不放钥匙串：自签名的程序没有苹果的团队号，钥匙串按每个版本自己的指纹认程序，每次更新后都会弹「允许访问」。
+所以存在 `~/Library/Application Support/com.nyaasuki.stoat/secrets.json`（文件夹 700、文件 600，不进时间机器备份）。
+
+换一台 Mac 构建时把 p12 导入登录钥匙串：
 
 ```bash
 security import ~/.stoat-mac-signing/stoat-signing.p12 -k ~/Library/Keychains/login.keychain-db -P "$(cat ~/.stoat-mac-signing/p12-password)" -T /usr/bin/codesign

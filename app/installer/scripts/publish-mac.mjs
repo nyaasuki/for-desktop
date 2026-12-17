@@ -1,14 +1,15 @@
 /**
  * 准备 Mac 版的更新，和 publish.mjs 一样不上传任何东西：文件按服务器上的样子摆在 installer/build/publish-mac/，再打印上传顺序。
  *
- *   node installer/scripts/publish-mac.mjs [--from <文件夹>]
+ *   node installer/scripts/publish-mac.mjs [--from <文件夹>] [--allow-arch]
  *
  * 要在放着发布密钥（release-key.mjs 生成的，%USERPROFILE%\.stoat-release 或 ~/.stoat-release）的电脑上跑。
  * 输入是 build-mac.mjs 在 Mac 上打好的三个文件 Stoat-<版本>-mac.{zip,dmg,json}，默认在 installer/build/mac/；
  * 在别的电脑上打的就拷过来，用 --from 指过去。
  *
  *   1. 核对版本号、发布密钥、更新地址、CHANGELOG.md 里这个版本的说明；zip 和 dmg 的 SHA-256 和构建记录一样；
- *      构建记录里程序的构建标记（版本、公钥、更新地址）和现在的一样
+ *      构建记录里程序的构建标记（版本、公钥、更新地址）和现在的一样；是 Stoat 那张证书签的；是通用包
+ *      （单架构的包发出去，另一种芯片的 Mac 更新后就打不开了；真要发单架构加 --allow-arch）
  *   2. 写清单（升级包是 zip），用发布密钥签名
  *   3. 摆好 installer/build/publish-mac/：
  *        latest-mac.json（候选版是 latest-mac-dev.json）
@@ -22,7 +23,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { APP, changelogSection, channelOf, compiledPublicKey, downloadUrl, envelope, fileSha256, keyFile, makeManifest, manifestFile, openEnvelope, publicHex, readKey, updateUrl } from './release-lib.mjs';
+import { APP, changelogSection, channelOf, compiledPublicKey, downloadUrl, envelope, fileSha256, keyFile, macSigningCert, makeManifest, manifestFile, openEnvelope, publicHex, readKey, updateUrl } from './release-lib.mjs';
 
 const BUILD = join(APP, 'installer', 'build');
 const OUT = join(BUILD, 'publish-mac');
@@ -31,8 +32,8 @@ const fail = (message) => { console.error(`publish-mac: ${message}`); process.ex
 const at = args.indexOf('--from');
 const FROM = at === -1 ? join(BUILD, 'mac') : resolve(args[at + 1] ?? fail('--from 后面要跟文件夹'));
 
-let UPDATE, DOWNLOAD;
-try { UPDATE = updateUrl(); DOWNLOAD = downloadUrl(); } catch (error) { fail(error.message); }
+let UPDATE, DOWNLOAD, CERT;
+try { UPDATE = updateUrl(); DOWNLOAD = downloadUrl(); CERT = macSigningCert(); } catch (error) { fail(error.message); }
 if (!UPDATE) fail('没配更新地址：在 app/stoat.config.json 里写 updateUrl（照 stoat.config.example.json），或者设 STOAT_UPDATE_URL');
 const split = DOWNLOAD !== '' && DOWNLOAD !== UPDATE;
 if (split && UPDATE.startsWith('https:') && !DOWNLOAD.startsWith('https:')) fail(`更新地址是 HTTPS，安装包地址 ${DOWNLOAD} 也要是 HTTPS（客户端只连 HTTPS）`);
@@ -58,6 +59,8 @@ if (record.stamp?.version !== version) fail(`包里的程序是 ${record.stamp?.
 if (record.stamp?.key !== compiledPublicKey()) fail('包里的程序编译时用的发布公钥和现在的不一样：在 Mac 上重新构建');
 if (record.stamp?.url !== UPDATE) fail(`包里的程序编译时的更新地址是「${record.stamp?.url ?? '（没有）'}」，不是 ${UPDATE}：检查 Mac 上的 app/stoat.config.json 后重新构建`);
 if (!String(record.requirement).includes('certificate leaf')) fail(`包的签名不是按证书认的（${record.requirement}）：在 Mac 上用 build-mac.mjs 重新构建`);
+if (!String(record.requirement).toLowerCase().includes(`h"${CERT}"`)) fail(`包不是用 Stoat 的证书（${CERT}）签的：${record.requirement}。换了证书所有用户都要重新给麦克风权限`);
+if (record.arch !== 'universal' && !args.includes('--allow-arch')) fail(`包只有 ${record.arch} 一种架构：另一种芯片的 Mac 更新后会打不开。去掉 --arch 重新构建通用包；确定要发就加 --allow-arch`);
 for (const kind of ['zip', 'dmg']) {
   const file = join(FROM, record[kind].name);
   if (!existsSync(file)) fail(`没有 ${file}`);

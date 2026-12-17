@@ -152,6 +152,8 @@ pub fn parse_key(text: &str) -> Result<VerifyingKey, String> {
 /// 升级包的后缀：Windows 是安装程序，Mac 是压成 zip 的 Stoat.app。清单里的升级包不是这个后缀就不收，
 /// 所以 Windows 的清单放错到 Mac 的位置（或者反过来）只会被忽略
 pub const PACKAGE_EXT: &str = if cfg!(target_os = "macos") { ".zip" } else { ".exe" };
+/// 提示里怎么叫升级包：Mac 上没有安装程序
+const PKG: &str = if cfg!(target_os = "macos") { "新版本" } else { "安装程序" };
 
 /// 清单里的一个文件
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -222,10 +224,10 @@ pub fn open_envelope(bytes: &[u8], key: &VerifyingKey, channels: &[Channel]) -> 
         return Err("更新信息不是给这个更新渠道的".into());
     }
     if !safe_path(&manifest.package.path) || manifest.package.size == 0 || hex_bytes::<32>(&manifest.package.sha256).is_none() || !manifest.package.path.ends_with(PACKAGE_EXT) {
-        return Err("更新信息里的安装程序不对".into());
+        return Err(format!("更新信息里的{PKG}不对"));
     }
     if manifest.package.url.as_deref().is_some_and(|url| package_url(url).is_none()) {
-        return Err("更新信息里的安装程序地址不对".into());
+        return Err(format!("更新信息里的{PKG}地址不对"));
     }
     Ok(manifest)
 }
@@ -353,6 +355,8 @@ pub struct UpdateState {
     pub channel: Channel,
     /// 是用安装程序装的，能换上新版本（开发版、旧的 MSI 版只能看）
     pub can_apply: bool,
+    /// `can_apply` 为假的具体原因（Mac 上分「不在应用程序文件夹」和「没有写权限」）
+    pub cannot_apply: Option<String>,
     pub checking: bool,
     /// 上次连上更新服务器的时间，1970 年以来的毫秒
     pub checked_at: Option<u64>,
@@ -394,6 +398,8 @@ pub struct Config {
     /// `%LOCALAPPDATA%\com.nyaasuki.stoat`
     pub data: PathBuf,
     pub can_apply: bool,
+    /// 不能自动更新的原因，界面上显示；没有就用通用的说法（Windows：不是用安装程序装的）
+    pub cannot_apply: Option<String>,
 }
 
 struct Inner {
@@ -437,6 +443,7 @@ impl Updater {
             auto: settings.as_ref().is_none_or(|settings| settings.auto),
             channel: settings.as_ref().map_or_else(Channel::default, |settings| settings.channel),
             can_apply: config.can_apply,
+            cannot_apply: config.cannot_apply.clone(),
             checking: false,
             checked_at: None,
             phase: Phase::Idle,
@@ -790,7 +797,7 @@ impl Updater {
             self.change(|state| {
                 state.phase = Phase::Available;
                 state.received = 0;
-                state.download_error = Some("下载的安装程序校验不对，已删除。下次检查不会再自动下它，可以按「检查更新」重试。".into());
+                state.download_error = Some(format!("下载的{PKG}校验不对，已删除。下次检查不会再自动下它，可以按「检查更新」重试。"));
             });
             return;
         }
@@ -798,7 +805,7 @@ impl Updater {
         if let Err(error) = saved {
             self.change(|state| {
                 state.phase = Phase::Available;
-                state.download_error = Some(format!("存不下安装程序：{error}"));
+                state.download_error = Some(format!("存不下{PKG}：{error}"));
             });
             return;
         }
@@ -846,7 +853,7 @@ impl Updater {
                 let _ = std::fs::remove_file(part);
                 return Err(Fetch::Retry("续传失败，重新下载".into()));
             }
-            403 | 404 => return Err(Fetch::Stop(format!("更新服务器上没有这个安装程序（HTTP {status}）"))),
+            403 | 404 => return Err(Fetch::Stop(format!("更新服务器上没有这个{PKG}（HTTP {status}）"))),
             _ => return Err(Fetch::Retry(format!("下载失败（HTTP {status}）"))),
         };
         let mut file = tokio::fs::OpenOptions::new()
@@ -867,7 +874,7 @@ impl Updater {
                     if received + bytes.len() as u64 > size {
                         drop(file);
                         let _ = std::fs::remove_file(part);
-                        return Err(Fetch::Stop("下载的安装程序比更新信息里说的大，已删除".into()));
+                        return Err(Fetch::Stop(format!("下载的{PKG}比更新信息里说的大，已删除")));
                     }
                     file.write_all(&bytes).await.map_err(|error| Fetch::Stop(format!("写不了下载文件：{error}")))?;
                     received += bytes.len() as u64;
@@ -895,7 +902,7 @@ impl Updater {
     /// 拿着它直到进程起来，核对过的字节就是运行的字节。`Err` 说明为什么不行；核对失败会回到「有新版本」，可以重新下
     pub async fn ready_package(self: &Arc<Self>) -> Result<(PathBuf, std::fs::File), String> {
         if !self.config.can_apply {
-            return Err("这个副本不是用安装程序装的，不能自动更新".into());
+            return Err(self.config.cannot_apply.clone().unwrap_or_else(|| "这个副本不是用安装程序装的，不能自动更新".into()));
         }
         let key = self.config.key.ok_or("这个版本没有带发布公钥")?;
         let _work = self.work.lock().await;
@@ -908,12 +915,12 @@ impl Updater {
                 return Err("下载好的更新不比现在的版本新".to_string());
             }
             let package = me.dir().join(package_name(&manifest.version));
-            let mut file = open_locked(&package).map_err(|_| "找不到下载好的安装程序".to_string())?;
-            let hash = reader_sha256(&mut file).map_err(|_| "读不了下载好的安装程序".to_string())?;
+            let mut file = open_locked(&package).map_err(|_| format!("找不到下载好的{PKG}"))?;
+            let hash = reader_sha256(&mut file).map_err(|_| format!("读不了下载好的{PKG}"))?;
             if hash != manifest.package.sha256.to_ascii_lowercase() {
                 drop(file);
                 let _ = std::fs::remove_file(&package);
-                return Err("安装程序校验不对，已删除；请重新检查更新".to_string());
+                return Err(format!("{PKG}校验不对，已删除；请重新检查更新"));
             }
             Ok((package, file))
         })
@@ -991,10 +998,39 @@ pub mod mac {
     }
 
     /// 能不能自己换：正式构建、在 .app 里、不是直接在下载文件夹里打开被系统挪到临时位置跑的（App Translocation）、
-    /// .app 和它所在的文件夹都能写（直接在 dmg 里打开的是只读的）
-    pub fn installed() -> bool {
-        !cfg!(debug_assertions)
-            && bundle().is_some_and(|app| !app.to_string_lossy().contains("/AppTranslocation/") && writable(&app) && app.parent().is_some_and(writable))
+    /// 不在只读的 dmg 里、.app 和它所在的文件夹都能写。不能就返回给用户看的原因
+    pub fn why_not() -> Option<String> {
+        if cfg!(debug_assertions) {
+            return Some("开发版不能自动更新。".into());
+        }
+        let place = "先把 Stoat 拖进「应用程序」文件夹，再从那里打开，以后就能自动更新了。直接在下载文件夹或安装盘里打开的只能看有没有新版本。";
+        let Some(app) = bundle() else { return Some(place.into()) };
+        let text = app.to_string_lossy();
+        if text.contains("/AppTranslocation/") || text.starts_with("/Volumes/") && !app.parent().is_some_and(writable) {
+            return Some(place.into());
+        }
+        if !writable(&app) || !app.parent().is_some_and(writable) {
+            return Some(format!("你的账号没有权限替换 {}（可能是管理员装的），只能看有没有新版本。请管理员装新版本，或者把 Stoat 放到个人文件夹里的「应用程序」再打开。", app.display()));
+        }
+        None
+    }
+
+    /// 上次换版本时的旧 .app 和临时文件夹：脚本被打断（比如那一刻注销了）会留下，启动时删掉
+    pub fn cleanup() {
+        let Some(app) = bundle() else { return };
+        let (Some(parent), Some(stem)) = (app.parent(), app.file_stem()) else { return };
+        let stem = stem.to_string_lossy();
+        for leftover in [format!(".{stem}-old"), format!(".{stem}-update")] {
+            let _ = std::fs::remove_dir_all(parent.join(leftover));
+        }
+    }
+
+    /// 正在运行的这个 .app 的指定要求（`identifier "…" and certificate leaf = H"…"`）。adhoc 签名的（cdhash）不算
+    fn requirement(app: &Path) -> Option<String> {
+        let output = Command::new("/usr/bin/codesign").args(["-d", "-r-"]).arg(app).stdin(Stdio::null()).output().ok()?;
+        let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        let line = text.lines().find_map(|line| line.strip_prefix("designated => "))?.trim().to_string();
+        line.contains("certificate leaf").then_some(line)
     }
 
     fn run(program: &str, args: &[&std::ffi::OsStr]) -> Result<String, String> {
@@ -1030,6 +1066,11 @@ pub mod mac {
                 return Err(format!("升级包里的程序不是 Stoat（{id}）"));
             }
             run("/usr/bin/codesign", &["--verify".as_ref(), "--deep".as_ref(), "--strict".as_ref(), new.as_os_str()]).map_err(|error| format!("升级包的签名不对：{error}"))?;
+            // 还要是同一张证书签的：换了证书，系统会当成另一个程序，麦克风权限都要重新给
+            if let Some(requirement) = requirement(app) {
+                let test = format!("={requirement}");
+                run("/usr/bin/codesign", &["--verify".as_ref(), "-R".as_ref(), test.as_ref(), new.as_os_str()]).map_err(|_| "升级包不是用同一张证书签的，没有换".to_string())?;
+            }
             Ok(new)
         })();
         let new = match staged {
@@ -1083,13 +1124,23 @@ pub mod commands {
 
     pub struct Update(pub Arc<Updater>);
 
-    /// 是不是用安装程序装的：程序旁边有安装清单（开发时跑的、旧的 MSI 版都没有）。Mac 上看能不能换掉 Stoat.app
-    fn installed() -> bool {
+    /// 能不能换上新版本，不能的话原因（None 用界面上的通用说法）。Windows：程序旁边有安装清单（开发时跑的、旧的 MSI 版都没有）；
+    /// Mac：能不能换掉 Stoat.app
+    fn applicable() -> (bool, Option<String>) {
         #[cfg(target_os = "macos")]
-        return super::mac::installed();
+        {
+            let why = super::mac::why_not();
+            if why.is_none() {
+                super::mac::cleanup();
+            }
+            (why.is_none(), why)
+        }
         #[cfg(not(target_os = "macos"))]
-        return !cfg!(debug_assertions) && std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("install-manifest.json").is_file())).unwrap_or(false);
+        (!cfg!(debug_assertions) && std::env::current_exe().ok().and_then(|exe| exe.parent().map(|dir| dir.join("install-manifest.json").is_file())).unwrap_or(false), None)
     }
+
+    /// 「重启更新」正在进行：连点两次不能起两次（Mac 上两次换 .app 会互相删掉对方的文件）
+    static APPLYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
     /// 没开自动更新的原因（这个版本没配更新地址、或者启动更新出错），界面上「更新」一栏显示
     pub struct Unavailable(pub String);
@@ -1121,7 +1172,10 @@ pub mod commands {
         let current = app.package_info().version.to_string();
         let emitter = app.clone();
         let updater = Updater::new(
-            Config { base, key, current, data, can_apply: installed() },
+            {
+                let (can_apply, cannot_apply) = applicable();
+                Config { base, key, current, data, can_apply, cannot_apply }
+            },
             Box::new(move |state| {
                 let _ = emitter.emit("update-state", state);
             }),
@@ -1181,8 +1235,18 @@ pub mod commands {
     /// 重启更新：界面先做完退出前的事（离开语音、清掉「正在玩」），再调这个。启动安装程序，然后退出
     #[tauri::command]
     pub async fn update_apply(app: AppHandle, update: State<'_, Update>) -> Result<(), String> {
+        use std::sync::atomic::Ordering;
+        if APPLYING.swap(true, Ordering::SeqCst) {
+            return Err("正在更新，请稍等".into());
+        }
         let updater = update.0.clone();
-        let (package, lock) = updater.ready_package().await?;
+        let (package, lock) = match updater.ready_package().await {
+            Ok(ready) => ready,
+            Err(error) => {
+                APPLYING.store(false, Ordering::SeqCst);
+                return Err(error);
+            }
+        };
         #[cfg(target_os = "macos")]
         let started = match super::mac::bundle() {
             Some(app) => tauri::async_runtime::spawn_blocking(move || super::mac::apply(&package, &app, std::process::id())).await.map_err(|error| error.to_string()).and_then(|result| result),
@@ -1199,6 +1263,7 @@ pub mod commands {
                 Ok(())
             }
             Err(message) => {
+                APPLYING.store(false, Ordering::SeqCst);
                 updater.failed_to_apply(message.clone());
                 Err(message)
             }
@@ -1440,7 +1505,7 @@ mod tests {
     }
 
     fn updater(base: &str, data: &Path, current: &str) -> Arc<Updater> {
-        let config = Config { base: base_url(base).unwrap(), key: Some(key().verifying_key()), current: current.into(), data: data.to_path_buf(), can_apply: true };
+        let config = Config { base: base_url(base).unwrap(), key: Some(key().verifying_key()), current: current.into(), data: data.to_path_buf(), can_apply: true, cannot_apply: None };
         Updater::new(config, Box::new(|_| {})).unwrap()
     }
 

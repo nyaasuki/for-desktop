@@ -185,6 +185,24 @@ export function bundledFile(setupPath, name) {
   return files.get(name) ?? null;
 }
 
+/** Mac 版签名证书的 SHA-1 指纹（钥匙串里的「Stoat Self-Signed」，私钥在发版 Mac 的 ~/.stoat-mac-signing/）。
+ *  系统按「程序标识 + 这个指纹」认 Stoat：换了证书，所有用户更新后都要重新给麦克风权限，所以构建和发布都核对它。
+ *  真要换证书时在 stoat.config.json 写 macSigningCert（或环境变量 STOAT_MAC_SIGNING_CERT） */
+export const MAC_SIGNING_CERT = '962f71049ce8661778e042fa0adeb163aa744523';
+export function macSigningCert() {
+  const value = process.env.STOAT_MAC_SIGNING_CERT ?? readConfig()?.macSigningCert ?? MAC_SIGNING_CERT;
+  if (typeof value !== 'string' || !/^[0-9a-f]{40}$/i.test(value)) throw new Error(`macSigningCert 要是 40 位十六进制的 SHA-1，现在是 ${value}`);
+  return value.toLowerCase();
+}
+
+/** 程序里所有的构建标记（Mac 通用包里 x86_64 和 arm64 各一份），每个都按 buildStamp 的样子 */
+export function buildStamps(program) {
+  const text = program.toString('latin1');
+  const stamps = [];
+  for (let at = text.indexOf('STOAT-BUILD['); at >= 0; at = text.indexOf('STOAT-BUILD[', at + 1)) stamps.push(buildStamp(Buffer.from(text.slice(at), 'latin1')));
+  return stamps;
+}
+
 /** 客户端程序里的构建标记（src-tauri/src/update.rs BUILD_STAMP）：编译时的版本、发布公钥和更新地址（十六进制）。没有就是 null；
  *  旧的构建没有更新地址这一段，url 是 null */
 export function buildStamp(program) {
