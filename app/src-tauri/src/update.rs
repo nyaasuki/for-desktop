@@ -1090,10 +1090,12 @@ pub mod mac {
             let _ = std::fs::remove_dir_all(&stage);
             return Err(format!("放不进新版本（{error}）"));
         }
-        // 等这个进程退出再打开新版本，然后删掉旧的和临时文件夹。脚本自成一组，这边退出不会带走它
+        // 等这个进程退出再打开新版本，然后删掉旧的和临时文件夹。脚本自成一组，这边退出不会带走它。
+        // 进程没了，LaunchServices 还要几百毫秒才记下「Stoat 退出了」；这期间 open 会当成「切到已经开着的那个」，什么都不启动
+        // （实测碰到过）。所以多等一会儿、用 -n 一定新开一个，3 秒后还没起来就再开一次（单实例插件会合并多开的）
         let started = Command::new("/bin/sh")
             .arg("-c")
-            .arg(r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; /usr/bin/open "$2"; shift 2; rm -rf "$@""#)
+            .arg(r#"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; sleep 0.5; /usr/bin/open -n "$2"; sleep 3; /usr/bin/pgrep -f "$2/Contents/MacOS/" >/dev/null || /usr/bin/open -n "$2"; shift 2; rm -rf "$@""#)
             .arg("stoat-update")
             .arg(pid.to_string())
             .arg(app)
