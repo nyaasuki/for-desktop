@@ -100,11 +100,15 @@ pub fn init_tray(app: &AppHandle) -> tauri::Result<()> {
         });
     #[cfg(windows)]
     app.state::<Desktop>().light_tray.store(tray_theme::light().unwrap_or(false), Ordering::SeqCst);
-    builder = builder.icon(Image::from_bytes(tray_png(0, app.state::<Desktop>().light_tray.load(Ordering::SeqCst)))?);
+    let icon = Image::from_bytes(tray_png(0, app.state::<Desktop>().light_tray.load(Ordering::SeqCst)))?;
     // Mac 菜单栏图标用模板图：只看形状，颜色由系统按菜单栏深浅色上
     #[cfg(target_os = "macos")]
     {
-        builder = builder.icon_as_template(true);
+        builder = builder.icon_templated(icon);
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        builder = builder.icon(icon);
     }
     builder.build(app)?;
     #[cfg(windows)]
@@ -117,9 +121,10 @@ fn refresh_tray(app: &AppHandle) {
     let Some(tray) = app.tray_by_id(TRAY) else { return };
     let state = app.state::<Desktop>();
     let png = tray_png(state.badge.load(Ordering::SeqCst), state.light_tray.load(Ordering::SeqCst));
-    let _ = Image::from_bytes(png).map(|i| tray.set_icon(Some(i)));
     #[cfg(target_os = "macos")]
-    let _ = tray.set_icon_as_template(true);
+    let _ = Image::from_bytes(png).map(|i| tray.set_icon_templated(Some(i)));
+    #[cfg(not(target_os = "macos"))]
+    let _ = Image::from_bytes(png).map(|i| tray.set_icon(Some(i)));
 }
 
 /// 任务栏和托盘用的是「Windows 模式」深浅色（设置 → 个性化 → 颜色），和应用的深浅色分开存在
@@ -274,6 +279,8 @@ pub fn refresh_autostart(app: &AppHandle) {
     }
 }
 
+// 任务栏叠加角标和托盘图标只有 Windows（和别的非 Mac 系统）用；Mac 是程序坞的系统角标 + 菜单栏模板图
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const BADGES: [&[u8]; 10] = [
     include_bytes!("../icons/badges/1.png"),
     include_bytes!("../icons/badges/2.png"),
@@ -286,9 +293,12 @@ const BADGES: [&[u8]; 10] = [
     include_bytes!("../icons/badges/9.png"),
     include_bytes!("../icons/badges/10.png"),
 ];
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const BADGE_DOT: &[u8] = include_bytes!("../icons/badges/dot.png");
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const BADGE_VOICE: &[u8] = include_bytes!("../icons/badges/voice.png");
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn badge_png(count: i32) -> Option<&'static [u8]> {
     match count {
         0 => None,
@@ -299,8 +309,11 @@ fn badge_png(count: i32) -> Option<&'static [u8]> {
 }
 
 /// 托盘图标：[深色托盘用的白猫, 浅色托盘用的深色猫]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const TRAY_NORMAL: [&[u8]; 2] = [include_bytes!("../icons/tray/normal.png"), include_bytes!("../icons/tray/normal-light.png")];
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const TRAY_UNREAD: [&[u8]; 2] = [include_bytes!("../icons/tray/unread.png"), include_bytes!("../icons/tray/unread-light.png")];
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 const TRAY_VOICE: [&[u8]; 2] = [include_bytes!("../icons/tray/voice.png"), include_bytes!("../icons/tray/voice-light.png")];
 
 /// Mac 菜单栏的模板图（44×44，icons/mac/render.cjs 生成）：模板图只有形状没有颜色，有提醒就在右下角加一个点，在语音里不另外标
@@ -424,10 +437,21 @@ mod tests {
         assert_eq!(badge_png(-2), Some(BADGE_VOICE));
         assert_eq!(badge_png(1), Some(BADGES[0]));
         assert_eq!(badge_png(99), Some(BADGES[9]));
+        #[cfg(target_os = "macos")]
+        {
+            assert_eq!(tray_png(0, false), MAC_TRAY);
+            assert_eq!(tray_png(3, false), MAC_TRAY_DOT);
+            assert_eq!(tray_png(-2, false), MAC_TRAY);
+            assert!(Image::from_bytes(MAC_TRAY).is_ok() && Image::from_bytes(MAC_TRAY_DOT).is_ok());
+        }
+        #[cfg(not(target_os = "macos"))]
         assert_eq!(tray_png(0, false), TRAY_NORMAL[0]);
-        assert_eq!(tray_png(5, false), TRAY_UNREAD[0]);
-        assert_eq!(tray_png(-1, true), TRAY_UNREAD[1]);
-        assert_eq!(tray_png(-2, true), TRAY_VOICE[1]);
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert_eq!(tray_png(5, false), TRAY_UNREAD[0]);
+            assert_eq!(tray_png(-1, true), TRAY_UNREAD[1]);
+            assert_eq!(tray_png(-2, true), TRAY_VOICE[1]);
+        }
         let trays = [TRAY_NORMAL, TRAY_UNREAD, TRAY_VOICE].concat();
         for b in BADGES.iter().chain([&BADGE_DOT, &BADGE_VOICE]).chain(trays.iter()) {
             assert!(Image::from_bytes(b).is_ok());
