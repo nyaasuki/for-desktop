@@ -6,7 +6,7 @@ import { cx, spring } from '../ui'
 import { TitleBar } from '../components/TitleBar'
 import { errorText, useClient, type MfaChallenge } from '../lib/client'
 import { apiUrl, normalizeInstance } from '../lib/session'
-import { isWeb } from '../lib/native'
+import { isWeb, kbd } from '../lib/native'
 import { currentRoute, type Route } from '../lib/route'
 
 /*
@@ -422,7 +422,7 @@ function VerifyStep({ go, email, setEmail, justSent, onMfa, onLoginFailed }: { g
         <>
           <div className="mb-2 mt-5 text-[13px] font-semibold text-sub">验证码</div>
           <CodeBoxes value={code} set={change} state={state} disabled={state === 'ok'} inputRef={ref} />
-          {state === 'idle' && !err && !note && <div className="mt-2.5 text-[12px] text-faint">可以直接 Ctrl+V 粘贴，填满 {CODE_LEN} 位自动提交</div>}
+          {state === 'idle' && !err && !note && <div className="mt-2.5 text-[12px] text-faint">可以直接 {kbd('Ctrl+V')} 粘贴，填满 {CODE_LEN} 位自动提交</div>}
         </>
       )}
       <Note text={state === 'ok' ? '邮箱验证好了，正在登录…' : note} />

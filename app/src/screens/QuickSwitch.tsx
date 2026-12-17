@@ -9,6 +9,7 @@ import { useSnapshot } from '../lib/solid'
 import { mentionCount } from '../lib/mentionCount'
 import { Avatar, cx } from '../ui'
 import { useBackClose } from '../lib/backstack'
+import { kbd } from '../lib/native'
 
 /*
   快速跳转（Ctrl K，或点标题栏的搜索框）：输入名字，跳到频道、私信、群聊、服务器或好友。
@@ -155,7 +156,7 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
             {q.trim() && !shown.length && <div className="px-3 py-8 text-center text-[13px] text-faint">没有找到「{q.trim()}」</div>}
           </div>
           <div className="flex gap-4 border-t border-line px-5 py-2 font-mono text-[10.5px] text-faint">
-            <span>↑↓ 选择</span><span>回车 打开</span><span>Esc 关闭</span><span className="ml-auto">搜消息用 Ctrl F</span>
+            <span>↑↓ 选择</span><span>回车 打开</span><span>Esc 关闭</span><span className="ml-auto">{kbd('搜消息用 Ctrl F')}</span>
           </div>
         </Dialog.Popup>
       </Dialog.Portal>

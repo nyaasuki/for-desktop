@@ -6,7 +6,7 @@ import type {
 import { VoiceParticipant, type Client } from '../../stoat'
 import { errorText } from '../client'
 import { rawResponse } from '../../stoat/lib/rawRequest'
-import { isTauri, isWeb } from '../native'
+import { isMacApp, isTauri, isWeb } from '../native'
 import { getSettings, setSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
 import { chooseShare, nativeShareAvailable, onShareHold, onShareStop, setChoice } from './nativeShare'
 import { VoiceProcessor, type DfnState } from './processor'
@@ -524,7 +524,7 @@ function noticeShareStopped() {
   set({ notice: shareNotice })
 }
 
-/** Windows「隐私和安全性 → 麦克风」是不是关着（读注册表）；不是桌面版或者读不到就是 unknown */
+/** 系统的麦克风权限是不是关着：Windows 读「隐私和安全性 → 麦克风」的注册表，Mac 看系统给 Stoat 的授权；不是桌面版或者读不到就是 unknown */
 async function micPrivacy(): Promise<'allow' | 'deny' | 'unknown'> {
   if (!isTauri) return 'unknown'
   try {
@@ -542,8 +542,8 @@ async function micError(e: unknown) {
     // 网页端：浏览器问过、被点了「阻止」，要在地址栏左边的网站设置里改回允许
     if (!isTauri) return '浏览器没允许用麦克风：点地址栏左边的图标，把「麦克风」改成允许'
     const p = await micPrivacy()
-    if (p === 'deny') return '没有麦克风权限：Windows 设置 → 隐私和安全性 → 麦克风'
-    // Windows 是允许的：多半是设备正在切换之类的一下子的问题，不让用户白跑一趟去设置里找
+    if (p === 'deny') return isMacApp ? '没有麦克风权限：系统设置 → 隐私与安全性 → 麦克风，打开 Stoat' : '没有麦克风权限：Windows 设置 → 隐私和安全性 → 麦克风'
+    // 系统是允许的：多半是设备正在切换之类的一下子的问题，不让用户白跑一趟去设置里找
     return p === 'allow' ? '麦克风这次没打开，再点一下麦克风试试' : '麦克风被拒绝打开，再点一下麦克风试试'
   }
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return '找不到麦克风'
@@ -553,7 +553,7 @@ async function micError(e: unknown) {
 
 export function camError(e: unknown) {
   const name = (e as Error)?.name
-  if (name === 'NotAllowedError') return isTauri ? '没有摄像头权限：Windows 设置 → 隐私和安全性 → 相机' : '浏览器没允许用摄像头：点地址栏左边的图标，把「摄像头」改成允许'
+  if (name === 'NotAllowedError') return isMacApp ? '没有摄像头权限：系统设置 → 隐私与安全性 → 摄像头，打开 Stoat' : isTauri ? '没有摄像头权限：Windows 设置 → 隐私和安全性 → 相机' : '浏览器没允许用摄像头：点地址栏左边的图标，把「摄像头」改成允许'
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return '找不到摄像头'
   // 被占用、或者是没开的虚拟摄像头（OBS、远程软件装的那种）都是这个错
   if (name === 'NotReadableError') return '摄像头打不开：可能被别的程序占用，或者是没有画面的虚拟摄像头'
@@ -1038,6 +1038,8 @@ export async function toggleShare() {
     return
   }
   if (!snap.canVideo) { deviceError('share', '这里没有共享屏幕的权限'); return }
+  // Mac 版的内嵌浏览器不让网页自己抓屏幕，要等原生的 ScreenCaptureKit 共享做好
+  if (isMacApp) { deviceError('share', 'Mac 版暂时还不能共享屏幕'); return }
   const limit = videoLimit(cli)
   // 桌面版：先弹我们自己的选择窗，选好的来源由 getDisplayMedia（sysaudio.ts 里替换过的）接走
   if (await nativeShareAvailable()) {

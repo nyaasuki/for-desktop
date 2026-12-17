@@ -983,6 +983,10 @@ pub mod commands {
     fn start(app: &AppHandle) -> Result<(), String> {
         // 让构建标记一定留在程序里
         std::hint::black_box(super::BUILD_STAMP);
+        // 现在的升级包是 Windows 的安装程序；Mac 版的升级另外做（latest-mac.json，换掉整个 Stoat.app），做好之前不检查
+        if cfg!(target_os = "macos") {
+            return Err("Mac 版暂时不能自动更新，有新版本要重新下载安装。".into());
+        }
         let data = app.path().app_local_data_dir().map_err(|error| error.to_string())?;
         let url = std::env::var("STOAT_UPDATE_URL").unwrap_or_else(|_| UPDATE_BASE.into());
         // 没配更新地址的构建（别人从仓库自己编的）：不检查更新，界面上「更新」一栏说明这一点

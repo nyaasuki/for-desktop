@@ -15,7 +15,7 @@
 
 @theme {
   --font-sans: "Inter Variable", "Inter", "Microsoft YaHei UI", "PingFang SC", "Noto Sans SC", sans-serif;
-  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "Cascadia Mono", Consolas, "SF Mono", Menlo, "Microsoft YaHei UI", "PingFang SC", monospace;
   --color-body: #e6e4e0;
   --color-shell: #eeece9;
   --color-card: #f4f3f1;

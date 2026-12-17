@@ -15,7 +15,7 @@ pub const LABEL: &str = "toast";
 /// 窗口宽度（逻辑像素）：卡片 360 + 两边各 12 的阴影位置
 const W: f64 = 384.0;
 /// 离工作区右边、下边的距离（逻辑像素）
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 const MARGIN: f64 = 4.0;
 
 #[derive(Default)]
@@ -92,6 +92,11 @@ fn create(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
     #[cfg(windows)]
     {
         b = b.no_redirection_bitmap(true);
+    }
+    // Mac：切到别的桌面（空间）也能看到
+    #[cfg(target_os = "macos")]
+    {
+        b = b.visible_on_all_workspaces(true);
     }
     if let Some(a) = args {
         b = b.additional_browser_args(&a);
@@ -186,7 +191,41 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+/// Mac：按苹果的习惯放在主显示器（有菜单栏的那块）右上角、菜单栏下面。窗口建的时候就不能获得焦点（focusable(false)），
+/// 显示出来不会抢走正在打字的输入框
+#[cfg(target_os = "macos")]
+mod imp {
+    use tauri::{LogicalPosition, LogicalSize};
+
+    pub fn can_show() -> bool {
+        true
+    }
+    pub fn place(w: &tauri::WebviewWindow, height: f64) -> Result<(), String> {
+        let monitor = w
+            .primary_monitor()
+            .ok()
+            .flatten()
+            .or_else(|| w.current_monitor().ok().flatten())
+            .ok_or("找不到显示器")?;
+        let scale = monitor.scale_factor();
+        let area = monitor.work_area();
+        let x = (area.position.x as f64 + area.size.width as f64) / scale - super::W - super::MARGIN;
+        let y = area.position.y as f64 / scale + super::MARGIN;
+        w.set_size(LogicalSize::new(super::W, height)).map_err(|e| e.to_string())?;
+        w.set_position(LogicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+        w.show().map_err(|e| e.to_string())
+    }
+    pub fn hide(w: &tauri::WebviewWindow) {
+        let _ = w.hide();
+    }
+    pub fn exclude_from_capture(w: &tauri::WebviewWindow) {
+        // 别把别人的消息录进录屏里（macOS 15.4 起别的录屏软件不一定理会，我们自己的共享会另外排除）
+        let _ = w.set_content_protected(true);
+    }
+    pub fn tool_window(_: &tauri::WebviewWindow) {}
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     pub fn can_show() -> bool {
         true

@@ -17,7 +17,8 @@ const MAX_BYTES: u64 = 16 * 1024 * 1024;
 /// 现在能用的 WebView2 版本号（例如 117.0.2045.47）；拿不到就是 None
 #[tauri::command]
 pub fn webview2_version() -> Option<String> {
-    tauri::webview_version().ok()
+    // 只有 Windows 的 WebView2 要查；Mac 上拿到的是系统 WebKit 的版本号，和 118 那条线没关系
+    if cfg!(windows) { tauri::webview_version().ok() } else { None }
 }
 
 /// 下载并运行常青引导程序，等它装完。返回装完以后能用的版本号（要重启 Stoat 才用得上）

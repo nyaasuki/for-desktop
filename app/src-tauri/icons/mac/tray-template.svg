@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="187 188 650 650">
+  <!-- macOS 菜单栏图标（模板图：只看透明度，颜色由系统按深浅色填）。DOT=1 时右下角挖一圈再放一个实心点 -->
+  <defs>
+    <mask id="m" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024">
+      <rect width="1024" height="1024" fill="#fff"/>
+      <ellipse cx="404" cy="590" rx="44" ry="62" fill="#000"/>
+      <ellipse cx="620" cy="590" rx="44" ry="62" fill="#000"/>
+      <circle class="dot" cx="742" cy="742" r="150" fill="#000"/>
+    </mask>
+  </defs>
+  <g mask="url(#m)" fill="#000">
+    <path d="M268 498 L292 242 L470 392 Z" stroke="#000" stroke-width="64" stroke-linejoin="round"/>
+    <path d="M756 498 L732 242 L554 392 Z" stroke="#000" stroke-width="64" stroke-linejoin="round"/>
+    <ellipse cx="512" cy="590" rx="300" ry="226"/>
+  </g>
+  <circle class="dot" cx="742" cy="742" r="100" fill="#000"/>
+</svg>

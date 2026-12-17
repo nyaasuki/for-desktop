@@ -6,7 +6,9 @@
 /// - HKCU ...\ConsentStore\microphone：「允许应用访问麦克风」
 /// - HKCU ...\ConsentStore\microphone\NonPackaged：「允许桌面应用访问麦克风」
 ///
-/// 返回 "deny" / "allow"；读不到（老系统、不是 Windows）是 "unknown"
+/// Mac 上看「系统设置 → 隐私与安全性 → 麦克风」里有没有给 Stoat（AVCaptureDevice 的授权状态）。
+///
+/// 返回 "deny" / "allow"；读不到（老系统、别的系统、Mac 上还没问过）是 "unknown"
 #[tauri::command]
 pub fn mic_privacy() -> &'static str {
     imp::mic_privacy()
@@ -51,7 +53,29 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod imp {
+    use objc2::{class, msg_send};
+    use objc2_foundation::NSString;
+
+    // AVCaptureDevice 在 AVFoundation 里，链接上它 class! 才找得到
+    #[link(name = "AVFoundation", kind = "framework")]
+    extern "C" {}
+
+    pub fn mic_privacy() -> &'static str {
+        // AVMediaTypeAudio 的值就是 "soun"
+        let audio = NSString::from_str("soun");
+        // AVAuthorizationStatus：0 还没问过，1 受限制（家长控制等），2 拒绝，3 允许
+        let status: isize = unsafe { msg_send![class!(AVCaptureDevice), authorizationStatusForMediaType: &*audio] };
+        match status {
+            1 | 2 => "deny",
+            3 => "allow",
+            _ => "unknown",
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     pub fn mic_privacy() -> &'static str {
         "unknown"
