@@ -964,7 +964,7 @@ fn pick_newer(stable: Result<Found, Unread>, dev: Result<Found, Unread>) -> Resu
 // ---- Tauri 命令 ------------------------------------------------------------------------------------------------
 
 /// Mac 上换新版本：没有安装程序，自己把下好的 zip 解开、换掉正在运行的 Stoat.app，等这个进程退出后再打开它。
-/// 只换 .app 本身，设置、登录（钥匙串）都不在里面。新旧两个 .app 用同一张证书签名，系统给的麦克风权限才认得出是同一个程序
+/// 只换 .app 本身，设置、登录都不在里面（登录在 secrets.json，见 lib.rs 的 secret）。新旧两个 .app 用同一张证书签名，系统给的麦克风权限才认得出是同一个程序
 #[cfg(target_os = "macos")]
 pub mod mac {
     use std::ffi::CString;

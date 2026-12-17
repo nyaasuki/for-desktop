@@ -4,7 +4,7 @@ import { isTauri, isWeb } from './native'
 /*
   实例地址和登录会话的本地存储。
   - 实例地址不敏感，放 localStorage
-  - 登录会话（token）在桌面版里存系统钥匙串（Windows 凭据管理器）；钥匙串写不进去就只放在内存里（这次能用，下次要重新登录），
+  - 登录会话（token）在桌面版里存系统钥匙串（Windows 凭据管理器；Mac 是只有自己能读的文件，见 src-tauri/src/lib.rs 的 secret）；钥匙串写不进去就只放在内存里（这次能用，下次要重新登录），
     不往 localStorage 里写明文。浏览器里调界面时才用 localStorage。
   - 会话记着是哪个服务器发的（instance），启动时连那个服务器，不会拿着 A 的 token 去连 B
   - 退出登录时钥匙串删不掉：记下这个会话的 ID，下次启动不再用它

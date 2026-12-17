@@ -15,35 +15,114 @@ mod toast;
 mod update;
 mod webview2;
 
-/// 登录会话存在系统钥匙串里（Windows 是「凭据管理器」，Mac 是「钥匙串」），不放 localStorage。
-/// account 用实例地址区分，同一台电脑可以登录不同服务器。
+/// 登录会话不放 localStorage。Windows 存在「凭据管理器」里；account 用实例地址区分，同一台电脑可以登录不同服务器。
+///
+/// Mac 不用钥匙串：钥匙串只认苹果发的团队号，自签名的程序没有，它就按每个版本自己的指纹认，每次更新后第一次读都会弹
+/// 「允许访问钥匙串」。所以 Mac 上存在 `~/Library/Application Support/com.nyaasuki.stoat/secrets.json`，文件夹 700、文件 600，
+/// 只有这个系统用户能读（和 Discord 这些软件的做法一样）。以后换成苹果开发者证书签名，可以再挪回钥匙串
 mod secret {
-    const SERVICE: &str = "com.nyaasuki.stoat";
+    #[cfg(not(target_os = "macos"))]
+    mod store {
+        const SERVICE: &str = "com.nyaasuki.stoat";
 
-    fn entry(account: &str) -> Result<keyring::Entry, String> {
-        keyring::Entry::new(SERVICE, account).map_err(|e| e.to_string())
+        fn entry(account: &str) -> Result<keyring::Entry, String> {
+            keyring::Entry::new(SERVICE, account).map_err(|e| e.to_string())
+        }
+
+        pub fn get(_app: &tauri::AppHandle, account: &str) -> Result<Option<String>, String> {
+            match entry(account)?.get_password() {
+                Ok(v) => Ok(Some(v)),
+                Err(keyring::Error::NoEntry) => Ok(None),
+                Err(e) => Err(e.to_string()),
+            }
+        }
+
+        pub fn set(_app: &tauri::AppHandle, account: &str, value: &str) -> Result<(), String> {
+            entry(account)?.set_password(value).map_err(|e| e.to_string())
+        }
+
+        pub fn delete(_app: &tauri::AppHandle, account: &str) -> Result<(), String> {
+            match entry(account)?.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                Err(e) => Err(e.to_string()),
+            }
+        }
     }
 
-    #[tauri::command]
-    pub fn secret_get(account: String) -> Result<Option<String>, String> {
-        match entry(&account)?.get_password() {
-            Ok(v) => Ok(Some(v)),
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(e.to_string()),
+    #[cfg(target_os = "macos")]
+    mod store {
+        use std::collections::BTreeMap;
+        use std::io::Write;
+        use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+        use std::path::PathBuf;
+        use std::sync::Mutex;
+        use tauri::Manager;
+
+        /// 读改写一次只做一个
+        static LOCK: Mutex<()> = Mutex::new(());
+
+        fn file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+            let dir = app.path().app_local_data_dir().map_err(|e| e.to_string())?;
+            std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).map_err(|e| e.to_string())?;
+            // 文件夹早就有了的话 mode 不起作用，再设一次
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).map_err(|e| e.to_string())?;
+            Ok(dir.join("secrets.json"))
+        }
+
+        fn read(path: &PathBuf) -> Result<BTreeMap<String, String>, String> {
+            match std::fs::read(path) {
+                Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| "登录信息文件坏了".to_string()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+                Err(e) => Err(e.to_string()),
+            }
+        }
+
+        /// 先写临时文件（600）再改名，写到一半不会留下半个文件
+        fn write(path: &PathBuf, all: &BTreeMap<String, String>) -> Result<(), String> {
+            let part = path.with_extension("json.part");
+            let _ = std::fs::remove_file(&part);
+            let mut out = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&part).map_err(|e| e.to_string())?;
+            out.write_all(&serde_json::to_vec(all).map_err(|e| e.to_string())?).and_then(|()| out.sync_all()).map_err(|e| e.to_string())?;
+            std::fs::rename(&part, path).map_err(|e| e.to_string())
+        }
+
+        pub fn get(app: &tauri::AppHandle, account: &str) -> Result<Option<String>, String> {
+            let _held = LOCK.lock().unwrap();
+            Ok(read(&file(app)?)?.remove(account))
+        }
+
+        pub fn set(app: &tauri::AppHandle, account: &str, value: &str) -> Result<(), String> {
+            let _held = LOCK.lock().unwrap();
+            let path = file(app)?;
+            let mut all = read(&path).unwrap_or_default();
+            all.insert(account.to_string(), value.to_string());
+            write(&path, &all)
+        }
+
+        pub fn delete(app: &tauri::AppHandle, account: &str) -> Result<(), String> {
+            let _held = LOCK.lock().unwrap();
+            let path = file(app)?;
+            let mut all = read(&path).unwrap_or_default();
+            if all.remove(account).is_some() {
+                write(&path, &all)?;
+            }
+            Ok(())
         }
     }
 
     #[tauri::command]
-    pub fn secret_set(account: String, value: String) -> Result<(), String> {
-        entry(&account)?.set_password(&value).map_err(|e| e.to_string())
+    pub fn secret_get(app: tauri::AppHandle, account: String) -> Result<Option<String>, String> {
+        store::get(&app, &account)
     }
 
     #[tauri::command]
-    pub fn secret_delete(account: String) -> Result<(), String> {
-        match entry(&account)?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-            Err(e) => Err(e.to_string()),
-        }
+    pub fn secret_set(app: tauri::AppHandle, account: String, value: String) -> Result<(), String> {
+        store::set(&app, &account, &value)
+    }
+
+    #[tauri::command]
+    pub fn secret_delete(app: tauri::AppHandle, account: String) -> Result<(), String> {
+        store::delete(&app, &account)
     }
 }
 
