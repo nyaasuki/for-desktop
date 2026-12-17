@@ -1078,7 +1078,7 @@ pub mod commands {
 
     use tauri::{AppHandle, Emitter, Manager, State};
 
-    use super::{apply_args, base_url, parse_key, Channel, Config, UpdateState, Updater, CHECK_EVERY, RELEASE_KEY, UPDATE_BASE};
+    use super::{base_url, parse_key, Channel, Config, UpdateState, Updater, CHECK_EVERY, RELEASE_KEY, UPDATE_BASE};
 
     pub struct Update(pub Arc<Updater>);
 
@@ -1188,7 +1188,7 @@ pub mod commands {
             None => Err("找不到正在运行的 Stoat.app".to_string()),
         };
         #[cfg(not(target_os = "macos"))]
-        let started = std::process::Command::new(&package).args(apply_args(std::process::id())).spawn().map_err(|error| format!("启动不了安装程序：{error}"));
+        let started = std::process::Command::new(&package).args(super::apply_args(std::process::id())).spawn().map_err(|error| format!("启动不了安装程序：{error}"));
         // 进程起来了（或者没起来）才放开文件
         drop(lock);
         match started {
@@ -1205,7 +1205,8 @@ pub mod commands {
     }
 }
 
-#[cfg(test)]
+// 这些测试按 Windows 的升级包（.exe、latest.json）写的；Mac 的在下面 mac_tests
+#[cfg(all(test, not(target_os = "macos")))]
 mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
@@ -1639,5 +1640,31 @@ mod tests {
         assert!(up.ready_package().await.is_err());
         assert_eq!(up.state().phase, Phase::Available, "核对失败以后可以重新下载");
         std::fs::remove_dir_all(data).unwrap();
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod mac_tests {
+    use super::*;
+    use ed25519_dalek::{Signer, SigningKey};
+
+    fn sealed(path: &str) -> Vec<u8> {
+        let text = serde_json::json!({ "product": "stoat", "channel": "stable", "version": "0.2.13", "date": "2026-12-17", "notes": "",
+            "package": { "path": path, "size": 1234, "sha256": "ab".repeat(32) } })
+        .to_string();
+        let signature = SigningKey::from_bytes(&[7u8; 32]).sign(text.as_bytes());
+        serde_json::to_vec(&serde_json::json!({ "manifest": text, "signature": hex(&signature.to_bytes()) })).unwrap()
+    }
+
+    #[test]
+    fn mac_takes_only_its_own_zip() {
+        let key = SigningKey::from_bytes(&[7u8; 32]).verifying_key();
+        assert!(open_envelope(&sealed("releases/0.2.13/Stoat-0.2.13-mac.zip"), &key, &[Channel::Stable]).is_ok());
+        assert!(open_envelope(&sealed("releases/0.2.13/Stoat-Setup-0.2.13.exe"), &key, &[Channel::Stable]).is_err(), "Windows 的清单 Mac 不收");
+        assert_eq!(Channel::Stable.file(), "latest-mac.json");
+        assert_eq!(Channel::Dev.file(), "latest-mac-dev.json");
+        assert_eq!(package_name("0.2.13"), "Stoat-0.2.13-mac.zip");
+        assert!(package_url("https://cdn.example/stoat/releases/0.2.13/Stoat-0.2.13-mac.zip").is_some());
+        assert!(package_url("https://cdn.example/stoat/releases/0.2.13/Stoat-Setup-0.2.13.exe").is_none());
     }
 }
