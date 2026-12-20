@@ -73,6 +73,9 @@ const ZH: Record<string, string> = {
   'Dota 2': 'DOTA2',
 }
 
+/** 游戏的英文名换成大家习惯叫的中文名（没有就原样） */
+export const zhName = (n: string) => ZH[n] ?? n
+
 /** 不是游戏、或者会误判的（比如 javaw.exe 什么 Java 程序都是） */
 const BLOCK = /^>?javaw?\.exe$|driverbooster|(^|\/)[^/]*(setup|install|activation|crash|unins|redist|config)[^/]*\.exe$/
 

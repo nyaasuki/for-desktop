@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react'
 import type { Client } from '../../stoat'
-import { isTauri } from '../native'
+import { isMacApp, isTauri } from '../native'
 import { getSettings, subscribeSettings } from '../settings'
-import { matchGame, toActivity, type Detected } from './index'
+import { exeName, HIDE_EXE, matchGame, toActivity, zhName, type Detected } from './index'
 
 /*
   每 15 秒看一眼正在运行的程序，认出游戏就写进自己的 status.activity，游戏关了就清掉。
@@ -21,6 +21,23 @@ const set = (patch: Partial<State>) => { state = { ...state, ...patch }; subs.fo
 /** 设置页用：现在认出的游戏、正在运行的程序 */
 export function useGameDetect() {
   return useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f) } }, () => state)
+}
+
+/*
+  Mac：游戏表（Discord 的列表）几乎只有 Windows 的程序名，Mac 上另外问 Rust 哪些正在运行的 .app 是游戏
+  （Info.plist 写了游戏分类，或者装在 Steam 库里，见 procs_mac.rs）。表和自己加的优先
+*/
+type GameApp = { path: string; name: string; steam?: string | null }
+async function macGame(hidden: string[]): Promise<Detected | undefined> {
+  const { invoke } = await import('@tauri-apps/api/core')
+  const apps = await invoke<GameApp[]>('game_apps').catch(() => [])
+  for (const a of apps) {
+    const exe = exeName(a.path)
+    const name = zhName(a.name)
+    if (hidden.includes(HIDE_EXE + exe) || hidden.includes(name)) continue
+    return { name, exe, path: a.path, steam: a.steam ?? undefined }
+  }
+  return undefined
 }
 
 async function listProcesses(): Promise<string[]> {
@@ -66,7 +83,8 @@ async function startedAt(g: Detected): Promise<number | undefined> {
 async function tick(ss: Session) {
   const s = getSettings()
   const procs = await listProcesses()
-  const g = s.gameDetect ? await matchGame(procs, s.customGames, s.hiddenGames) : undefined
+  const g = !s.gameDetect ? undefined
+    : (await matchGame(procs, s.customGames, s.hiddenGames)) ?? (isMacApp ? await macGame(s.hiddenGames) : undefined)
   // 扫描的时候已经退出或者换号了：结果不要了
   if (ss.stopped || session !== ss) return
   const same = g?.name === state.game?.name && g?.exe === state.game?.exe

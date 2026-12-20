@@ -32,6 +32,7 @@
     "allow-download-reveal",
     "allow-list-processes",
     "allow-process-started",
+    "allow-game-apps",
     "allow-foreground-app",
     "allow-overlay-begin",
     "allow-overlay-show",

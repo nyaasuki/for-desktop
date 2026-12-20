@@ -14,6 +14,19 @@ pub async fn process_started(exe: String, path: Option<String>) -> Option<u64> {
     tauri::async_runtime::spawn_blocking(move || imp::started(&exe, path.as_deref())).await.ok().flatten()
 }
 
+/// Mac：正在运行、认得出是游戏的程序（.app 写了游戏分类，或者装在 Steam 库里）。别的系统是空的，
+/// 那边只靠 list_processes 的程序名比对游戏表
+#[tauri::command]
+pub async fn game_apps() -> serde_json::Value {
+    #[cfg(target_os = "macos")]
+    {
+        let games = tauri::async_runtime::spawn_blocking(imp::games).await.unwrap_or_default();
+        serde_json::to_value(games).unwrap_or_default()
+    }
+    #[cfg(not(target_os = "macos"))]
+    serde_json::Value::Array(Vec::new())
+}
+
 /// 一个进程的可执行文件完整路径（覆盖层看前台程序用）
 #[cfg(windows)]
 pub(crate) use imp::full_path;
@@ -190,7 +203,11 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "procs_mac.rs"]
+mod imp;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     /// 开发用：Linux 上不查，按发现的时间算
     pub fn started(_exe: &str, _path: Option<&str>) -> Option<u64> {
