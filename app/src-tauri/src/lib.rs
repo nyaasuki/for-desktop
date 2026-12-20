@@ -4,6 +4,8 @@ use tauri_plugin_window_state::StateFlags;
 
 mod desktop;
 mod download;
+#[cfg(target_os = "macos")]
+mod macshare;
 mod overlay;
 mod privacy;
 mod sharebar;
@@ -214,6 +216,9 @@ pub fn run() {
                 .hidden_title(true)
                 .traffic_light_position(tauri::LogicalPosition::new(18.0, 26.0));
             let window = builder.build()?;
+            // Mac：打开 WebKit 自己的屏幕共享（默认关着，见 macshare.rs）
+            #[cfg(target_os = "macos")]
+            macshare::enable(&window);
             // 主窗口没了（不是缩到托盘）就把覆盖层也关掉，程序才能退出
             let handle = app.handle().clone();
             window.on_window_event(move |e| {

@@ -4,7 +4,7 @@ import { noDfn, setSettings, useSettings, type NoiseMode, type ShareQuality } fr
 import { keyName, mouseCode, pausePtt } from '../lib/voice/ptt'
 import { camError, shareQualities, useVoice } from '../lib/voice/voice'
 import { DeepFilterNode } from '../lib/voice/deepfilter'
-import { isTauri } from '../lib/native'
+import { isMacApp, isTauri } from '../lib/native'
 import { cx } from '../ui'
 import { Block, Row, Seg, Switch, btn } from '../components/form'
 import { useDevices } from '../lib/devices'
@@ -219,8 +219,9 @@ export function VoiceSettings() {
         <Row title="清晰度">
           <Seg<ShareQuality> id="share" value={s.shareQuality} set={(x) => setSettings({ shareQuality: x })} options={shareQualities.map((q) => ({ v: q.id, label: q.label }))} />
         </Row>
-        <Row title="同时共享声音" desc="允许共享窗口或屏幕的声音"><Switch label="共享声音" on={s.shareAudio} set={(x) => setSettings({ shareAudio: x })} /></Row>
-        <Row title="用 AV1 编码（实验性）" desc="启用 AV1 编码模式，该模式可以增加清晰度，但对于不支持的显卡会造成卡顿"><Switch label="用 AV1 编码" on={s.shareAv1} set={(x) => setSettings({ shareAv1: x })} /></Row>
+        <Row title="同时共享声音" desc={isMacApp ? '共享整个屏幕时带上电脑播放的声音' : '允许共享窗口或屏幕的声音'}><Switch label="共享声音" on={s.shareAudio} set={(x) => setSettings({ shareAudio: x })} /></Row>
+        {/* Mac 的 WebKit 不能编 AV1（M1 实测 encodingInfo 不支持），不给这个开关 */}
+        {!isMacApp && <Row title="用 AV1 编码（实验性）" desc="启用 AV1 编码模式，该模式可以增加清晰度，但对于不支持的显卡会造成卡顿"><Switch label="用 AV1 编码" on={s.shareAv1} set={(x) => setSettings({ shareAv1: x })} /></Row>}
       </Block>}
 
       <Block title="提示音">

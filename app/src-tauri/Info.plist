@@ -8,6 +8,8 @@
   <string>语音通话时需要用麦克风，别人才能听到你说话。</string>
   <key>NSCameraUsageDescription</key>
   <string>开摄像头时，通话里的人能看到你。</string>
+  <key>NSAudioCaptureUsageDescription</key>
+  <string>共享屏幕时把电脑播放的声音一起发给通话里的人（不含 Stoat 自己的声音）。</string>
   <key>CFBundleDevelopmentRegion</key>
   <string>zh_CN</string>
   <key>LSApplicationCategoryType</key>

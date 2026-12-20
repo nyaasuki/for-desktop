@@ -11,6 +11,8 @@
 //! Tauri channel; `src/lib/voice/sysaudio.ts` turns it into a `MediaStreamTrack`.
 //!
 //! Ported from the old web-shell branch (claude/project-thread-wxyoq8).
+//!
+//! Mac: Core Audio process tap (macOS 14.2+), see `sysaudio_mac.rs`.
 
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -366,7 +368,11 @@ mod imp {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+#[path = "sysaudio_mac.rs"]
+mod imp;
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
     use super::*;
 
