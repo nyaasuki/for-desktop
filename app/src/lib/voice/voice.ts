@@ -213,6 +213,8 @@ export async function joinVoice(c: Client, channelId: string) {
     console.error('[voice] 加入失败', e)
     disconnect(false)
     const msg = (e as Error)?.name === 'ConnectionError' ? '连不上语音服务器，稍后再试'
+      // livekit-client 的英文原文：浏览器没有 WebRTC（多半是防 IP 泄露之类的扩展把它关了）
+      : /doesn't seem to be supported on this browser/i.test((e as Error)?.message ?? '') ? '这个浏览器用不了语音：可能是防 WebRTC 泄露之类的扩展把它关了，关掉或对本站放行后刷新'
       : e instanceof Error && !(e as { type?: string }).type ? e.message : errorText(e)
     set({ ...IDLE, muted: snap.muted, deafened: snap.deafened, error: msg })
   }
@@ -1067,9 +1069,11 @@ export async function toggleShare() {
     const q = quality(s.shareQuality)
     macStarting = true
     macRoom = r
-    // 清晰度用上限（max），和 livekit-client 对 Safari 内核的做法一样：给理想值的话 WebKit 不缩，按原始大小抓
+    // 清晰度：理想值和上限都给。只给上限时 WebKit 按「点」抓（高分屏上只有一半像素，原画也只有 960 宽）；
+    // 只给理想值时又不缩，按原始像素抓（比如 2560×1600 配 1080p 的码率）。两个都给就是「尽量大、不超过这档」
+    const size = (v: number) => ({ ideal: v, max: v })
     const picked = (rawDisplay ?? md.getDisplayMedia.bind(md))({
-      video: q.capture ? { width: { max: q.capture.width }, height: { max: q.capture.height }, frameRate: q.capture.frameRate } : true,
+      video: q.capture ? { width: size(q.capture.width), height: size(q.capture.height), frameRate: q.capture.frameRate } : true,
       audio: s.shareAudio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
     })
     // 共享整个屏幕要声音时换成原生抓的（Core Audio，不含 Stoat 自己，别人听不到自己的回声），见 sysaudio.ts
@@ -1117,8 +1121,12 @@ export async function toggleShare() {
     const published = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShare)?.track
     if (published) void watchShare(r, published as LocalVideoTrack, choice, q.encoding)
   } catch (e) {
-    // 在选择窗口里点了取消
-    if ((e as Error)?.name !== 'NotAllowedError' && (e as Error)?.name !== 'AbortError') deviceError('share', '共享屏幕失败：' + ((e as Error)?.message ?? ''))
+    const name = (e as Error)?.name
+    // 在选择窗口里点了取消：不算出错，上次失败留下的提示也收起来
+    if (name === 'NotAllowedError' || name === 'AbortError') deviceOk('share')
+    // Mac：Stoat 不在最前面时（比如从别的程序切过来的那一下）WebKit 不让弹选择窗
+    else if (name === 'InvalidStateError' || /not fully active|does not have focus|user gesture/i.test((e as Error)?.message ?? '')) deviceError('share', '共享屏幕失败：先点一下 Stoat 窗口，再点共享')
+    else deviceError('share', '共享屏幕失败：' + ((e as Error)?.message ?? ''))
   } finally {
     setChoice(null)
     dropMacPicked()
