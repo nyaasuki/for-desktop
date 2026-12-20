@@ -194,7 +194,7 @@ export function VoiceSettings() {
         </Row>
         {s.ptt && (
           <>
-            <Row title="按键" desc={isTauri ? '窗口在后台、在游戏里也能用，这个键在别的程序里照常起作用' : '网页里只有页面在前台时有效，切到别的窗口、游戏里不管用'}><KeyRecorder /></Row>
+            <Row title="按键" desc={isMacApp ? '窗口在后台也能用，要在 系统设置 → 隐私与安全性 → 输入监控 里打开 Stoat，打开后重开 Stoat' : isTauri ? '窗口在后台、在游戏里也能用，这个键在别的程序里照常起作用' : '网页里只有页面在前台时有效，切到别的窗口、游戏里不管用'}><KeyRecorder /></Row>
             <Row title="松开后延迟" desc="松开键后再过这么久才关麦，免得最后一个字被吃掉">
               <div className={cx('flex items-center gap-3', phone ? 'w-full' : 'w-[260px]')}>
                 <input type="range" aria-label="松开后延迟" min={0} max={1000} step={20} value={s.pttRelease} onChange={(e) => setSettings({ pttRelease: +e.target.value })} className="h-1.5 flex-1 cursor-pointer accent-[var(--color-rose)]" />

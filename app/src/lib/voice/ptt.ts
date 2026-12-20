@@ -1,4 +1,4 @@
-import { isTauri } from '../native'
+import { isMacApp, isTauri } from '../native'
 import { getSettings, subscribeSettings } from '../settings'
 import { pushToTalk } from './voice'
 
@@ -14,7 +14,7 @@ const VK: Record<string, number> = {
   Comma: 0xbc, Period: 0xbe, Slash: 0xbf, Insert: 0x2d, Delete: 0x2e, Home: 0x24, End: 0x23, PageUp: 0x21, PageDown: 0x22,
   ArrowUp: 0x26, ArrowDown: 0x28, ArrowLeft: 0x25, ArrowRight: 0x27, Pause: 0x13, ScrollLock: 0x91,
   NumpadMultiply: 0x6a, NumpadAdd: 0x6b, NumpadSubtract: 0x6d, NumpadDecimal: 0x6e, NumpadDivide: 0x6f,
-  Mouse4: 0x05, Mouse5: 0x06, MouseMiddle: 0x04,
+  Mouse4: 0x05, Mouse5: 0x06, MouseMiddle: 0x04, MetaLeft: 0x5b, MetaRight: 0x5c,
 }
 
 export function vkFor(code: string): number | undefined {
@@ -36,9 +36,15 @@ const NAMES: Record<string, string> = {
   ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
 }
 
+/** Mac 键盘上的叫法 */
+const MAC_NAMES: Record<string, string> = {
+  ControlLeft: '左 Control', ControlRight: '右 Control', AltLeft: '左 Option', AltRight: '右 Option',
+  MetaLeft: '左 Command', MetaRight: '右 Command', Backspace: 'Delete', Enter: 'Return',
+}
+
 /** 设置页上显示的键名 */
 export function keyName(code: string) {
-  return NAMES[code] ?? code.replace(/^Key|^Digit/, '').replace(/^Numpad/, '小键盘 ')
+  return (isMacApp ? MAC_NAMES[code] : undefined) ?? NAMES[code] ?? code.replace(/^Key|^Digit/, '').replace(/^Numpad/, '小键盘 ')
 }
 
 /** 鼠标按钮 → 代码（录键时用） */
