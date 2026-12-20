@@ -644,14 +644,18 @@ fn capture(
             (f.notify)(None);
             drop(cap);
             while rx.try_recv().is_ok() {}
-            let Some((p, now)) = wait_for(f, running) else { return Ok(()) };
-            cap = match Capture::open(api()?, &now, false, tx.clone(), drops) {
-                Ok(c) => c,
-                Err(e) => {
-                    eprintln!("[sysaudio] 接不上：{e}");
-                    return Ok(());
+            // 接不上（程序刚开、声音设备还没准备好等）就接着等，界面一直显示「等程序」，不会悄悄停掉
+            let (p, now, c) = loop {
+                let Some((p, now)) = wait_for(f, running) else { return Ok(()) };
+                match Capture::open(api()?, &now, false, tx.clone(), drops) {
+                    Ok(c) => break (p, now, c),
+                    Err(e) => {
+                        eprintln!("[sysaudio] 接不上：{e}，1 秒后再试");
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
                 }
             };
+            cap = c;
             eprintln!("[sysaudio] 接上了 {}（{} Hz）：{:?}", f.exe, cap.rate, pids(&now));
             (pid, ids) = (p, now);
             resampler = Resampler::new(cap.rate);

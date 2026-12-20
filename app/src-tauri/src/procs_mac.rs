@@ -16,6 +16,9 @@ use objc2::runtime::AnyObject;
 use objc2::{class, msg_send};
 use objc2_foundation::NSString;
 
+/// 自己写了游戏分类、但不是游戏的（串流、启动器）
+const NOT_GAMES: &[&str] = &["/Steam Link.app", "/Steam.app", "/Moonlight.app", "/GeForceNOW.app", "/Battle.net.app", "/Epic Games Launcher.app"];
+
 /// 一个认出是游戏的程序
 #[derive(serde::Serialize)]
 pub struct GameApp {
@@ -26,8 +29,8 @@ pub struct GameApp {
     pub steam: Option<String>,
 }
 
-/// 系统自带的程序不列：它们不会是游戏，自己加游戏时也不该出现在列表里
-const SYSTEM: &[&str] = &["/System/", "/usr/", "/bin/", "/sbin/", "/Library/Apple/", "/private/", "/Library/Developer/", "/opt/homebrew/"];
+/// 系统的后台程序不列（/System/Applications 里的程序照列：国际象棋也是游戏，自己加游戏时也可能要选）
+const SYSTEM: &[&str] = &["/System/Library/", "/System/Cryptexes/", "/System/iOSSupport/", "/usr/", "/bin/", "/sbin/", "/Library/Apple/", "/private/", "/Library/Developer/", "/opt/homebrew/"];
 
 fn all_pids() -> Vec<i32> {
     // SAFETY: 先传空指针问要多大，再按大小分配；系统返回实际写入的个数
@@ -187,7 +190,7 @@ pub fn games() -> Vec<GameApp> {
             continue;
         }
         let v = info_plist(&path, &["LSApplicationCategoryType", "CFBundleDisplayName", "CFBundleName"]);
-        let is_game = v[0].as_deref().is_some_and(|c| c.contains("games"));
+        let is_game = v[0].as_deref().is_some_and(|c| c.contains("games")) && !NOT_GAMES.iter().any(|n| path.ends_with(n));
         if !is_game {
             continue;
         }
