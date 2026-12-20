@@ -26,7 +26,7 @@ use objc2_foundation::NSString;
 /// 20 ms at 48 kHz
 const CHUNK_FRAMES: usize = 960;
 const OUT_RATE: f64 = 48_000.0;
-/// 多久看一次要排除的进程有没有变
+/// 多久看一次要排除的进程、采样率有没有变
 const REFRESH_EVERY: Duration = Duration::from_secs(2);
 
 type OSStatus = i32;
@@ -456,16 +456,22 @@ impl Capture {
             // SAFETY: 同上
             check("开始抓声音", unsafe { AudioDeviceStart(cap.aggregate, cap.proc_id) })?;
             // 数据按聚合设备（跟着默认输出）的采样率来，不一定是 tap 格式里写的（接蓝牙耳机时常常是 44.1k / 24k）
-            let mut rate = 0f64;
-            let mut size = std::mem::size_of::<f64>() as u32;
-            // SAFETY: 出参可写
-            let ok = unsafe { AudioObjectGetPropertyData(cap.aggregate, &addr(NOMINAL_RATE), 0, std::ptr::null(), &mut size, (&mut rate as *mut f64).cast()) };
-            eprintln!("[sysaudio] tap 格式 {} Hz，聚合设备 {} Hz（读取 {}）", fmt.sample_rate, rate, status(ok));
-            if ok == 0 && rate > 0.0 {
+            let rate = cap.device_rate();
+            eprintln!("[sysaudio] tap 格式 {} Hz，聚合设备 {:?} Hz", fmt.sample_rate, rate);
+            if let Some(rate) = rate {
                 cap.rate = rate;
             }
             Ok(cap)
         })
+    }
+
+    /// 聚合设备现在的采样率（耳机切到通话模式等会中途变）
+    fn device_rate(&self) -> Option<f64> {
+        let mut rate = 0f64;
+        let mut size = std::mem::size_of::<f64>() as u32;
+        // SAFETY: 出参可写
+        let ok = unsafe { AudioObjectGetPropertyData(self.aggregate, &addr(NOMINAL_RATE), 0, std::ptr::null(), &mut size, (&mut rate as *mut f64).cast()) };
+        (ok == 0 && rate > 0.0).then_some(rate)
     }
 
     /// 换排除名单（整台电脑那一路：Stoat 新起了 GPU / 网页进程）。
@@ -600,16 +606,24 @@ fn capture(channel: &Channel<InvokeResponseBody>, running: &AtomicBool, ready: &
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
-        if exclude && checked.elapsed() >= REFRESH_EVERY {
+        if checked.elapsed() >= REFRESH_EVERY {
             checked = Instant::now();
-            let now = owned_by(me);
-            if now != ids {
-                match cap.update(&now) {
-                    Ok(()) => {
-                        eprintln!("[sysaudio] 排除的进程变了：{:?}", pids(&now));
-                        ids = now;
+            // 采样率中途变了（换了输出设备的格式）：按新的换算，不然声音变快变慢
+            if let Some(rate) = cap.device_rate().filter(|r| (r - cap.rate).abs() > 0.5) {
+                eprintln!("[sysaudio] 采样率 {} → {} Hz", cap.rate, rate);
+                cap.rate = rate;
+                resampler = Resampler::new(rate);
+            }
+            if exclude {
+                let now = owned_by(me);
+                if now != ids {
+                    match cap.update(&now) {
+                        Ok(()) => {
+                            eprintln!("[sysaudio] 排除的进程变了：{:?}", pids(&now));
+                            ids = now;
+                        }
+                        Err(e) => eprintln!("[sysaudio] {e}"),
                     }
-                    Err(e) => eprintln!("[sysaudio] {e}"),
                 }
             }
         }

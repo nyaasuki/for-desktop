@@ -1023,6 +1023,8 @@ let rawDisplay: ((o?: DisplayMediaStreamOptions) => Promise<MediaStream>) | null
 let macPicked: Promise<MediaStream> | null = null
 // Mac：这次共享还在开始的路上（选择窗开着、或在等发布）：再点共享键不理，不然会再弹一次选择窗、顶掉还没交出去的流
 let macStarting = false
+// 弹选择窗时在哪个语音房间：选好时已经换了房间（或退出了），这路流不交出去
+let macRoom: Room | null = null
 function wrapDisplayMedia() {
   const md = navigator.mediaDevices
   if (displayWrapped || !md?.getDisplayMedia) return
@@ -1034,7 +1036,7 @@ function wrapDisplayMedia() {
     macPicked = null
     const stream = await (picked ?? inner(options))
     // Mac：选择窗开着的时候退出了语音：不交给 LiveKit（它会干等 15 秒再报错，这期间菜单栏一直显示在共享）
-    if (picked && (!room || snap.status !== 'connected')) {
+    if (picked && (!room || room !== macRoom || snap.status !== 'connected')) {
       for (const t of stream.getTracks()) t.stop()
       throw new DOMException('已经不在语音里', 'AbortError')
     }
@@ -1064,6 +1066,7 @@ export async function toggleShare() {
     const s = getSettings()
     const q = quality(s.shareQuality)
     macStarting = true
+    macRoom = r
     // 清晰度用上限（max），和 livekit-client 对 Safari 内核的做法一样：给理想值的话 WebKit 不缩，按原始大小抓
     const picked = (rawDisplay ?? md.getDisplayMedia.bind(md))({
       video: q.capture ? { width: { max: q.capture.width }, height: { max: q.capture.height }, frameRate: q.capture.frameRate } : true,
@@ -1128,6 +1131,7 @@ export async function toggleShare() {
 /** Mac：这次开始共享结束了（成功、失败或中途退出）。先弹选择窗拿到的流要是没交给 LiveKit，停掉，不然系统一直显示在共享 */
 function dropMacPicked() {
   macStarting = false
+  macRoom = null
   const picked = macPicked
   macPicked = null
   void picked?.then((stream) => { for (const t of stream.getTracks()) t.stop() }, () => {})
