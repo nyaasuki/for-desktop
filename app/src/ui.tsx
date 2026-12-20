@@ -247,7 +247,8 @@ const DOT_ROWS = 5
   放进上下居中排的角标、小块里（flex items-center、grid place-items-center）要传 center：
   字按大写字高裁掉上下的空（text-box: cap alphabetic），在框里上下正中。数字只有大写高度，墨迹正好落在正中。
   不能靠调行高：内核把字体的上下高度取整、半行距再向下取整（Chromium 和 WebKit 取法还不一样），
-  同一套行高在不同缩放、不同内核下会差 1 像素。旧内核（Chrome 133、Safari 18.2 以前）不认裁边，退回按行框居中，最多偏小半像素
+  同一套行高在不同缩放、不同内核下会差 1 像素。旧内核（Chrome / WebView2 133、Safari 18.2、Firefox 154 以前）不认裁边，退回按行框居中：
+  11px 的角标（频道列表）正好居中，10.5px 的（服务器栏、标题栏 @）偏上约 1 像素，那两处用 not-supports-[text-box:…] 在顶上垫 1 像素（实测 1、1.5、2 倍都回到 0～0.25）
 */
 export function Roll({ value, className, center }: { value: string | number; className?: string; center?: boolean }) {
   return (

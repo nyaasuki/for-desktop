@@ -17,7 +17,7 @@ export function Ping() {
         className="lcd mr-1 flex h-7 items-center gap-2 rounded-lg px-2.5 font-mono text-[11px] text-rose-deep">
         <span className={cx('size-1.5 rounded-full transition-colors', dot)} />
         {/* 数字和「ms」放在同一行里按基线对齐；分成两个 flex 项各自居中会差 1 像素多 */}
-        {ok ? <span><Roll value={ms} />ms</span> : <span>— ms</span>}
+        {ok ? <span><Roll value={ms} /><span className="ml-2">ms</span></span> : <span>— ms</span>}
       </div>
     </Tip>
   )
