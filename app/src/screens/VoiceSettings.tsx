@@ -166,7 +166,7 @@ export function VoiceSettings() {
   return (
     <>
       <Block title="设备">
-        <Row title="麦克风" desc={d.needPerm ? <>还没有麦克风权限，看不到设备名。<button className="text-link hover:underline" onClick={d.ask}>允许</button></> : undefined}>
+        <Row title="麦克风" desc={d.needPerm ? <>{isMacApp ? '这次打开 Stoat 后还没用过麦克风，看不到设备名。' : '还没有麦克风权限，看不到设备名。'}<button className="text-link hover:underline" onClick={d.ask}>{isMacApp ? '显示' : '允许'}</button></> : undefined}>
           <Select label="麦克风" value={s.micId} onChange={(v) => setSettings({ micId: v })} className={selW}
             options={[{ value: '', label: '系统默认' }, ...d.mics.map((m) => ({ value: m.id, label: m.label }))]} />
         </Row>

@@ -304,6 +304,15 @@ pub fn run() {
                 app.state::<sysaudio::SysAudio>().close_with_main();
                 app.state::<sysaudio::Bgm>().0.close_with_main();
             }
+            // Mac：程序坞右键「退出」、系统关机时的退出（不走菜单的 ⌘Q）：先拦下来让界面收尾（离开语音、清「正在玩」），
+            // 再由 request_quit 退出（那时 quitting 已经是 true，不再拦）
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::ExitRequested { code: None, api, .. }
+                if !app.state::<desktop::Desktop>().quitting.load(std::sync::atomic::Ordering::SeqCst) =>
+            {
+                api.prevent_exit();
+                desktop::request_quit(app);
+            }
             // Mac：窗口关掉（藏起来）以后点程序坞里的图标，把窗口拿出来
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen { .. } => desktop::show_main(app),

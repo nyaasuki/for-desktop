@@ -27,6 +27,7 @@ mod mac {
     extern "C" {
         fn CGEventSourceKeyState(state: i32, key: u16) -> bool;
         fn CGEventSourceButtonState(state: i32, button: u32) -> bool;
+        fn CGEventSourceFlagsState(state: i32) -> u64;
         fn CGPreflightListenEventAccess() -> bool;
         fn CGRequestListenEventAccess() -> bool;
     }
@@ -37,6 +38,9 @@ mod mac {
     pub enum Key {
         Key(u16),
         Mouse(u32),
+        /// Shift、Control、Option、Command：键码查不到（实测按住右 Option 时 KeyState 是 0），
+        /// 看修饰键标志里分左右的那一位（NX_DEVICE*KEYMASK）
+        Modifier(u16, u64),
     }
 
     /// Windows 虚拟键码 → Mac 键码。Mac 键盘上没有的（Pause、ScrollLock、F21 以上）就是 None
@@ -66,14 +70,14 @@ mod mac {
             0x0D => 0x24, // 回车
             0x08 => 0x33, // 退格（Mac 上叫 delete）
             0x1B => 0x35, // Esc
-            0xA0 => 0x38, // 左 Shift
-            0xA1 => 0x3C, // 右 Shift
-            0xA2 => 0x3B, // 左 Control
-            0xA3 => 0x3E, // 右 Control
-            0xA4 => 0x3A, // 左 Option
-            0xA5 => 0x3D, // 右 Option
-            0x5B => 0x37, // 左 Command
-            0x5C => 0x36, // 右 Command
+            0xA0 => return Some(Key::Modifier(0x38, 0x02)), // 左 Shift
+            0xA1 => return Some(Key::Modifier(0x3C, 0x04)), // 右 Shift
+            0xA2 => return Some(Key::Modifier(0x3B, 0x01)), // 左 Control
+            0xA3 => return Some(Key::Modifier(0x3E, 0x2000)), // 右 Control
+            0xA4 => return Some(Key::Modifier(0x3A, 0x20)), // 左 Option
+            0xA5 => return Some(Key::Modifier(0x3D, 0x40)), // 右 Option
+            0x5B => return Some(Key::Modifier(0x37, 0x08)), // 左 Command
+            0x5C => return Some(Key::Modifier(0x36, 0x10)), // 右 Command
             0xBD => 0x1B, // -
             0xBB => 0x18, // =
             0xDB => 0x21, // [
@@ -110,6 +114,7 @@ mod mac {
             match *k {
                 Key::Key(c) => CGEventSourceKeyState(HID, c),
                 Key::Mouse(b) => CGEventSourceButtonState(HID, b),
+                Key::Modifier(c, mask) => CGEventSourceKeyState(HID, c) || CGEventSourceFlagsState(HID) & mask != 0,
             }
         }
     }

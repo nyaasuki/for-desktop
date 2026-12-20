@@ -1,3 +1,4 @@
+import { isMacApp } from '../../lib/native'
 import { Popover } from '@base-ui/react/popover'
 import { cloneElement, useEffect, useId, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactElement, type ReactNode } from 'react'
 import { Check, Headphones, Mic, Settings2 } from 'lucide-react'
@@ -168,7 +169,7 @@ function Devices({ list, value, set, needPerm, ask }: { list: Dev[]; value: stri
           </button>
         ))}
       </div>
-      {needPerm && ask && <button onClick={ask} className="mt-1 px-2 text-[11.5px] text-link hover:underline">允许麦克风权限以显示设备名</button>}
+      {needPerm && ask && <button onClick={ask} className="mt-1 px-2 text-[11.5px] text-link hover:underline">{isMacApp ? '显示设备名' : '允许麦克风权限以显示设备名'}</button>}
     </div>
   )
 }

@@ -220,6 +220,13 @@ export async function joinVoice(c: Client, channelId: string) {
   }
 }
 
+/** 退出程序前：离开语音（不响退出音），等「离开」发到服务器。不然别人要等服务器发现断线（约 20 秒）才看到我走了 */
+export async function leaveVoiceForQuit() {
+  dropped = null
+  if (snap.status === 'idle') return
+  await disconnect(false)
+}
+
 export function leaveVoice() {
   dropped = null
   if (snap.status === 'idle') { if (snap.error) set({ error: undefined }); return }
@@ -266,7 +273,8 @@ function applyPerms(p: Perms) {
   recompute()
 }
 
-function disconnect(withSound: boolean) {
+/** 返回 LiveKit 断开完成（「离开」已经发给服务器）的 Promise */
+function disconnect(withSound: boolean): Promise<unknown> {
   attempt++
   filled.clear()
   unwatchPerms?.()
@@ -282,16 +290,18 @@ function disconnect(withSound: boolean) {
   processor = null
   // 退出音不走通话那一路了（它马上要挂起）
   setCueContext(null)
+  let done: Promise<unknown> = Promise.resolve()
   if (r) {
     r.removeAllListeners()
     // 断开后挂起共用的 AudioContext（下次加入时 LiveKit 会自己 resume）
-    r.disconnect().catch(() => {}).finally(() => { if (!room && callCtx?.state === 'running') callCtx.suspend().catch(() => {}) })
+    done = r.disconnect().catch(() => {}).finally(() => { if (!room && callCtx?.state === 'running') callCtx.suspend().catch(() => {}) })
   }
   if (audioBox) audioBox.replaceChildren()
   if (snap.status !== 'idle') {
     if (withSound) sounds.leave()
     set({ ...IDLE, muted: snap.muted, deafened: snap.deafened })
   }
+  return done
 }
 
 /* ---------- 让别人看到「关闭了声音」 ---------- */

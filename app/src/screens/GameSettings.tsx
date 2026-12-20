@@ -4,7 +4,7 @@ import { Gamepad2, Plus, X } from 'lucide-react'
 import { getSettings, setSettings, useSettings } from '../lib/settings'
 import { useGameDetect } from '../lib/games/detect'
 import { HIDE_EXE, exeName } from '../lib/games'
-import { isTauri } from '../lib/native'
+import { isMacApp, isTauri } from '../lib/native'
 import { Block, Row, Seg, Switch, btn, field } from '../components/form'
 import { ACCENTS } from '../lib/settings'
 import { CORNERS, type OverlayState } from '../lib/overlay'
@@ -96,7 +96,8 @@ export function GameSettings() {
         </Row>
       </Block>
 
-      <OverlaySettings />
+      {/* 游戏内覆盖层只有 Windows 做了 */}
+      {!isMacApp && <OverlaySettings />}
 
       <Block title="自己加的游戏">
         <Row title="添加" desc="自定义游戏状态">

@@ -579,7 +579,8 @@ fn wait_for(f: &Follow, running: &AtomicBool) -> Option<(i32, Vec<AudioObjectID>
             next = Instant::now() + Duration::from_secs(1);
             for pid in find(&f.exe) {
                 let ids = owned_by(pid as i32);
-                if !ids.is_empty() {
+                // 正在退出的旧进程：进程对象还在列表里一下，但进程已经没了（实测会误接一次再断开）
+                if !ids.is_empty() && alive(pid as i32) && !pids(&ids).is_empty() {
                     return Some((pid as i32, ids));
                 }
             }
