@@ -1003,7 +1003,10 @@ function quality(q: ShareQuality): { capture: ScreenShareCaptureOptions['resolut
     : q === 'high' ? { capture: P.h1080fps30.resolution, encoding: P.h1080fps30.encoding, hint: 'motion' }
     : { capture: { width: 3840, height: 2160, frameRate: 5 }, encoding: P.original.encoding, hint: 'detail' }
 }
+/** Mac 上没有「原画」：高分屏也只抓到一半像素（见 toggleShare），比 1080p 不清楚还只有 5 帧。以前存的原画按 1080p */
+export const macQuality = (q: ShareQuality): ShareQuality => (isMacApp && q === 'text' ? 'high' : q)
 export const shareQualities = Object.entries(QUALITY_LABEL).map(([k, label]) => ({ id: k as ShareQuality, label }))
+  .filter((q) => !isMacApp || q.id !== 'text')
 
 // 最近一次开始共享屏幕的时间：紧接着被移出时，提示里说清是画面超限（发布前、发布后各记一次，服务器踢人可能比发布完成的事件先到）
 let sharePublishedAt = 0
@@ -1068,13 +1071,13 @@ export async function toggleShare() {
     const md = navigator.mediaDevices
     if (!md?.getDisplayMedia) { deviceError('share', '这个 macOS 版本不支持共享屏幕'); return }
     const s = getSettings()
-    const q = quality(s.shareQuality)
+    const q = quality(macQuality(s.shareQuality))
     macStarting = true
     macRoom = r
     macPickAt = Date.now()
-    // 清晰度：理想值和上限都给。只给上限时 WebKit 按「点」抓（高分屏上只有一半像素，原画也只有 960 宽）；
-    // 只给理想值时又不缩，按原始像素抓（比如 2560×1600 配 1080p 的码率）。两个都给就是「尽量大、不超过这档」
-    const size = (v: number) => ({ ideal: v, max: v })
+    // 清晰度只给上限（LiveKit 对 Safari 内核也这样）。注意：系统交给 WebKit 的画面缩放倍数报成 1（日志 pointPixelScale = 1），
+    // 高分屏上最多只有实际像素的一半（2560×1504 的窗口只给 1280×752），改约束改不动，所以 Mac 上不给「原画」，见 shareQualities
+    const size = (v: number) => ({ max: v })
     const picked = (rawDisplay ?? md.getDisplayMedia.bind(md))({
       video: q.capture ? { width: size(q.capture.width), height: size(q.capture.height), frameRate: q.capture.frameRate } : true,
       audio: s.shareAudio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
@@ -1098,7 +1101,7 @@ export async function toggleShare() {
     setChoice(c, limit)
   }
   const s = getSettings()
-  const q = quality(s.shareQuality)
+  const q = quality(macQuality(s.shareQuality))
   // 优先显卡硬件编码（设置里开了 AV1 就 AV1 > H.264），不和被共享的软件抢 CPU（见 shareCodec.ts）
   const choice = await shareCodec({
     width: q.capture?.width ?? 1920, height: q.capture?.height ?? 1080,

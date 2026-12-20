@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Select } from '../components/Select'
 import { noDfn, setSettings, useSettings, type NoiseMode, type ShareQuality } from '../lib/settings'
 import { keyName, mouseCode, pausePtt } from '../lib/voice/ptt'
-import { camError, shareQualities, useVoice } from '../lib/voice/voice'
+import { camError, macQuality, shareQualities, useVoice } from '../lib/voice/voice'
 import { DeepFilterNode } from '../lib/voice/deepfilter'
 import { isMacApp, isTauri } from '../lib/native'
 import { cx } from '../ui'
@@ -217,7 +217,7 @@ export function VoiceSettings() {
 
       {!phone && <Block title="屏幕共享">
         <Row title="清晰度">
-          <Seg<ShareQuality> id="share" value={s.shareQuality} set={(x) => setSettings({ shareQuality: x })} options={shareQualities.map((q) => ({ v: q.id, label: q.label }))} />
+          <Seg<ShareQuality> id="share" value={macQuality(s.shareQuality)} set={(x) => setSettings({ shareQuality: x })} options={shareQualities.map((q) => ({ v: q.id, label: q.label }))} />
         </Row>
         <Row title="同时共享声音" desc={isMacApp ? '共享整个屏幕时带上电脑播放的声音' : '允许共享窗口或屏幕的声音'}><Switch label="共享声音" on={s.shareAudio} set={(x) => setSettings({ shareAudio: x })} /></Row>
         {/* Mac 的 WebKit 不能编 AV1（M1 实测 encodingInfo 不支持），不给这个开关 */}
