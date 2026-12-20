@@ -334,34 +334,40 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   const prevLast = useRef<string | undefined>(undefined)
   const fromBottom = useRef(0)
 
-  // 列表变化后调整滚动：首次到未读或底部；往上加载时保持位置；在底部时跟着新消息
+  // 代码自己改滚动位置时同步记下来：之后那次滚动事件不会被当成「人往上翻了」。
+  // 比如自己刚发的消息到了，发件箱里那条占位先撤掉，内容变矮、滚动位置被浏览器往回收了一点；
+  // 不同步的话，同一帧里新消息又把内容撑高，滚动事件看到「位置往上走了、离底又远」，就不再贴底
+  const setTop = (el: HTMLElement, top: number) => { el.scrollTop = top; lastTop.current = el.scrollTop }
+
+  // 列表变化后调整滚动：首次到底部；往上加载时保持位置；在底部时跟着新消息。
+  // 按已经画出来的列表（meta）算，不按 ids：meta 用 useSnapshot 取，比 ids 晚一次渲染才更新。
+  // 按 ids 算的话新消息、更早的消息还没进页面就滚完了，等它们画出来内容才变高：
+  // 自己刚发的消息停在输入框下面、往上加载更早的消息时画面跳走
+  const shownFirst = meta[0]?.id
+  const shownLast = meta[meta.length - 1]?.id
   useLayoutEffect(() => {
     const el = box.current
-    if (!el || !ids.length) return
+    if (!el || !meta.length) return
     // 第一页还没回来（列表里只有加载期间实时来的几条）：先不定位
     if (initial.current && loading) return
     if (initial.current) {
       initial.current = false
-      const target = unreadFrom ? el.querySelector(`[data-divider]`) : null
-      if (target instanceof HTMLElement && target.offsetTop > el.clientHeight * 0.4) {
-        el.scrollTop = target.offsetTop - el.clientHeight * 0.3
-        stick.current = false
-      } else el.scrollTop = el.scrollHeight
-      setAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 120)
+      // 打开时总是到最底下；上面还有没看的，顶上出「N 条新消息 · 跳过去」
+      setTop(el, el.scrollHeight)
+      setAtBottom(true)
       setPositioned(true)
-    } else if (prevFirst.current && ids[0] !== prevFirst.current) {
-      el.scrollTop = el.scrollHeight - fromBottom.current
+    } else if (prevFirst.current && shownFirst !== prevFirst.current) {
+      setTop(el, el.scrollHeight - fromBottom.current)
     } else {
       // 自己刚发的消息：不管现在滚在哪都回到底部（发带附件的消息时，附件栏收起会触发一次滚动事件，把「贴底」误判成离开了底部）
-      const last = ids[ids.length - 1]
-      if (last !== prevLast.current && c.messages.get(last)?.authorId === me) stick.current = true
-      if (stick.current) el.scrollTop = el.scrollHeight
+      if (shownLast !== prevLast.current && c.messages.get(shownLast!)?.authorId === me) stick.current = true
+      if (stick.current) setTop(el, el.scrollHeight)
     }
-    prevFirst.current = ids[0]
-    prevLast.current = ids[ids.length - 1]
+    prevFirst.current = shownFirst
+    prevLast.current = shownLast
     // 下一帧之后出现的才算「新消息」，带入场动画
-    requestAnimationFrame(() => ids.forEach((id) => knownIds.current.add(id)))
-  }, [ids, unreadFrom, loading]) // eslint-disable-line react-hooks/exhaustive-deps
+    requestAnimationFrame(() => meta.forEach((x) => knownIds.current.add(x.id)))
+  }, [meta, loading]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 贴底的时候列表超过 400 条就只留最新 250 条（离开底部往上翻时不动）
   useEffect(() => { if (ids.length > 400 && stick.current && !loadingOlder) list.trim(250) }, [ids.length, loadingOlder]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -370,7 +376,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   useEffect(() => {
     const el = box.current, content = inner.current
     if (!el || !content) return
-    const ro = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight })
+    const ro = new ResizeObserver(() => { if (stick.current) setTop(el, el.scrollHeight) })
     ro.observe(content)
     ro.observe(el)
     return () => ro.disconnect()
@@ -446,7 +452,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
     const scroller = box.current
     if (!(el instanceof HTMLElement) || !scroller) return false
     stick.current = false
-    scroller.scrollTop = Math.max(0, el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - scroller.clientHeight / 3)
+    setTop(scroller, Math.max(0, el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - scroller.clientHeight / 3))
     stick.current = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 40
     el.removeAttribute('data-flash'); void el.offsetWidth; el.setAttribute('data-flash', '')
     setTimeout(() => el.removeAttribute('data-flash'), 2000)
@@ -464,7 +470,7 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
 
   // 自己按了发送：不管滚在哪都回到底部，看得到「发送中」的那条
   useEffect(() => {
-    const on = (e: Event) => { if ((e as CustomEvent).detail === channelId && box.current) { stick.current = true; box.current.scrollTop = box.current.scrollHeight } }
+    const on = (e: Event) => { if ((e as CustomEvent).detail === channelId && box.current) { stick.current = true; setTop(box.current, box.current.scrollHeight) } }
     window.addEventListener('stoat:sent', on)
     return () => window.removeEventListener('stoat:sent', on)
   }, [channelId])

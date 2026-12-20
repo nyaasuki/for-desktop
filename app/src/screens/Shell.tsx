@@ -13,7 +13,7 @@ import { useOnce } from '../lib/lazy'
 import { bindNotifications, setActiveChannel } from '../lib/notify'
 import { watchCategoryPerms } from './server/catperms'
 import { apply as applySettings, bindZoomKeys, useSettings } from '../lib/settings'
-import { Avatar, Key, Label, Roll, Tip, cx, soft, spring, type Presence } from '../ui'
+import { Avatar, Key, Label, MentionBadge, Roll, Tip, cx, soft, spring, type Presence } from '../ui'
 import { VoiceChannel } from './voice/VoiceChannel'
 import { ChannelGlyph } from '../components/ChannelGlyph'
 import { isPrivateChannel } from '../lib/privateChannel'
@@ -546,8 +546,8 @@ export function ChannelList({ serverId, active, setActive, phone, onSearch, hold
                           <span className="relative min-w-0 flex-1 truncate text-left">{ch.name}</span>
                           {ch.inVoice > 0 && <span className="relative font-mono text-[11px] text-mint">{ch.inVoice} 人</span>}
                           {ch.ownMute && <BellOff size={13} className="relative text-faint" aria-label="已静音" />}
-                          {ch.mentions > 0 ? <span title={`${ch.mentions} 条提到你`} className="relative flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose px-1.5 font-mono text-[11px] font-bold text-white">@<Roll value={Math.min(ch.mentions, 99)} />{ch.mentions > 99 && '+'}</span>
-                            : ch.count > 0 && <span title={`${ch.count >= 100 ? '99+' : ch.count} 条未读`} className="relative flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-rose-soft px-1.5 font-mono text-[11px] font-bold text-rose-deep"><Roll value={Math.min(ch.count, 99)} />{ch.count > 99 && '+'}</span>}
+                          {ch.mentions > 0 ? <MentionBadge n={ch.mentions} title={`${ch.mentions} 条提到你`} />
+                            : ch.count > 0 && <span title={`${ch.count >= 100 ? '99+' : ch.count} 条未读`} className="relative flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-rose-soft px-1.5 font-mono text-[11px] font-bold text-rose-deep"><Roll value={ch.count > 99 ? '99+' : ch.count} center /></span>}
                         </motion.button>
                         </ChannelMenu>
                       )

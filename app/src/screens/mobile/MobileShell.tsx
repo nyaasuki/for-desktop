@@ -5,7 +5,7 @@ import { useSnapshot } from '../../lib/solid'
 import { UserBadges } from '../../lib/badges'
 import { openMessageLink } from '../../lib/invite'
 import { useSettings } from '../../lib/settings'
-import { Avatar, StatusIcon, cx, tintFor, type Presence } from '../../ui'
+import { Avatar, CapText, StatusIcon, cx, tintFor, type Presence } from '../../ui'
 import { DURATIONS, presenceUntil, setPresence as savePresence, untilText } from '../../lib/presence'
 import { PhonePage, PageHead } from '../../components/PhonePage'
 import { Sheet } from '../../components/Sheet'
@@ -37,7 +37,7 @@ export function TabBar({ tab, setTab }: { tab: MobileTab; setTab: (t: MobileTab)
         className="relative flex min-w-0 flex-1 flex-col items-center justify-center gap-[3px] outline-none">
         <span className={cx('relative grid h-8 w-14 place-items-center rounded-full transition-colors', on ? 'bg-rose-soft text-rose-deep' : 'text-faint')}>
           {icon}
-          {!!badge && <span className="absolute -top-1.5 left-[34px] flex h-5 min-w-5 items-center justify-center rounded-full bg-rose px-1.5 font-mono text-[11.5px] leading-none font-bold text-white ring-2 ring-[var(--color-surface)]">{badge > 99 ? '99+' : badge}</span>}
+          {!!badge && <span className="absolute -top-1.5 left-[34px] flex h-5 min-w-5 items-center justify-center rounded-full bg-rose px-1.5 font-mono text-[11.5px] leading-none font-bold text-white ring-2 ring-[var(--color-surface)]"><CapText>{badge > 99 ? '99+' : badge}</CapText></span>}
         </span>
         <span className={cx('text-[11px] leading-none', on ? 'font-bold text-rose-deep' : 'text-faint')}>{label}</span>
       </button>
@@ -92,7 +92,7 @@ export function MobileInbox() {
                     <span className="block truncate text-[15px] font-semibold">{r.name}</span>
                     <span className="block truncate text-[12.5px] text-faint">{r.where}</span>
                   </span>
-                  {r.count > 0 && <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-rose px-1.5 font-mono text-[11px] leading-none font-bold text-white">{r.count > 99 ? '99+' : r.count}</span>}
+                  {r.count > 0 && <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-rose px-1.5 font-mono text-[11px] leading-none font-bold text-white"><CapText>{r.count > 99 ? '99+' : r.count}</CapText></span>}
                 </button>
               ))}
             </section>
