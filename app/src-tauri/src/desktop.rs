@@ -70,14 +70,22 @@ pub fn request_quit(app: &AppHandle) {
         return;
     }
     if app.emit_to(MAIN, "quit-requested", ()).is_err() {
-        app.exit(0);
+        exit_now(app);
         return;
     }
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(2));
-        app.exit(0);
+        exit_now(&app);
     });
+}
+
+/// 收尾完了，退出。Mac 上系统可能正等着回复（程序坞退出、关机），见 macquit.rs
+fn exit_now(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    crate::macquit::finish(app);
+    #[cfg(not(target_os = "macos"))]
+    app.exit(0);
 }
 
 pub fn init_tray(app: &AppHandle) -> tauri::Result<()> {
@@ -252,7 +260,7 @@ pub fn show_window(app: AppHandle) {
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
     app.state::<Desktop>().quitting.store(true, Ordering::SeqCst);
-    app.exit(0);
+    exit_now(&app);
 }
 
 #[tauri::command]

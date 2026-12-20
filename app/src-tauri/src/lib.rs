@@ -6,6 +6,8 @@ mod desktop;
 mod download;
 #[cfg(target_os = "macos")]
 mod macshare;
+#[cfg(target_os = "macos")]
+mod macquit;
 mod overlay;
 mod privacy;
 mod sharebar;
@@ -219,6 +221,9 @@ pub fn run() {
             // Mac：打开 WebKit 自己的屏幕共享（默认关着，见 macshare.rs）
             #[cfg(target_os = "macos")]
             macshare::enable(&window);
+            // Mac：程序坞右键「退出」、关机注销时也先让界面收尾（见 macquit.rs）
+            #[cfg(target_os = "macos")]
+            macquit::install(app.handle());
             // 主窗口没了（不是缩到托盘）就把覆盖层也关掉，程序才能退出
             let handle = app.handle().clone();
             window.on_window_event(move |e| {
@@ -303,15 +308,6 @@ pub fn run() {
                 screencap::close_with_main();
                 app.state::<sysaudio::SysAudio>().close_with_main();
                 app.state::<sysaudio::Bgm>().0.close_with_main();
-            }
-            // Mac：程序坞右键「退出」、系统关机时的退出（不走菜单的 ⌘Q）：先拦下来让界面收尾（离开语音、清「正在玩」），
-            // 再由 request_quit 退出（那时 quitting 已经是 true，不再拦）
-            #[cfg(target_os = "macos")]
-            tauri::RunEvent::ExitRequested { code: None, api, .. }
-                if !app.state::<desktop::Desktop>().quitting.load(std::sync::atomic::Ordering::SeqCst) =>
-            {
-                api.prevent_exit();
-                desktop::request_quit(app);
             }
             // Mac：窗口关掉（藏起来）以后点程序坞里的图标，把窗口拿出来
             #[cfg(target_os = "macos")]
