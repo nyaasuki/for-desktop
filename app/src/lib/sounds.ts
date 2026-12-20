@@ -55,7 +55,7 @@ function idleLater() {
   }, IDLE_MS)
 }
 
-/** 进出语音（lib/voice/sounds.ts 的 setCueContext 调）：通话期间普通提示音那一路不挂起，进的时候挂着就恢复、等稳 */
+/** 进出语音（开始连的时候 voice.ts 的 joinVoice 先调一次，连上和断开时 lib/voice/sounds.ts 的 setCueContext 调）：通话期间普通提示音那一路不挂起，进的时候挂着就恢复、等稳 */
 export function holdOutput(on: boolean) {
   inCall = on
   if (!IDLE_SUSPEND) return

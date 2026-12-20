@@ -13,6 +13,7 @@ import { chooseShare, nativeShareAvailable, onShareHold, onShareStop, setChoice 
 import { VoiceProcessor, type DfnState } from './processor'
 import { VP8, forgetProfiles, isHardware, negotiatedCodec, preferProfiles, shareCodec, type CodecChoice } from './shareCodec'
 import { setCueContext, sounds } from './sounds'
+import { holdOutput } from '../sounds'
 import { STREAM_BUFFER_MS, setReceiverBuffer } from './streamBuffer'
 import { fitStream, videoLimit, type VideoLimit } from './videoLimit'
 
@@ -170,6 +171,9 @@ export async function joinVoice(c: Client, channelId: string) {
   myId = c.user?.id ?? ''
   cli = c
   set({ ...IDLE, muted: snap.muted, deafened: snap.deafened, status: 'connecting', channelId, ...permsOf(c, channelId) })
+  // Mac 上普通提示音那一路闲置时挂着：趁连服务器这几百毫秒先恢复、等稳，别和后面开麦克风、加载降噪撞在一起。
+  // 失败、取消都会走 disconnect() → setCueContext(null) 放开
+  holdOutput(true)
   watchPerms(c, channelId)
   watchDeaf(c, channelId)
 
