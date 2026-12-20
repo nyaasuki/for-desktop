@@ -5,16 +5,16 @@
  *   Stoat-<版本>-mac.zip    自动更新用：整个 Stoat.app（ditto 压的，签名原样保留）
  *   Stoat-<版本>-mac.json   两个文件的大小和 SHA-256、签名证书、程序里的构建标记（publish-mac.mjs 读）
  *
- *   node installer/scripts/build-mac.mjs [--skip-app] [--arch universal|arm64|x64]
+ *   node installer/scripts/build-mac.mjs [--skip-app]
  *
  * 只能在 Mac 上跑。步骤：
- *   1. npx tauri build --target universal-apple-darwin --bundles app（默认 Intel 和 Apple 芯片通用；--skip-app 用已有的）
+ *   1. npx tauri build --target aarch64-apple-darwin --bundles app（只出 Apple 芯片的包，不做 Intel 和通用包；--skip-app 用已有的）
  *   2. 用自签名证书签名：钥匙串里的「Stoat Self-Signed」（stoat.config.json 的 macSigningIdentity 或环境变量
  *      STOAT_MAC_SIGNING_IDENTITY 可以换）。证书不用被信任也能签。加 hardened runtime 和 Entitlements.plist（麦克风、摄像头）。
  *      一直用同一张证书：系统按「程序标识 + 证书指纹」认程序，换了证书，用户要重新给麦克风、摄像头权限。
  *      证书指纹固定在 release-lib.mjs 的 MAC_SIGNING_CERT。证书和私钥在 ~/.stoat-mac-signing/，要备份
  *   3. 核对：签名有效；指定要求按证书认（不是 adhoc 的 cdhash，那样每个版本都算新程序），而且是 Stoat 那张证书；
- *      程序里的构建标记（版本、发布公钥、更新地址；通用包里每个架构一份）和现在的一样
+ *      程序只有 arm64 一种架构；程序里的构建标记（版本、发布公钥、更新地址）和现在的一样
  *   4. ditto 压 zip；hdiutil 做 dmg（Stoat.app 加一个指向「应用程序」的替身），dmg 也签上
  *
  * 版本号取 app/package.json 的 version，和 src-tauri/Cargo.toml 要一致。
@@ -30,7 +30,6 @@ const OUT = join(BUILD, 'mac');
 const TAURI = join(APP, 'src-tauri');
 const args = process.argv.slice(2);
 const has = (name) => args.includes(name);
-const value = (name) => { const at = args.indexOf(name); return at === -1 ? undefined : args[at + 1]; };
 const fail = (message) => { console.error(`build-mac: ${message}`); process.exit(1); };
 
 if (process.platform !== 'darwin') fail('只能在 Mac 上构建 Mac 版');
@@ -59,9 +58,10 @@ try { update = updateUrl(); cert = macSigningCert(); } catch (error) { fail(erro
 if (!update) console.warn('\n!! 注意：没配更新地址（stoat.config.json 的 updateUrl），这个包不会检查更新\n');
 
 // 1. 编译
-const arch = value('--arch') ?? 'universal';
-const target = { universal: 'universal-apple-darwin', arm64: 'aarch64-apple-darwin', x64: 'x86_64-apple-darwin' }[arch];
-if (!target) fail(`--arch 只能是 universal、arm64、x64，现在是 ${arch}`);
+// 只出 Apple 芯片的包：Intel 的 Mac 不支持
+if (has('--arch')) fail('Mac 版只出 Apple 芯片（arm64）的包，没有 --arch 了');
+const arch = 'arm64';
+const target = 'aarch64-apple-darwin';
 if (!has('--skip-app')) run('npx', ['tauri', 'build', '--target', target, '--bundles', 'app']);
 const built = join(TAURI, 'target', target, 'release', 'bundle', 'macos', 'Stoat.app');
 if (!existsSync(built)) fail(`没有 ${built}：先构建（去掉 --skip-app）`);
@@ -81,11 +81,12 @@ if (!requirement.toLowerCase().includes(`h"${cert}"`)) fail(`签名用的不是 
 const details = run('/usr/bin/codesign', ['-dvv', app], { capture: true });
 if (!/flags=0x[0-9a-f]*\(runtime\)/.test(details)) fail('签名里没有 hardened runtime');
 const executable = run('/usr/bin/plutil', ['-extract', 'CFBundleExecutable', 'raw', '-o', '-', join(app, 'Contents', 'Info.plist')], { capture: true }).trim();
-const stamps = buildStamps(readFileSync(join(app, 'Contents', 'MacOS', executable)));
-if (!stamps.length) fail('程序里没有构建标记');
+const program = join(app, 'Contents', 'MacOS', executable);
+const archs = run('/usr/bin/lipo', ['-archs', program], { capture: true }).trim();
+if (archs !== arch) fail(`程序的架构是「${archs}」，要只有 ${arch}：去掉 --skip-app 重新构建`);
+const stamps = buildStamps(readFileSync(program));
+if (stamps.length !== 1) fail(stamps.length ? `程序里有 ${stamps.length} 个构建标记，应该只有一个` : '程序里没有构建标记');
 const stamp = stamps[0];
-// 通用包里每个架构各有一份，要一样
-if (stamps.some((other) => JSON.stringify(other) !== JSON.stringify(stamp))) fail(`程序里各个架构的构建标记不一样：${JSON.stringify(stamps)}`);
 if (stamp.version !== version) fail(`程序是 ${stamp.version} 编译的，不是 ${version}：去掉 --skip-app 重新构建`);
 if (stamp.key !== compiledPublicKey()) fail('程序编译时用的发布公钥和 src-tauri/update-key.pub 不一样：重新构建');
 if ((stamp.url ?? '') !== update) fail(`程序编译时的更新地址是「${stamp.url ?? '（没有）'}」，不是「${update}」：检查 app/stoat.config.json 后重新构建`);

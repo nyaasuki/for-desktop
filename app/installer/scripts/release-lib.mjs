@@ -200,7 +200,7 @@ export function macSigningCert() {
   return value.toLowerCase();
 }
 
-/** 程序里所有的构建标记（Mac 通用包里 x86_64 和 arm64 各一份），每个都按 buildStamp 的样子 */
+/** 程序里所有的构建标记，每个都按 buildStamp 的样子（Mac 包只有 arm64，正常只有一个；多出来说明打进了别的架构） */
 export function buildStamps(program) {
   const text = program.toString('latin1');
   const stamps = [];
