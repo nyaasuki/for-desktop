@@ -1,15 +1,15 @@
 /**
  * 准备 Mac 版的更新，和 publish.mjs 一样不上传任何东西：文件按服务器上的样子摆在 installer/build/publish-mac/，再打印上传顺序。
  *
- *   node installer/scripts/publish-mac.mjs [--from <文件夹>] [--allow-arch]
+ *   node installer/scripts/publish-mac.mjs [--from <文件夹>]
  *
  * 要在放着发布密钥（release-key.mjs 生成的，%USERPROFILE%\.stoat-release 或 ~/.stoat-release）的电脑上跑。
  * 输入是 build-mac.mjs 在 Mac 上打好的三个文件 Stoat-<版本>-mac.{zip,dmg,json}，默认在 installer/build/mac/；
  * 在别的电脑上打的就拷过来，用 --from 指过去。
  *
  *   1. 核对版本号、发布密钥、更新地址、CHANGELOG-mac.md（Mac 版自己的更新说明，和 Windows 的分开写）里这个版本的说明；zip 和 dmg 的 SHA-256 和构建记录一样；
- *      构建记录里程序的构建标记（版本、公钥、更新地址）和现在的一样；是 Stoat 那张证书签的；是通用包
- *      （单架构的包发出去，另一种芯片的 Mac 更新后就打不开了；真要发单架构加 --allow-arch）
+ *      构建记录里程序的构建标记（版本、公钥、更新地址）和现在的一样；是 Stoat 那张证书签的；是 Apple 芯片（arm64）的包
+ *      （Mac 版只出 Apple 芯片的包，Intel 的 Mac 不支持）
  *   2. 写清单（升级包是 zip），用发布密钥签名
  *   3. 摆好 installer/build/publish-mac/：
  *        latest-mac.json（候选版是 latest-mac-dev.json）
@@ -62,7 +62,7 @@ if (record.stamp?.key !== compiledPublicKey()) fail('包里的程序编译时用
 if (record.stamp?.url !== UPDATE) fail(`包里的程序编译时的更新地址是「${record.stamp?.url ?? '（没有）'}」，不是 ${UPDATE}：检查 Mac 上的 app/stoat.config.json 后重新构建`);
 if (!String(record.requirement).includes('certificate leaf')) fail(`包的签名不是按证书认的（${record.requirement}）：在 Mac 上用 build-mac.mjs 重新构建`);
 if (!String(record.requirement).toLowerCase().includes(`h"${CERT}"`)) fail(`包不是用 Stoat 的证书（${CERT}）签的：${record.requirement}。换了证书所有用户都要重新给麦克风权限`);
-if (record.arch !== 'universal' && !args.includes('--allow-arch')) fail(`包只有 ${record.arch} 一种架构：另一种芯片的 Mac 更新后会打不开。去掉 --arch 重新构建通用包；确定要发就加 --allow-arch`);
+if (record.arch !== 'arm64') fail(`包是 ${record.arch ?? '（没写架构）'} 的，Mac 版只发 Apple 芯片（arm64）的包：在 Mac 上用现在的 build-mac.mjs 重新构建`);
 for (const kind of ['zip', 'dmg']) {
   const file = join(FROM, record[kind].name);
   if (!existsSync(file)) fail(`没有 ${file}`);
