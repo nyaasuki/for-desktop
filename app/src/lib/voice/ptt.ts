@@ -1,4 +1,4 @@
-import { isMacApp, isTauri } from '../native'
+import { isMac, isMacApp, isTauri } from '../native'
 import { getSettings, subscribeSettings } from '../settings'
 import { pushToTalk } from './voice'
 
@@ -14,11 +14,17 @@ const VK: Record<string, number> = {
   Comma: 0xbc, Period: 0xbe, Slash: 0xbf, Insert: 0x2d, Delete: 0x2e, Home: 0x24, End: 0x23, PageUp: 0x21, PageDown: 0x22,
   ArrowUp: 0x26, ArrowDown: 0x28, ArrowLeft: 0x25, ArrowRight: 0x27, Pause: 0x13, ScrollLock: 0x91,
   NumpadMultiply: 0x6a, NumpadAdd: 0x6b, NumpadSubtract: 0x6d, NumpadDecimal: 0x6e, NumpadDivide: 0x6f,
-  Mouse4: 0x05, Mouse5: 0x06, MouseMiddle: 0x04, MetaLeft: 0x5b, MetaRight: 0x5c,
+  Mouse4: 0x05, Mouse5: 0x06, MouseMiddle: 0x04,
 }
+/*
+  Command 键只在 Mac 上给（Rust 那边按 Windows 的 VK 号换成 Mac 的键）。Windows 上同一个码是 Win 键：
+  当全局按键说话的话每松开一次都弹开始菜单，所以 Windows 录键时不收它（见 canRecord），以前选过的也只在窗口里有效
+*/
+const MAC_VK: Record<string, number> = { MetaLeft: 0x5b, MetaRight: 0x5c }
 
 export function vkFor(code: string): number | undefined {
   if (VK[code]) return VK[code]
+  if (isMacApp && MAC_VK[code]) return MAC_VK[code]
   let m = /^Key([A-Z])$/.exec(code)
   if (m) return m[1].charCodeAt(0)
   m = /^Digit(\d)$/.exec(code)
@@ -45,6 +51,11 @@ const MAC_NAMES: Record<string, string> = {
 /** 设置页上显示的键名 */
 export function keyName(code: string) {
   return (isMacApp ? MAC_NAMES[code] : undefined) ?? NAMES[code] ?? code.replace(/^Key|^Digit/, '').replace(/^Numpad/, '小键盘 ')
+}
+
+/** 录键时收不收这个键：Win 键不收（按下就弹开始菜单），Mac 的 Command 照收 */
+export function canRecord(code: string) {
+  return isMac || !(code in MAC_VK)
 }
 
 /** 鼠标按钮 → 代码（录键时用） */

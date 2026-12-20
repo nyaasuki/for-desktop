@@ -1,6 +1,6 @@
 /**
  * 发布一个版本和它的测试共用的东西：发布密钥、签过名的更新清单（正式版 latest.json，候选版 latest-dev.json）、
- * CHANGELOG.md 里某个版本的那一节。不联网、不构建，那些是 publish.mjs 的事。（照搬 MDSHGA 的做法）
+ * 更新说明里某个版本的那一节（Windows 版 CHANGELOG.md，Mac 版 CHANGELOG-mac.md）。不联网、不构建，那些是 publish.mjs 的事。（照搬 MDSHGA 的做法）
  *
  * 清单文件是一个信封：清单本身是一个 JSON 字符串，再加上对这个字符串 UTF-8 字节的 ed25519 签名。
  * 客户端先核对收到的字节，对了才解析，所以 Node 和 Rust 不用把 JSON 写得一模一样。
@@ -13,7 +13,7 @@
  *   channel   正式版 "stable"，候选版 "dev"（看版本号）
  *   version   "0.2.0"，或者 "0.2.1-rc.1"
  *   date      "2026-12-05"
- *   notes     这个版本在 CHANGELOG.md 里的那一节，Markdown
+ *   notes     这个版本在 CHANGELOG.md（Mac 版是 CHANGELOG-mac.md）里的那一节，Markdown
  *   package   { path, url?, size, sha256 }：安装程序。path 是相对更新地址的路径；url 是完整地址（配了 downloadUrl、
  *             安装包和清单不在一处时才有）。新客户端有 url 就用 url，0.2.8 及以前的只认 path（多出来的 url 不管）
  */
@@ -75,6 +75,11 @@ export function channelOf(version) {
 export const manifestFile = (channel, platform = 'windows') => platform === 'mac'
   ? (channel === 'dev' ? 'latest-mac-dev.json' : 'latest-mac.json')
   : (channel === 'dev' ? 'latest-dev.json' : 'latest.json');
+/**
+ * 这个平台的更新说明：两端分开写，Windows 用户不用读 Mac 才有的东西，反过来也一样。
+ * 两边共有的改动（比如聊天区、角标）两个文件各写一份，按那个平台的说法写
+ */
+export const changelogFile = (platform = 'windows') => platform === 'mac' ? 'CHANGELOG-mac.md' : 'CHANGELOG.md';
 const SAFE_PATH = /^(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+$/;
 
 /** 清单，按客户端的标准检查一遍（在上传之前发现错误）。`platform` 是 'mac' 时升级包是 .zip（客户端 update.rs PACKAGE_EXT） */
@@ -111,10 +116,10 @@ export function openEnvelope(text, publicKeyHex) {
 }
 
 /**
- * CHANGELOG.md 里某个版本的那一节（`## [0.2.0] - 2026-12-05`），不含标题。候选版（0.2.1-rc.1）依次取它自己的、
+ * 更新说明（file 是 CHANGELOG.md 或 CHANGELOG-mac.md，只用在报错里）里某个版本的那一节（`## [0.2.0] - 2026-12-05`），不含标题。候选版（0.2.1-rc.1）依次取它自己的、
  * 它对应正式版的（`## [0.2.1]`）、`## [未发布]` 里第一个有内容的；这时日期交给调用的人（null）。
  */
-export function changelogSection(text, version) {
+export function changelogSection(text, version, file = 'CHANGELOG.md') {
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   const section = (name) => {
     const start = lines.findIndex((line) => line.startsWith(`## [${name}]`));
@@ -126,8 +131,8 @@ export function changelogSection(text, version) {
   };
   if (!version.includes('-')) {
     const found = section(version);
-    if (found === null) throw new Error(`CHANGELOG.md 里没有 ${version} 这一节`);
-    if (found.notes === '') throw new Error(`CHANGELOG.md 里 ${version} 这一节是空的`);
+    if (found === null) throw new Error(`${file} 里没有 ${version} 这一节`);
+    if (found.notes === '') throw new Error(`${file} 里 ${version} 这一节是空的`);
     return found;
   }
   const names = [version, version.split('-')[0], '未发布'];
@@ -135,7 +140,7 @@ export function changelogSection(text, version) {
     const found = section(name);
     if (found !== null && found.notes !== '') return { date: name === version ? found.date : null, notes: found.notes };
   }
-  throw new Error(`CHANGELOG.md 里没有 ${version} 的更新内容：写在 ## [${version}]、## [${names[1]}] 或 ## [未发布] 下面`);
+  throw new Error(`${file} 里没有 ${version} 的更新内容：写在 ## [${version}]、## [${names[1]}] 或 ## [未发布] 下面`);
 }
 
 export async function fileSha256(path) {

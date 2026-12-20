@@ -7,7 +7,7 @@
  * 输入是 build-mac.mjs 在 Mac 上打好的三个文件 Stoat-<版本>-mac.{zip,dmg,json}，默认在 installer/build/mac/；
  * 在别的电脑上打的就拷过来，用 --from 指过去。
  *
- *   1. 核对版本号、发布密钥、更新地址、CHANGELOG.md 里这个版本的说明；zip 和 dmg 的 SHA-256 和构建记录一样；
+ *   1. 核对版本号、发布密钥、更新地址、CHANGELOG-mac.md（Mac 版自己的更新说明，和 Windows 的分开写）里这个版本的说明；zip 和 dmg 的 SHA-256 和构建记录一样；
  *      构建记录里程序的构建标记（版本、公钥、更新地址）和现在的一样；是 Stoat 那张证书签的；是通用包
  *      （单架构的包发出去，另一种芯片的 Mac 更新后就打不开了；真要发单架构加 --allow-arch）
  *   2. 写清单（升级包是 zip），用发布密钥签名
@@ -23,7 +23,7 @@
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { APP, changelogSection, channelOf, compiledPublicKey, downloadUrl, envelope, fileSha256, keyFile, macSigningCert, makeManifest, manifestFile, openEnvelope, publicHex, readKey, updateUrl } from './release-lib.mjs';
+import { APP, changelogFile, changelogSection, channelOf, compiledPublicKey, downloadUrl, envelope, fileSha256, keyFile, macSigningCert, makeManifest, manifestFile, openEnvelope, publicHex, readKey, updateUrl } from './release-lib.mjs';
 
 const BUILD = join(APP, 'installer', 'build');
 const OUT = join(BUILD, 'publish-mac');
@@ -46,9 +46,11 @@ const latestName = manifestFile(channel, 'mac');
 if (!existsSync(keyFile())) fail(`没有发布密钥 ${keyFile()}；发布密钥在哪台电脑上，就在哪台上跑这个脚本`);
 const key = readKey();
 if (publicHex(key) !== compiledPublicKey()) fail(`发布密钥 ${keyFile()} 和客户端编译用的公钥（src-tauri/update-key.pub）不是一对`);
-const changelog = readFileSync(join(APP, 'CHANGELOG.md'), 'utf8');
+const notesFile = changelogFile('mac');
+if (!existsSync(join(APP, notesFile))) fail(`没有 ${notesFile}：Mac 版的更新说明单独写在这里，不读 Windows 的 CHANGELOG.md`);
+const changelog = readFileSync(join(APP, notesFile), 'utf8');
 let section;
-try { section = changelogSection(changelog, version); } catch (error) { fail(error.message); }
+try { section = changelogSection(changelog, version, notesFile); } catch (error) { fail(error.message); }
 const date = section.date ?? new Date().toISOString().slice(0, 10);
 
 const recordFile = join(FROM, `Stoat-${version}-mac.json`);
@@ -101,6 +103,7 @@ Stoat ${version} Mac 版（${date}，${candidate ? '测试版渠道' : '正式�
 按这个顺序上传：
   1. ${base}/ 里的两个文件传到 ${files}/${base}/（和 Windows 的安装程序放在同一个文件夹里没关系）。
      在浏览器里打开 ${files}/${path} 确认能下载${split ? '，再刷新 CDN 缓存（新文件一般不用）' : ''}。
+     这个版本也发 Windows 版时，两边都传完后打开 ${files}/${base}/ 核对四个文件都在：Stoat-Setup-${version}.exe、CHANGELOG.md、${record.zip.name}、${record.dmg.name}（先传的那边不能被后传的整个文件夹换掉）。
   2. 最后把 ${latestName} 放到 ${UPDATE}/：先传成 ${latestName}.new 再改名成 ${latestName}，免得有客户端读到半个文件。
      从这一刻起，${candidate ? '选了测试版的 Mac 客户端' : '装好的 Mac 客户端'}就会找到 ${version}。Windows 的 latest.json 不用动。
      确认：curl -s ${UPDATE}/${latestName} 里的 version 是 ${version}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Select } from '../components/Select'
 import { noDfn, setSettings, useSettings, type NoiseMode, type ShareQuality } from '../lib/settings'
-import { keyName, mouseCode, pausePtt } from '../lib/voice/ptt'
+import { canRecord, keyName, mouseCode, pausePtt } from '../lib/voice/ptt'
 import { camError, macQuality, shareQualities, useVoice } from '../lib/voice/voice'
 import { DeepFilterNode } from '../lib/voice/deepfilter'
 import { isMacApp, isTauri } from '../lib/native'
@@ -141,7 +141,7 @@ function KeyRecorder() {
     if (!rec) return
     pausePtt(true)
     const done = (code: string) => { setSettings({ pttKey: code }); setRec(false) }
-    const kd = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); if (e.code === 'Escape') setRec(false); else done(e.code) }
+    const kd = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); if (e.code === 'Escape') setRec(false); else if (canRecord(e.code)) done(e.code) }
     const md = (e: MouseEvent) => { const c = mouseCode(e.button); if (c) { e.preventDefault(); done(c) } }
     window.addEventListener('keydown', kd, true)
     window.addEventListener('mousedown', md, true)
