@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 
 use objc2::rc::{autoreleasepool, Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject};
-use objc2::{class, msg_send};
+use objc2::{class, msg_send, sel};
 use objc2_foundation::NSString;
 
 /// 20 ms at 48 kHz
@@ -101,6 +101,7 @@ const DEFAULT_OUTPUT: u32 = fourcc(b"dOut");
 const DEVICE_UID: u32 = fourcc(b"uid ");
 const TAP_FORMAT: u32 = fourcc(b"tfmt");
 const AGGREGATE_TAPS: u32 = fourcc(b"tap#");
+const NOMINAL_RATE: u32 = fourcc(b"nsrt");
 const FORMAT_FLOAT: u32 = 1;
 const FORMAT_NON_INTERLEAVED: u32 = 1 << 5;
 
@@ -242,9 +243,19 @@ fn tap_description(api: &TapApi, ids: &[AudioObjectID], exclude: bool, uuid: &An
         }
     };
     let desc = desc.ok_or("建不了声音抓取的说明")?;
-    // SAFETY: UUID 是 CATapDescription 的 NSUUID 属性；更新排除名单时要沿用同一个，聚合设备靠它找到 tap
+    // SAFETY: UUID 是 CATapDescription 的 NSUUID 属性，聚合设备靠它找到 tap；
+    // 设成私有：只有建它的 Stoat 看得到（属性名 privateTap，setter 按系统版本找得到哪个用哪个）
     unsafe {
         let _: () = msg_send![&*desc, setUUID: uuid];
+        let can: bool = msg_send![&*desc, respondsToSelector: sel!(setPrivateTap:)];
+        if can {
+            let _: () = msg_send![&*desc, setPrivateTap: true];
+        } else {
+            let can: bool = msg_send![&*desc, respondsToSelector: sel!(setPrivate:)];
+            if can {
+                let _: () = msg_send![&*desc, setPrivate: true];
+            }
+        }
     }
     Ok(desc)
 }
@@ -302,14 +313,19 @@ extern "C" fn io_proc(
     client: *mut c_void,
 ) -> OSStatus {
     // SAFETY: client 是 Capture 里活着的 ProcState（停掉 IOProc 之后才释放）；input 是 Core Audio 给的缓冲表
-    let (st, list) = unsafe { (&*(client as *const ProcState), input.as_ref()) };
-    let Some(list) = list else { return 0 };
-    let count = list.count as usize;
+    let st = unsafe { &*(client as *const ProcState) };
+    if input.is_null() {
+        return 0;
+    }
+    // SAFETY: input 非空；缓冲表头后面紧跟着 count 个 AudioBuffer（从原始指针取，不经过长度为 1 的数组引用）
+    let bufs = unsafe {
+        let count = (*input).count as usize;
+        std::slice::from_raw_parts(std::ptr::addr_of!((*input).buffers).cast::<AudioBuffer>(), count)
+    };
+    let count = bufs.len();
     if count == 0 {
         return 0;
     }
-    // SAFETY: 缓冲表后面紧跟着 count 个 AudioBuffer
-    let bufs = unsafe { std::slice::from_raw_parts(list.buffers.as_ptr(), count) };
     let samples = |b: &AudioBuffer| -> &[f32] {
         if b.data.is_null() {
             return &[];
@@ -317,10 +333,14 @@ extern "C" fn io_proc(
         // SAFETY: 格式是 32 位浮点（open 里核对过），byte_size 是这块的字节数
         unsafe { std::slice::from_raw_parts(b.data as *const f32, b.byte_size as usize / 4) }
     };
+    // 聚合设备的主设备（默认输出）要是自己也有输入（USB 耳机、带麦克风的声卡等），缓冲表里先是它的输入，
+    // tap 的声音排在最后：所以从末尾取
     let mut out;
     if st.non_interleaved {
-        let l = samples(&bufs[0]);
-        let r = if count > 1 { samples(&bufs[1]) } else { l };
+        let k = st.channels.clamp(1, 2).min(count);
+        let first = count - k;
+        let l = samples(&bufs[first]);
+        let r = if k > 1 { samples(&bufs[first + 1]) } else { l };
         let n = l.len().min(r.len());
         out = Vec::with_capacity(n * 2);
         for i in 0..n {
@@ -328,8 +348,9 @@ extern "C" fn io_proc(
             out.push(r[i]);
         }
     } else {
-        let s = samples(&bufs[0]);
-        let ch = st.channels.max(1);
+        let b = &bufs[count - 1];
+        let s = samples(b);
+        let ch = (b.channels as usize).max(1);
         let n = s.len() / ch;
         out = Vec::with_capacity(n * 2);
         for f in 0..n {
@@ -434,6 +455,15 @@ impl Capture {
             check("挂上声音回调", unsafe { AudioDeviceCreateIOProcID(cap.aggregate, io_proc, cap.state.cast(), &mut cap.proc_id) })?;
             // SAFETY: 同上
             check("开始抓声音", unsafe { AudioDeviceStart(cap.aggregate, cap.proc_id) })?;
+            // 数据按聚合设备（跟着默认输出）的采样率来，不一定是 tap 格式里写的（接蓝牙耳机时常常是 44.1k / 24k）
+            let mut rate = 0f64;
+            let mut size = std::mem::size_of::<f64>() as u32;
+            // SAFETY: 出参可写
+            let ok = unsafe { AudioObjectGetPropertyData(cap.aggregate, &addr(NOMINAL_RATE), 0, std::ptr::null(), &mut size, (&mut rate as *mut f64).cast()) };
+            eprintln!("[sysaudio] tap 格式 {} Hz，聚合设备 {} Hz（读取 {}）", fmt.sample_rate, rate, status(ok));
+            if ok == 0 && rate > 0.0 {
+                cap.rate = rate;
+            }
             Ok(cap)
         })
     }
@@ -496,7 +526,8 @@ impl Resampler {
         }
         // pos 是相对 input 第 0 帧的位置；-1 是上一块的最后一帧
         let at = |i: isize, c: usize| if i < 0 { self.last[c] } else { input[i as usize * 2 + c] };
-        while self.pos <= (n - 1) as f64 {
+        // 只算 [pos, n-1) 里的点：落在最后一帧和下一块第一帧之间的，留到下一块（那时 i = -1，用 last 插值）
+        while self.pos < (n - 1) as f64 {
             let i = self.pos.floor() as isize;
             let frac = (self.pos - i as f64) as f32;
             for c in 0..2 {
@@ -607,9 +638,31 @@ mod tests {
         }
         let frames = out.len() / 2;
         assert!((47_990..=48_000).contains(&frames), "{frames}");
+        assert!(out.iter().all(|v| v.is_finite()));
         for f in 1..frames {
             assert!(out[f * 2] >= out[(f - 1) * 2], "单调递增");
             assert_eq!(out[f * 2], -out[f * 2 + 1]);
+        }
+    }
+
+    /// 以前在这些组合上越界崩掉（24 kHz 第一块、96 kHz 奇数块）：各跑 10 秒，帧数对得上
+    #[test]
+    fn resampler_no_overrun() {
+        for (rate, block) in [(24_000.0, 512usize), (24_000.0, 480), (24_000.0, 441), (96_000.0, 441), (96_000.0, 471), (16_000.0, 160), (44_100.0, 471), (88_200.0, 333)] {
+            let mut r = Resampler::new(rate);
+            let mut out = Vec::new();
+            let total = rate as usize * 10;
+            let mut fed = 0;
+            while fed < total {
+                let n = block.min(total - fed);
+                let input: Vec<f32> = (0..n).flat_map(|i| { let v = ((fed + i) as f32 * 0.01).sin(); [v, v] }).collect();
+                r.push(&input, &mut out);
+                fed += n;
+            }
+            let frames = out.len() / 2;
+            // 最后一帧之后的那几个点留给下一块（升采样时最多 48000/rate 个）
+            let slack = (OUT_RATE / rate).ceil() as usize + 1;
+            assert!(frames.abs_diff(480_000) <= slack, "{rate} Hz / {block}：{frames}");
         }
     }
 

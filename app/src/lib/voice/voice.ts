@@ -1021,6 +1021,8 @@ let rawDisplay: ((o?: DisplayMediaStreamOptions) => Promise<MediaStream>) | null
   所以点共享键时先直接弹系统的选择窗，拿到的流放在这里，等 LiveKit 自己调 getDisplayMedia 时交给它
 */
 let macPicked: Promise<MediaStream> | null = null
+// Mac：这次共享还在开始的路上（选择窗开着、或在等发布）：再点共享键不理，不然会再弹一次选择窗、顶掉还没交出去的流
+let macStarting = false
 function wrapDisplayMedia() {
   const md = navigator.mediaDevices
   if (displayWrapped || !md?.getDisplayMedia) return
@@ -1031,6 +1033,11 @@ function wrapDisplayMedia() {
     const picked = macPicked
     macPicked = null
     const stream = await (picked ?? inner(options))
+    // Mac：选择窗开着的时候退出了语音：不交给 LiveKit（它会干等 15 秒再报错，这期间菜单栏一直显示在共享）
+    if (picked && (!room || snap.status !== 'connected')) {
+      for (const t of stream.getTracks()) t.stop()
+      throw new DOMException('已经不在语音里', 'AbortError')
+    }
     if (shareLimit) await fitStream(stream, shareLimit)
     for (const t of stream.getVideoTracks()) preferProfiles(t, shareProfiles)
     return stream
@@ -1051,12 +1058,15 @@ export async function toggleShare() {
   if (!snap.canVideo) { deviceError('share', '这里没有共享屏幕的权限'); return }
   // Mac：趁这一下点击还算数，先弹系统的选择窗（见 macPicked）；选了什么、点没点取消，等下 LiveKit 那边一起处理
   if (isMacApp) {
+    if (macStarting) return
     const md = navigator.mediaDevices
     if (!md?.getDisplayMedia) { deviceError('share', '这个 macOS 版本不支持共享屏幕'); return }
     const s = getSettings()
     const q = quality(s.shareQuality)
+    macStarting = true
+    // 清晰度用上限（max），和 livekit-client 对 Safari 内核的做法一样：给理想值的话 WebKit 不缩，按原始大小抓
     const picked = (rawDisplay ?? md.getDisplayMedia.bind(md))({
-      video: q.capture ? { width: q.capture.width, height: q.capture.height, frameRate: q.capture.frameRate } : true,
+      video: q.capture ? { width: { max: q.capture.width }, height: { max: q.capture.height }, frameRate: q.capture.frameRate } : true,
       audio: s.shareAudio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
     })
     // 共享整个屏幕要声音时换成原生抓的（Core Audio，不含 Stoat 自己，别人听不到自己的回声），见 sysaudio.ts
@@ -1069,7 +1079,7 @@ export async function toggleShare() {
   // 桌面版：先弹我们自己的选择窗，选好的来源由 getDisplayMedia（sysaudio.ts 里替换过的）接走
   if (await nativeShareAvailable()) {
     const c = await chooseShare()
-    if (!c || room !== r || snap.status !== 'connected' || r.localParticipant.isScreenShareEnabled) return
+    if (!c || room !== r || snap.status !== 'connected' || r.localParticipant.isScreenShareEnabled) { dropMacPicked(); return }
     // 记下这次的清晰度、声音、分页；多窗口的顺序也记着（不记窗口句柄，下次按程序和类名对上开着的窗口）
     setSettings({
       shareQuality: c.quality, shareAudio: c.audio, shareTab: c.chain ? 'chain' : c.source.kind,
@@ -1115,8 +1125,9 @@ export async function toggleShare() {
   recompute()
 }
 
-/** Mac：先弹选择窗拿到的流最后没交给 LiveKit（中途退出了）：停掉，不然系统一直显示在共享 */
+/** Mac：这次开始共享结束了（成功、失败或中途退出）。先弹选择窗拿到的流要是没交给 LiveKit，停掉，不然系统一直显示在共享 */
 function dropMacPicked() {
+  macStarting = false
   const picked = macPicked
   macPicked = null
   void picked?.then((stream) => { for (const t of stream.getTracks()) t.stop() }, () => {})
