@@ -27,6 +27,9 @@ pub async fn game_apps() -> serde_json::Value {
     serde_json::Value::Array(Vec::new())
 }
 
+/// Mac：进程的可执行文件路径、它所在的 .app（背景音乐的来源列表用）
+#[cfg(target_os = "macos")]
+pub(crate) use imp::{bundle_of, exe_path};
 /// 一个进程的可执行文件完整路径（覆盖层看前台程序用）
 #[cfg(windows)]
 pub(crate) use imp::full_path;

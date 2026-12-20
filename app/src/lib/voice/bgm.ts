@@ -48,11 +48,12 @@ const NAMES: Record<string, string> = {
   'applemusic.exe': 'Apple Music', 'itunes.exe': 'iTunes', 'chrome.exe': 'Chrome', 'msedge.exe': 'Edge', 'firefox.exe': 'Firefox', 'bilibili.exe': '哔哩哔哩',
   'aimp.exe': 'AIMP', 'musicbee.exe': 'MusicBee', 'lx-music-desktop.exe': '洛雪音乐', 'yesplaymusic.exe': 'YesPlayMusic',
 }
+/* Mac 上 exe 是 .app 包名（Roon.app），desc 是程序自己的名字（NSRunningApplication.localizedName） */
 /** 这些说明太笼统（打包工具自己的名字），不如程序名好认 */
 const VAGUE = new Set(['electron', 'node.js', 'java(tm) platform se binary', 'openjdk platform binary', 'python', 'application'])
 export const sourceName = (exe: string, desc?: string | null) => {
   const d = desc?.trim()
-  return NAMES[exe.toLowerCase()] ?? (d && d.length <= 40 && !VAGUE.has(d.toLowerCase()) ? d : exe.replace(/\.exe$/i, ''))
+  return NAMES[exe.toLowerCase()] ?? (d && d.length <= 40 && !VAGUE.has(d.toLowerCase()) ? d : exe.replace(/\.(exe|app)$/i, ''))
 }
 
 async function invoke<T>(cmd: string, args?: Record<string, unknown>) {

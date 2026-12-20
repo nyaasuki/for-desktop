@@ -57,6 +57,7 @@ base64 = "0.23"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString"] }
 libc = "0.2"
+base64 = "0.23"
 
 # 登录信息：Windows 存凭据管理器；Mac 不用钥匙串（自签名的程序每次更新都会弹「允许访问」，见 lib.rs 的 secret）
 [target.'cfg(not(target_os = "macos"))'.dependencies]
