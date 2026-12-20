@@ -185,7 +185,7 @@ function Tile({ s, on, n, dim, onClick, onDouble }: { s?: ShareSource; on?: bool
       <div className="relative aspect-video overflow-hidden rounded-[10px] bg-shade/[0.06] shadow-[0_0_0_1px_var(--color-edge)]">
         {s?.thumb ? <img src={s.thumb} alt="" draggable={false} className="size-full object-contain" />
           : <div className="lcd absolute inset-0 animate-pulse" />}
-        {on && <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-rose text-white shadow-[0_1px_3px_rgb(0_0_0/.3)]">{n ? <span className="font-mono text-[11px] leading-none font-bold">{n}</span> : <Check size={12} strokeWidth={3} />}</span>}
+        {on && <span className="absolute top-1.5 right-1.5 grid size-5 place-items-center rounded-full bg-rose text-white shadow-[0_1px_3px_rgb(0_0_0/.3)]">{n ? <span className="font-mono text-[11px] leading-none font-bold [text-box:trim-both_cap_alphabetic]">{n}</span> : <Check size={12} strokeWidth={3} />}</span>}
       </div>
       <div className="mt-2 flex h-5 min-w-0 items-center gap-2 px-0.5">
         {!s ? <span className="h-3 w-2/3 rounded-full bg-black/[0.06]" />

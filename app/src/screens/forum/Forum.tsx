@@ -11,7 +11,7 @@ import { plain } from '../../lib/markdown'
 import { mentionCount } from '../../lib/mentionCount'
 import { forumBell, setForumBell } from '../../lib/notifyPrefs'
 import { ago, autoHideLabel, forumLocal, isHidden, lastActive, openPostOf, postsOf, setForumLocal, setOpenPost, tagsOf } from '../../lib/forum'
-import { Avatar, Key, Label, cx, spring } from '../../ui'
+import { Avatar, CapText, Key, Label, MentionBadge, cx, spring } from '../../ui'
 import { Chat } from '../chat/Chat'
 import { NewPost } from './NewPost'
 import { ForumSettingsDialog } from './ForumSettings'
@@ -253,7 +253,7 @@ function ForumList({ channelId, serverId, onBack, backCount }: { channelId: stri
               <div className="flex h-14 items-center gap-1 pr-1.5 pl-1">
                 <button aria-label="返回" onClick={onBack} className="flex h-11 shrink-0 items-center pr-1 text-sub">
                   <span className="grid h-11 w-8 place-items-center"><ChevronLeft size={26} /></span>
-                  {backCount > 0 && <span className="-ml-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose px-1.5 font-mono text-[11.5px] leading-none font-bold text-white">{backCount > 99 ? '99+' : backCount}</span>}
+                  {backCount > 0 && <span className="-ml-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-rose px-1.5 font-mono text-[11.5px] leading-none font-bold text-white"><CapText>{backCount > 99 ? '99+' : backCount}</CapText></span>}
                 </button>
                 <div className="ml-1 grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose"><ChannelGlyph kind="forum" size={18} locked={priv} /></div>
                 <div className="ml-1.5 min-w-0 flex-1 leading-tight">
@@ -332,7 +332,7 @@ function PostRow({ r, phone, onOpen }: { r: Row; phone: boolean; onOpen: () => v
           </div>
           {r.react > 0 && <span className="flex shrink-0 items-center gap-1 font-mono @max-[180px]:hidden text-[10.5px] text-faint"><span className="text-[12px] leading-none">{r.reactEmoji}</span>{r.react}</span>}
           <span className="shrink-0 font-mono text-[10.5px] whitespace-nowrap text-faint">{r.last}</span>
-          {r.mentions > 0 && <span className="flex h-[18px] shrink-0 items-center rounded-full bg-rose px-1.5 font-mono text-[11px] font-bold whitespace-nowrap text-white">@{r.mentions > 99 ? '99+' : r.mentions}</span>}
+          {r.mentions > 0 && <MentionBadge n={r.mentions} title={`${r.mentions} 条提到你`} />}
         </div>
       </div>
       {r.img && !phone && <span className="lcd relative shrink-0 rounded-[14px] p-[3px] @max-[420px]:hidden"><img src={r.img} alt="" className="block h-[46px] w-[62px] rounded-[11px] object-cover" /></span>}

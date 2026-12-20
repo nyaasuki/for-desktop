@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode, type Ref } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { Tooltip } from '@base-ui/react/tooltip'
+import { AtSign } from 'lucide-react'
 import { isTouch } from './lib/layout'
 
 /* 和原型（prototype/ui/src/ui.tsx）同一套基础组件 */
@@ -241,17 +242,46 @@ export function DotWave({ live, cols = 26, source, under }: { live: boolean; col
 
 const DOT_ROWS = 5
 
-/** 数字翻滚 */
-export function Roll({ value, className }: { value: string | number; className?: string }) {
+/**
+  数字翻滚。框高 1.2 倍字号，夹在一行文字里时按基线对齐（StageChat、VoiceStage 这些地方）。
+  放进上下居中排的角标、小块里（flex items-center、grid place-items-center）要传 center：
+  字按大写字高裁掉上下的空（text-box: cap alphabetic），在框里上下正中。数字只有大写高度，墨迹正好落在正中。
+  不能靠调行高：内核把字体的上下高度取整、半行距再向下取整（Chromium 和 WebKit 取法还不一样），
+  同一套行高在不同缩放、不同内核下会差 1 像素。旧内核（Chrome / WebView2 133、Safari 18.2、Firefox 154 以前）不认裁边，退回按行框居中：
+  11px 的角标（频道列表）正好居中，10.5px 的（服务器栏、标题栏 @）偏上约 1 像素，那两处用 not-supports-[text-box:…] 在顶上垫 1 像素（实测 1、1.5、2 倍都回到 0～0.25）
+*/
+export function Roll({ value, className, center }: { value: string | number; className?: string; center?: boolean }) {
   return (
     <span className={cx('relative inline-flex h-[1.2em] overflow-hidden tabular-nums', className)}>
       <AnimatePresence mode="popLayout" initial={false}>
-        <motion.span key={value} initial={{ y: '100%', opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: '-100%', opacity: 0 }} transition={spring}>{value}</motion.span>
+        <motion.span key={value} initial={{ y: '100%', opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: '-100%', opacity: 0 }} transition={spring}
+          className={center ? 'flex items-center' : undefined}>
+          {center ? <CapText>{value}</CapText> : value}
+        </motion.span>
       </AnimatePresence>
     </span>
   )
 }
 
+
+/** 圆角标里不翻滚的数字：按大写字高裁掉上下的空，放进上下居中排的框里（flex / grid）就在正中。为什么不靠行高见 Roll */
+export function CapText({ children }: { children: ReactNode }) {
+  return <span className="[text-box:trim-both_cap_alphabetic]">{children}</span>
+}
+
+/**
+  「@ 几条」角标（频道列表、论坛帖子列表）：@ 用图标（和标题栏「提到我的」同一个），和数字隔开 2 像素，上下都在正中；
+  超过 99 显示「99+」，和服务器栏、标题栏一致。图标 10、框高 18，差 8 是偶数，不落在半像素上。
+  右边内边距少 1 像素：等宽字体里「1」「3」右边的空比 @ 图标左边的空多，不减的话整体看着偏左半个多像素
+*/
+export function MentionBadge({ n, title }: { n: number; title?: string }) {
+  return (
+    <span title={title} className="relative flex h-[18px] shrink-0 items-center justify-center gap-0.5 rounded-full bg-rose pr-[5px] pl-1.5 font-mono text-[11px] font-bold whitespace-nowrap text-white">
+      <AtSign aria-hidden size={10} strokeWidth={3} className="shrink-0" />
+      <Roll value={n > 99 ? '99+' : n} center />
+    </span>
+  )
+}
 
 /** 直播中标记 */
 export function Live({ solid }: { solid?: boolean }) {
