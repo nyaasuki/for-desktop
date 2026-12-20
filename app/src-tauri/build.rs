@@ -72,6 +72,7 @@ fn main() {
         "download_reveal",
         "list_processes",
         "process_started",
+        "game_apps",
         "foreground_app",
         "overlay_begin",
         "overlay_ready",

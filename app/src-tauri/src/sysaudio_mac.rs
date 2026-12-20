@@ -3,7 +3,8 @@
 //! 和 Windows 的 WASAPI 进程回环对应：
 //! - 共享整个屏幕（AllButSelf）：抓整台电脑的声音，排除 Stoat 自己。网页的声音是 WebKit 的 GPU 进程放的，
 //!   它的「负责进程」是 Stoat，所以按负责进程排除；每 2 秒看一次有没有新起来的这类进程，有就更新排除名单。
-//! - 只抓一个程序（Only）：那个进程和以它为负责进程的子进程（比如浏览器的音频进程）。
+//! - 只抓一个程序（Only，背景音乐）：那个进程和以它为负责进程的子进程（比如浏览器的音频进程）；
+//!   程序关了等同名程序重开再接上（Follow）。来源列表（sources）按 .app 合并。
 //!
 //! 做法（和苹果的示例、AudioCap 一样）：建 CATapDescription → AudioHardwareCreateProcessTap →
 //! 建一个私有的聚合设备（主设备是当前的默认输出，带上这个 tap）→ 在聚合设备上挂 IOProc 收声音。
@@ -375,6 +376,8 @@ struct Capture {
     state: *mut ProcState,
     uuid: Retained<AnyObject>,
     rate: f64,
+    /// 整台电脑排除 ids（共享整个屏幕），还是只要 ids（背景音乐）
+    exclude: bool,
 }
 
 impl Drop for Capture {
@@ -404,7 +407,7 @@ impl Capture {
             // SAFETY: NSUUID 的标准方法
             let uuid: Retained<AnyObject> = unsafe { msg_send![class!(NSUUID), UUID] };
             let desc = tap_description(&api, ids, exclude, &uuid)?;
-            let mut cap = Capture { api, tap: 0, aggregate: 0, proc_id: std::ptr::null_mut(), state: std::ptr::null_mut(), uuid, rate: OUT_RATE };
+            let mut cap = Capture { api, tap: 0, aggregate: 0, proc_id: std::ptr::null_mut(), state: std::ptr::null_mut(), uuid, rate: OUT_RATE, exclude };
 
             // SAFETY: desc 是 CATapDescription，出参可写
             check("建立声音抓取", unsafe { (cap.api.create)(Retained::as_ptr(&desc).cast(), &mut cap.tap) })?;
@@ -474,14 +477,14 @@ impl Capture {
         (ok == 0 && rate > 0.0).then_some(rate)
     }
 
-    /// 换排除名单（整台电脑那一路：Stoat 新起了 GPU / 网页进程）。
+    /// 换名单（整台电脑那一路：Stoat 新起了 GPU / 网页进程；背景音乐那一路：浏览器新起了音频进程）。
     /// 直接改 tap 的说明（'tdsc'）实测报 '!hog'，所以建一个新 tap，把聚合设备的 tap 列表换成它，再拆掉旧的；
     /// 聚合设备和 IOProc 不动，声音不断
     fn update(&mut self, ids: &[AudioObjectID]) -> Result<(), String> {
         autoreleasepool(|_| {
             // SAFETY: NSUUID 的标准方法
             let uuid: Retained<AnyObject> = unsafe { msg_send![class!(NSUUID), UUID] };
-            let desc = tap_description(&self.api, ids, true, &uuid)?;
+            let desc = tap_description(&self.api, ids, self.exclude, &uuid)?;
             let mut tap: AudioObjectID = 0;
             // SAFETY: desc 是 CATapDescription，出参可写
             check("建立新的声音抓取", unsafe { (self.api.create)(Retained::as_ptr(&desc).cast(), &mut tap) })?;
@@ -549,13 +552,11 @@ impl Resampler {
 }
 
 pub fn spawn(channel: Channel<InvokeResponseBody>, running: Arc<AtomicBool>, target: Target, follow: Option<Follow>) -> Result<(), String> {
-    // 背景音乐「跟着程序走」Mac 上还没做（第四批）
-    drop(follow);
     let (ready_tx, ready_rx) = mpsc::channel::<Result<(), String>>();
     std::thread::Builder::new()
         .name("sysaudio".into())
         .spawn(move || {
-            if let Err(e) = capture(&channel, &running, &ready_tx, target) {
+            if let Err(e) = capture(&channel, &running, &ready_tx, target, follow.as_ref()) {
                 eprintln!("[sysaudio] {e}");
                 let _ = ready_tx.send(Err(e));
             }
@@ -564,26 +565,57 @@ pub fn spawn(channel: Channel<InvokeResponseBody>, running: Arc<AtomicBool>, tar
     ready_rx.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|_| Err("audio capture did not start".into()))
 }
 
-fn capture(channel: &Channel<InvokeResponseBody>, running: &AtomicBool, ready: &mpsc::Sender<Result<(), String>>, target: Target) -> Result<(), String> {
-    let api = tap_api().ok_or("这个 macOS 版本不能抓系统声音（要 14.2 或更新）")?;
+/// 进程还在不在（没权限问也算在）
+fn alive(pid: i32) -> bool {
+    // SAFETY: 信号 0 只检查，不发信号
+    unsafe { libc::kill(pid, 0) == 0 || *libc::__error() == libc::EPERM }
+}
+
+/// 等同名程序重新出声音：找到了返回它的进程号和进程对象；被停掉了返回 None
+fn wait_for(f: &Follow, running: &AtomicBool) -> Option<(i32, Vec<AudioObjectID>)> {
+    let mut next = Instant::now();
+    while running.load(Ordering::SeqCst) {
+        if Instant::now() >= next {
+            next = Instant::now() + Duration::from_secs(1);
+            for pid in find(&f.exe) {
+                let ids = owned_by(pid as i32);
+                // 正在退出的旧进程：进程对象还在列表里一下，但进程已经没了（实测会误接一次再断开）
+                if !ids.is_empty() && alive(pid as i32) && !pids(&ids).is_empty() {
+                    return Some((pid as i32, ids));
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    None
+}
+
+fn capture(
+    channel: &Channel<InvokeResponseBody>,
+    running: &AtomicBool,
+    ready: &mpsc::Sender<Result<(), String>>,
+    target: Target,
+    follow: Option<&Follow>,
+) -> Result<(), String> {
+    let api = || tap_api().ok_or("这个 macOS 版本不能抓系统声音（要 14.2 或更新）");
     let me = std::process::id() as i32;
-    let (exclude, mut ids) = match target {
-        Target::AllButSelf => (true, owned_by(me)),
+    // 只抓一个程序（Only）在 Mac 上只有背景音乐用（共享窗口不带声音），丢声计数记在背景音乐那一格
+    let (exclude, mut pid, mut ids, drops) = match target {
+        Target::AllButSelf => (true, me, owned_by(me), &DROPS[0]),
         Target::Only(pid) => {
             let ids = owned_by(pid as i32);
             if ids.is_empty() {
                 return Err("这个程序现在没有声音".into());
             }
-            (false, ids)
+            (false, pid as i32, ids, &DROPS[1])
         }
     };
-    let drops = &DROPS[0];
     // 队列放得下约 1 秒（IOProc 一次多半 10 ms 左右）
     let (tx, rx) = mpsc::sync_channel::<Vec<f32>>(100);
     if !running.load(Ordering::SeqCst) {
         return Err("声音共享已停止".into());
     }
-    let mut cap = Capture::open(api, &ids, exclude, tx, drops)?;
+    let mut cap = Capture::open(api()?, &ids, exclude, tx.clone(), drops)?;
     let _ = ready.send(Ok(()));
     eprintln!("[sysaudio] 开始抓声音（{} Hz），{}：{:?}", cap.rate, if exclude { "排除" } else { "只要" }, pids(&ids));
 
@@ -606,6 +638,33 @@ fn capture(channel: &Channel<InvokeResponseBody>, running: &AtomicBool, ready: &
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
+        // 背景音乐：程序关了就等同名程序重开再接上（Follow），期间不发声音，通话里的音轨不断
+        if !exclude && !alive(pid) {
+            let Some(f) = follow else { break };
+            eprintln!("[sysaudio] 背景音乐的程序关了，等 {} 重新打开", f.exe);
+            (f.notify)(None);
+            drop(cap);
+            while rx.try_recv().is_ok() {}
+            // 接不上（程序刚开、声音设备还没准备好等）就接着等，界面一直显示「等程序」，不会悄悄停掉
+            let (p, now, c) = loop {
+                let Some((p, now)) = wait_for(f, running) else { return Ok(()) };
+                match Capture::open(api()?, &now, false, tx.clone(), drops) {
+                    Ok(c) => break (p, now, c),
+                    Err(e) => {
+                        eprintln!("[sysaudio] 接不上：{e}，1 秒后再试");
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                }
+            };
+            cap = c;
+            eprintln!("[sysaudio] 接上了 {}（{} Hz）：{:?}", f.exe, cap.rate, pids(&now));
+            (pid, ids) = (p, now);
+            resampler = Resampler::new(cap.rate);
+            pending.clear();
+            checked = Instant::now();
+            (f.notify)(Some(pid as u32));
+            continue;
+        }
         if checked.elapsed() >= REFRESH_EVERY {
             checked = Instant::now();
             // 采样率中途变了（换了输出设备的格式）：按新的换算，不然声音变快变慢
@@ -614,22 +673,179 @@ fn capture(channel: &Channel<InvokeResponseBody>, running: &AtomicBool, ready: &
                 cap.rate = rate;
                 resampler = Resampler::new(rate);
             }
-            if exclude {
-                let now = owned_by(me);
-                if now != ids {
-                    match cap.update(&now) {
-                        Ok(()) => {
-                            eprintln!("[sysaudio] 排除的进程变了：{:?}", pids(&now));
-                            ids = now;
-                        }
-                        Err(e) => eprintln!("[sysaudio] {e}"),
+            // 名单变了：共享屏幕时 Stoat 新起了进程；背景音乐时那个程序新起了音频进程（浏览器换标签页常这样）
+            let now = owned_by(pid);
+            if now != ids && !now.is_empty() {
+                match cap.update(&now) {
+                    Ok(()) => {
+                        eprintln!("[sysaudio] {}的进程变了：{:?}", if exclude { "排除" } else { "只要" }, pids(&now));
+                        ids = now;
                     }
+                    Err(e) => eprintln!("[sysaudio] {e}"),
                 }
             }
         }
     }
     drop(cap);
     Ok(())
+}
+
+/* ---------- 背景音乐的来源列表 ---------- */
+
+const PROCESS_RUNNING_OUTPUT: u32 = fourcc(b"piro");
+
+/// 这个进程对象现在在放声音
+fn running_output(id: AudioObjectID) -> bool {
+    let mut v: u32 = 0;
+    let mut s = std::mem::size_of::<u32>() as u32;
+    // SAFETY: 出参可写
+    unsafe { AudioObjectGetPropertyData(id, &addr(PROCESS_RUNNING_OUTPUT), 0, std::ptr::null(), &mut s, (&mut v as *mut u32).cast()) == 0 && v != 0 }
+}
+
+/// 不算「音乐来源」的：系统的后台程序（没有 .app 的）、Stoat 自己
+fn app_of(pid: i32, me: i32) -> Option<(i32, String)> {
+    let owner = responsible(pid);
+    if owner == me || pid == me {
+        return None;
+    }
+    let path = crate::procs::exe_path(owner)?;
+    let bundle = crate::procs::bundle_of(&path);
+    if !bundle.ends_with(".app") || bundle.starts_with("/System/Library/") || bundle.starts_with("/Library/Apple/") {
+        return None;
+    }
+    Some((owner, bundle.to_string()))
+}
+
+/// 开着声音的程序（按 .app 合并，有声音的排前面），还没取名字和图标
+fn sessions() -> Vec<BgmSource> {
+    let me = std::process::id() as i32;
+    let mut by_app: std::collections::BTreeMap<String, BgmSource> = Default::default();
+    for (id, pid) in audio_processes() {
+        let Some((owner, bundle)) = app_of(pid, me) else { continue };
+        let playing = running_output(id);
+        let exe = bundle.rsplit('/').next().unwrap_or(&bundle).to_string();
+        let e = by_app.entry(bundle.clone()).or_insert_with(|| BgmSource { pid: owner as u32, exe, path: bundle, name: None, icon: None, playing: false });
+        e.playing |= playing;
+    }
+    by_app.into_values().collect()
+}
+
+/// 程序名（.app 包名，不分大小写）对应的、开着声音的程序的进程号，正在出声的排前面。背景音乐等程序重开时用
+pub fn find(exe: &str) -> Vec<u32> {
+    let want = exe.to_lowercase();
+    let mut hits: Vec<(bool, u32)> = sessions().into_iter().filter(|s| s.exe.to_lowercase() == want).map(|s| (s.playing, s.pid)).collect();
+    hits.sort_by_key(|h| std::cmp::Reverse(h.0));
+    hits.into_iter().map(|(_, pid)| pid).collect()
+}
+
+pub fn sources() -> Result<Vec<BgmSource>, String> {
+    let mut out = sessions();
+    for s in out.iter_mut() {
+        (s.name, s.icon) = app_meta(s.pid as i32, &s.path);
+    }
+    out.sort_by(|a, b| b.playing.cmp(&a.playing).then_with(|| a.exe.to_lowercase().cmp(&b.exe.to_lowercase())));
+    Ok(out)
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CGPoint {
+    x: f64,
+    y: f64,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CGSize {
+    w: f64,
+    h: f64,
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CGRect {
+    origin: CGPoint,
+    size: CGSize,
+}
+// SAFETY: 和 CoreGraphics 的这三个结构体布局、编码一致（64 位上 NSRect 就是 CGRect）
+unsafe impl objc2::Encode for CGPoint {
+    const ENCODING: objc2::Encoding = objc2::Encoding::Struct("CGPoint", &[<f64 as objc2::Encode>::ENCODING, <f64 as objc2::Encode>::ENCODING]);
+}
+unsafe impl objc2::Encode for CGSize {
+    const ENCODING: objc2::Encoding = objc2::Encoding::Struct("CGSize", &[<f64 as objc2::Encode>::ENCODING, <f64 as objc2::Encode>::ENCODING]);
+}
+unsafe impl objc2::Encode for CGRect {
+    const ENCODING: objc2::Encoding = objc2::Encoding::Struct("CGRect", &[<CGPoint as objc2::Encode>::ENCODING, <CGSize as objc2::Encode>::ENCODING]);
+}
+
+/// 图标边长，和 Windows 一样（界面上画 20px）
+const ICON: f64 = 48.0;
+
+/// 程序的名字和图标（48×48 PNG 的 data URL）。按（进程号, .app 路径）记住，面板开着时每 2 秒刷一次列表不用每次都画；
+/// 带上路径，进程号被别的程序重用时不会拿到旧的
+fn app_meta(pid: i32, path: &str) -> (Option<String>, Option<String>) {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type Cache = HashMap<(i32, String), (Option<String>, Option<String>)>;
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    // 查缓存、画图、写缓存整段串行：两次刷新重叠时不会在两个线程同时画同一个 NSImage（苹果不让）
+    static DRAW: Mutex<()> = Mutex::new(());
+    let _draw = DRAW.lock().unwrap_or_else(|e| e.into_inner());
+    let key = (pid, path.to_string());
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(v) = cache.lock().ok().and_then(|m| m.get(&key).cloned()) {
+        return v;
+    }
+    let v = autoreleasepool(|_| {
+        // SAFETY: AppKit 的标准方法；进程没了返回 nil
+        let app: Option<Retained<AnyObject>> = unsafe { msg_send![class!(NSRunningApplication), runningApplicationWithProcessIdentifier: pid] };
+        let Some(app) = app else { return (None, None) };
+        // SAFETY: 同上
+        let name: Option<Retained<NSString>> = unsafe { msg_send![&*app, localizedName] };
+        let icon: Option<Retained<AnyObject>> = unsafe { msg_send![&*app, icon] };
+        (name.map(|n| n.to_string()), icon.and_then(|i| png_of(&i)))
+    });
+    if let Ok(mut m) = cache.lock() {
+        if m.len() > 128 {
+            m.clear();
+        }
+        m.insert(key, v.clone());
+    }
+    v
+}
+
+/// 把 NSImage 画进 48×48 的位图，转成 PNG 的 data URL
+fn png_of(image: &AnyObject) -> Option<String> {
+    use base64::Engine;
+    let side = ICON as isize;
+    let space = NSString::from_str("NSCalibratedRGBColorSpace");
+    // SAFETY: AppKit 的标准方法。位图在当前线程自己建的上下文里画，不碰屏幕和主线程的上下文
+    unsafe {
+        let rep: Allocated<AnyObject> = msg_send![class!(NSBitmapImageRep), alloc];
+        let planes: *mut *mut u8 = std::ptr::null_mut();
+        let rep: Option<Retained<AnyObject>> = msg_send![rep,
+            initWithBitmapDataPlanes: planes, pixelsWide: side, pixelsHigh: side, bitsPerSample: 8isize, samplesPerPixel: 4isize,
+            hasAlpha: true, isPlanar: false, colorSpaceName: &*space, bytesPerRow: 0isize, bitsPerPixel: 0isize];
+        let rep = rep?;
+        let ctx: Option<Retained<AnyObject>> = msg_send![class!(NSGraphicsContext), graphicsContextWithBitmapImageRep: &*rep];
+        let ctx = ctx?;
+        let _: () = msg_send![class!(NSGraphicsContext), saveGraphicsState];
+        let _: () = msg_send![class!(NSGraphicsContext), setCurrentContext: &*ctx];
+        let to = CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { w: ICON, h: ICON } };
+        let zero = CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { w: 0.0, h: 0.0 } };
+        // NSCompositingOperationSourceOver = 2
+        let _: () = msg_send![image, drawInRect: to, fromRect: zero, operation: 2usize, fraction: 1.0f64];
+        let _: () = msg_send![class!(NSGraphicsContext), restoreGraphicsState];
+        let props: Retained<AnyObject> = msg_send![class!(NSDictionary), dictionary];
+        // NSBitmapImageFileTypePNG = 4
+        let data: Option<Retained<AnyObject>> = msg_send![&*rep, representationUsingType: 4usize, properties: &*props];
+        let data = data?;
+        let len: usize = msg_send![&*data, length];
+        let bytes: *const u8 = msg_send![&*data, bytes];
+        if bytes.is_null() || len == 0 {
+            return None;
+        }
+        let png = std::slice::from_raw_parts(bytes, len);
+        Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(png)))
+    }
 }
 
 #[cfg(test)]

@@ -610,7 +610,12 @@ mod imp_bgm {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod imp_bgm {
+    pub use super::imp::sources;
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
 mod imp_bgm {
     use super::BgmSource;
     pub fn sources() -> Result<Vec<BgmSource>, String> {

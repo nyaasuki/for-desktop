@@ -26,7 +26,7 @@ import { QuickSwitch } from './QuickSwitch'
 import { Inbox } from './Inbox'
 import { bindRinging, fakeIncoming } from '../lib/voice/ring'
 import { bindPushToTalk } from '../lib/voice/ptt'
-import { resetVoice, useVoice } from '../lib/voice/voice'
+import { leaveVoiceForQuit, resetVoice, useVoice } from '../lib/voice/voice'
 import { clearActivity, startGameDetect } from '../lib/games/detect'
 import { onBeforeQuit, setBadge } from '../lib/desktop'
 import { NavContext, type Nav } from '../lib/nav'
@@ -183,6 +183,8 @@ export function Shell() {
   useEffect(() => { if (import.meta.env.DEV) Object.assign(window, { __fakeCall: fakeIncoming }) }, [])
   // 退出前清掉「正在玩」（服务器也会在断线时清，这里让别人马上看到）
   useEffect(() => onBeforeQuit(clearActivity), [])
+  // 退出前离开语音，别人马上看到我走了（直接退出时服务器要约 20 秒才发现）
+  useEffect(() => onBeforeQuit(leaveVoiceForQuit), [])
   // 任务栏角标和托盘红点只在有人 @ 我时亮：数字 = 服务器里 @ 我的条数 + 有未读的私信和群聊（每个会话算 1；私信、群聊本来就是发给我的，和 Discord 一样当 @ 算）。
   // 频道里只是有新消息、没 @ 我的，不亮（频道列表里照样显示未读）。静音的频道和服务器不算。
   // 没人 @ 我、人在语音里显示小绿点；托盘图标跟着变：被 @ 红点，只在语音里绿点

@@ -29,6 +29,24 @@ function load(name: SoundName) {
   }
   return p
 }
+/*
+  普通提示音那一路输出闲着就挂起：开着的 AudioContext 会一直占着扬声器（Mac 上系统因此不自动睡眠，
+  退出语音很久以后也一样）。最后一个声音放完 30 秒没有新的就 suspend，下次 play 里会恢复、等稳了再放
+*/
+const IDLE_MS = 30_000
+let playing = 0
+let idleTimer: ReturnType<typeof setTimeout> | undefined
+/** 正在挂起：WebKit 的 suspend 要等回调回来才改 state，这几毫秒里来的声音要等它挂完再恢复，不然被吞、下次补放 */
+let suspending: Promise<void> | undefined
+function idleLater() {
+  clearTimeout(idleTimer)
+  idleTimer = setTimeout(() => {
+    const c = ctx
+    if (playing !== 0 || !c || c.state !== 'running') return
+    suspending = c.suspend().catch(() => {}).finally(() => { suspending = undefined; warm.delete(c) })
+  }, IDLE_MS)
+}
+
 export function rewarm(c: AudioContext) { warm.delete(c); void warmedUp(c) }
 
 /** 时钟从开始等的时候连续走过 0.6 秒才算输出稳定了（最多等 3 秒）。同一路输出重新开始时（又进了一次语音）用 rewarm 重新等 */
@@ -62,17 +80,24 @@ export function play(name: SoundName, volume = 1, on?: AudioContext): () => void
       const buffer = await load(name)
       if (!buffer || stopped) return
       const out = on && on.state !== 'closed' ? on : (ctx ??= newContext())
+      // 等它稳下来的这段时间里别被闲置计时挂起
+      if (out === ctx) { clearTimeout(idleTimer); if (suspending) await suspending }
       // 刚建好、刚从挂起恢复的输出，扬声器那边还没真正开始出声，这时放会被吞掉开头、断断续续：
       // 等它的时钟稳稳走过一段（说明在持续往扬声器送声音）再放。通话那一路、普通提示音那一路都一样
       if (out.state === 'suspended') { await out.resume().catch(() => {}); warm.delete(out) }
       await warmedUp(out)
-      if (stopped) return
+      if (stopped) { if (out === ctx && playing === 0) idleLater(); return }
       source = out.createBufferSource()
       source.buffer = buffer
       const gain = out.createGain()
       gain.gain.value = VOLUME * volume
       source.connect(gain).connect(out.destination)
       source.start(out.currentTime + (on ? 0.08 : 0))
+      if (out === ctx) {
+        playing++
+        clearTimeout(idleTimer)
+        source.onended = () => { playing = Math.max(0, playing - 1); idleLater() }
+      }
     } catch { /* 没有声卡也不影响 */ }
   })()
   return () => { stopped = true; try { source?.stop() } catch { /* 已经停了 */ } }
@@ -100,5 +125,5 @@ export function loop(name: SoundName, gap = 900, max = 30_000): () => void {
 /** 提前解码几个常用的，第一次响的时候不卡；顺便把普通提示音那一路输出打开、等它稳下来 */
 export function warmSounds(names: SoundName[] = ['message_sound', 'user_join_voice', 'user_leave_voice', 'mute', 'unmute', 'deafen', 'undeafen', 'stream_start', 'stream_end', 'bgm_start', 'bgm_end']) {
   names.forEach((n) => void load(n))
-  void warmedUp(ctx ??= newContext())
+  void warmedUp(ctx ??= newContext()).then(idleLater)
 }

@@ -6,6 +6,8 @@ mod desktop;
 mod download;
 #[cfg(target_os = "macos")]
 mod macshare;
+#[cfg(target_os = "macos")]
+mod macquit;
 mod overlay;
 mod privacy;
 mod sharebar;
@@ -219,6 +221,9 @@ pub fn run() {
             // Mac：打开 WebKit 自己的屏幕共享（默认关着，见 macshare.rs）
             #[cfg(target_os = "macos")]
             macshare::enable(&window);
+            // Mac：程序坞右键「退出」、关机注销时也先让界面收尾（见 macquit.rs）
+            #[cfg(target_os = "macos")]
+            macquit::install(app.handle());
             // 主窗口没了（不是缩到托盘）就把覆盖层也关掉，程序才能退出
             let handle = app.handle().clone();
             window.on_window_event(move |e| {
@@ -248,6 +253,7 @@ pub fn run() {
             download::download_open,
             download::download_reveal,
             procs::list_processes,
+            procs::game_apps,
             procs::process_started,
             overlay::foreground_app,
             overlay::overlay_begin,
