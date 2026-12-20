@@ -100,7 +100,7 @@ const PROCESS_PID: u32 = fourcc(b"ppid");
 const DEFAULT_OUTPUT: u32 = fourcc(b"dOut");
 const DEVICE_UID: u32 = fourcc(b"uid ");
 const TAP_FORMAT: u32 = fourcc(b"tfmt");
-const TAP_DESCRIPTION: u32 = fourcc(b"tdsc");
+const AGGREGATE_TAPS: u32 = fourcc(b"tap#");
 const FORMAT_FLOAT: u32 = 1;
 const FORMAT_NON_INTERLEAVED: u32 = 1 << 5;
 
@@ -438,15 +438,37 @@ impl Capture {
         })
     }
 
-    /// 换排除名单（整台电脑那一路：Stoat 新起了 GPU / 网页进程）
-    fn update(&self, ids: &[AudioObjectID]) -> Result<(), String> {
+    /// 换排除名单（整台电脑那一路：Stoat 新起了 GPU / 网页进程）。
+    /// 直接改 tap 的说明（'tdsc'）实测报 '!hog'，所以建一个新 tap，把聚合设备的 tap 列表换成它，再拆掉旧的；
+    /// 聚合设备和 IOProc 不动，声音不断
+    fn update(&mut self, ids: &[AudioObjectID]) -> Result<(), String> {
         autoreleasepool(|_| {
-            let desc = tap_description(&self.api, ids, true, &self.uuid)?;
-            let ptr: *const AnyObject = Retained::as_ptr(&desc);
-            // SAFETY: 这个属性的值是 CATapDescription 指针
-            check("更新排除的程序", unsafe {
-                AudioObjectSetPropertyData(self.tap, &addr(TAP_DESCRIPTION), 0, std::ptr::null(), std::mem::size_of::<*const AnyObject>() as u32, (&ptr as *const *const AnyObject).cast())
-            })
+            // SAFETY: NSUUID 的标准方法
+            let uuid: Retained<AnyObject> = unsafe { msg_send![class!(NSUUID), UUID] };
+            let desc = tap_description(&self.api, ids, true, &uuid)?;
+            let mut tap: AudioObjectID = 0;
+            // SAFETY: desc 是 CATapDescription，出参可写
+            check("建立新的声音抓取", unsafe { (self.api.create)(Retained::as_ptr(&desc).cast(), &mut tap) })?;
+            // SAFETY: NSUUID / NSArray 的标准方法
+            let list: Retained<AnyObject> = unsafe {
+                let uid: Retained<AnyObject> = msg_send![&*uuid, UUIDString];
+                msg_send![class!(NSArray), arrayWithObject: &*uid]
+            };
+            let ptr: *const AnyObject = Retained::as_ptr(&list);
+            // SAFETY: 聚合设备的 tap 列表是 CFArray<CFString>（tap 的 UUID），值按指针传
+            let set = check("换上新的声音抓取", unsafe {
+                AudioObjectSetPropertyData(self.aggregate, &addr(AGGREGATE_TAPS), 0, std::ptr::null(), std::mem::size_of::<*const AnyObject>() as u32, (&ptr as *const *const AnyObject).cast())
+            });
+            if let Err(e) = set {
+                // SAFETY: 刚建的，还没用上
+                unsafe { (self.api.destroy)(tap) };
+                return Err(e);
+            }
+            let old = std::mem::replace(&mut self.tap, tap);
+            self.uuid = uuid;
+            // SAFETY: 已经不在聚合设备里了
+            unsafe { (self.api.destroy)(old) };
+            Ok(())
         })
     }
 }
@@ -524,7 +546,7 @@ fn capture(channel: &Channel<InvokeResponseBody>, running: &AtomicBool, ready: &
     if !running.load(Ordering::SeqCst) {
         return Err("声音共享已停止".into());
     }
-    let cap = Capture::open(api, &ids, exclude, tx, drops)?;
+    let mut cap = Capture::open(api, &ids, exclude, tx, drops)?;
     let _ = ready.send(Ok(()));
     eprintln!("[sysaudio] 开始抓声音（{} Hz），{}：{:?}", cap.rate, if exclude { "排除" } else { "只要" }, pids(&ids));
 
@@ -673,7 +695,7 @@ mod tests {
         let (frames, peak) = play_and_measure(|pid| {
             let me = std::process::id() as i32;
             let (tx, rx) = mpsc::sync_channel(200);
-            let cap = Capture::open(tap_api().unwrap(), &owned_by(me), true, tx, &DROPS[0]).expect("建立抓取");
+            let mut cap = Capture::open(tap_api().unwrap(), &owned_by(me), true, tx, &DROPS[0]).expect("建立抓取");
             let mut ids = owned_by(me);
             let theirs = owned_by(pid as i32);
             if theirs.is_empty() {
