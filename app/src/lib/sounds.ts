@@ -3,6 +3,8 @@
   第一次用到时下载并解码，之后用缓存；都走一个 AudioContext。没有声卡、解码失败都不影响别的。
 */
 
+import { isMacApp } from './native'
+
 const files = import.meta.glob('../assets/sounds/*.ogg', { eager: true, query: '?url', import: 'default' }) as Record<string, string>
 const url = (name: SoundName) => files[`../assets/sounds/${name}.ogg`]
 
@@ -30,21 +32,43 @@ function load(name: SoundName) {
   return p
 }
 /*
-  普通提示音那一路输出闲着就挂起：开着的 AudioContext 会一直占着扬声器（Mac 上系统因此不自动睡眠，
-  退出语音很久以后也一样）。最后一个声音放完 30 秒没有新的就 suspend，下次 play 里会恢复、等稳了再放
+  只在 Mac 桌面版：普通提示音那一路输出闲着就挂起。开着的 AudioContext 会一直占着扬声器，
+  Mac 因此不自动睡眠（退出语音很久以后也一样）。最后一个声音放完 30 秒没有新的就 suspend，下次 play 里恢复、等稳了再放。
+  Windows 和网页端不挂起：这一路从启动起一直开着、早就稳了，是提示音不卡的前提（见 warmSounds）；
+  挂起以后下一声要晚约 0.6 秒，恢复输出那一下又正好撞上按静音、开共享这种 CPU 忙的时候。
+  Mac 上通话期间也不挂起（通话那一路本来就占着扬声器，挂起省不了什么），进语音时顺手恢复，通话里的提示音不晚
 */
+const IDLE_SUSPEND = isMacApp
 const IDLE_MS = 30_000
 let playing = 0
+let inCall = false
 let idleTimer: ReturnType<typeof setTimeout> | undefined
 /** 正在挂起：WebKit 的 suspend 要等回调回来才改 state，这几毫秒里来的声音要等它挂完再恢复，不然被吞、下次补放 */
 let suspending: Promise<void> | undefined
 function idleLater() {
   clearTimeout(idleTimer)
+  if (!IDLE_SUSPEND || inCall) return
   idleTimer = setTimeout(() => {
     const c = ctx
-    if (playing !== 0 || !c || c.state !== 'running') return
+    if (playing !== 0 || inCall || !c || c.state !== 'running') return
     suspending = c.suspend().catch(() => {}).finally(() => { suspending = undefined; warm.delete(c) })
   }, IDLE_MS)
+}
+
+/** 进出语音（开始连的时候 voice.ts 的 joinVoice 先调一次，连上和断开时 lib/voice/sounds.ts 的 setCueContext 调）：通话期间普通提示音那一路不挂起，进的时候挂着就恢复、等稳 */
+export function holdOutput(on: boolean) {
+  inCall = on
+  if (!IDLE_SUSPEND) return
+  if (!on) { if (playing === 0) idleLater(); return }
+  clearTimeout(idleTimer)
+  const c = ctx
+  if (!c) return
+  void (async () => {
+    if (suspending) await suspending
+    if (!inCall || c.state !== 'suspended') return
+    await c.resume().catch(() => {})
+    rewarm(c)
+  })()
 }
 
 export function rewarm(c: AudioContext) { warm.delete(c); void warmedUp(c) }

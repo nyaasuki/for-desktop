@@ -8,7 +8,7 @@ export const isWeb = !isTauri
 
 /** 在 Mac 上（桌面版或者 Mac 上的浏览器；iPad 的 UA 也写 Macintosh，用触点数排除）：快捷键显示 ⌘ ⌥ ⇧ */
 export const isMac = typeof navigator !== 'undefined' && /Macintosh|Mac OS X/.test(navigator.userAgent) && (navigator.maxTouchPoints ?? 0) <= 1
-/** Mac 桌面版：窗口按钮用系统的红黄绿、系统设置的说法、Windows 专有的功能（共享屏幕、背景音乐）先不开 */
+/** Mac 桌面版：窗口按钮用系统的红黄绿、系统设置的说法；共享屏幕、背景音乐、按键说话走 Mac 自己的做法 */
 export const isMacApp = isTauri && isMac
 
 const MAC_KEY: Record<string, string> = { Ctrl: '⌘', Alt: '⌥', Shift: '⇧' }

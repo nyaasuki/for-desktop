@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Select } from '../components/Select'
 import { noDfn, setSettings, useSettings, type NoiseMode, type ShareQuality } from '../lib/settings'
-import { keyName, mouseCode, pausePtt } from '../lib/voice/ptt'
+import { canRecord, keyName, mouseCode, pausePtt } from '../lib/voice/ptt'
 import { camError, macQuality, shareQualities, useVoice } from '../lib/voice/voice'
 import { DeepFilterNode } from '../lib/voice/deepfilter'
 import { isMacApp, isTauri } from '../lib/native'
@@ -137,11 +137,14 @@ function CamTest() {
 function KeyRecorder() {
   const s = useSettings()
   const [rec, setRec] = useState(false)
+  // Windows 上按了 Win 键：不收，提示换一个（按下就弹开始菜单，没法当按键说话）
+  const [winKey, setWinKey] = useState(false)
   useEffect(() => {
     if (!rec) return
+    setWinKey(false)
     pausePtt(true)
     const done = (code: string) => { setSettings({ pttKey: code }); setRec(false) }
-    const kd = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); if (e.code === 'Escape') setRec(false); else done(e.code) }
+    const kd = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); if (e.code === 'Escape') setRec(false); else if (canRecord(e.code)) done(e.code); else setWinKey(true) }
     const md = (e: MouseEvent) => { const c = mouseCode(e.button); if (c) { e.preventDefault(); done(c) } }
     window.addEventListener('keydown', kd, true)
     window.addEventListener('mousedown', md, true)
@@ -149,7 +152,7 @@ function KeyRecorder() {
   }, [rec])
   return (
     <button onClick={() => setRec(true)} className={cx('well h-9 min-w-[140px] rounded-[11px] px-3.5 font-mono text-[13px] font-semibold outline-none', rec ? 'text-rose-deep shadow-[0_0_0_1.5px_var(--color-rose)]' : 'text-ink')}>
-      {rec ? '按下一个键…（Esc 取消）' : keyName(s.pttKey)}
+      {rec ? (winKey ? 'Win 键不能用，换一个键' : '按下一个键…（Esc 取消）') : keyName(s.pttKey)}
     </button>
   )
 }

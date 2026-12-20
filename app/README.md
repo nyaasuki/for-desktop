@@ -207,7 +207,7 @@ node installer/scripts/release-key.mjs   # 写出私钥，并把公钥写进 src
 
 每次发布：
 
-1. 改三处版本号；在 `CHANGELOG.md` 写这个版本的说明（`## [0.2.0]`，候选版可以先写在 `## [未发布]`）
+1. 改三处版本号；在 `CHANGELOG.md` 写这个版本的说明（`## [0.2.0]`，候选版可以先写在 `## [未发布]`）。同时发 Mac 版的话，Mac 的说明另写在 `CHANGELOG-mac.md`（同样的格式）
 2. `node installer/scripts/publish.mjs`：核对版本号、密钥和说明，构建，签名，文件摆在 `installer/build/publish/`
 3. 按它打印的顺序上传：先 `releases/<版本>/`，清单（`latest.json` 或 `latest-dev.json`）最后。清单和安装包分开放时：
    安装包和一份清单传到 `downloadUrl`（CDN，传完刷新清单的缓存，给 0.2.8 及以前只认 CDN 的客户端），最后同一份清单放到 `updateUrl`（服务器，见下面）
@@ -282,7 +282,8 @@ app/
 │  └─ ui.tsx          原型里沉淀下来的小组件：头像、提示、按键、点阵动画
 ├─ src-tauri/        Rust 外壳（窗口、托盘、开机自启、任务栏角标、单实例、外链、系统通知、钥匙串、下载、按键说话、系统声音、进程列表、自动升级）
 ├─ installer/        自己的安装程序和发布脚本
-└─ CHANGELOG.md      每个版本的更新说明（会显示在客户端里）
+├─ CHANGELOG.md      Windows 版每个版本的更新说明（会显示在客户端里）
+└─ CHANGELOG-mac.md  Mac 版的更新说明（两端分开写）
 ```
 
 ## stoat.js 和 React

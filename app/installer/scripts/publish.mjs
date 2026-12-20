@@ -7,7 +7,7 @@
  * 版本号决定渠道：正式版（0.2.0）写 latest.json，所有客户端都读；候选版（0.2.1-rc.1）写 latest-dev.json，
  * 只有设置里选了「测试版」的客户端读。一次只写自己渠道的那个文件，发候选版不会碰 latest.json。
  *
- *   1. 核对三处版本号、发布密钥、更新地址、CHANGELOG.md 里这个版本的说明（构建完还核对包里的 Stoat.exe 自己带的版本、公钥和更新地址）
+ *   1. 核对三处版本号、发布密钥、更新地址、CHANGELOG.md（Windows 版的更新说明）里这个版本的说明（构建完还核对包里的 Stoat.exe 自己带的版本、公钥和更新地址）
  *   2. 构建安装程序（build.mjs，带上给的选项）；--skip-build 用 installer/build/ 里已有的
  *   3. 写清单，用发布密钥签名（release-key.mjs 生成的，%USERPROFILE%\.stoat-release）
  *   4. 摆好 installer/build/publish/：
@@ -24,7 +24,7 @@
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { APP, buildStamp, bundledFile, changelogSection, channelOf, compiledPublicKey, downloadUrl, envelope, fileSha256, keyFile, makeManifest, manifestFile, openEnvelope, publicHex, readKey, setupIndex, updateUrl } from './release-lib.mjs';
+import { APP, buildStamp, bundledFile, changelogFile, changelogSection, channelOf, compiledPublicKey, downloadUrl, envelope, fileSha256, keyFile, makeManifest, manifestFile, openEnvelope, publicHex, readKey, setupIndex, updateUrl } from './release-lib.mjs';
 
 const INSTALLER = join(APP, 'installer');
 const BUILD = join(INSTALLER, 'build');
@@ -54,9 +54,10 @@ if (!existsSync(keyFile())) fail(`没有发布密钥 ${keyFile()}；先运行一
 const key = readKey();
 if (publicHex(key) !== compiledPublicKey()) fail(`发布密钥 ${keyFile()} 和客户端编译用的公钥（src-tauri/update-key.pub）不是一对`);
 
-const changelog = readFileSync(join(APP, 'CHANGELOG.md'), 'utf8');
+// Windows 版的更新说明（Mac 版的在 CHANGELOG-mac.md，publish-mac.mjs 读）
+const changelog = readFileSync(join(APP, changelogFile()), 'utf8');
 let section;
-try { section = changelogSection(changelog, version); } catch (error) { fail(error.message); }
+try { section = changelogSection(changelog, version, changelogFile()); } catch (error) { fail(error.message); }
 const date = section.date ?? new Date().toISOString().slice(0, 10);
 
 // 2. 安装程序
@@ -105,6 +106,8 @@ if (await fileSha256(join(OUT, manifest.package.path)) !== manifest.package.sha2
 
 // 5. 接下来做什么
 const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
+// Mac 版（publish-mac.mjs）的 zip、dmg 也放在同一个 releases/<版本>/ 里：先传的那边不能被后传的整个文件夹换掉
+const MAC_TOO = (where) => `这个版本也发 Mac 版时，两边都传完后打开 ${where}/${base}/ 核对四个文件都在：Stoat-Setup-${version}.exe、CHANGELOG.md、Stoat-${version}-mac.zip、Stoat-${version}-mac.dmg。`;
 const candidate = channel === 'dev';
 console.log(`
 Stoat ${version}（${date}，${candidate ? '测试版渠道' : '正式版'}）已经摆在 ${OUT}
@@ -118,12 +121,14 @@ ${split ? `
 
 按这个顺序上传：
   1. 整个 ${base}/ 文件夹传到 ${DOWNLOAD}/。在浏览器里打开上面那个完整地址，确认能下载。
+     ${MAC_TOO(DOWNLOAD)}
   2. ${latestName} 传到 ${DOWNLOAD}/，再刷新 CDN 上它的缓存：给只认 CDN 的老客户端（0.2.8 及以前）。
   3. 最后把同一个 ${latestName} 放到 ${UPDATE}/（自己的服务器，不缓存）：先传成 ${latestName}.new 再改名成 ${latestName}，
      免得有客户端读到半个文件。从这一刻起，${candidate ? '选了测试版的新客户端' : '读服务器清单的新客户端'}马上就会找到 ${version}。${candidate ? '\n     latest.json 不用动：正式版的客户端看不到候选版。' : ''}
      确认：curl -s ${UPDATE}/${latestName} 里的 version 是 ${version}` : `
 按这个顺序上传到 ${UPDATE}/：
   1. 整个 ${base}/ 文件夹。在浏览器里打开确认能下载。
+     ${MAC_TOO(UPDATE)}
   2. 最后传 ${latestName}：从它传上去那一刻起，${candidate ? '选了测试版的客户端' : '所有装好的客户端'}就会找到 ${version}。${candidate ? '\n     latest.json 不用动：正式版的客户端看不到候选版。' : ''}
   3. 刷新 CDN 上 ${latestName} 的缓存。`}
 ${candidate ? '  4. 候选版不用在 GitHub 上发布。' : `  4. 在版本提交上打标签 v${version} 并推送标签，然后在 GitHub（nyaasuki/for-desktop）上建 release，

@@ -54,6 +54,8 @@ Windows 上还会开真窗口、试「重启更新」那样的启动和「正在
 
 Mac 上没有安装程序：第一次装用 dmg（打开后把 Stoat 拖进「应用程序」），以后客户端自己换掉整个 Stoat.app（`src-tauri/src/update.rs` 的 `mac`）。
 清单是另外两个文件 `latest-mac.json`、`latest-mac-dev.json`，升级包是 `Stoat-<版本>-mac.zip`；和 Windows 的互不影响。
+更新说明也分开写：Mac 版读 `CHANGELOG-mac.md`（格式和 `CHANGELOG.md` 一样，版本号两边共用），Windows 用户看不到 Mac 才有的改动。
+同一个版本两边都发时，`releases/<版本>/` 里最后要有四个文件：`Stoat-Setup-<版本>.exe`、`CHANGELOG.md`、`Stoat-<版本>-mac.zip`、`Stoat-<版本>-mac.dmg`。
 
 ```bash
 node installer/scripts/build-mac.mjs      # 在 Mac 上：出 installer/build/mac/Stoat-<版本>-mac.{dmg,zip,json}
