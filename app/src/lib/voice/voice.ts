@@ -8,6 +8,7 @@ import { errorText } from '../client'
 import { rawResponse } from '../../stoat/lib/rawRequest'
 import { isMacApp, isTauri, isWeb } from '../native'
 import { getSettings, setSettings, subscribeSettings, type Settings, type ShareQuality } from '../settings'
+import { addNativeAudio } from './sysaudio'
 import { chooseShare, nativeShareAvailable, onShareHold, onShareStop, setChoice } from './nativeShare'
 import { VoiceProcessor, type DfnState } from './processor'
 import { VP8, forgetProfiles, isHardware, negotiatedCodec, preferProfiles, shareCodec, type CodecChoice } from './shareCodec'
@@ -1058,9 +1059,11 @@ export async function toggleShare() {
       video: q.capture ? { width: q.capture.width, height: q.capture.height, frameRate: q.capture.frameRate } : true,
       audio: s.shareAudio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
     })
+    // 共享整个屏幕要声音时换成原生抓的（Core Audio，不含 Stoat 自己，别人听不到自己的回声），见 sysaudio.ts
+    const withAudio = picked.then((stream) => addNativeAudio(stream, s.shareAudio))
     // 先挂上空的 catch：后面要是在 LiveKit 调之前就退出了，被拒不会变成没人接的错误
-    picked.catch(() => {})
-    macPicked = picked
+    withAudio.catch(() => {})
+    macPicked = withAudio
   }
   const limit = videoLimit(cli)
   // 桌面版：先弹我们自己的选择窗，选好的来源由 getDisplayMedia（sysaudio.ts 里替换过的）接走

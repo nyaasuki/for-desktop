@@ -122,10 +122,37 @@ function wrap(track: MediaStreamTrack, ctx: AudioContext, first: number, firstPi
   return Object.assign(track, { retarget })
 }
 
+/**
+  共享整个屏幕且要声音时：把流里的声音换成原生抓的（整台电脑、不含 Stoat 自己）。
+  只共享一个窗口时不换（浏览器给了这个窗口的声音就用它的）；原生抓不到就保留原来的
+*/
+export async function addNativeAudio(stream: MediaStream, wantAudio: boolean): Promise<MediaStream> {
+  if (!wantAudio || !(await nativeSystemAudioSupported())) return stream
+  const surface = (stream.getVideoTracks()[0]?.getSettings() as { displaySurface?: string } | undefined)?.displaySurface
+  if (surface !== 'monitor') return stream
+  try {
+    const track = await nativeTrack()
+    const videos = stream.getVideoTracks()
+    // 等原生抓取启动的这段时间里共享已经停了（系统共享条上点了停止）：ended 事件已经错过，
+    // 不查的话这一路原生抓取和它的 AudioContext 就一直留着
+    if (!videos.length || videos.some((v) => v.readyState === 'ended')) {
+      track.stop()
+      return stream
+    }
+    for (const t of stream.getAudioTracks()) { t.stop(); stream.removeTrack(t) }
+    stream.addTrack(track)
+    // 共享的窗口关了，声音也停
+    for (const v of videos) v.addEventListener('ended', () => track.stop(), { once: true })
+  } catch (e) {
+    console.error('[voice] 抓系统声音失败，用浏览器内核自己的', e)
+  }
+  return stream
+}
+
 /** 启动时调一次：替换 getDisplayMedia，要声音时换成原生抓的系统声音 */
 export function installSystemAudio() {
   const md = navigator.mediaDevices
-  // Mac 不套：系统声音由 WebKit 自己给；而且套了以后中间有 await，点击就不算数了（见 voice.ts 的 macPicked）
+  // Mac 不套：套了以后中间有 await，点击就不算数了；Mac 在 voice.ts 里直接调 addNativeAudio（见 macPicked）
   if (!isTauri || isMacApp || !md?.getDisplayMedia) return
   const original = md.getDisplayMedia.bind(md)
   md.getDisplayMedia = async (options?: DisplayMediaStreamOptions) => {
@@ -133,27 +160,6 @@ export function installSystemAudio() {
     const { takeChoice, captureStream } = await import('./nativeShare')
     const chosen = takeChoice()
     if (chosen) return captureStream(chosen)
-    const stream = await original(options)
-    if (!options?.audio || !(await nativeSystemAudioSupported())) return stream
-    // 只共享一个窗口：不加整机声音（WebView2 给了这个窗口的声音就用它的）
-    const surface = (stream.getVideoTracks()[0]?.getSettings() as { displaySurface?: string } | undefined)?.displaySurface
-    if (surface !== 'monitor') return stream
-    try {
-      const track = await nativeTrack()
-      const videos = stream.getVideoTracks()
-      // 等原生抓取启动的这段时间里共享已经停了（系统共享条上点了停止）：ended 事件已经错过，
-      // 不查的话这一路原生抓取和它的 AudioContext 就一直留着
-      if (!videos.length || videos.some((v) => v.readyState === 'ended')) {
-        track.stop()
-        return stream
-      }
-      for (const t of stream.getAudioTracks()) { t.stop(); stream.removeTrack(t) }
-      stream.addTrack(track)
-      // 共享的窗口关了，声音也停
-      for (const v of videos) v.addEventListener('ended', () => track.stop(), { once: true })
-    } catch (e) {
-      console.error('[voice] 抓系统声音失败，用 WebView2 自己的', e)
-    }
-    return stream
+    return addNativeAudio(await original(options), !!options?.audio)
   }
 }
