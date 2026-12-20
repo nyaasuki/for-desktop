@@ -200,6 +200,12 @@ fn audio_processes() -> Vec<(AudioObjectID, i32)> {
     }
 }
 
+/// 进程对象对应的进程号（打日志用）
+fn pids(ids: &[AudioObjectID]) -> Vec<i32> {
+    let all = audio_processes();
+    ids.iter().filter_map(|id| all.iter().find(|(o, _)| o == id).map(|&(_, p)| p)).collect()
+}
+
 /// 属于 owner 的进程对象（它自己，和以它为负责进程的）
 fn owned_by(owner: i32) -> Vec<AudioObjectID> {
     let mut v: Vec<AudioObjectID> = audio_processes()
@@ -520,6 +526,7 @@ fn capture(channel: &Channel<InvokeResponseBody>, running: &AtomicBool, ready: &
     }
     let cap = Capture::open(api, &ids, exclude, tx, drops)?;
     let _ = ready.send(Ok(()));
+    eprintln!("[sysaudio] 开始抓声音（{} Hz），{}：{:?}", cap.rate, if exclude { "排除" } else { "只要" }, pids(&ids));
 
     let mut resampler = Resampler::new(cap.rate);
     let mut pending: Vec<f32> = Vec::with_capacity(CHUNK_FRAMES * 2 * 4);
@@ -545,7 +552,10 @@ fn capture(channel: &Channel<InvokeResponseBody>, running: &AtomicBool, ready: &
             let now = owned_by(me);
             if now != ids {
                 match cap.update(&now) {
-                    Ok(()) => ids = now,
+                    Ok(()) => {
+                        eprintln!("[sysaudio] 排除的进程变了：{:?}", pids(&now));
+                        ids = now;
+                    }
                     Err(e) => eprintln!("[sysaudio] {e}"),
                 }
             }
@@ -582,7 +592,7 @@ mod tests {
     }
 
     /// 真抓一次：afplay 放提示音，看抓到的声音是不是有响度。要在 Mac 上手动跑：
-    /// cargo test --lib sysaudio_mac -- --ignored --nocapture（第一次系统会问终端能不能录其他 App 的音频）
+    /// cargo test --lib sysaudio::imp -- --ignored --nocapture（第一次系统会问终端能不能录其他 App 的音频）
     #[test]
     #[ignore]
     fn captures_other_apps() {
@@ -605,5 +615,78 @@ mod tests {
         println!("2 秒收到 {frames} 帧，峰值 {peak}");
         assert!(frames > 0, "一帧都没收到");
         assert!(peak > 0.001, "全是静音（多半是没给录音权限）");
+    }
+
+    fn play_and_measure(cap_setup: impl FnOnce(u32) -> Option<(Capture, mpsc::Receiver<Vec<f32>>)>) -> (usize, f32) {
+        let mut child = std::process::Command::new("afplay").args(["-v", "1", "/System/Library/Sounds/Submarine.aiff"]).spawn().expect("afplay");
+        // 等 afplay 在 Core Audio 里登记成进程
+        std::thread::sleep(Duration::from_millis(300));
+        let Some((cap, rx)) = cap_setup(child.id()) else {
+            let _ = child.wait();
+            panic!("找不到 afplay 的进程对象");
+        };
+        let until = Instant::now() + Duration::from_millis(600);
+        let (mut frames, mut peak) = (0usize, 0f32);
+        while Instant::now() < until {
+            if let Ok(b) = rx.recv_timeout(Duration::from_millis(50)) {
+                frames += b.len() / 2;
+                peak = b.iter().fold(peak, |m, v| m.max(v.abs()));
+            }
+        }
+        drop(cap);
+        let _ = child.wait();
+        (frames, peak)
+    }
+
+    /// 只抓 afplay 有声音；整台电脑但排除 afplay 是静音（排除名单按负责进程算对了）
+    #[test]
+    #[ignore]
+    fn include_and_exclude() {
+        let (frames, peak) = play_and_measure(|pid| {
+            let ids = owned_by(pid as i32);
+            println!("afplay {pid} 的进程对象 {ids:?}");
+            if ids.is_empty() {
+                return None;
+            }
+            let (tx, rx) = mpsc::sync_channel(200);
+            Some((Capture::open(tap_api().unwrap(), &ids, false, tx, &DROPS[0]).expect("建立抓取"), rx))
+        });
+        println!("只抓 afplay：{frames} 帧，峰值 {peak}");
+        assert!(peak > 0.001, "只抓 afplay 却是静音");
+
+        let (frames, peak) = play_and_measure(|pid| {
+            let ids = owned_by(pid as i32);
+            if ids.is_empty() {
+                return None;
+            }
+            let (tx, rx) = mpsc::sync_channel(200);
+            Some((Capture::open(tap_api().unwrap(), &ids, true, tx, &DROPS[0]).expect("建立抓取"), rx))
+        });
+        println!("排除 afplay：{frames} 帧，峰值 {peak}");
+        assert!(peak < 0.001, "排除了 afplay 还能听到它");
+    }
+
+    /// 先排除自己开抓，afplay 出声后再把它加进排除名单（update），之后应该是静音
+    #[test]
+    #[ignore]
+    fn update_exclusion() {
+        let (frames, peak) = play_and_measure(|pid| {
+            let me = std::process::id() as i32;
+            let (tx, rx) = mpsc::sync_channel(200);
+            let cap = Capture::open(tap_api().unwrap(), &owned_by(me), true, tx, &DROPS[0]).expect("建立抓取");
+            let mut ids = owned_by(me);
+            let theirs = owned_by(pid as i32);
+            if theirs.is_empty() {
+                return None;
+            }
+            ids.extend(theirs);
+            cap.update(&ids).expect("更新排除名单");
+            // 更新前已经抓到的丢掉
+            std::thread::sleep(Duration::from_millis(100));
+            while rx.try_recv().is_ok() {}
+            Some((cap, rx))
+        });
+        println!("更新排除后：{frames} 帧，峰值 {peak}");
+        assert!(peak < 0.001, "更新排除名单没生效");
     }
 }
