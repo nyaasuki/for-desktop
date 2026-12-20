@@ -1025,6 +1025,8 @@ let rawDisplay: ((o?: DisplayMediaStreamOptions) => Promise<MediaStream>) | null
 let macPicked: Promise<MediaStream> | null = null
 // Mac：这次共享还在开始的路上（选择窗开着、或在等发布）：再点共享键不理，不然会再弹一次选择窗、顶掉还没交出去的流
 let macStarting = false
+/** Mac：这次选择窗是什么时候弹的。系统 60 秒没选就自己放弃（窗口却还留在屏幕上），之后再选没反应，要靠它认出超时 */
+let macPickAt = 0
 // 弹选择窗时在哪个语音房间：选好时已经换了房间（或退出了），这路流不交出去
 let macRoom: Room | null = null
 function wrapDisplayMedia() {
@@ -1069,6 +1071,7 @@ export async function toggleShare() {
     const q = quality(s.shareQuality)
     macStarting = true
     macRoom = r
+    macPickAt = Date.now()
     // 清晰度：理想值和上限都给。只给上限时 WebKit 按「点」抓（高分屏上只有一半像素，原画也只有 960 宽）；
     // 只给理想值时又不缩，按原始像素抓（比如 2560×1600 配 1080p 的码率）。两个都给就是「尽量大、不超过这档」
     const size = (v: number) => ({ ideal: v, max: v })
@@ -1123,7 +1126,10 @@ export async function toggleShare() {
   } catch (e) {
     const name = (e as Error)?.name
     // 在选择窗口里点了取消：不算出错，上次失败留下的提示也收起来
-    if (name === 'NotAllowedError' || name === 'AbortError') deviceOk('share')
+    // Mac：选择窗开了快 1 分钟才被拒，是系统超时放弃了（日志 nothing picked after 60 seconds），不是用户点了取消。
+    // 这时选择窗还留在屏幕上、再选也没用，要告诉用户
+    if (isMacApp && name === 'NotAllowedError' && macPickAt && Date.now() - macPickAt >= 55_000) deviceError('share', '选择超时了（选择窗开着超过 1 分钟系统会放弃）：按 Esc 关掉它，再点一次共享')
+    else if (name === 'NotAllowedError' || name === 'AbortError') deviceOk('share')
     // Mac：Stoat 不在最前面时（比如从别的程序切过来的那一下）WebKit 不让弹选择窗
     else if (name === 'InvalidStateError' || /not fully active|does not have focus|user gesture/i.test((e as Error)?.message ?? '')) deviceError('share', '共享屏幕失败：先点一下 Stoat 窗口，再点共享')
     else deviceError('share', '共享屏幕失败：' + ((e as Error)?.message ?? ''))
@@ -1140,6 +1146,7 @@ export async function toggleShare() {
 function dropMacPicked() {
   macStarting = false
   macRoom = null
+  macPickAt = 0
   const picked = macPicked
   macPicked = null
   void picked?.then((stream) => { for (const t of stream.getTracks()) t.stop() }, () => {})
