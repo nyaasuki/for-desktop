@@ -741,7 +741,7 @@ pub fn find(exe: &str) -> Vec<u32> {
 pub fn sources() -> Result<Vec<BgmSource>, String> {
     let mut out = sessions();
     for s in out.iter_mut() {
-        (s.name, s.icon) = app_meta(s.pid as i32);
+        (s.name, s.icon) = app_meta(s.pid as i32, &s.path);
     }
     out.sort_by(|a, b| b.playing.cmp(&a.playing).then_with(|| a.exe.to_lowercase().cmp(&b.exe.to_lowercase())));
     Ok(out)
@@ -779,13 +779,19 @@ unsafe impl objc2::Encode for CGRect {
 /// 图标边长，和 Windows 一样（界面上画 20px）
 const ICON: f64 = 48.0;
 
-/// 程序的名字和图标（48×48 PNG 的 data URL）。按进程号记一会儿，面板开着时每 2 秒刷一次列表不用每次都画
-fn app_meta(pid: i32) -> (Option<String>, Option<String>) {
+/// 程序的名字和图标（48×48 PNG 的 data URL）。按（进程号, .app 路径）记住，面板开着时每 2 秒刷一次列表不用每次都画；
+/// 带上路径，进程号被别的程序重用时不会拿到旧的
+fn app_meta(pid: i32, path: &str) -> (Option<String>, Option<String>) {
     use std::collections::HashMap;
     use std::sync::{Mutex, OnceLock};
-    static CACHE: OnceLock<Mutex<HashMap<i32, (Option<String>, Option<String>)>>> = OnceLock::new();
+    type Cache = HashMap<(i32, String), (Option<String>, Option<String>)>;
+    static CACHE: OnceLock<Mutex<Cache>> = OnceLock::new();
+    // 查缓存、画图、写缓存整段串行：两次刷新重叠时不会在两个线程同时画同一个 NSImage（苹果不让）
+    static DRAW: Mutex<()> = Mutex::new(());
+    let _draw = DRAW.lock().unwrap_or_else(|e| e.into_inner());
+    let key = (pid, path.to_string());
     let cache = CACHE.get_or_init(Default::default);
-    if let Some(v) = cache.lock().ok().and_then(|m| m.get(&pid).cloned()) {
+    if let Some(v) = cache.lock().ok().and_then(|m| m.get(&key).cloned()) {
         return v;
     }
     let v = autoreleasepool(|_| {
@@ -801,7 +807,7 @@ fn app_meta(pid: i32) -> (Option<String>, Option<String>) {
         if m.len() > 128 {
             m.clear();
         }
-        m.insert(pid, v.clone());
+        m.insert(key, v.clone());
     }
     v
 }

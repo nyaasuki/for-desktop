@@ -36,9 +36,15 @@ function load(name: SoundName) {
 const IDLE_MS = 30_000
 let playing = 0
 let idleTimer: ReturnType<typeof setTimeout> | undefined
+/** 正在挂起：WebKit 的 suspend 要等回调回来才改 state，这几毫秒里来的声音要等它挂完再恢复，不然被吞、下次补放 */
+let suspending: Promise<void> | undefined
 function idleLater() {
   clearTimeout(idleTimer)
-  idleTimer = setTimeout(() => { if (playing === 0 && ctx?.state === 'running') void ctx.suspend().catch(() => {}) }, IDLE_MS)
+  idleTimer = setTimeout(() => {
+    const c = ctx
+    if (playing !== 0 || !c || c.state !== 'running') return
+    suspending = c.suspend().catch(() => {}).finally(() => { suspending = undefined; warm.delete(c) })
+  }, IDLE_MS)
 }
 
 export function rewarm(c: AudioContext) { warm.delete(c); void warmedUp(c) }
@@ -75,7 +81,7 @@ export function play(name: SoundName, volume = 1, on?: AudioContext): () => void
       if (!buffer || stopped) return
       const out = on && on.state !== 'closed' ? on : (ctx ??= newContext())
       // 等它稳下来的这段时间里别被闲置计时挂起
-      if (out === ctx) clearTimeout(idleTimer)
+      if (out === ctx) { clearTimeout(idleTimer); if (suspending) await suspending }
       // 刚建好、刚从挂起恢复的输出，扬声器那边还没真正开始出声，这时放会被吞掉开头、断断续续：
       // 等它的时钟稳稳走过一段（说明在持续往扬声器送声音）再放。通话那一路、普通提示音那一路都一样
       if (out.state === 'suspended') { await out.resume().catch(() => {}); warm.delete(out) }

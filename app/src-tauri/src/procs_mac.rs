@@ -147,6 +147,26 @@ fn info_plist(bundle: &str, keys: &[&str]) -> Vec<Option<String>> {
     })
 }
 
+/// 游戏判断要的几个字段，按 .app 路径记住（每 15 秒扫一次，不用每次把所有程序的 Info.plist 重读一遍）。
+/// 程序更新后分类、名字一般不变；真变了重开 Stoat 就好
+fn cached_plist(bundle: &str) -> Vec<Option<String>> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<String, Vec<Option<String>>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(v) = cache.lock().ok().and_then(|m| m.get(bundle).cloned()) {
+        return v;
+    }
+    let v = info_plist(bundle, &["LSApplicationCategoryType", "CFBundleDisplayName", "CFBundleName"]);
+    if let Ok(mut m) = cache.lock() {
+        if m.len() > 512 {
+            m.clear();
+        }
+        m.insert(bundle.to_string(), v.clone());
+    }
+    v
+}
+
 /// Steam 库里 appmanifest 的一个字段（"key"		"value" 这种格式）
 fn vdf_field(text: &str, key: &str) -> Option<String> {
     let want = format!("\"{}\"", key.to_lowercase());
@@ -189,7 +209,7 @@ pub fn games() -> Vec<GameApp> {
         if !path.ends_with(".app") {
             continue;
         }
-        let v = info_plist(&path, &["LSApplicationCategoryType", "CFBundleDisplayName", "CFBundleName"]);
+        let v = cached_plist(&path);
         let is_game = v[0].as_deref().is_some_and(|c| c.contains("games")) && !NOT_GAMES.iter().any(|n| path.ends_with(n));
         if !is_game {
             continue;
