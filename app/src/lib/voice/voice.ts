@@ -213,6 +213,8 @@ export async function joinVoice(c: Client, channelId: string) {
     console.error('[voice] 加入失败', e)
     disconnect(false)
     const msg = (e as Error)?.name === 'ConnectionError' ? '连不上语音服务器，稍后再试'
+      // livekit-client 的英文原文：浏览器没有 WebRTC（多半是防 IP 泄露之类的扩展把它关了）
+      : /doesn't seem to be supported on this browser/i.test((e as Error)?.message ?? '') ? '这个浏览器用不了语音：可能是防 WebRTC 泄露之类的扩展把它关了，关掉或对本站放行后刷新'
       : e instanceof Error && !(e as { type?: string }).type ? e.message : errorText(e)
     set({ ...IDLE, muted: snap.muted, deafened: snap.deafened, error: msg })
   }
@@ -1001,7 +1003,10 @@ function quality(q: ShareQuality): { capture: ScreenShareCaptureOptions['resolut
     : q === 'high' ? { capture: P.h1080fps30.resolution, encoding: P.h1080fps30.encoding, hint: 'motion' }
     : { capture: { width: 3840, height: 2160, frameRate: 5 }, encoding: P.original.encoding, hint: 'detail' }
 }
+/** Mac 上没有「原画」：高分屏也只抓到一半像素（见 toggleShare），比 1080p 不清楚还只有 5 帧。以前存的原画按 1080p */
+export const macQuality = (q: ShareQuality): ShareQuality => (isMacApp && q === 'text' ? 'high' : q)
 export const shareQualities = Object.entries(QUALITY_LABEL).map(([k, label]) => ({ id: k as ShareQuality, label }))
+  .filter((q) => !isMacApp || q.id !== 'text')
 
 // 最近一次开始共享屏幕的时间：紧接着被移出时，提示里说清是画面超限（发布前、发布后各记一次，服务器踢人可能比发布完成的事件先到）
 let sharePublishedAt = 0
@@ -1023,6 +1028,8 @@ let rawDisplay: ((o?: DisplayMediaStreamOptions) => Promise<MediaStream>) | null
 let macPicked: Promise<MediaStream> | null = null
 // Mac：这次共享还在开始的路上（选择窗开着、或在等发布）：再点共享键不理，不然会再弹一次选择窗、顶掉还没交出去的流
 let macStarting = false
+/** Mac：这次选择窗是什么时候弹的。系统 60 秒没选就自己放弃（窗口却还留在屏幕上），之后再选没反应，要靠它认出超时 */
+let macPickAt = 0
 // 弹选择窗时在哪个语音房间：选好时已经换了房间（或退出了），这路流不交出去
 let macRoom: Room | null = null
 function wrapDisplayMedia() {
@@ -1064,12 +1071,15 @@ export async function toggleShare() {
     const md = navigator.mediaDevices
     if (!md?.getDisplayMedia) { deviceError('share', '这个 macOS 版本不支持共享屏幕'); return }
     const s = getSettings()
-    const q = quality(s.shareQuality)
+    const q = quality(macQuality(s.shareQuality))
     macStarting = true
     macRoom = r
-    // 清晰度用上限（max），和 livekit-client 对 Safari 内核的做法一样：给理想值的话 WebKit 不缩，按原始大小抓
+    macPickAt = Date.now()
+    // 清晰度只给上限（LiveKit 对 Safari 内核也这样）。注意：系统交给 WebKit 的画面缩放倍数报成 1（日志 pointPixelScale = 1），
+    // 高分屏上最多只有实际像素的一半（2560×1504 的窗口只给 1280×752），改约束改不动，所以 Mac 上不给「原画」，见 shareQualities
+    const size = (v: number) => ({ max: v })
     const picked = (rawDisplay ?? md.getDisplayMedia.bind(md))({
-      video: q.capture ? { width: { max: q.capture.width }, height: { max: q.capture.height }, frameRate: q.capture.frameRate } : true,
+      video: q.capture ? { width: size(q.capture.width), height: size(q.capture.height), frameRate: q.capture.frameRate } : true,
       audio: s.shareAudio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
     })
     // 共享整个屏幕要声音时换成原生抓的（Core Audio，不含 Stoat 自己，别人听不到自己的回声），见 sysaudio.ts
@@ -1091,7 +1101,7 @@ export async function toggleShare() {
     setChoice(c, limit)
   }
   const s = getSettings()
-  const q = quality(s.shareQuality)
+  const q = quality(macQuality(s.shareQuality))
   // 优先显卡硬件编码（设置里开了 AV1 就 AV1 > H.264），不和被共享的软件抢 CPU（见 shareCodec.ts）
   const choice = await shareCodec({
     width: q.capture?.width ?? 1920, height: q.capture?.height ?? 1080,
@@ -1117,8 +1127,15 @@ export async function toggleShare() {
     const published = r.localParticipant.getTrackPublication(LK.Track.Source.ScreenShare)?.track
     if (published) void watchShare(r, published as LocalVideoTrack, choice, q.encoding)
   } catch (e) {
-    // 在选择窗口里点了取消
-    if ((e as Error)?.name !== 'NotAllowedError' && (e as Error)?.name !== 'AbortError') deviceError('share', '共享屏幕失败：' + ((e as Error)?.message ?? ''))
+    const name = (e as Error)?.name
+    // 在选择窗口里点了取消：不算出错，上次失败留下的提示也收起来
+    // Mac：选择窗开了快 1 分钟才被拒，是系统超时放弃了（日志 nothing picked after 60 seconds），不是用户点了取消。
+    // 这时选择窗还留在屏幕上、再选也没用，要告诉用户
+    if (isMacApp && name === 'NotAllowedError' && macPickAt && Date.now() - macPickAt >= 59_000) deviceError('share', '选择超时了（选择窗开着超过 1 分钟系统会放弃）：按 Esc 关掉它，再点一次共享')
+    else if (name === 'NotAllowedError' || name === 'AbortError') deviceOk('share')
+    // Mac：Stoat 不在最前面时（比如从别的程序切过来的那一下）WebKit 不让弹选择窗
+    else if (isMacApp && (name === 'InvalidStateError' || /not fully active|does not have focus|user gesture/i.test((e as Error)?.message ?? ''))) deviceError('share', '共享屏幕失败：先点一下 Stoat 窗口，再点共享')
+    else deviceError('share', '共享屏幕失败：' + ((e as Error)?.message ?? ''))
   } finally {
     setChoice(null)
     dropMacPicked()
@@ -1132,6 +1149,7 @@ export async function toggleShare() {
 function dropMacPicked() {
   macStarting = false
   macRoom = null
+  macPickAt = 0
   const picked = macPicked
   macPicked = null
   void picked?.then((stream) => { for (const t of stream.getTracks()) t.stop() }, () => {})
