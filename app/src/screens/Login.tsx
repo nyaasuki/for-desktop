@@ -691,7 +691,7 @@ export function Login({ link, onLinkDone }: { link?: EmailLink; onLinkDone?: () 
       <TitleBar />
       <div className="grid min-h-0 flex-1 grid-cols-1 place-items-center overflow-y-auto p-6 md:short:py-4 max-md:px-3 max-md:pt-2 max-md:pb-[calc(env(safe-area-inset-bottom)+12px)]">
         <motion.div initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring}
-          className="raised flex w-[min(940px,100%)] gap-2 rounded-[32px] p-2 md:short:min-h-[512px]">
+          className="raised flex w-[min(940px,100%)] gap-2 rounded-[32px] p-2">
           <div className="relative hidden w-[min(440px,calc(100%-480px))] shrink-0 flex-col justify-between overflow-hidden rounded-[26px] bg-field p-8 ring-1 ring-edge short:py-6 md:flex">
             <div className="font-mono text-[11px] tracking-wider text-faint">SELF-HOSTED · 自建服务器</div>
             <div className="@container py-10 short:py-6"><div className="@max-[358px]:[zoom:0.8]"><DotLogo /></div></div>
@@ -700,7 +700,8 @@ export function Login({ link, onLinkDone }: { link?: EmailLink; onLinkDone?: () 
               <div className="mt-1 text-[13.5px] leading-relaxed text-sub">和朋友们的小窝，开黑、聊天、分享截图。</div>
             </div>
           </div>
-          <div className="flex min-h-[520px] min-w-0 flex-1 flex-col px-8 py-7 short:min-h-0 short:py-5 max-md:min-h-0 max-md:px-4 max-md:py-5">
+          {/* 矮窗口的高度下限（496 加卡片上下内边距共 512，卡片边框落在整像素上）写在这一栏，不能写在卡片上：卡片自己有 min-height 时，外层网格的行高不再按内容撑开，内容更高的几步（注册、设新密码）居中后顶上会超出滚动区，滚不到 */}
+          <div className="flex min-h-[520px] min-w-0 flex-1 flex-col px-8 py-7 md:short:min-h-[496px] short:py-5 max-md:min-h-0 max-md:px-4 max-md:py-5">
             <AnimatePresence mode="wait" initial={false}>
               <motion.div key={step} initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -16 }} transition={{ duration: 0.18 }}>
                 {step === 'password' && <PasswordStep onMfa={setMfa} go={go} email={email} setEmail={setEmail} note={note} />}
