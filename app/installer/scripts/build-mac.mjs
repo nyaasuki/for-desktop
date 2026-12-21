@@ -15,7 +15,8 @@
  *      证书指纹固定在 release-lib.mjs 的 MAC_SIGNING_CERT。证书和私钥在 ~/.stoat-mac-signing/，要备份
  *   3. 核对：签名有效；指定要求按证书认（不是 adhoc 的 cdhash，那样每个版本都算新程序），而且是 Stoat 那张证书；
  *      程序只有 arm64 一种架构；程序里的构建标记（版本、发布公钥、更新地址）和现在的一样
- *   4. ditto 压 zip；hdiutil 做 dmg（Stoat.app 加一个指向「应用程序」的替身），dmg 也签上
+ *   4. ditto 压 zip；hdiutil 做 dmg（Stoat.app 加一个指向「应用程序」的替身）。dmg 本身不签名：自签名的 dmg 在 Gatekeeper 默认设置下
+ *      会被拦一次「Apple 无法验证」，用户放行后打开 Stoat 又拦一次；不签名的 dmg 直接能打开，只剩 Stoat 那一次（2026-12 Mac 实测）
  *
  * 版本号取 app/package.json 的 version，和 src-tauri/Cargo.toml 要一致。
  */
@@ -101,7 +102,7 @@ symlinkSync('/Applications', join(disk, '应用程序'));
 const dmg = join(OUT, `Stoat-${version}-mac.dmg`);
 run('/usr/bin/hdiutil', ['create', '-volname', `Stoat ${version}`, '-srcfolder', disk, '-ov', '-format', 'UDZO', dmg]);
 rmSync(disk, { recursive: true, force: true });
-run('/usr/bin/codesign', ['--force', '--timestamp=none', '--sign', identity, dmg]);
+// dmg 不签名，见开头第 4 步
 
 const entry = async (file) => ({ name: file.split('/').pop(), size: statSync(file).size, sha256: await fileSha256(file) });
 const record = { version, arch, identity, requirement, stamp, zip: await entry(zip), dmg: await entry(dmg) };
