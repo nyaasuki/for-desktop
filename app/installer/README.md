@@ -77,7 +77,8 @@ node installer/scripts/publish-mac.mjs    # 在放着发布密钥的电脑上：
 security import ~/.stoat-mac-signing/stoat-signing.p12 -k ~/Library/Keychains/login.keychain-db -P "$(cat ~/.stoat-mac-signing/p12-password)" -T /usr/bin/codesign
 ```
 
-没有经过苹果公证，用户第一次打开会被系统拦下：「系统设置 → 隐私与安全性」最下面点「仍要打开」（macOS 15 起右键「打开」不再管用）。
+没有经过苹果公证，用户第一次打开 Stoat 会被系统拦下：「系统设置 → 隐私与安全性」最下面点「仍要打开」（macOS 15 起右键「打开」不再管用）。
+dmg 本身不签名：签了的话打开 dmg 时就会先被拦一次，用户要点两次「仍要打开」。
 自动更新下载的包不带「来自网络」的标记，不会再被拦。
 
 ## 手动试
