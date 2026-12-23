@@ -372,10 +372,11 @@ function GhostReaction({ emoji, onClick }: { emoji: string; onClick: () => void 
 
 /* ---------- 附件 ---------- */
 
-/** 按比例缩到盒子里 */
-function fit(w = 400, h = 300, maxW = 420, maxH = 320) {
+/** 按比例缩到盒子里；聊天区比它还窄时再按宽度等比缩小，不撑出去、也不裁掉两边 */
+function fit(w = 400, h = 300, maxW = 420, maxH = 320): CSSProperties {
   const s = Math.min(1, maxW / w, maxH / h)
-  return { width: Math.max(60, Math.round(w * s)), height: Math.max(40, Math.round(h * s)) }
+  const width = Math.max(60, Math.round(w * s)), height = Math.max(40, Math.round(h * s))
+  return { width, maxWidth: '100%', aspectRatio: `${width} / ${height}` }
 }
 
 function Attachment({ a, mid }: { a: Att; mid?: string }) {
@@ -400,7 +401,7 @@ function Attachment({ a, mid }: { a: Att; mid?: string }) {
   }
   if (a.kind === 'video') {
     return (
-      <div className="group/vid relative w-fit">
+      <div className="group/vid relative max-w-full">
         <video src={a.url} controls preload="metadata" className="raised rounded-[16px]" style={fit(a.w, a.h)} />
         <div className={cx('raised absolute top-2 right-2 rounded-[12px] p-0.5 transition-opacity group-hover/vid:opacity-100', dl.busy ? 'opacity-100' : 'opacity-0')}>{dl.buttons}</div>
       </div>
@@ -408,14 +409,14 @@ function Attachment({ a, mid }: { a: Att; mid?: string }) {
   }
   if (a.kind === 'audio') {
     return (
-      <div className="raised flex w-[340px] flex-col gap-2 rounded-[16px] p-3">
+      <div className="raised flex w-[min(340px,100%)] flex-col gap-2 rounded-[16px] p-3">
         <FileLine a={a} />
         <audio src={a.url} controls preload="none" className="h-9 w-full" />
       </div>
     )
   }
   if (a.kind === 'text') return <TextAttachment a={a} />
-  return <div className="raised w-[340px] rounded-[16px] p-3"><FileLine a={a} /></div>
+  return <div className="raised w-[min(340px,100%)] rounded-[16px] p-3"><FileLine a={a} /></div>
 }
 
 /** 文本、代码文件：小于 256 KB 自动拉下来显示前面一段，太长可以展开；大文件点了才加载 */

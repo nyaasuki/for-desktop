@@ -6,6 +6,8 @@ import { errorText } from '../../lib/client'
 /*
   发件箱：按回车以后消息先放这里，显示在列表最下面（「发送中…」），输入框马上清空可以接着打字。
   同一个频道按顺序一条条发；发出去了就去掉（真正的消息由服务器推过来）。
+  去掉要等真消息画出来：消息列表比这里晚一两次渲染，马上去掉的话中间会有一帧两条都没有，看着闪一下。
+  所以送到后先标成 sent、记下真消息的 ID，页面上看到真消息就不画这条（Chat.tsx 的 Outbox），过几秒再真正删掉。
   失败的留着，可以重试、放回输入框或者删掉。
 
   重复发送：每条带一个 Idempotency-Key（服务器存成消息的 nonce）。服务器一收到请求就把这个 key 记下，
@@ -29,7 +31,10 @@ export type Outgoing = {
   /** 显示用的文字（输入框里的样子） */
   text: string
   files: number
-  status: 'sending' | 'failed'
+  /** sent：已经送到，等真消息画出来接替它 */
+  status: 'sending' | 'failed' | 'sent'
+  /** 送到以后真消息的 ID */
+  messageId?: string
   error?: string
   /** 放回输入框要用的东西（输入框自己知道怎么用） */
   draft: unknown
@@ -64,14 +69,27 @@ function drop(key: string) {
   emit()
 }
 
-/** 服务器推来的消息带着发件箱里某条的 nonce：那条已经发出去了，去掉（免得和真消息同时出现，或者回复丢了还显示失败） */
+/** 送到了：先留着占位置，真消息画出来就换掉它；留几秒是给画得慢的电脑，真消息早就在页面上时它不显示 */
+const LINGER = 3000
+function deliver(key: string, messageId: string) {
+  const x = items.find((i) => i.key === key)
+  if (!x || x.status === 'sent') return
+  markSent(key)
+  x.done?.()
+  set(key, { status: 'sent', messageId, done: undefined })
+  setTimeout(() => drop(key), LINGER)
+}
+/** 这条真消息是不是刚接替了发件箱里的占位（是的话直接出现在原位，不再做新消息的淡入） */
+export const replacesOutbox = (messageId: string) => items.some((x) => x.messageId === messageId)
+
+/** 服务器推来的消息带着发件箱里某条的 nonce：那条已经发出去了，换成真消息（免得和真消息同时出现，或者回复丢了还显示失败） */
 function watch(c: Client) {
   if (watching.has(c)) return
   watching.add(c)
   c.on('messageCreate', (m) => {
     const n = m.nonce
     const x = n ? items.find((i) => i.owner === c && i.nonce === n) : undefined
-    if (x) { markSent(x.key); drop(x.key) }
+    if (x) deliver(x.key, m.id)
   })
 }
 
@@ -107,11 +125,10 @@ async function pump(c: Client, channelId: string) {
       const ch = c.channels.get(channelId)
       try {
         if (!ch) throw new Error('频道不见了')
-        await ch.sendMessage(next.payload as never, next.nonce)
-        markSent(next.key)
-        drop(next.key)
+        const m = await ch.sendMessage(next.payload as never, next.nonce)
+        deliver(next.key, m.id)
       } catch (e) {
-        if (!items.some((i) => i.key === next.key)) continue
+        if (!items.some((i) => i.key === next.key && i.status !== 'sent')) continue
         // 回复丢了、或者上次其实发成了这次撞了 409：消息已经在频道里，就当发成了
         if (ch && await landed(c, channelId, next.nonce)) { markSent(next.key); drop(next.key); continue }
         set(next.key, { status: 'failed', error: errorText(e), ...(rejected(e) ? { nonce: ulid() } : {}) })

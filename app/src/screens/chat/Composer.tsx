@@ -13,6 +13,7 @@ import { EmojiPicker, type Picked } from './EmojiPicker'
 import { useChat } from './context'
 import { nameStyle } from './Message'
 import { enqueue, onRestore } from './outbox'
+import { autosize } from '../../lib/autosize'
 import { usePhone, useTouch } from '../../lib/layout'
 import { Sheet } from '../../components/Sheet'
 import { autocompleteError, channelCommands, commandError, forgetCommands, requestAutocomplete, runCommand, type ChannelCommand, type CommandChoice } from '../../lib/commands'
@@ -142,10 +143,7 @@ export function Composer({ title, canSend, canUpload, ann = false, hint, closed 
     el.focus(); el.setSelectionRange(pos, pos); setCaret(pos)
   }, [text])
   useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    el.style.height = '0px'
-    el.style.height = Math.min(el.scrollHeight, window.innerHeight * 0.4) + 'px'
+    if (ref.current) autosize(ref.current, window.innerHeight * 0.4)
   }, [text])
 
   /* ---------- 附件 ---------- */
