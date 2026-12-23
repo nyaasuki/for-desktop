@@ -327,7 +327,7 @@ function CodeBoxes({ value, set, state, disabled, inputRef }: { value: string; s
       <input ref={inputRef} aria-label="验证码" autoFocus inputMode="numeric" autoComplete="one-time-code" disabled={disabled}
         value={value} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         onChange={(e) => set(e.target.value.replace(/\D/g, '').slice(0, CODE_LEN))}
-        className="absolute inset-0 cursor-text bg-transparent text-transparent caret-transparent outline-none selection:bg-transparent" />
+        className="absolute inset-0 cursor-text bg-transparent text-transparent caret-transparent outline-none selection:bg-transparent! selection:text-transparent!" />
     </motion.div>
   )
 }
