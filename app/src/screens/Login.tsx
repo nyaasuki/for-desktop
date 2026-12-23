@@ -298,20 +298,21 @@ function useCountdown(initial: number) {
 /**
  * 6 个格子的验证码输入：实际上是一个透明 input 盖在格子上，粘贴、删除、输入法都靠它；格子只负责显示。
  * 中间第 3、4 位之间有一道短横线，和邮件里一样三位一组好对照。
+ * 格子平时 52×60；手机上卡片放不下 6 个，就按宽度一起缩小，比例不变。
  */
 function CodeBoxes({ value, set, state, disabled, inputRef }: { value: string; set: (v: string) => void; state: 'idle' | 'error' | 'ok'; disabled?: boolean; inputRef: RefObject<HTMLInputElement | null> }) {
   const [focused, setFocused] = useState(false)
   const at = Math.min(value.length, CODE_LEN - 1)
   return (
-    <motion.div className="relative w-fit" animate={state === 'error' ? { x: [0, -7, 6, -4, 3, 0] } : { x: 0 }} transition={{ duration: 0.36 }}>
-      <div className="flex items-center gap-2" aria-hidden>
+    <motion.div className="relative w-full max-w-[370px]" animate={state === 'error' ? { x: [0, -7, 6, -4, 3, 0] } : { x: 0 }} transition={{ duration: 0.36 }}>
+      <div className="flex items-center gap-2 max-md:gap-1.5" aria-hidden>
         {Array.from({ length: CODE_LEN }, (_, i) => {
           const ch = value[i] ?? ''
           const active = focused && state === 'idle' && i === at && !disabled
           return (
             <div key={i} className="contents">
-              {i === 3 && <span className="h-0.5 w-2.5 rounded-full bg-dim" />}
-              <div className={cx('relative grid h-[60px] w-[52px] place-items-center rounded-[14px] font-mono text-[26px] font-bold transition-[background,box-shadow,color] duration-150',
+              {i === 3 && <span className="h-0.5 w-2.5 shrink-0 rounded-full bg-dim" />}
+              <div className={cx('relative grid aspect-[52/60] max-w-[52px] min-w-0 flex-1 place-items-center rounded-[14px] font-mono text-[26px] font-bold transition-[background,box-shadow,color] duration-150',
                 state === 'error' ? 'bg-rose-soft text-rose-deep shadow-[0_0_0_1.5px_var(--color-rose)]'
                   : state === 'ok' ? 'bg-mint-soft text-mint shadow-[0_0_0_1.5px_var(--color-mint)]'
                     : active ? 'bg-paper text-ink shadow-[0_0_0_2px_var(--color-rose),0_0_0_5px_var(--color-rose-soft)]'
@@ -326,7 +327,7 @@ function CodeBoxes({ value, set, state, disabled, inputRef }: { value: string; s
       <input ref={inputRef} aria-label="验证码" autoFocus inputMode="numeric" autoComplete="one-time-code" disabled={disabled}
         value={value} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         onChange={(e) => set(e.target.value.replace(/\D/g, '').slice(0, CODE_LEN))}
-        className="absolute inset-0 cursor-text bg-transparent text-transparent caret-transparent outline-none selection:bg-transparent" />
+        className="absolute inset-0 cursor-text bg-transparent text-transparent caret-transparent outline-none selection:bg-transparent! selection:text-transparent!" />
     </motion.div>
   )
 }
@@ -413,7 +414,7 @@ function VerifyStep({ go, email, setEmail, justSent, onMfa, onLoginFailed }: { g
         </div>
       ) : (
         <div className="mt-2 text-[13.5px] leading-relaxed text-sub">
-          {justSent || note ? '验证码发到了' : '验证码会发到'} <b className="text-ink">{email}</b>，{CODE_LEN} 位数字，15 分钟内有效。
+          {justSent || note ? '验证码发到了' : '验证码会发到'} <b className="text-ink [overflow-wrap:anywhere]">{email}</b>，{CODE_LEN} 位数字，15 分钟内有效。
         </div>
       )}
       {linkMode ? (
@@ -480,7 +481,7 @@ function ForgotStep({ go, email, setEmail, reset }: { go: (s: Step) => void; ema
         </>
       ) : (
         <>
-          <div className="mt-2 text-[13.5px] leading-relaxed text-sub">邮件发到了 <b className="text-ink">{email}</b>（没看到就翻翻垃圾箱）。可以在浏览器里点链接改密码；也可以把链接贴在这里，直接设新密码。</div>
+          <div className="mt-2 text-[13.5px] leading-relaxed text-sub">邮件发到了 <b className="text-ink [overflow-wrap:anywhere]">{email}</b>（没看到就翻翻垃圾箱）。可以在浏览器里点链接改密码；也可以把链接贴在这里，直接设新密码。</div>
           <div className="mt-5 space-y-4">
             <Field label="邮件里的链接"><input autoFocus value={link} onChange={(e) => setLink(e.target.value)} placeholder="https://…/login/reset/…" className={cx(input, 'font-mono text-[12.5px]')} /></Field>
             <Field label="新密码"><PasswordInput value={pw} set={setPw} auto="new-password" label="新密码" /></Field>

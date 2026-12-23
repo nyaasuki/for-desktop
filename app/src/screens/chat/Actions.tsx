@@ -4,6 +4,7 @@ import { Popover } from '@base-ui/react/popover'
 import { AlertDialog } from '@base-ui/react/alert-dialog'
 import { BellDot, Check, CheckSquare, CircleCheck, CircleX, Copy, Fingerprint, Forward, Link2, NotebookPen, Pencil, Pin, PinOff, Reply, SmilePlus, Trash2, Flag } from 'lucide-react'
 import { errorText, useClient } from '../../lib/client'
+import { autosize } from '../../lib/autosize'
 import { Avatar, Key, cx } from '../../ui'
 import { useSnapshot } from '../../lib/solid'
 import { plain } from '../../lib/markdown'
@@ -267,7 +268,7 @@ export function EditBox({ id, initial, onDeleteAsk }: { id: string; initial: str
   const ref = useRef<HTMLTextAreaElement>(null)
   const touch = useTouch()
   useEffect(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length) } }, [])
-  useLayoutEffect(() => { const el = ref.current; if (el) { el.style.height = '0px'; el.style.height = el.scrollHeight + 'px' } }, [text])
+  useLayoutEffect(() => { if (ref.current) autosize(ref.current) }, [text])
   const done = () => { chat.setEditing(null); chat.focusComposer() }
   const save = async () => {
     const t = text.trim()

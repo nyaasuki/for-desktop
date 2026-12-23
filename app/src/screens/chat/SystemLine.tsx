@@ -102,7 +102,7 @@ export function SystemLine({ id }: { id: string }) {
   const [, bump] = useState(0)
   // 发件箱里那条没了：确实发出去了才记成「已打招呼」；被删掉了就把按钮还回来。还在、但失败了：提示去下面重试
   const pendingKey = waving.get(wk)
-  const pendingItem = pendingKey ? out.find((x) => x.key === pendingKey) : undefined
+  const pendingItem = pendingKey ? out.find((x) => x.key === pendingKey && x.status !== 'sent') : undefined
   useEffect(() => {
     if (!pendingKey || pendingItem) return
     waving.delete(wk)

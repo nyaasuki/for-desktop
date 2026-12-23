@@ -25,7 +25,7 @@ import { Avatar, CapText, Key, Label, cx, spring, type Presence } from '../../ui
 import { MessageItem, dayLabel, sameDay } from './Message'
 import { Members } from './Members'
 import { Composer } from './Composer'
-import { discard, restore, retry, useOutbox } from './outbox'
+import { discard, replacesOutbox, restore, retry, useOutbox } from './outbox'
 import { EphemeralItem } from './Ephemeral'
 import { useEphemeral } from '../../lib/ephemeral'
 import { ChatContext, useChat, type ChatCtx } from './context'
@@ -283,6 +283,8 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
 
 /* ---------- 消息列表 ---------- */
 
+const sizeOf = (el: HTMLElement) => `${el.clientWidth}x${el.clientHeight}`
+
 function MessageList({ channelId, title, kind }: { channelId: string; title: string; kind: 'dm' | 'group' | 'voice' | 'text' | 'notes' | 'ann' | 'post' }) {
   const { client } = useClient()
   const c = client!
@@ -325,6 +327,8 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   const stick = useRef(true)
   // 上一次滚动事件时的位置：用来分清是人往上翻了，还是内容变高把底部推远了
   const lastTop = useRef(0)
+  // 上一次滚动时消息区的宽高：变了说明滚动是窗口、界面大小、输入框变化带出来的，不是人翻的
+  const boxSize = useRef('')
   const [atBottom, setAtBottom] = useState(true)
   const initial = useRef(true)
   // 第一批消息画出来、滚到未读或底部以后才算「看到了」，之前不标已读
@@ -337,7 +341,10 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   // 代码自己改滚动位置时同步记下来：之后那次滚动事件不会被当成「人往上翻了」。
   // 比如自己刚发的消息到了，发件箱里那条占位先撤掉，内容变矮、滚动位置被浏览器往回收了一点；
   // 不同步的话，同一帧里新消息又把内容撑高，滚动事件看到「位置往上走了、离底又远」，就不再贴底
-  const setTop = (el: HTMLElement, top: number) => { el.scrollTop = top; lastTop.current = el.scrollTop }
+  const setTop = (el: HTMLElement, top: number) => { el.scrollTop = top; lastTop.current = el.scrollTop; boxSize.current = sizeOf(el) }
+
+  // 要不要做新消息的入场动画：打开时那一页不做；自己刚发的已经有占位在那儿了，直接换成真的，不从透明重新淡入
+  const isFresh = (id: string) => !initial.current && !knownIds.current.has(id) && !replacesOutbox(id)
 
   // 列表变化后调整滚动：首次到底部；往上加载时保持位置；在底部时跟着新消息。
   // 按已经画出来的列表（meta）算，不按 ids：meta 用 useSnapshot 取，比 ids 晚一次渲染才更新。
@@ -389,9 +396,13 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight
     // 只有滚动位置真的往上走了（人往上翻）才不再贴底；消息刷得快、画得慢时内容先变高、把底部推远，
     // 这时滚动位置没往上走，还是贴底，等内容变高的补滚把它带回底部
-    const up = el.scrollTop < lastTop.current - 1
+    const size = sizeOf(el)
+    const resized = size !== boxSize.current
+    boxSize.current = size
+    // 消息区自己变了大小（改窗口、改界面大小、输入框变高）时浏览器也会动滚动位置，不算人翻的
+    const up = !resized && el.scrollTop < lastTop.current - 1
     // 慢慢往上滑时每次只动 1 像素以内：攒着比，攒够了才算往上翻（往下走、或者已经算过往上翻了才更新）
-    if (up || el.scrollTop > lastTop.current) lastTop.current = el.scrollTop
+    if (up || resized || el.scrollTop > lastTop.current) lastTop.current = el.scrollTop
     if (gap < 40) stick.current = true
     else if (up) stick.current = false
     setAtBottom(gap < 120 || stick.current)
@@ -502,17 +513,17 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
                     {newDay && <DayLine label={dayLabel(x.at)} />}
                     {divider && <UnreadLine />}
                     {kind === 'ann' && !x.sys
-                      ? <div className={cx('raised mt-3.5 rounded-[20px]', phone ? 'mx-2' : 'mx-5')}><MessageItem id={x.id} grouped={false} ann isNew={!!unreadFrom && x.id >= unreadFrom && x.author !== me} fresh={!initial.current && !knownIds.current.has(x.id)} /></div>
+                      ? <div className={cx('raised mt-3.5 rounded-[20px]', phone ? 'mx-2' : 'mx-5')}><MessageItem id={x.id} grouped={false} ann isNew={!!unreadFrom && x.id >= unreadFrom && x.author !== me} fresh={isFresh(x.id)} /></div>
                       : kind === 'ann'
                         // 公告频道里的系统消息（置顶了一条消息之类）：和卡片一样的上边距、左右和卡片内容对齐，上下间距才一样
-                        ? <div className={cx('@container', prev?.sys && !newDay && !divider ? 'mt-1' : 'mt-3.5', phone ? 'mx-2 [&>[data-mid]]:px-4' : 'mx-5 [&>[data-mid]]:px-5')}><MessageItem id={x.id} grouped={false} fresh={!initial.current && !knownIds.current.has(x.id)} /></div>
-                        : <MessageItem id={x.id} grouped={grouped} fresh={!initial.current && !knownIds.current.has(x.id)} />}
+                        ? <div className={cx('@container', prev?.sys && !newDay && !divider ? 'mt-1' : 'mt-3.5', phone ? 'mx-2 [&>[data-mid]]:px-4' : 'mx-5 [&>[data-mid]]:px-5')}><MessageItem id={x.id} grouped={false} fresh={isFresh(x.id)} /></div>
+                        : <MessageItem id={x.id} grouped={grouped} fresh={isFresh(x.id)} />}
                     {kind === 'post' && x.id === firstOfPost && <div className="px-4 pt-3"><Label>{replyCount > 0 ? <><span className="font-mono">{replyCount}</span> 条回复</> : '还没有回复'}</Label></div>}
                   </Fragment>
                 )
               })}
               {ephemeral.filter((e) => !meta.length || e.sort > meta[meta.length - 1].id).map((e) => <EphemeralItem key={e.id} e={e} />)}
-              <Outbox channelId={channelId} />
+              <Outbox channelId={channelId} shown={(id) => knownIds.current.has(id) || meta.some((x) => x.id === id)} />
             </>
           )}
         </div>
@@ -538,19 +549,20 @@ function MessageList({ channelId, title, kind }: { channelId: string; title: str
   )
 }
 
-/** 还在发的、发失败的消息（发件箱），排在列表最下面 */
-function Outbox({ channelId }: { channelId: string }) {
+/** 还在发的、发失败的消息（发件箱），排在列表最下面。已经送到的留到真消息画出来（shown）那一刻，和它同一次渲染里换掉 */
+function Outbox({ channelId, shown }: { channelId: string; shown: (messageId: string) => boolean }) {
   const { client } = useClient()
   const c = client!
-  const list = useOutbox(c, channelId)
+  const list = useOutbox(c, channelId).filter((x) => !x.messageId || !shown(x.messageId))
   if (!list.length) return null
   return (
     <>
       {list.map((x) => (
         <div key={x.key} data-outbox={x.status} className="flex gap-3.5 rounded-2xl px-4 py-0.5">
-          <span className="w-[38px] shrink-0" />
+          {/* 字号、左边空的宽度和真消息用同一套（跟着「消息字号」「紧凑」设置走），换成真的时字不跳 */}
+          <span className="msg-gutter w-[38px] shrink-0" />
           <div className="min-w-0 flex-1">
-            <div className={cx('text-[14.5px] leading-relaxed break-words whitespace-pre-wrap text-text transition-opacity', x.status === 'sending' && 'opacity-55')}>
+            <div className={cx('msg-text leading-relaxed break-words whitespace-pre-wrap text-text transition-opacity', x.status === 'sending' && 'opacity-55')}>
               {x.text}{x.files > 0 && <span className="ml-1 text-[12.5px] text-faint">[{x.files} 个附件]</span>}
               {x.status === 'sending' && <span className="ml-2 font-mono text-[10.5px] text-faint opacity-0 [animation:fadein_.2s_1s_forwards]">发送中…</span>}
             </div>
