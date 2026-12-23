@@ -147,8 +147,8 @@ export function QuickSwitch({ open, setOpen, openServer }: { open: boolean; setO
                   <span className={cx('min-w-0 truncate text-[14px]', x.unread ? 'font-bold text-ink' : 'font-semibold')}>{x.name}</span>
                   {x.sub && <span className="min-w-0 truncate text-[12px] text-faint">{x.sub}</span>}
                   <span className="flex-1" />
-                  {!!x.mentions && <span className="rounded-md bg-rose px-1.5 font-mono text-[11px] font-bold text-white">{x.mentions}</span>}
-                  {x.unread && !x.mentions && <span className="size-2 rounded-full bg-rose" />}
+                  {!!x.mentions && <span className="shrink-0 rounded-md bg-rose px-1.5 font-mono text-[11px] font-bold text-white">{x.mentions}</span>}
+                  {x.unread && !x.mentions && <span className="size-2 shrink-0 rounded-full bg-rose" />}
                   <span className={cx('shrink-0 font-mono text-[10.5px]', i === sel ? 'text-rose-deep' : 'text-faint')}>{i === sel ? <CornerDownLeft size={13} /> : kindLabel[x.kind]}</span>
                 </button>
               )

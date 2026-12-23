@@ -532,7 +532,7 @@ function MfaStep({ challenge, back }: { challenge: MfaChallenge; back: () => voi
           <input ref={ref} inputMode="numeric" autoComplete="one-time-code" maxLength={7} value={code}
             onChange={(e) => { const v = e.target.value.replace(/[^\d]/g, '').slice(0, 6); setCode(v); if (v.length === 6) setTimeout(() => (e.target.form as HTMLFormElement | null)?.requestSubmit(), 0) }}
             aria-label="6 位验证码" placeholder="000000" data-big-font
-            className={cx(input, 'h-14 text-center font-mono text-[26px] tracking-[0.5em] placeholder:text-dim')} />
+            className={cx(input, 'h-14 pl-[calc(0.875rem+0.5em)] text-center font-mono text-[26px] tracking-[0.5em] placeholder:text-dim')} />
         ) : (
           <input ref={ref} value={code} onChange={(e) => setCode(e.target.value)} aria-label="恢复码" placeholder="xxxx-xxxx" className={cx(input, 'font-mono')} />
         )}

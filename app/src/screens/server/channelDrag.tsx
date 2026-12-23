@@ -160,7 +160,7 @@ export function useChannelDrag(c: Client, serverId: string, enabled: boolean) {
       <span className="truncate">{drag.label}</span>
     </div>
   )}{fail && (
-    <div role="alert" className="pointer-events-none fixed z-[60] max-w-[260px] rounded-xl bg-ink px-3 py-2 text-[12.5px] text-white shadow-lg"
+    <div role="alert" className="pointer-events-none fixed z-[60] max-w-[260px] rounded-xl bg-ink px-3 py-2 text-[12.5px] text-surface shadow-lg"
       style={{ left: fail.x + 8, top: fail.y + 12 }}>{fail.text}</div>
   )}</>
 

@@ -159,7 +159,7 @@ function BotDetail({ id, typed, onRenamed, onDeleted }: { id: string; typed?: st
   const copy = () => { copyText(b.token); setCopied(true); setTimeout(() => setCopied(false), 1500) }
 
   return (
-    <div className="border-t border-line px-4 pb-4">
+    <div className="border-t border-line px-4 pt-4 pb-4">
       <Block title="令牌">
         <div className="flex items-center gap-2 py-3">
           <code aria-label="令牌" className="well min-w-0 flex-1 truncate rounded-[11px] px-3 py-2 font-mono text-[12.5px]">{show ? b.token : '•'.repeat(32)}</code>

@@ -61,16 +61,20 @@ export function StageChat({ channelId, onChat }: { channelId: string; onChat: ()
       </AnimatePresence>
       <AnimatePresence>
         {preview && (
-          <motion.button key={preview.id} onClick={open}
+          // 外层和聊天键一样宽：小三角按它居中，正对着键；卡片右边和键对齐
+          <motion.div key={preview.id}
             initial={{ opacity: 0, y: -8, scale: 0.92 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -6, scale: 0.96 }} transition={spring}
-            className="raised absolute top-full right-0 z-20 mt-2.5 flex w-[264px] origin-top-right items-start gap-2.5 rounded-[16px] p-3 text-left">
-            <i className="absolute -top-1.5 right-5 size-3 rotate-45 rounded-[3px] bg-card" />
-            <Avatar id={preview.uid} name={preview.name} src={preview.avatar} size={30} />
-            <span className="relative min-w-0 flex-1 leading-snug">
-              <span className="block truncate text-[12.5px] font-semibold text-ink">{preview.name}</span>
-              <span className="line-clamp-2 text-[12.5px] text-sub">{preview.text}</span>
-            </span>
-          </motion.button>
+            className="absolute inset-x-0 top-full z-20 mt-2.5 origin-top-right">
+            <button onClick={open} className="raised absolute top-0 right-0 flex w-[264px] items-start gap-2.5 rounded-[16px] p-3 text-left">
+              <Avatar id={preview.uid} name={preview.name} src={preview.avatar} size={30} />
+              <span className="relative min-w-0 flex-1 leading-snug">
+                <span className="block truncate text-[12.5px] font-semibold text-ink">{preview.name}</span>
+                <span className="line-clamp-2 text-[12.5px] text-sub">{preview.text}</span>
+              </span>
+            </button>
+            {/* 盖在卡片上边沿：底色和卡片一样，只有朝上的两条边描一圈卡片的边线 */}
+            <i className="pointer-events-none absolute -top-[5px] left-1/2 -ml-[5px] size-2.5 rotate-45 rounded-tl-[3px] bg-surface shadow-[-1px_-1px_0_0_var(--color-edge)]" />
+          </motion.div>
         )}
       </AnimatePresence>
     </div>

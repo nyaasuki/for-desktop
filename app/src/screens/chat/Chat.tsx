@@ -148,6 +148,21 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
   // 桌面版平时成员栏在旁边；界面大小调大、排版宽度窄于 940 时也改抽屉（不然输入框被挤没）
   const narrowLayout = useNarrowLayout()
   const drawer = useSize() === 'tablet' && (isWeb || narrowLayout)
+  // 帖子的标题栏按键多：窄了先收起论坛图标、「关注」只留铃铛（snug），再窄就把「置顶消息」收进更多菜单、缩小间距（tight），给标题留位置
+  const headRef = useRef<HTMLElement>(null)
+  const [headW, setHeadW] = useState(Infinity)
+  const hasHead = !!head
+  useLayoutEffect(() => {
+    const el = headRef.current
+    if (!el) return
+    const measure = () => setHeadW(el.offsetWidth)
+    measure()
+    const ro = new ResizeObserver(measure)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [phone, hasHead])
+  const snug = !!head?.post && headW < 540
+  const tight = !!head?.post && headW < 420
 
   if (!head) return <main className="flex-1" />
   const title = head.kind === 'dm' ? '@' + head.name : head.kind === 'group' || head.kind === 'notes' ? head.name : head.post ? head.post.title : '#' + head.name
@@ -220,13 +235,13 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
               </div>
             </header>
           ) : (
-          <header className="flex h-16 shrink-0 items-center gap-3 px-6">
+          <header ref={headRef} className={cx('flex h-16 shrink-0 items-center', tight ? 'gap-1 px-4' : 'gap-3 px-6')}>
             {head.post && onBack && <span className="-mr-1 -ml-2"><Key label="回到帖子列表" side="bottom" size={36} onClick={onBack}><ChevronLeft size={20} /></Key></span>}
             {head.kind === 'dm' ? <ProfilePopover userId={head.uid!} side="bottom"><Avatar id={head.uid!} name={head.name} src={head.avatar} size={36} presence={head.presence} /></ProfilePopover>
               : head.icon ? <img src={head.icon} alt="" className="size-9 shrink-0 rounded-xl object-cover" />
-              : <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.priv && (head.kind === 'voice' || head.kind === 'ann' || head.kind === 'text') ? <ChannelGlyph kind={head.kind} size={18} locked /> : head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : head.kind === 'ann' ? <Megaphone size={18} /> : head.kind === 'post' ? <MessagesSquare size={18} /> : <Hash size={18} />}</div>}
+              : !snug && <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose">{head.priv && (head.kind === 'voice' || head.kind === 'ann' || head.kind === 'text') ? <ChannelGlyph kind={head.kind} size={18} locked /> : head.kind === 'voice' ? <Volume2 size={18} /> : head.kind === 'group' ? <MessageCircle size={18} /> : head.kind === 'notes' ? <NotebookPen size={18} /> : head.kind === 'ann' ? <Megaphone size={18} /> : head.kind === 'post' ? <MessagesSquare size={18} /> : <Hash size={18} />}</div>}
             <div className={cx('min-w-0 leading-tight', head.post && 'flex-1')}>
-              <div className="flex items-center gap-1.5"><span className="min-w-0 truncate text-[16px] font-bold">{head.post ? head.post.title : head.name}</span><UserBadges ids={head.badges} /></div>
+              <div className="flex items-center gap-1.5"><span title={head.post?.title} className="min-w-0 truncate text-[16px] font-bold">{head.post ? head.post.title : head.name}</span><UserBadges ids={head.badges} /></div>
               {head.post ? <div className="mt-0.5 flex min-w-0 items-center gap-1.5 font-mono text-[11px] text-faint"><span className="truncate">{head.post.forum}</span>{head.post.closed && <><span className="shrink-0">·</span><span className="shrink-0">已关闭</span></>}</div>
                 : head.activity ? <ActivityLine a={head.activity} className="text-[12px] text-sub" />
                 : head.topic && <div className="truncate text-[12px] text-faint">{head.topic}</div>}
@@ -236,16 +251,17 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
             {(head.kind === 'dm' || head.kind === 'group') && !inCall && (
               <Key label={head.kind === 'dm' ? '语音通话' : '发起群通话'} side="bottom" onClick={() => joinVoice(c, channelId)}><Phone size={16} /></Key>
             )}
-            {head.post && (
+            {head.post && snug && <Key label={head.post.following ? '已关注（点一下取消）' : '关注这个帖子'} side="bottom" on={head.post.following} onClick={() => { const ch = c.channels.get(channelId); if (ch) setFollowing(ch, !head.post!.following) }}><BellRing size={16} /></Key>}
+            {head.post && !snug && (
               <button onClick={() => { const ch = c.channels.get(channelId); if (ch) setFollowing(ch, !head.post!.following) }} aria-pressed={head.post.following}
                 className={cx('flex h-[34px] shrink-0 items-center gap-1.5 rounded-[11px] px-3 text-[12.5px] font-bold whitespace-nowrap transition-colors', head.post.following ? 'pressed text-rose-deep' : 'text-sub hover:bg-black/[0.05] hover:text-ink')}>
                 {head.post.following ? <Check size={15} /> : <Plus size={15} />}{head.post.following ? '已关注' : '关注'}
               </button>
             )}
             {head.kind === 'ann' && <Key label={head.annMuted ? '新公告提醒我（静音中，先解除静音）' : head.annBell ? '新公告提醒我（开）' : '新公告提醒我（关）'} side="bottom" on={head.annBell} led={head.annBell} onClick={() => { if (!head.annMuted) toggleAnnBell(c, channelId) }}><BellRing size={16} /></Key>}
-            <Key label="置顶消息" side="bottom" on={panel === 'pins'} onClick={() => toggle('pins')}><Pin size={16} /></Key>
+            {!tight && <Key label="置顶消息" side="bottom" on={panel === 'pins'} onClick={() => toggle('pins')}><Pin size={16} /></Key>}
             <Key label={kbd('搜索消息（Ctrl F）')} side="bottom" on={panel === 'search'} onClick={() => toggle('search')}><Search size={16} /></Key>
-            {head.post && <PostMenu postId={channelId} size={34} />}
+            {head.post && <PostMenu postId={channelId} size={34} onPins={tight ? () => toggle('pins') : undefined} />}
             {membersAllowed && (drawer
               ? <Key label="成员" side="bottom" on={membersPage} onClick={() => { setPanel(''); setMembersPage((v) => !v) }}><Users size={16} /></Key>
               : <Key label={showMembers ? '隐藏成员' : '显示成员'} side="bottom" on={showMembers && !panel} onClick={() => { setShowMembers(panel ? true : !showMembers); setPanel('') }}><Users size={16} /></Key>
@@ -659,7 +675,7 @@ function Welcome({ title, kind }: { title: string; kind: string }) {
     <div className="relative mx-4 mt-5 mb-2 overflow-hidden rounded-[20px] px-5 py-5">
       <div className="dots-ink fade-l absolute inset-0" />
       <div className="relative">
-        <div className="text-[30px] leading-none font-extrabold tracking-tight [overflow-wrap:anywhere] text-rose">{kind === 'dm' ? '@' : kind === 'group' || kind === 'notes' || kind === 'ann' ? '' : '#'}{title}</div>
+        <div className="text-[30px] leading-none font-extrabold tracking-tight [overflow-wrap:anywhere] text-rose">{kind === 'dm' ? '@' : kind === 'group' || kind === 'notes' || kind === 'ann' || kind === 'voice' ? '' : '#'}{title}</div>
         <div className="mt-2 text-[13px] text-sub">{kind === 'dm' ? `这是你和 ${title} 私信的开始。` : kind === 'group' ? '这是群聊的开始。' : kind === 'notes' ? '只有你自己能看见的对话，不会有人回复哦' : kind === 'ann' ? '服务器的重要通知都发在这里。新公告默认提醒所有人，不想收可以在频道的通知设置里改。' : '频道从这里开始。'}</div>
       </div>
     </div>

@@ -348,7 +348,7 @@ function Look() {
         <Row title="字号" desc="聊天消息的文字大小，只改消息，不改界面">
           <Seg id="fontSize" value={s.fontSize} set={(v) => setSettings({ fontSize: v })} options={FONT_SIZES.map((v) => ({ v, label: v === 14.5 ? '默认' : v < 14.5 ? '小' : v === 16 ? '大' : '特大' }))} />
         </Row>
-        <div className="well mb-3 rounded-[14px] px-4 py-3 leading-relaxed text-text"><span className="msg-text">预览：今晚九点老地方集合，记得开降噪 😆</span></div>
+        <div className="py-3.5"><div className="well rounded-[14px] px-4 py-3 leading-relaxed text-text"><span className="msg-text">预览：今晚九点老地方集合，记得开降噪 😆</span></div></div>
         <Row title="紧凑模式" desc="消息之间更紧，头像更小，一屏能看到更多"><Switch label="紧凑模式" on={s.compact} set={(v) => setSettings({ compact: v })} /></Row>
       </Block>
       <Block title="动效">

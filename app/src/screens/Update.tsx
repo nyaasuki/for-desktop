@@ -40,9 +40,9 @@ export function UpdateHost() {
   return (
     <>
       <Webview2Dialog />
-      <Confirm open={confirm} setOpen={setConfirm} title="重启更新？" action="重启更新" danger={false}
+      <Confirm open={confirm} setOpen={setConfirm} title="重启更新？" action="重启更新"
         desc="你还在语音里。重启更新会先离开语音，装好新版本后自动打开。" onConfirm={() => updates.apply()} />
-      <Confirm open={!!err} setOpen={(v) => { if (!v) setErr('') }} title="没能开始更新" action="知道了" danger={false}
+      <Confirm open={!!err} setOpen={(v) => { if (!v) setErr('') }} title="没能开始更新" action="知道了"
         desc={err} onConfirm={async () => {}} />
       <Dialog.Root open={!!news} onOpenChange={(v) => { if (!v) setNews(null) }}>
         <Dialog.Portal>
@@ -137,8 +137,8 @@ function Webview2Dialog() {
               <button autoFocus className={primaryBtn} onClick={() => void openExternal(WEBVIEW2_PAGE)}>打开下载页</button>
             </> : <>
               <Dialog.Close disabled={busy} className={cancelBtn}>以后再说</Dialog.Close>
-              <button autoFocus disabled={busy} className={primaryBtn} onClick={() => void run()}>
-                {busy ? <><RefreshCw size={14} className="mr-1.5 inline animate-spin" />正在更新…</> : '现在更新'}
+              <button autoFocus disabled={busy} className={cx(primaryBtn, 'flex items-center gap-1.5')} onClick={() => void run()}>
+                {busy ? <><RefreshCw size={14} className="animate-spin" />正在更新…</> : '现在更新'}
               </button>
             </>}
           </div>
@@ -174,10 +174,10 @@ export function UpdateChip() {
   return (
     <AnimatePresence>
       {show && (
-        <motion.span initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}>
+        <motion.span initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} className="shrink-0">
           <Tip side="bottom" label={`v${u.offer!.version} 已经下好，重启就能用上`}>
             <button onClick={askApply} onDoubleClick={(e) => e.stopPropagation()}
-              className="flex h-8 items-center gap-1.5 rounded-[10px] bg-rose-pale px-2.5 text-[12px] font-semibold text-rose hover:brightness-[0.98]">
+              className="flex h-8 items-center gap-1.5 rounded-[10px] bg-rose-pale px-2.5 text-[12px] font-semibold whitespace-nowrap text-rose hover:brightness-[0.98]">
               <RefreshCw size={13} />有新版本 · 重启更新
             </button>
           </Tip>
@@ -228,18 +228,20 @@ export function UpdateBlock() {
         {u.phase === 'ready' && u.canApply
           ? <button className="h-9 shrink-0 rounded-[11px] bg-rose px-3.5 text-[13px] font-bold text-white hover:brightness-105" onClick={askApply}>重启更新</button>
           : u.phase === 'available' && (!u.auto || u.downloadError)
-            ? <button className={btn} disabled={busy} onClick={() => act(updates.download)}><ArrowDownToLine size={14} className="mr-1 inline" />下载{o ? `（${sizeText(o.size)}）` : ''}</button>
-            : <button className={btn} disabled={busy || u.checking || u.phase === 'downloading'} onClick={() => act(updates.check)}>
-                <RefreshCw size={14} className={cx('mr-1 inline', u.checking && 'animate-spin')} />检查更新
+            ? <button className={cx(btn, 'flex items-center gap-1.5')} disabled={busy} onClick={() => act(updates.download)}><ArrowDownToLine size={14} />下载{o ? `（${sizeText(o.size)}）` : ''}</button>
+            : <button className={cx(btn, 'flex items-center gap-1.5')} disabled={busy || u.checking || u.phase === 'downloading'} onClick={() => act(updates.check)}>
+                <RefreshCw size={14} className={cx(u.checking && 'animate-spin')} />检查更新
               </button>}
       </Row>
       {u.phase === 'downloading' && (
-        <div className="px-1 pb-2"><div className="well h-2 overflow-hidden rounded-full"><div className="h-full rounded-full bg-rose transition-[width] duration-300" style={{ width: pct + '%' }} /></div></div>
+        <div className="py-3.5"><div className="well h-2 overflow-hidden rounded-full"><div className="h-full rounded-full bg-rose transition-[width] duration-300" style={{ width: pct + '%' }} /></div></div>
       )}
       {o && u.phase !== 'up-to-date' && (
-        <div className="well mx-1 mb-3 max-h-56 overflow-y-auto rounded-[14px] px-4 py-3 text-[13px]">
-          <div className="mb-1 text-[12px] font-semibold text-faint">v{o.version} · {o.date}</div>
-          {o.notes.trim() ? <Markdown text={o.notes} /> : <span className="text-faint">没有写更新说明。</span>}
+        <div className="py-3.5">
+          <div className="well max-h-56 overflow-y-auto rounded-[14px] px-4 py-3 text-[13px]">
+            <div className="mb-1 text-[12px] font-semibold text-faint">v{o.version} · {o.date}</div>
+            {o.notes.trim() ? <Markdown text={o.notes} /> : <span className="text-faint">没有写更新说明。</span>}
+          </div>
         </div>
       )}
       {!u.canApply && (

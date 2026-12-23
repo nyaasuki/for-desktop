@@ -64,11 +64,11 @@ export function Inbox() {
               ) : rows.map((r) => (
                 <div key={r.cid} className="mb-1.5">
                   <div className="flex items-center gap-1.5 px-2.5 pt-2 pb-1 text-[12px] text-faint">
-                    {r.dm ? <MessageCircle size={13} /> : <Hash size={13} />}
+                    {r.dm ? <MessageCircle size={13} className="shrink-0" /> : <Hash size={13} className="shrink-0" />}
                     <span className="min-w-0 truncate font-semibold text-sub">{r.dm ? r.where : r.where.slice(1)}</span>
-                    {r.server && <span className="truncate">· {r.server}</span>}
+                    {r.server && <span className="max-w-[40%] shrink-0 truncate">· {r.server}</span>}
                     <span className="flex-1" />
-                    <button onClick={() => c.channels.get(r.cid)?.ack()} aria-label={`${r.where} 标为已读`} className="rounded-md px-1.5 py-0.5 font-semibold hover:bg-black/[0.05] hover:text-ink">标为已读</button>
+                    <button onClick={() => c.channels.get(r.cid)?.ack()} aria-label={`${r.where} 标为已读`} className="shrink-0 rounded-md whitespace-nowrap px-1.5 py-0.5 font-semibold hover:bg-black/[0.05] hover:text-ink">标为已读</button>
                   </div>
                   {r.ids.slice(0, 20).map((id) => (
                     <Mention key={id} cid={r.cid} id={id} onOpen={() => { setOpen(false); openMessageLink({ sid: r.sid, cid: r.cid, mid: id }) }} />
@@ -99,7 +99,7 @@ export function Mention({ cid, id, onOpen, big }: { cid: string; id: string; onO
     c.channels.get(cid)?.fetchMessage(id).catch(() => setMissing(true))
   }, [m, missing, cid, id, c])
   return (
-    <button onClick={onOpen} className={cx('flex w-full gap-2.5 rounded-[13px] px-2.5 text-left hover:bg-black/[0.04]', big ? 'py-2.5' : 'py-2')}>
+    <button onClick={onOpen} className={cx('flex w-full gap-2.5 rounded-[13px] px-2.5 text-left hover:bg-black/[0.04]', !m && 'items-center', big ? 'py-2.5' : 'py-2')}>
       {m ? <Avatar id={m.author} name={m.name} src={m.avatar} size={big ? 36 : 30} /> : <span className={cx('shrink-0 animate-pulse rounded-full bg-black/[0.06]', big ? 'size-9' : 'size-[30px]')} />}
       <div className="min-w-0 flex-1 leading-snug">
         <div className="flex items-baseline gap-2">

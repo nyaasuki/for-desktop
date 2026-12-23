@@ -377,7 +377,7 @@ export function Shell() {
           <AnimatePresence>
             {reconnecting && (
               <motion.span initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }}
-                className="flex items-center gap-1.5 rounded-[10px] bg-warn-soft px-2.5 py-1 text-[12px] font-semibold text-warn">
+                className="flex shrink-0 items-center gap-1.5 rounded-[10px] bg-warn-soft px-2.5 py-1 text-[12px] font-semibold whitespace-nowrap text-warn">
                 <WifiOff size={13} />连接断开，正在重连…
               </motion.span>
             )}

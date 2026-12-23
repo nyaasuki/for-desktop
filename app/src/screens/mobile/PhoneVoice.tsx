@@ -51,7 +51,7 @@ export function PhoneCallBar({ onOpen }: { onOpen: (channelId: string) => void }
     <AnimatePresence initial={false}>
       {ch ? (
         <motion.div key="bar" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ type: 'spring', stiffness: 380, damping: 36 }} className="shrink-0 overflow-hidden">
-          <div className="px-2 pt-2">
+          <div className="px-2 py-2">
             <div className="raised flex items-center gap-1.5 rounded-[20px] p-1.5">
               <button onClick={() => onOpen(ch.id)} aria-label="回到通话" className="lcd flex h-12 min-w-0 flex-1 items-center gap-2.5 rounded-[14px] px-2.5 text-left">
                 <span className="w-[44px] shrink-0 overflow-hidden"><DotWave live={v.micLive} source={micAnalyser} cols={6} /></span>
@@ -67,7 +67,7 @@ export function PhoneCallBar({ onOpen }: { onOpen: (channelId: string) => void }
           </div>
         </motion.div>
       ) : v.error ? (
-        <motion.div key="err" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="shrink-0 overflow-hidden px-2 pt-2">
+        <motion.div key="err" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="shrink-0 overflow-hidden px-2 py-2">
           <div className="raised flex items-start gap-2 rounded-[16px] p-3 text-[13px] text-rose-deep">
             <TriangleAlert size={16} className="mt-px shrink-0" /><span className="min-w-0 flex-1">{v.error}</span>
             <button aria-label="知道了" onClick={clearVoiceError} className="-m-2 grid size-9 shrink-0 place-items-center text-faint"><X size={16} /></button>

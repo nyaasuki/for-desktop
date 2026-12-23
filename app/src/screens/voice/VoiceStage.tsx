@@ -58,7 +58,8 @@ export function Stream({ identity, big, kind = 'screen', mirror, fit = 'contain'
   }, [hold])
   const switching = !!size && (hold || cover)
   return (
-    <div className="absolute inset-0 bg-shade">
+    // 有画面了才垫黑底：先垫的话，占位那层是浅色，圆角边上会透出一圈细黑线
+    <div className={cx('absolute inset-0', size && 'bg-shade')}>
       <video ref={ref} autoPlay playsInline muted className={cx('absolute inset-0 size-full transition-opacity duration-500', fit === 'cover' ? 'object-cover' : 'object-contain', mirror && '-scale-x-100', size ? 'opacity-100' : 'opacity-0')} />
       <AnimatePresence>
         {(!size || switching) && (
@@ -173,11 +174,12 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
   return (
     <motion.div layout layoutId={'tile-' + p.id} transition={soft} ref={box} onClick={full ? undefined : onClick} role={onClick && !full ? 'button' : undefined} {...(hasCtl ? ctl.tile : {})}
       className={cx('group overflow-hidden rounded-[22px] text-left [&:fullscreen]:rounded-none', onClick && !full && 'cursor-pointer', full && hasCtl && !ctl.shown && 'cursor-none',
-        showStream ? 'bg-shade' : 'lcd', compact ? 'relative h-[112px] w-[176px] shrink-0' : focused ? 'absolute inset-0' : 'relative size-full min-h-[120px]',
+        'lcd', compact ? 'relative h-[112px] w-[176px] shrink-0' : focused ? 'absolute inset-0' : 'relative size-full min-h-[120px]',
         speaking && !showStream && 'ring-2 ring-rose/70')}>
       <PersonMenu id={p.id} name={p.name} disabled={me} className="@container absolute inset-0">
+      {/* 卡片矮的时候头像往上让出名字那一行，不被名字条盖住；176 高以上放得下，头像回到正中 */}
       {screen ? <Stream identity={p.id} big={!compact} /> : cam ? <Stream identity={p.id} kind="camera" mirror={me} fit={focused ? 'contain' : 'cover'} /> : (
-        <div className="absolute inset-0 grid place-items-center">
+        <div className="absolute inset-x-0 top-0 bottom-[clamp(0px,calc(176px-100%),36px)] grid place-items-center">
           <Avatar id={p.id} name={p.name} src={p.avatar} size={compact ? 44 : 76} speaking={speaking} />
         </div>
       )}
@@ -287,7 +289,8 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
                   <div className="relative min-h-0 flex-1">
                     <Tile p={fp} me={fp.id === meId} speaking={v.speaking.includes(fp.id)} live={streamers.includes(fp.id)} focused onClick={() => setFocus(null)} />
                   </div>
-                  <div className="flex shrink-0 justify-center gap-3 overflow-x-auto">
+                  {/* 上下各留 1 像素：横向滚动的框会把卡片描边的上下两条裁掉 */}
+                  <div className="-my-px flex shrink-0 justify-center gap-3 overflow-x-auto py-px">
                     {others.map((p) => <Tile key={p.id} p={p} me={p.id === meId} compact speaking={v.speaking.includes(p.id)} live={streamers.includes(p.id)} onClick={visual.includes(p.id) ? () => setFocus(p.id) : undefined} />)}
                   </div>
                 </>

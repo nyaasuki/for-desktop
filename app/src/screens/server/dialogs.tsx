@@ -24,6 +24,7 @@ const CREATE_OPEN = false
 /* 服务器管理用到的小弹窗：确认、表单、建频道、建分类、邀请、创建或加入服务器 */
 
 export const popup = 'raised dlg-center z-[60] max-w-[calc(100%-24px)] rounded-[24px] p-5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
+/** 会从设置、服务器设置里再弹出来的，要给 Backdrop 加 forceRender：Base UI 默认不画嵌套弹窗的背景，后面不会变暗 */
 export const backdrop = 'fixed inset-0 z-[60] bg-veil/20 backdrop-blur-[2px] transition-opacity duration-150 data-starting-style:opacity-0 data-ending-style:opacity-0'
 export const input = 'well h-10 w-full rounded-[12px] px-3 text-[14px] outline-none focus:shadow-[0_0_0_2px_var(--color-rose-line)]'
 const cancel = 'h-9 rounded-[11px] px-4 text-[13.5px] font-semibold text-sub hover:bg-black/[0.05]'
@@ -40,9 +41,9 @@ export function useAction() {
   return { busy, err, setErr, run }
 }
 
-/** 确认危险操作（删除、离开、踢出、封禁） */
-export function Confirm({ open, setOpen, title, desc, action, danger = true, disabled, onConfirm, children }: {
-  open: boolean; setOpen: (v: boolean) => void; title: string; desc?: ReactNode; action: string; danger?: boolean; disabled?: boolean
+/** 确认操作（删除、离开、踢出、封禁、重启更新） */
+export function Confirm({ open, setOpen, title, desc, action, disabled, onConfirm, children }: {
+  open: boolean; setOpen: (v: boolean) => void; title: string; desc?: ReactNode; action: string; disabled?: boolean
   onConfirm: () => Promise<unknown>; children?: ReactNode
 }) {
   const { busy, err, setErr, run } = useAction()
@@ -52,7 +53,7 @@ export function Confirm({ open, setOpen, title, desc, action, danger = true, dis
   return (
     <AlertDialog.Root open={open} onOpenChange={setOpen}>
       <AlertDialog.Portal>
-        <AlertDialog.Backdrop className={backdrop} />
+        <AlertDialog.Backdrop forceRender className={backdrop} />
         <AlertDialog.Popup className={cx(popup, 'w-[440px]')}>
           <AlertDialog.Title className="text-[17px] font-bold [overflow-wrap:anywhere]">{title}</AlertDialog.Title>
           {desc && <AlertDialog.Description className="mt-1 text-[13px] leading-relaxed text-sub">{desc}</AlertDialog.Description>}
@@ -61,7 +62,7 @@ export function Confirm({ open, setOpen, title, desc, action, danger = true, dis
           <div className="mt-4 flex justify-end gap-2">
             <AlertDialog.Close className={cancel}>取消</AlertDialog.Close>
             <button autoFocus={!children} disabled={busy || disabled} onClick={async () => { if (await run(onConfirm)) setOpen(false) }}
-              className={danger ? primary : primary.replace('bg-rose', 'bg-ink')}>{busy ? '请稍等…' : action}</button>
+              className={primary}>{busy ? '请稍等…' : action}</button>
           </div>
         </AlertDialog.Popup>
       </AlertDialog.Portal>
@@ -82,7 +83,7 @@ export function FormDialog({ open, setOpen, title, desc, action, disabled, onSub
     // 表单里可能有下拉框：手机上下拉是叠在弹窗上面的底部面板，点它不算点了弹窗外面
     <Dialog.Root open={open} onOpenChange={keepOpenForSheet(setOpen)}>
       <Dialog.Portal>
-        <Dialog.Backdrop className={backdrop} />
+        <Dialog.Backdrop forceRender className={backdrop} />
         {/* 内容多（比如身份组很多）时中间滚动，按钮始终在窗口里 */}
         <Dialog.Popup className={cx(popup, 'flex max-h-[90%] flex-col')} style={{ width }}>
           <Dialog.Title className="shrink-0 text-[17px] font-bold [overflow-wrap:anywhere]">{title}</Dialog.Title>
@@ -398,14 +399,14 @@ export function InviteDialog({ serverId, open, setOpen }: { serverId: string; op
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
-        <Dialog.Backdrop className={backdrop} />
+        <Dialog.Backdrop forceRender className={backdrop} />
         <Dialog.Popup className={cx(popup, 'w-[420px]')}>
           <Dialog.Title className="text-[17px] font-bold">邀请好友</Dialog.Title>
           <Dialog.Description className="mt-1 text-[13px] text-sub">把邀请码发给对方，对方在「加入服务器」里输入就能进来。新邀请码永不过期、不限次数，可以在 服务器设置 → 邀请码 里删掉。</Dialog.Description>
           <div className="lcd mt-4 flex flex-col items-center gap-3 rounded-[18px] px-4 pt-5 pb-4">
             <div className="font-mono text-[10.5px] tracking-wider text-faint">邀请码</div>
             {code
-              ? <div className="font-mono text-[30px] leading-none font-bold tracking-[0.22em] text-rose-deep select-all">{code}</div>
+              ? <div className="font-mono text-[30px] leading-none font-bold tracking-[0.22em] -mr-[0.22em] text-rose-deep select-all">{code}</div>
               : <div className="font-mono text-[13px] text-sub">{err || '正在生成…'}</div>}
             <button disabled={!code} onClick={() => { void copyText(code); setCopied(true); setTimeout(() => setCopied(false), 1400) }}
               className="mt-1 flex h-9 items-center gap-1.5 rounded-[11px] bg-rose px-4 text-[13px] font-semibold text-white disabled:opacity-50">
