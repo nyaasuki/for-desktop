@@ -65,9 +65,11 @@ export function Inbox() {
                 <div key={r.cid} className="mb-1.5">
                   <div className="flex items-center gap-1.5 px-2.5 pt-2 pb-1 text-[12px] text-faint">
                     {r.dm ? <MessageCircle size={13} className="shrink-0" /> : <Hash size={13} className="shrink-0" />}
-                    <span className="min-w-0 truncate font-semibold text-sub">{r.dm ? r.where : r.where.slice(1)}</span>
-                    {r.server && <span className="max-w-[40%] shrink-0 truncate">· {r.server}</span>}
-                    <span className="flex-1" />
+                    {/* 用格子排：放得下就都写全，放不下时短的那个写全、长的省略，两个都长就各占一半 */}
+                    <span className="grid min-w-0 flex-1 auto-cols-[minmax(0,auto)] grid-flow-col justify-start gap-1.5">
+                      <span className="truncate font-semibold text-sub">{r.dm ? r.where : r.where.slice(1)}</span>
+                      {r.server && <span className="truncate">· {r.server}</span>}
+                    </span>
                     <button onClick={() => c.channels.get(r.cid)?.ack()} aria-label={`${r.where} 标为已读`} className="shrink-0 rounded-md whitespace-nowrap px-1.5 py-0.5 font-semibold hover:bg-black/[0.05] hover:text-ink">标为已读</button>
                   </div>
                   {r.ids.slice(0, 20).map((id) => (

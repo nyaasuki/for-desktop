@@ -188,7 +188,7 @@ export function PhoneVoiceStage({ channelId, serverId, onBack, onChat, openSetti
         </div>
       ) : (
         <LayoutGroup>
-          <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-3 pb-2">
+          <div className="-mt-px flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-3 pt-px pb-2">
             {fp && (
               <div className="relative aspect-video max-h-[calc(var(--app-h,100dvh)-190px)] w-full shrink-0">
                 <Tile p={fp} me={fp.id === meId} speaking={v.speaking.includes(fp.id)} live={streamers.includes(fp.id)} focused onClick={() => setFocus(null)} />

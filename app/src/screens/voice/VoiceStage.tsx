@@ -283,19 +283,19 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
           </div>
         ) : (
           <LayoutGroup>
-            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-5 pb-3">
+            {/* 几层框都往外让 1 像素：会裁内容的框贴着卡片时，卡片最外面那条描边会被裁掉 */}
+            <div className="-mt-px flex min-h-0 flex-1 flex-col gap-3 overflow-hidden px-5 pt-px pb-3">
               {fp ? (
                 <>
                   <div className="relative min-h-0 flex-1">
                     <Tile p={fp} me={fp.id === meId} speaking={v.speaking.includes(fp.id)} live={streamers.includes(fp.id)} focused onClick={() => setFocus(null)} />
                   </div>
-                  {/* 上下各留 1 像素：横向滚动的框会把卡片描边的上下两条裁掉 */}
                   <div className="-my-px flex shrink-0 justify-center gap-3 overflow-x-auto py-px">
                     {others.map((p) => <Tile key={p.id} p={p} me={p.id === meId} compact speaking={v.speaking.includes(p.id)} live={streamers.includes(p.id)} onClick={visual.includes(p.id) ? () => setFocus(p.id) : undefined} />)}
                   </div>
                 </>
               ) : (
-                <div className="grid min-h-0 flex-1 gap-3 overflow-y-auto" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridAutoRows: 'minmax(120px, 1fr)' }}>
+                <div className="-m-px grid min-h-0 flex-1 gap-3 overflow-y-auto p-px" style={{ gridTemplateColumns: `repeat(${cols}, 1fr)`, gridAutoRows: 'minmax(120px, 1fr)' }}>
                   {ppl.map((p) => <Tile key={p.id} p={p} me={p.id === meId} speaking={v.speaking.includes(p.id)} live={streamers.includes(p.id)} onClick={visual.includes(p.id) ? () => setFocus(p.id) : undefined} />)}
                 </div>
               )}
