@@ -152,7 +152,7 @@ export function Chat({ channelId, serverId, onVoice, onBack, backCount = 0 }: {
   // snug：收起标题前面的图标，帖子的「关注」只留铃铛；帖子按键多，所以收得早
   const headRef = useRef<HTMLElement>(null)
   const [headW, setHeadW] = useState(Infinity)
-  const hasHead = !!head
+  const hasHead = !!head && !(head.mature && !matureOk) // 成人内容那一页没有标题栏，点进去以后要重新量
   useLayoutEffect(() => {
     const el = headRef.current
     if (!el) return
