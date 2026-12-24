@@ -98,7 +98,8 @@ export function FriendsPage() {
             </div>
           </LayoutGroup>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-4">
+        {/* 上边让出 1 像素：滚动框会把搜索框顶上的描边裁掉 */}
+        <div className="-mt-px min-h-0 flex-1 overflow-y-auto px-4 pt-px pb-4">
           <AnimatePresence mode="wait">
             <motion.div key={tab} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.16 }}>
               {tab === 'add' ? <AddFriend /> : (
