@@ -290,7 +290,7 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
                   <div className="relative min-h-0 flex-1">
                     <Tile p={fp} me={fp.id === meId} speaking={v.speaking.includes(fp.id)} live={streamers.includes(fp.id)} focused onClick={() => setFocus(null)} />
                   </div>
-                  <div className="-my-px flex shrink-0 justify-center gap-3 overflow-x-auto py-px">
+                  <div className="-m-px flex shrink-0 justify-center-safe gap-3 overflow-x-auto p-px">
                     {others.map((p) => <Tile key={p.id} p={p} me={p.id === meId} compact speaking={v.speaking.includes(p.id)} live={streamers.includes(p.id)} onClick={visual.includes(p.id) ? () => setFocus(p.id) : undefined} />)}
                   </div>
                 </>
