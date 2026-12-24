@@ -177,7 +177,7 @@ function FriendMenu({ name, onRemove, onBlock }: { name: string; onRemove: () =>
         <Menu.Positioner className="z-50 outline-none" align="end" sideOffset={6}>
           <Menu.Popup className="raised w-48 origin-[var(--transform-origin)] rounded-[16px] p-1.5 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-90 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
             <Menu.Item onClick={onRemove} className={item}><UserMinus size={15} />删除好友</Menu.Item>
-            <Menu.Item onClick={onBlock} className={cx(item, 'text-rose-deep')}><Ban size={15} />屏蔽 {name}</Menu.Item>
+            <Menu.Item onClick={onBlock} className={cx(item, 'text-rose-deep')}><Ban size={15} className="shrink-0" /><span className="min-w-0 truncate">屏蔽 {name}</span></Menu.Item>
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>

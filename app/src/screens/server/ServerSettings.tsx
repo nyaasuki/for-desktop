@@ -337,12 +337,12 @@ function RoleHead({ serverId, role, canEdit, onDelete, onMove, first, last }: {
             }} label="成员可以自己领取" disabled={!canEdit} />成员可以自己领取
           </span>
         )}
-        <span className="flex-1" />
-        {canEdit && <>
+        {/* 三个键绑在一起：放不下就整组换到下一行靠右，不会只把「删除」掉下去 */}
+        {canEdit && <span className="ml-auto flex shrink-0 items-center gap-2">
           <button disabled={first} onClick={() => onMove(-1)} aria-label="上移" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] disabled:opacity-30"><ArrowUp size={16} /></button>
           <button disabled={last} onClick={() => onMove(1)} aria-label="下移" className="grid size-8 place-items-center rounded-[10px] text-sub hover:bg-black/[0.05] disabled:opacity-30"><ArrowDown size={16} /></button>
           <button onClick={onDelete} className="flex h-8 items-center gap-1.5 rounded-[10px] px-2.5 whitespace-nowrap text-[12.5px] font-semibold text-rose-deep hover:bg-rose-soft"><Trash2 size={14} />删除</button>
-        </>}
+        </span>}
       </div>
       {(err || colourQ.err) && <div className="mt-2 text-[12.5px] font-semibold text-rose-deep">{err || `颜色没保存上，已经改回去了：${colourQ.err}`}</div>}
     </div>

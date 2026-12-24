@@ -111,7 +111,8 @@ function Volume({ label, value, set }: { label: string; value: number; set: (v: 
         className="crop-range relative z-[1] h-1.5 w-full cursor-pointer"
         style={{ background: `linear-gradient(to right, var(--color-rose) ${pct}%, var(--color-rose-pale) ${pct}%)` }} />
       <i className="pointer-events-none absolute top-[3px] left-1/2 h-3 w-px -translate-x-1/2 bg-dim" />
-      <div className="mt-1 flex justify-between font-mono text-[10px] text-faint"><span>0</span><span>100%</span><span>200%</span></div>
+      {/* 三等分，中间那个才正对 100% 的刻度（两头字数不一样，justify-between 会偏） */}
+      <div className="mt-1 grid grid-cols-3 font-mono text-[10px] text-faint"><span>0</span><span className="text-center">100%</span><span className="text-right">200%</span></div>
     </div>
   )
 }

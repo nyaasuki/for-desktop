@@ -289,11 +289,11 @@ export function Live({ solid }: { solid?: boolean }) {
     // 框的宽高写死成整数（40×14.5 / 44×14.5）：排在它左边的图标才不会落在小数像素上。
     // 里面的字按两倍大小（19px）画，再缩到一半：有的内核（118 版以前的 WebView2 在中文系统上、设了最小字号的浏览器）
     // 会把 12px 以下的字强行放大到 12px，9.5px 的「LIVE」就会顶到边框。19px 不受影响，缩完和原来的 9.5px 一模一样。
-    // 缩放从上边中间算：两倍大的那层上边贴着框的上内边距（3px），缩完正好占 3～12.5，和原来一样
-    <span className={cx('inline-flex h-[14.5px] shrink-0 items-start justify-center rounded-[5px] pt-[3px] font-mono leading-none font-bold',
+    // 圆点和字按同一条中线排：字用 CapText 按大写字高裁掉上下的空，整层从正中间缩，缩完圆点、字、框的中线重合
+    <span className={cx('inline-flex h-[14.5px] shrink-0 items-center justify-center rounded-[5px] font-mono leading-none font-bold',
       solid ? 'w-11 bg-rose text-white' : 'w-10 text-rose-deep ring-1 ring-rose-line')}>
-      <span className="inline-flex origin-top scale-50 items-center gap-2 text-[19px] leading-none">
-        <span className={cx('size-2.5 -translate-y-px animate-pulse rounded-full', solid ? 'bg-white' : 'bg-rose')} />LIVE
+      <span className="inline-flex scale-50 items-center gap-2 text-[19px] leading-none">
+        <span className={cx('size-2.5 animate-pulse rounded-full', solid ? 'bg-white' : 'bg-rose')} /><CapText>LIVE</CapText>
       </span>
     </span>
   )

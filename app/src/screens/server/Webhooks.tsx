@@ -61,7 +61,7 @@ export function Webhooks({ channelId, open, setOpen }: { channelId: string; open
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
-        <Dialog.Backdrop className={backdrop} />
+        <Dialog.Backdrop forceRender className={backdrop} />
         <Dialog.Popup className={cx(popup, 'flex max-h-[80%] w-[560px] flex-col')}>
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">

@@ -89,7 +89,8 @@ export function BgmPop({ trigger, open, setOpen }: { trigger: ReactElement; open
                 onChange={(e) => setBgmVolume(+e.target.value)} onDoubleClick={() => setBgmVolume(0.3)}
                 className="crop-range relative z-[1] h-1.5 w-full cursor-pointer"
                 style={{ background: `linear-gradient(to right, var(--color-rose) ${pct}%, var(--color-rose-pale) ${pct}%)` }} />
-              <div className="mt-1 flex justify-between font-mono text-[10px] text-faint"><span>0</span><span>默认 30%</span><span>100%</span></div>
+              {/* 「默认 30%」对着滑块在 30% 时的中心（滑块宽 16） */}
+              <div className="relative mt-1 flex justify-between font-mono text-[10px] text-faint"><span>0</span><span className="absolute left-[calc(8px+(100%-16px)*0.3)] -ml-8 w-16 text-center">默认 30%</span><span>100%</span></div>
             </div>
           </div>
           {b.held && b.on && <div className="mt-1.5 flex items-start gap-1.5 rounded-[10px] bg-warn-soft px-2.5 py-1.5 text-[11.5px] leading-relaxed text-warn"><TriangleAlert size={13} className="mt-px shrink-0" />共享屏幕带着系统声音，里面已经有音乐了，背景音乐先静音。</div>}

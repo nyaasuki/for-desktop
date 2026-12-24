@@ -60,7 +60,7 @@ export function InviteCard({ code, onDone, big }: { code: string; onDone?: () =>
           </span>
           <div className="min-w-0 flex-1 leading-tight">
             <div className="truncate text-[15px] font-bold">{st.loading ? '正在查看邀请…' : inv ? inv.serverName : '邀请无效或已过期'}</div>
-            {inv && <div className="mt-1 flex items-center gap-2 font-mono text-[11.5px] text-faint"><Users size={12} />{inv.memberCount} 位成员 · #{inv.channelName}</div>}
+            {inv && <div className="mt-1 flex items-center gap-2 font-mono text-[11.5px] text-faint"><Users size={12} className="shrink-0" /><span className="min-w-0 truncate">{inv.memberCount} 位成员 · #{inv.channelName}</span></div>}
           </div>
           {inv && (
             <button onClick={go} disabled={busy}

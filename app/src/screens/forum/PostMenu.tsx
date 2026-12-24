@@ -14,7 +14,8 @@ import { TagKey } from './parts'
   复制链接、删除帖子（发帖人、能管理消息的人）。服务器也按同样的规则拦。
 */
 
-export function PostMenu({ postId, size = 34 }: { postId: string; size?: number }) {
+/** onPins：标题栏太窄、放不下「置顶消息」键时传进来，收进菜单第一项 */
+export function PostMenu({ postId, size = 34, onPins }: { postId: string; size?: number; onPins?: () => void }) {
   const { client } = useClient()
   const c = client!
   const st = useSnapshot(() => {
@@ -34,6 +35,7 @@ export function PostMenu({ postId, size = 34 }: { postId: string; size?: number 
         <Menu.Portal className="relative z-50">
           <Menu.Positioner className="z-50 outline-none" align="end" sideOffset={6}>
             <Menu.Popup className={menuPopup}>
+              {onPins && <Menu.Item onClick={onPins} className={menuItem}><Pin size={15} />看置顶消息</Menu.Item>}
               {(st.mine || st.mod) && <Menu.Item onClick={() => setEdit(true)} className={menuItem}><Pencil size={15} />编辑标题和标签</Menu.Item>}
               {st.mod && <Menu.Item onClick={() => void ch()?.editPost({ pinned: !st.pinned }).catch(() => {})} className={menuItem}>{st.pinned ? <><PinOff size={15} />取消置顶</> : <><Pin size={15} />置顶帖子</>}</Menu.Item>}
               {st.mod && <Menu.Item onClick={() => void ch()?.editPost({ closed: !st.closed }).catch(() => {})} className={menuItem}>{st.closed ? <><LockOpen size={15} />重新打开</> : <><Lock size={15} />关闭帖子</>}</Menu.Item>}

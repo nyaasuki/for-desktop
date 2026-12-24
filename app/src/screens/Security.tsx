@@ -22,7 +22,7 @@ function Modal({ open, setOpen, title, desc, children }: { open: boolean; setOpe
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Portal>
-        <Dialog.Backdrop className={backdrop} />
+        <Dialog.Backdrop forceRender className={backdrop} />
         <Dialog.Popup className={popup}>
           <Dialog.Title className="text-[17px] font-bold">{title}</Dialog.Title>
           {desc && <Dialog.Description className="mt-1 text-[13px] leading-relaxed text-sub">{desc}</Dialog.Description>}
