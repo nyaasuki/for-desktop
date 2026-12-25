@@ -120,10 +120,11 @@ export function FriendsPage() {
                             <FriendMenu name={r.name} onRemove={() => run(() => user(r.id).removeFriend())} onBlock={() => run(() => user(r.id).blockUser())} />
                           </div>
                         ) : r.rel === 'Blocked' ? (
-                          <button onClick={() => run(() => user(r.id).unblockUser())} className="well h-8 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:text-ink">解除屏蔽</button>
+                          <button onClick={() => run(() => user(r.id).unblockUser())} className="well h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold whitespace-nowrap text-sub hover:text-ink">解除屏蔽</button>
                         ) : (
                           <>
-                            <span className="mr-2 font-mono text-[11px] text-faint">{r.rel === 'Incoming' ? '请求加你为好友' : '已发送请求'}</span>
+                            {/* 一行放不下时先收起这句，留住对方的名字；右边有没有「接受」键也能分清是谁发的 */}
+                            <span className={cx('mr-2 shrink-0 font-mono text-[11px] whitespace-nowrap text-faint', r.rel === 'Incoming' ? '@max-w340:hidden' : '@max-w300:hidden')}>{r.rel === 'Incoming' ? '请求加你为好友' : '已发送请求'}</span>
                             <div className="flex gap-1">
                               {r.rel === 'Incoming' && <Key label="接受" onClick={() => run(() => user(r.id).addFriend())}><Check size={16} className="text-mint" /></Key>}
                               <Key label={r.rel === 'Incoming' ? '拒绝' : '取消请求'} onClick={() => run(() => user(r.id).removeFriend())}><X size={16} /></Key>
@@ -151,7 +152,7 @@ export function FriendsPage() {
 function FriendRow({ r, children }: { r: FriendRowData; children: ReactNode }) {
   return (
     <motion.div layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -16, transition: { duration: 0.18 } }} transition={soft}
-      className="group flex h-[60px] items-center gap-3 rounded-2xl px-3 transition-colors hover:bg-paper/60">
+      className="group @container flex h-[60px] items-center gap-3 rounded-2xl px-3 transition-colors hover:bg-paper/60">
       <ProfilePopover userId={r.id} side="right"><Avatar id={r.id} name={r.name} src={r.avatar} size={38} presence={r.rel === 'Friend' ? r.presence : undefined} /></ProfilePopover>
       <div className="min-w-0 flex-1 leading-tight">
         <div className="flex items-center gap-1.5">
