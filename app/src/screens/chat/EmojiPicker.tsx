@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { LayoutGroup, motion } from 'motion/react'
 import { Clock, Search, Smile } from 'lucide-react'
 import { useClient } from '../../lib/client'
+import { isAppleWebKit } from '../../lib/native'
 import { useSnapshot } from '../../lib/solid'
 import { DEFAULT_RECENT, GROUPS, loadEmoji, pushRecent, recentEmoji, searchEmoji, type EmojiItem } from '../../lib/emoji'
 import { cx, spring } from '../../ui'
@@ -15,6 +16,13 @@ export type Picked = { kind: 'unicode'; char: string } | { kind: 'custom'; id: s
 
 /** 装表情面板的弹出卡片：窗口矮、上下放不下时把表情格子压矮，搜索框和分类始终看得到 */
 export const EMOJI_POPUP = 'raised flex max-h-[calc(var(--available-height)/var(--ui-zoom,1))] origin-[var(--transform-origin)] flex-col rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
+
+/*
+  苹果的 WebKit 排每一行字时，会单独拿第一个和最后一个 UTF-16 单元去查字体。多数表情由两个单元组成，半个单元没有字体认得，
+  每次都把系统字体搜一遍，1900 多个表情每次打开都要卡几秒。前后各垫一个看不见、不占宽度的 U+2060，查的就是它，不再搜。
+  只用在画出来的字上：选中、预览用的还是原来的表情；读屏另给 aria-label，也不让选中复制。别的平台没有这个问题，不加
+*/
+const cellText = (s: string) => (isAppleWebKit ? `\u2060${s}\u2060` : s)
 
 /** full：手机底部面板里用，占满宽度、格子大一点、没有悬停预览 */
 export function EmojiPicker({ serverId, onPick, autoFocus = true, full }: { serverId?: string; onPick: (p: Picked, keepOpen: boolean) => void; autoFocus?: boolean; full?: boolean }) {
@@ -57,9 +65,9 @@ export function EmojiPicker({ serverId, onPick, autoFocus = true, full }: { serv
   }
 
   const cell = (key: string, show: string, name: string, onClick: () => void, img?: string) => (
-    <button key={key} onMouseDown={(e) => { e.preventDefault(); shift.current = e.shiftKey }} onClick={onClick} onMouseEnter={() => setHover.current({ show: img ?? show, name })} title={name}
-      className={cx('grid place-items-center rounded-[10px] leading-none transition-transform', full ? 'aspect-square w-full text-[26px] active:bg-rose-soft/60' : 'size-9 text-[22px] hover:scale-115 hover:bg-rose-soft/60')}>
-      {img ? <img src={img} alt={name} className="size-7 object-contain" loading="lazy" draggable={false} /> : show}
+    <button key={key} onMouseDown={(e) => { e.preventDefault(); shift.current = e.shiftKey }} onClick={onClick} onMouseEnter={() => setHover.current({ show: img ?? show, name })} title={name} aria-label={isAppleWebKit && !img ? show : undefined}
+      className={cx('grid place-items-center rounded-[10px] leading-none transition-transform', isAppleWebKit && 'select-none', full ? 'aspect-square w-full text-[26px] active:bg-rose-soft/60' : 'size-9 text-[22px] hover:scale-115 hover:bg-rose-soft/60')}>
+      {img ? <img src={img} alt={name} className="size-7 object-contain" loading="lazy" draggable={false} /> : cellText(show)}
     </button>
   )
   const section = (k: string, title: string, children: React.ReactNode) => (

@@ -10,6 +10,8 @@ export const isWeb = !isTauri
 export const isMac = typeof navigator !== 'undefined' && /Macintosh|Mac OS X/.test(navigator.userAgent) && (navigator.maxTouchPoints ?? 0) <= 1
 /** Mac 桌面版：窗口按钮用系统的红黄绿、系统设置的说法；共享屏幕、背景音乐、按键说话走 Mac 自己的做法 */
 export const isMacApp = isTauri && isMac
+/** 苹果的 WebKit：Mac 版、iPhone / iPad、Safari（不含 Mac 上的 Chrome）。和 index.css 里苹果那份字体表是同一个条件 */
+export const isAppleWebKit = typeof CSS !== 'undefined' && CSS.supports('font', '-apple-system-body')
 
 const MAC_KEY: Record<string, string> = { Ctrl: '⌘', Alt: '⌥', Shift: '⇧' }
 /** 设置里快捷键表的写法（空格分开，每段画成一个键帽）：Mac 上换成 ⌘ ⌥ ⇧；后退、前进在 Mac 上是 ⌘ [ / ] */
