@@ -272,12 +272,18 @@ export function PixelBadge({ b, size = 16 }: { b: Badge; size?: number }) {
   return <img src={badgeUrl(b)} alt={b.name} width={size} height={size} draggable={false} className={cx('inline-block shrink-0', b.fx === 'bob' && 'px-bob')} />
 }
 
-/** 名字后面那一串徽章，悬停显示名字和说明 */
-export function UserBadges({ ids, size = 16 }: { ids?: string[]; size?: number }) {
+/*
+  消息的名字那一行窄于 260 时（最小窗口开着置顶 / 搜索面板）：徽章只用名字和时间剩下的地方，放不下的换到第二行被裁掉，
+  露出来的都是完整的。空的 before 占住第一行，不然连一个都放不下时会露半个。上下多留 3 像素，会上下跳的徽章不被裁
+*/
+const FIT = "@max-[260px]/head:-my-[3px] @max-[260px]/head:h-[calc(var(--bs)+6px)] @max-[260px]/head:max-w-max @max-[260px]/head:min-w-0 @max-[260px]/head:flex-1 @max-[260px]/head:flex-wrap @max-[260px]/head:content-start @max-[260px]/head:gap-y-2 @max-[260px]/head:overflow-hidden @max-[260px]/head:py-[3px] @max-[260px]/head:before:-mr-1 @max-[260px]/head:before:h-(--bs) @max-[260px]/head:before:w-0 @max-[260px]/head:before:content-['']"
+
+/** 名字后面那一串徽章，悬停显示名字和说明。fit：放在 @container/head 的一行里，窄了先收徽章、留住名字 */
+export function UserBadges({ ids, size = 16, fit }: { ids?: string[]; size?: number; fit?: boolean }) {
   const list = useBadgeList(ids)
   if (!list.length) return null
   return (
-    <span className="inline-flex shrink-0 items-center gap-1">
+    <span className={cx('inline-flex shrink-0 items-center gap-1', fit && FIT)} style={fit ? { '--bs': `${size}px` } as React.CSSProperties : undefined}>
       {list.map((b) => (
         <Tip key={b.id} label={b.desc ? `${b.name} · ${b.desc}` : b.name}>
           {b.pixel ? <PixelBadge b={b.pixel} size={size} /> : <img src={b.img} alt={b.name} width={size} height={size} className="inline-block shrink-0 object-contain [image-rendering:pixelated]" />}

@@ -304,9 +304,10 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
         )}
 
         {joined && (
-          <div className="flex shrink-0 justify-center pb-4">
-            <div className="raised flex items-center gap-1.5 rounded-[20px] p-2">
-              <div className="lcd mr-1 flex h-10 items-center gap-2 rounded-[13px] px-3">
+          // 卡片窄（最小窗口 + 界面放大）时按键栏跟着收：先藏波形（左下角通话卡上还有一份），再把「断开」收成图标，最后去掉分隔线、收紧间距
+          <div className="@container flex shrink-0 justify-center pb-4">
+            <div className="raised flex items-center gap-1.5 rounded-[20px] p-2 @max-[320px]:gap-1 @max-[320px]:p-1.5">
+              <div className="lcd mr-1 flex h-10 items-center gap-2 rounded-[13px] px-3 @max-[460px]:hidden">
                 <DotWave live={v.micLive} source={micAnalyser} cols={14} />
               </div>
               <Key label={v.muted || v.deafened ? '取消静音' : '静音'} on={v.muted || v.deafened} led={v.muted || v.deafened} onClick={toggleMute} size={40}>{v.muted || v.deafened ? <MicOff size={18} /> : <Mic size={18} />}</Key>
@@ -314,10 +315,10 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
               <CamKey size={40} />
               <Key label={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? '停止共享' : '共享屏幕'} detail={v.sharing && v.shareSoftware ? SOFT_LONG : undefined} on={v.sharing} led={v.sharing && !v.shareSoftware} onClick={toggleShare} size={40} disabled={!v.canVideo && !v.sharing} className="disabled:opacity-40">{v.sharing ? <MonitorX size={18} /> : <MonitorUp size={18} />}{v.sharing && v.shareSoftware && <SoftBadge />}</Key>
               <Key label={nrOn ? (s.noise === 'browser' ? '降噪：系统自带（点击关闭）' : '降噪：DeepFilterNet（点击关闭）') : '降噪已关闭（点击开启）'} on={nrOn} onClick={() => setSettings({ noise: nrOn ? 'off' : noDfn ? 'browser' : 'deepfilter' })} size={40}><AudioLines size={18} /></Key>
-              <span className="mx-1 h-6 w-px bg-edge" />
-              <motion.button whileTap={{ scale: 0.95 }} transition={spring} onClick={leaveVoice}
-                className="flex h-10 items-center gap-2 rounded-[12px] bg-rose px-4 text-[13.5px] font-semibold text-white hover:brightness-105">
-                <PhoneOff size={17} />断开
+              <span className="mx-1 h-6 w-px shrink-0 bg-edge @max-[320px]:hidden" />
+              <motion.button whileTap={{ scale: 0.95 }} transition={spring} onClick={leaveVoice} aria-label="断开" title="断开"
+                className="flex h-10 shrink-0 items-center justify-center gap-2 rounded-[12px] bg-rose px-4 text-[13.5px] font-semibold whitespace-nowrap text-white hover:brightness-105 @max-[360px]:w-10 @max-[360px]:px-0">
+                <PhoneOff size={18} className="shrink-0" /><span className="@max-[360px]:hidden">断开</span>
               </motion.button>
             </div>
           </div>

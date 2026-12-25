@@ -157,7 +157,8 @@ function FriendRow({ r, children }: { r: FriendRowData; children: ReactNode }) {
         <div className="flex items-center gap-1.5">
           <span className="min-w-0 truncate text-[14px] font-semibold">{r.name}</span>
           <UserBadges ids={r.badges} size={14} />
-          <span className="hidden font-mono text-[11px] text-faint group-hover:inline">{r.username}#{r.disc}</span>
+          {/* 只用名字和徽章剩下的地方，放不下就截短，不挤名字、不伸到右边的按键下面 */}
+          <span className="hidden min-w-0 flex-1 truncate font-mono text-[11px] text-faint group-hover:block">{r.username}#{r.disc}</span>
         </div>
         <div className="mt-0.5 truncate text-[12px] text-faint">
           {r.rel !== 'Friend' ? `${r.username}#${r.disc}` : r.activity ? <ActivityLine a={r.activity} className="text-sub" /> : r.status ?? presenceText[r.presence]}

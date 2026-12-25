@@ -73,7 +73,8 @@ export function EmojiPicker({ serverId, onPick, autoFocus = true, full }: { serv
         <input autoFocus={autoFocus} value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜索表情，比如「笑」「猫」或 smile" className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint" />
       </label>
       <LayoutGroup id="emoji-tabs">
-        <div className="mb-1 flex shrink-0 gap-0.5 overflow-x-auto px-0.5">
+        {/* 电脑上面板固定 370 宽，有自定义表情时 11 个分类要刚好放下：间距 2 会超出 6 像素，冒出横向滚动条 */}
+        <div className={cx('mb-1 flex shrink-0 overflow-x-auto px-0.5', full ? 'gap-0.5' : 'gap-px')}>
           {tabs.map((t) => (
             <button key={t.k} title={t.label} aria-label={t.label} onMouseDown={(e) => e.preventDefault()} onClick={() => jump(t.k)}
               className={cx('relative grid shrink-0 place-items-center rounded-[9px]', full ? 'size-10' : 'size-8', tab === t.k && !q ? 'text-rose-deep' : 'text-sub hover:bg-black/[0.04]')}>
