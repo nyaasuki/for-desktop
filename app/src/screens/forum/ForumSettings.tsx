@@ -54,7 +54,7 @@ export function ForumSettingsDialog({ forumId, open, setOpen }: { forumId: strin
         <div className="flex flex-col gap-1.5">
           {tags.map((t, i) => (
             // 窄（手机 + 界面大小放大）：不到 320 宽「谁能用」换成短字（所有人 / 管理员）；不到 260 宽名字框和删除键换到第二行
-            <div key={t.id} className="raised flex min-h-12 min-w-0 items-center gap-2 rounded-[14px] pr-1.5 pl-2 @max-[259px]:flex-wrap @max-[259px]:gap-y-1 @max-[259px]:py-1.5">
+            <div key={t.id} className="raised flex min-h-12 min-w-0 items-center gap-2 rounded-[14px] pr-1.5 pl-2 @max-w259:flex-wrap @max-w259:gap-y-1 @max-w259:py-1.5">
               <span className="flex shrink-0 flex-col">
                 <button type="button" onClick={() => move(i, -1)} disabled={i === 0} aria-label="往前挪" className="grid h-4 w-5 place-items-center text-faint hover:text-ink disabled:opacity-30"><ArrowUp size={12} /></button>
                 <button type="button" onClick={() => move(i, 1)} disabled={i === tags.length - 1} aria-label="往后挪" className="grid h-4 w-5 place-items-center text-faint hover:text-ink disabled:opacity-30"><ArrowDown size={12} /></button>
@@ -62,15 +62,15 @@ export function ForumSettingsDialog({ forumId, open, setOpen }: { forumId: strin
               <input value={t.emoji ?? ''} onChange={(e) => setTags(tags.map((x, j) => (j === i ? { ...x, emoji: [...e.target.value].slice(-2).join('') } : x)))} aria-label="标签前面的表情" placeholder="🙂"
                 className="lcd size-8 shrink-0 rounded-[10px] text-center text-[15px] leading-none outline-none placeholder:opacity-40" />
               <input value={t.name} onChange={(e) => setTags(tags.map((x, j) => (j === i ? { ...x, name: e.target.value.slice(0, 20) } : x)))} aria-label="标签名字" placeholder="标签名字"
-                className={cx('h-8 min-w-0 flex-1 rounded-[9px] bg-transparent px-1.5 text-[13.5px] font-semibold outline-none focus:bg-field @max-[259px]:order-last @max-[259px]:basis-[calc(100%-36px)]', !t.name.trim() && 'shadow-[0_0_0_1.5px_var(--color-rose)]')} />
+                className={cx('h-8 min-w-0 flex-1 rounded-[9px] bg-transparent px-1.5 text-[13.5px] font-semibold outline-none focus:bg-field @max-w259:order-last @max-w259:basis-[calc(100%-36px)]', !t.name.trim() && 'shadow-[0_0_0_1.5px_var(--color-rose)]')} />
               <button type="button" onClick={() => setTags(tags.map((x, j) => (j === i ? { ...x, moderated: !x.moderated } : x)))} aria-pressed={!!t.moderated}
                 aria-label={t.moderated ? '只有管理员能加' : '大家都能用'}
-                className={cx('flex h-7 shrink-0 items-center gap-1 rounded-md px-2 font-mono text-[10.5px] font-bold whitespace-nowrap @max-[259px]:ml-auto', t.moderated ? 'bg-blue-soft text-blue' : 'text-faint hover:bg-black/[0.05]')}>
+                className={cx('flex h-7 shrink-0 items-center gap-1 rounded-md px-2 font-mono text-[10.5px] font-bold whitespace-nowrap @max-w259:ml-auto', t.moderated ? 'bg-blue-soft text-blue' : 'text-faint hover:bg-black/[0.05]')}>
                 {t.moderated && <Lock size={10} />}
-                <span className="@max-[319px]:hidden">{t.moderated ? '只有管理员能加' : '大家都能用'}</span>
-                <span className="hidden @max-[319px]:inline" aria-hidden>{t.moderated ? '管理员' : '所有人'}</span>
+                <span className="@max-w319:hidden">{t.moderated ? '只有管理员能加' : '大家都能用'}</span>
+                <span className="hidden @max-w319:inline" aria-hidden>{t.moderated ? '管理员' : '所有人'}</span>
               </button>
-              <button type="button" onClick={() => setTags(tags.filter((_, j) => j !== i))} aria-label={'删掉标签 ' + t.name} className="grid size-7 shrink-0 place-items-center @max-[259px]:order-last rounded-[9px] text-faint hover:bg-black/[0.05] hover:text-ink"><X size={14} /></button>
+              <button type="button" onClick={() => setTags(tags.filter((_, j) => j !== i))} aria-label={'删掉标签 ' + t.name} className="grid size-7 shrink-0 place-items-center @max-w259:order-last rounded-[9px] text-faint hover:bg-black/[0.05] hover:text-ink"><X size={14} /></button>
             </div>
           ))}
         </div>

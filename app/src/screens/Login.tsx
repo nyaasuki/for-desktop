@@ -696,7 +696,7 @@ export function Login({ link, onLinkDone }: { link?: EmailLink; onLinkDone?: () 
           className="raised flex w-[min(940px,100%)] gap-2 rounded-[32px] p-2">
           <div className="relative hidden w-[min(440px,calc(100%-480px))] shrink-0 flex-col justify-between overflow-hidden rounded-[26px] bg-field p-8 ring-1 ring-edge short:py-6 md:flex">
             <div className="font-mono text-[11px] tracking-wider text-faint">SELF-HOSTED · 自建服务器</div>
-            <div className="@container py-10 short:py-6"><div className="@max-[358px]:[zoom:0.8]"><DotLogo /></div></div>
+            <div className="@container py-10 short:py-6"><div className="@max-w358:[zoom:0.8]"><DotLogo /></div></div>
             <div>
               <div className="text-[20px] font-bold">{step === 'register' || step === 'verify' ? '欢迎加入' : '欢迎回来'}</div>
               <div className="mt-1 text-[13.5px] leading-relaxed text-sub">和朋友们的小窝，开黑、聊天、分享截图。</div>
