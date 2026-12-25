@@ -69,7 +69,7 @@ export function Stream({ identity, big, kind = 'screen', mirror, fit = 'contain'
           </motion.div>
         )}
       </AnimatePresence>
-      {size && big && kind === 'screen' && !switching && <span className="absolute top-3 left-3 rounded-lg bg-shade/45 px-2 py-1 font-mono text-[10.5px] text-white/85 backdrop-blur @max-[408px]:flex @max-[408px]:h-8 @max-[408px]:items-center @max-[408px]:py-0">{size.w}×{size.h}</span>}
+      {size && big && kind === 'screen' && !switching && <span className="absolute top-3 left-3 rounded-lg bg-shade/45 px-2 py-1 font-mono text-[10.5px] text-white/85 backdrop-blur @max-w408:flex @max-w408:h-8 @max-w408:items-center @max-w408:py-0">{size.w}×{size.h}</span>}
     </div>
   )
 }
@@ -138,8 +138,8 @@ function StreamSound({ id, name, has }: { id: string; name: string; has: boolean
         <>
           <input type="range" aria-label={`${name} 的直播音量`} min={0} max={2} step={0.01} value={vol} title="双击回到 100%"
             onChange={(e) => setVol(+e.target.value)} onDoubleClick={() => setVol(1)}
-            style={{ '--p': `${(vol / 2) * 100}%` } as React.CSSProperties} className="stream-range ml-3 w-[84px] @max-[340px]:hidden" />
-          <span className="w-11 shrink-0 text-right font-mono text-[10.5px] text-white/85 tabular-nums @max-[340px]:hidden">{Math.round(vol * 100)}%</span>
+            style={{ '--p': `${(vol / 2) * 100}%` } as React.CSSProperties} className="stream-range ml-3 w-[84px] @max-w340:hidden" />
+          <span className="w-11 shrink-0 text-right font-mono text-[10.5px] text-white/85 tabular-nums @max-w340:hidden">{Math.round(vol * 100)}%</span>
         </>
       )}
       <button aria-label={on ? '关闭直播声音' : '打开直播声音'} title={on ? '关闭直播声音' : '直播声音关着，点击打开'} onClick={toggle}
@@ -183,7 +183,7 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
           <Avatar id={p.id} name={p.name} src={p.avatar} size={compact ? 44 : 76} speaking={speaking} />
         </div>
       )}
-      <div className={cx('absolute inset-x-3 bottom-3 flex items-center gap-1.5 pr-(--ctlw) @max-[408px]:pr-0', hasCtl && 'min-h-8 @max-[408px]:min-h-0')} style={{ '--ctlw': `${ctlW}px` } as React.CSSProperties}>
+      <div className={cx('absolute inset-x-3 bottom-3 flex items-center gap-1.5 pr-(--ctlw) @max-w408:pr-0', hasCtl && 'min-h-8 @max-w408:min-h-0')} style={{ '--ctlw': `${ctlW}px` } as React.CSSProperties}>
         <span className={cx('flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 text-[12px] font-semibold', showStream ? 'bg-shade/45 text-white backdrop-blur' : 'bg-paper/80 text-ink')}>
           <span className="truncate">{p.name}</span>
           {p.micOff && <MicOff size={12} className="shrink-0 text-rose" />}
@@ -207,7 +207,7 @@ export function Tile({ p, speaking, live, focused, compact, onClick, me }: { p: 
         <div {...ctl.bar} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}
           className={cx('absolute right-3 bottom-3 flex items-center gap-2 transition-opacity duration-200 has-focus-visible:opacity-100 pointer-coarse:opacity-100', ctl.shown ? 'opacity-100' : 'opacity-0',
             // 画面窄（手机竖屏）：控制条挪到右上角，和左上角的分辨率标签对齐（两边都是 32 高），名字那一行整行留给名字
-            '@max-[408px]:top-3 @max-[408px]:bottom-auto')}>
+            '@max-w408:top-3 @max-w408:bottom-auto')}>
           {sound && <StreamSound id={p.id} name={p.name} has={hasSound} />}
           {canFull && (
             <button aria-label={full ? '退出全屏' : '全屏'} title={full ? '退出全屏（Esc）' : '全屏'} onClick={toggleFull}
@@ -306,8 +306,8 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
         {joined && (
           // 卡片窄（最小窗口 + 界面放大）时按键栏跟着收：先藏波形（左下角通话卡上还有一份），再把「断开」收成图标，最后去掉分隔线、收紧间距
           <div className="@container flex shrink-0 justify-center pb-4">
-            <div className="raised flex items-center gap-1.5 rounded-[20px] p-2 @max-[320px]:gap-1 @max-[320px]:p-1.5">
-              <div className="lcd mr-1 flex h-10 items-center gap-2 rounded-[13px] px-3 @max-[460px]:hidden">
+            <div className="raised flex items-center gap-1.5 rounded-[20px] p-2 @max-w320:gap-1 @max-w320:p-1.5">
+              <div className="lcd mr-1 flex h-10 items-center gap-2 rounded-[13px] px-3 @max-w460:hidden">
                 <DotWave live={v.micLive} source={micAnalyser} cols={14} />
               </div>
               <Key label={v.muted || v.deafened ? '取消静音' : '静音'} on={v.muted || v.deafened} led={v.muted || v.deafened} onClick={toggleMute} size={40}>{v.muted || v.deafened ? <MicOff size={18} /> : <Mic size={18} />}</Key>
@@ -315,10 +315,10 @@ export function VoiceStage({ channelId, serverId, onChat }: { channelId: string;
               <CamKey size={40} />
               <Key label={!v.canVideo && !v.sharing ? '这里不能共享屏幕' : v.sharing ? '停止共享' : '共享屏幕'} detail={v.sharing && v.shareSoftware ? SOFT_LONG : undefined} on={v.sharing} led={v.sharing && !v.shareSoftware} onClick={toggleShare} size={40} disabled={!v.canVideo && !v.sharing} className="disabled:opacity-40">{v.sharing ? <MonitorX size={18} /> : <MonitorUp size={18} />}{v.sharing && v.shareSoftware && <SoftBadge />}</Key>
               <Key label={nrOn ? (s.noise === 'browser' ? '降噪：系统自带（点击关闭）' : '降噪：DeepFilterNet（点击关闭）') : '降噪已关闭（点击开启）'} on={nrOn} onClick={() => setSettings({ noise: nrOn ? 'off' : noDfn ? 'browser' : 'deepfilter' })} size={40}><AudioLines size={18} /></Key>
-              <span className="mx-1 h-6 w-px shrink-0 bg-edge @max-[320px]:hidden" />
+              <span className="mx-1 h-6 w-px shrink-0 bg-edge @max-w320:hidden" />
               <motion.button whileTap={{ scale: 0.95 }} transition={spring} onClick={leaveVoice} aria-label="断开" title="断开"
-                className="flex h-10 shrink-0 items-center justify-center gap-2 rounded-[12px] bg-rose px-4 text-[13.5px] font-semibold whitespace-nowrap text-white hover:brightness-105 @max-[360px]:w-10 @max-[360px]:px-0">
-                <PhoneOff size={18} className="shrink-0" /><span className="@max-[360px]:hidden">断开</span>
+                className="flex h-10 shrink-0 items-center justify-center gap-2 rounded-[12px] bg-rose px-4 text-[13.5px] font-semibold whitespace-nowrap text-white hover:brightness-105 @max-w360:w-10 @max-w360:px-0">
+                <PhoneOff size={18} className="shrink-0" /><span className="@max-w360:hidden">断开</span>
               </motion.button>
             </div>
           </div>

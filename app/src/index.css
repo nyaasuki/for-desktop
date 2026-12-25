@@ -56,6 +56,28 @@
   --color-warn: #8a5a12;
   --color-warn-soft: #f6ead2;
   --color-spoiler: #57524d;
+
+  /*
+    容器查询的门槛，用法 @max-w460:hidden（容器窄于 460 时）。数字是像素，值写成 rem（÷ 16）。
+    不要写 @max-[460px]：Mac 版放大界面时（WKWebView 的页面缩放），WebKit 拿放大后的容器宽度去比没放大的 px，
+    125% 下 412 宽的容器会当成 515，该收的不收；rem、em 会跟着缩放，算得对。要新的宽度就在这里加一行
+  */
+  --container-w44: 2.75rem;
+  --container-w180: 11.25rem;
+  --container-w250: 15.625rem;
+  --container-w259: 16.1875rem;
+  --container-w260: 16.25rem;
+  --container-w300: 18.75rem;
+  --container-w319: 19.9375rem;
+  --container-w320: 20rem;
+  --container-w340: 21.25rem;
+  --container-w358: 22.375rem;
+  --container-w360: 22.5rem;
+  --container-w400: 25rem;
+  --container-w408: 25.5rem;
+  --container-w420: 26.25rem;
+  --container-w460: 28.75rem;
+  --container-w580: 36.25rem;
 }
 
 /* 跟主题有关、又不是 Tailwind 颜色的值 */

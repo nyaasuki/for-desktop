@@ -163,13 +163,13 @@ function ForumList({ channelId, serverId, onBack, backCount }: { channelId: stri
           <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索帖子标题" aria-label="搜索帖子标题" className={cx('h-full min-w-0 flex-1 bg-transparent text-ink outline-none placeholder:text-faint', phone && 'text-[16px]')} />
           {query && <button onClick={() => setQuery('')} aria-label="清空搜索" className="grid size-6 shrink-0 place-items-center rounded-md hover:text-ink"><X size={14} /></button>}
         </label>
-        {!phone && <span className="hidden h-0 basis-full @max-[580px]:order-1 @max-[580px]:block" />}
-        {!phone && <MiniSeg cls="@max-[580px]:order-2" id={'layout-' + channelId} value={layout} set={(v) => setForumLocal(channelId, { layout: v })} options={[{ v: 'list', label: <List size={16} />, tip: '列表' }, { v: 'grid', label: <LayoutGrid size={16} />, tip: '画廊' }]} />}
+        {!phone && <span className="hidden h-0 basis-full @max-w580:order-1 @max-w580:block" />}
+        {!phone && <MiniSeg cls="@max-w580:order-2" id={'layout-' + channelId} value={layout} set={(v) => setForumLocal(channelId, { layout: v })} options={[{ v: 'list', label: <List size={16} />, tip: '列表' }, { v: 'grid', label: <LayoutGrid size={16} />, tip: '画廊' }]} />}
         {/* 特别窄（小窗口又展开服务器栏）时排序只写「回复 / 发帖」、发帖键只留加号，两组切换还能并排 */}
-        {!phone && <MiniSeg cls="@max-[580px]:order-2" id={'sort-' + channelId} value={sort} set={(v) => setForumLocal(channelId, { sort: v })} options={[{ v: 'activity', label: <><span className="@max-[300px]:hidden">最新</span>回复</>, tip: '最新回复' }, { v: 'created', label: <><span className="@max-[300px]:hidden">最新</span>发帖</>, tip: '最新发帖' }]} />}
+        {!phone && <MiniSeg cls="@max-w580:order-2" id={'sort-' + channelId} value={sort} set={(v) => setForumLocal(channelId, { sort: v })} options={[{ v: 'activity', label: <><span className="@max-w300:hidden">最新</span>回复</>, tip: '最新回复' }, { v: 'created', label: <><span className="@max-w300:hidden">最新</span>发帖</>, tip: '最新发帖' }]} />}
         {head.canPost && (phone
           ? <button onClick={() => setComposing(true)} aria-label="发新帖" className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-rose text-white"><Plus size={18} /></button>
-          : <button onClick={() => setComposing(true)} aria-label="发新帖" className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[12px] bg-rose px-4 text-[13.5px] font-bold whitespace-nowrap text-white hover:brightness-105 @max-[300px]:w-10 @max-[300px]:px-0"><Plus size={16} /><span className="@max-[300px]:hidden">发新帖</span></button>)}
+          : <button onClick={() => setComposing(true)} aria-label="发新帖" className="flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-[12px] bg-rose px-4 text-[13.5px] font-bold whitespace-nowrap text-white hover:brightness-105 @max-w300:w-10 @max-w300:px-0"><Plus size={16} /><span className="@max-w300:hidden">发新帖</span></button>)}
       </div>
       {phone && (
         <div className="mt-2 flex items-center gap-2">
@@ -322,20 +322,20 @@ function PostRow({ r, phone, onOpen }: { r: Row; phone: boolean; onOpen: () => v
           {/* 标签最多显示 2 个（这一排窄于 340 只显示 1 个），多的写成 +N；右边的数字不被挤掉，放不下时先收发帖人、再截标签名。
               再窄：250 以下「有答案」只留勾，180 以下不显示表情数 */}
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            {r.solved && <Chip tone="mint"><CircleCheck size={11} /><span className="@max-[250px]:hidden">有答案</span></Chip>}
-            {r.tags.slice(0, phone ? 1 : 2).map((t, i) => i === 1 ? <span key={t.id} className="flex min-w-0 shrink @max-[340px]:hidden"><TagChip t={t} squeeze /></span> : <TagChip key={t.id} t={t} squeeze />)}
-            {!phone && r.tags.length === 2 && <span className="hidden shrink-0 font-mono text-[10.5px] font-bold text-faint @max-[340px]:inline">+1</span>}
-            {r.tags.length > (phone ? 1 : 2) && <span className={cx('shrink-0 font-mono text-[10.5px] font-bold text-faint', !phone && '@max-[340px]:hidden')}>+{r.tags.length - (phone ? 1 : 2)}</span>}
-            {!phone && r.tags.length > 2 && <span className="hidden shrink-0 font-mono text-[10.5px] font-bold text-faint @max-[340px]:inline">+{r.tags.length - 1}</span>}
+            {r.solved && <Chip tone="mint"><CircleCheck size={11} /><span className="@max-w250:hidden">有答案</span></Chip>}
+            {r.tags.slice(0, phone ? 1 : 2).map((t, i) => i === 1 ? <span key={t.id} className="flex min-w-0 shrink @max-w340:hidden"><TagChip t={t} squeeze /></span> : <TagChip key={t.id} t={t} squeeze />)}
+            {!phone && r.tags.length === 2 && <span className="hidden shrink-0 font-mono text-[10.5px] font-bold text-faint @max-w340:inline">+1</span>}
+            {r.tags.length > (phone ? 1 : 2) && <span className={cx('shrink-0 font-mono text-[10.5px] font-bold text-faint', !phone && '@max-w340:hidden')}>+{r.tags.length - (phone ? 1 : 2)}</span>}
+            {!phone && r.tags.length > 2 && <span className="hidden shrink-0 font-mono text-[10.5px] font-bold text-faint @max-w340:inline">+{r.tags.length - 1}</span>}
             {/* 发帖人只拿剩下的地方；剩不到能放下头像加一两个字时整块不显示，标签再挤就截断标签名，谁也不压谁 */}
-            <span className="@container ml-1 min-w-0 flex-1"><span className="flex items-center gap-1.5 text-[12px] text-faint @max-[44px]:hidden"><span className="shrink-0"><Avatar id={r.authorId} name={r.author} src={r.avatar} size={16} /></span><span className="truncate">{r.author}</span></span></span>
+            <span className="@container ml-1 min-w-0 flex-1"><span className="flex items-center gap-1.5 text-[12px] text-faint @max-w44:hidden"><span className="shrink-0"><Avatar id={r.authorId} name={r.author} src={r.avatar} size={16} /></span><span className="truncate">{r.author}</span></span></span>
           </div>
-          {r.react > 0 && <span className="flex shrink-0 items-center gap-1 font-mono @max-[180px]:hidden text-[10.5px] text-faint"><span className="text-[12px] leading-none">{r.reactEmoji}</span>{r.react}</span>}
+          {r.react > 0 && <span className="flex shrink-0 items-center gap-1 font-mono @max-w180:hidden text-[10.5px] text-faint"><span className="text-[12px] leading-none">{r.reactEmoji}</span>{r.react}</span>}
           <span className="shrink-0 font-mono text-[10.5px] whitespace-nowrap text-faint">{r.last}</span>
           {r.mentions > 0 && <MentionBadge n={r.mentions} title={`${r.mentions} 条提到你`} />}
         </div>
       </div>
-      {r.img && !phone && <span className="lcd relative shrink-0 rounded-[14px] p-[3px] @max-[420px]:hidden"><img src={r.img} alt="" className="block h-[46px] w-[62px] rounded-[11px] object-cover" /></span>}
+      {r.img && !phone && <span className="lcd relative shrink-0 rounded-[14px] p-[3px] @max-w420:hidden"><img src={r.img} alt="" className="block h-[46px] w-[62px] rounded-[11px] object-cover" /></span>}
     </button>
   )
 }
@@ -355,7 +355,7 @@ function GalleryCard({ r, onOpen }: { r: Row; onOpen: () => void }) {
         <span className="flex-1" />
         <div className="mt-2 flex min-w-0 items-center gap-2.5 text-[12px] text-faint">
           <span className="flex min-w-0 flex-1 items-center gap-1.5"><Avatar id={r.authorId} name={r.author} src={r.avatar} size={18} /><span className="truncate">{r.author}</span></span>
-          {r.react > 0 && <span className="flex shrink-0 items-center gap-1 font-mono @max-[180px]:hidden text-[10.5px]"><span className="text-[12px] leading-none">{r.reactEmoji}</span>{r.react}</span>}
+          {r.react > 0 && <span className="flex shrink-0 items-center gap-1 font-mono @max-w180:hidden text-[10.5px]"><span className="text-[12px] leading-none">{r.reactEmoji}</span>{r.react}</span>}
           <span className="flex shrink-0 items-center gap-1 font-mono text-[10.5px]"><MessageCircle size={12} />{r.replies}</span>
         </div>
       </div>
