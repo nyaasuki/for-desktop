@@ -124,8 +124,8 @@ function Preview({ bind }: { bind: { current: (h: Hover) => void } }) {
   bind.current = setHover
   return (
     // 上下剩的地方不到 220（最小窗口放大到 150%）时整条收起，高度留给表情格子；不能压扁，图标会顶出去。
-    // 收起靠外面这层裁掉：里面那条的描边是阴影，高度变 0 也会留一道线。49 = 上边空 8 + 高 40 + 描边 1
-    <div className="-mx-px -mb-px h-[clamp(0px,(var(--available-height,999px)/var(--ui-zoom,1)-220px)*99,49px)] shrink-0 overflow-hidden px-px">
+    // 收起靠外面这层裁掉：里面那条的描边是阴影，高度变 0 也会留一道线。乘 9999 是为了要么全有要么全无，不露半条。49 = 上边空 8 + 高 40 + 描边 1
+    <div className="-mx-px -mb-px h-[clamp(0px,(var(--available-height,999px)/var(--ui-zoom,1)-220px)*9999,49px)] shrink-0 overflow-hidden px-px">
       <div className="lcd mt-2 flex h-10 items-center gap-2.5 rounded-[12px] px-3">
         {hover ? (hover.show.startsWith('http') ? <img src={hover.show} alt="" className="size-6 object-contain" /> : <span className="text-[20px] leading-none">{hover.show}</span>) : <Smile size={18} className="text-faint" />}
         <span className="truncate font-mono text-[11px] text-faint">{hover?.name ?? '点一下选择 · 按住 Shift 可以连续选'}</span>
