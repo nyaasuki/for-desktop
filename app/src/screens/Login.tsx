@@ -54,7 +54,8 @@ function PasswordInput({ value, set, auto, label = '密码', autoFocus }: { valu
   const [show, setShow] = useState(false)
   return (
     <div className="well flex h-11 items-center rounded-[13px] pr-1.5 focus-within:shadow-[0_0_0_2px_var(--color-rose-line)]">
-      <input type={show ? 'text' : 'password'} aria-label={label} autoComplete={auto} autoFocus={autoFocus} value={value} onChange={(e) => set(e.target.value)} className="h-full min-w-0 flex-1 bg-transparent px-3.5 text-[14px] outline-none" />
+      {/* WebView2 / Edge 会在密码框里再画一个自带的小眼睛，这里已经有自己的，藏掉它（设置里的密码框没有自己的，留着自带的） */}
+      <input type={show ? 'text' : 'password'} aria-label={label} autoComplete={auto} autoFocus={autoFocus} value={value} onChange={(e) => set(e.target.value)} className="h-full min-w-0 flex-1 bg-transparent px-3.5 text-[14px] outline-none [&::-ms-reveal]:hidden" />
       <button type="button" aria-label={show ? '隐藏密码' : '显示密码'} onClick={() => setShow(!show)} className="grid size-8 place-items-center rounded-[10px] text-faint hover:bg-black/[0.05] hover:text-ink">{show ? <EyeOff size={16} /> : <Eye size={16} />}</button>
     </div>
   )
