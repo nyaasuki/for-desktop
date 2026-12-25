@@ -365,9 +365,9 @@ function PermsDialog({ target, open, setOpen }: { target: Target; open: boolean;
                   <div className="flex flex-wrap gap-1.5">
                     {!inCat.length && <span className="px-1 text-[12.5px] leading-relaxed text-faint">还没有频道。这里设的权限只存在这台电脑上，之后你在这台电脑上建进这个分类的频道照着用；别的管理员、别的电脑看不到。</span>}
                     {inCat.map((x) => (
-                      <span key={x.id} className={cx('flex h-7 items-center gap-1 rounded-[9px] px-2 text-[12.5px]', synced(x) ? 'bg-black/[0.04] text-sub' : 'bg-warn-soft text-warn')}>
-                        {x.voice ? <Volume2 size={12} /> : x.ann ? <Megaphone size={12} /> : x.forum ? <MessagesSquare size={12} /> : <Hash size={12} />}{x.name}
-                        <span className="ml-0.5 font-mono text-[10.5px] opacity-75">{synced(x) ? '已同步' : '自定义'}</span>
+                      <span key={x.id} className={cx('flex h-7 max-w-full items-center gap-1 rounded-[9px] px-2 text-[12.5px] [&>svg]:shrink-0', synced(x) ? 'bg-black/[0.04] text-sub' : 'bg-warn-soft text-warn')}>
+                        {x.voice ? <Volume2 size={12} /> : x.ann ? <Megaphone size={12} /> : x.forum ? <MessagesSquare size={12} /> : <Hash size={12} />}<span className="min-w-0 truncate" title={x.name}>{x.name}</span>
+                        <span className="ml-0.5 shrink-0 font-mono text-[10.5px] opacity-75">{synced(x) ? '已同步' : '自定义'}</span>
                       </span>
                     ))}
                   </div>

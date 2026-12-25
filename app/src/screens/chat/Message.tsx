@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { UserBadges } from '../../lib/badges'
+import { useCompact } from '../../lib/settings'
 import { ProfilePopover } from '../Profile'
 import { motion, useReducedMotion } from 'motion/react'
 import { inviteCode, inviteCodes } from '../../lib/invite'
@@ -150,6 +151,7 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
   const selected = useIsSelected(id)
   const [confirm, setConfirm] = useState(false)
   const reduce = useReducedMotion()
+  const compact = useCompact()
   if (!v) return null
   const del = (skip: boolean) => { if (skip) c.messages.get(id)?.delete().catch(() => {}); else setConfirm(true) }
 
@@ -259,8 +261,8 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
             <span title={fullTime(v.at)} className="msg-gutter w-[38px] shrink-0 pt-[5px] text-center font-mono text-[10px] text-faint opacity-0 group-hover:opacity-100">{clock(v.at)}</span>
           ) : (
             <div className="msg-avatar pt-0.5">{v.userId
-              ? <ProfilePopover userId={v.userId} serverId={chat.serverId}><Avatar id={v.authorId} name={v.name} src={v.avatar} size={38} /></ProfilePopover>
-              : <Avatar id={v.authorId} name={v.name} src={v.avatar} size={38} />}</div>
+              ? <ProfilePopover userId={v.userId} serverId={chat.serverId}><Avatar id={v.authorId} name={v.name} src={v.avatar} size={compact ? 28 : 38} /></ProfilePopover>
+              : <Avatar id={v.authorId} name={v.name} src={v.avatar} size={compact ? 28 : 38} />}</div>
           )}
           <div className="min-w-0 flex-1">
             {!grouped && v.interaction && <InteractionLine i={v.interaction} serverId={chat.serverId} />}

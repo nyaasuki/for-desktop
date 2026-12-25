@@ -4,7 +4,8 @@ import { useClient } from '../../lib/client'
 import { useSnapshot } from '../../lib/solid'
 import { Markdown } from '../../lib/markdown'
 import { dismiss, type Ephemeral } from '../../lib/ephemeral'
-import { Avatar, spring } from '../../ui'
+import { useCompact } from '../../lib/settings'
+import { Avatar, cx, spring } from '../../ui'
 import { EmbedView, clock, type Embed } from './Message'
 
 /*
@@ -16,6 +17,7 @@ export function EphemeralItem({ e }: { e: Ephemeral }) {
   const { client } = useClient()
   const c = client!
   const reduce = useReducedMotion()
+  const compact = useCompact()
   const bot = useSnapshot(() => {
     const u = c.users.get(e.bot)
     const mu = e.message?.user
@@ -33,14 +35,14 @@ export function EphemeralItem({ e }: { e: Ephemeral }) {
     <motion.div data-ephemeral={e.kind} initial={reduce ? false : { opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={spring}
       className="group relative mt-2 rounded-2xl px-4 pt-1.5 pb-1 transition-colors hover:bg-paper/45">
       {e.command && (
-        <div className="mb-1 flex h-5 min-w-0 items-center gap-1.5 pl-[52px] text-[12.5px] text-faint">
+        <div className={cx('mb-1 flex h-5 min-w-0 items-center gap-1.5 text-[12.5px] text-faint', compact ? 'pl-[42px]' : 'pl-[52px]')}>
           {e.ikind === 'component' ? <MousePointerClick size={13} className="shrink-0" /> : e.ikind === 'modal' ? <ClipboardList size={13} className="shrink-0" /> : <SquareSlash size={13} className="shrink-0" />}
           <span className="shrink-0">{e.ikind === 'component' ? '你点了' : e.ikind === 'modal' ? '你提交了' : '你使用了'}</span>
           <span className="min-w-0 truncate font-semibold text-sub">{e.ikind === 'command' || !e.ikind ? '/' + e.command : e.command}</span>
         </div>
       )}
       <div className="flex gap-3.5">
-        <div className="pt-0.5"><Avatar id={e.bot} name={bot.name} src={bot.avatar} size={38} /></div>
+        <div className="pt-0.5"><Avatar id={e.bot} name={bot.name} src={bot.avatar} size={compact ? 28 : 38} /></div>
         <div className="min-w-0 flex-1">
           <div className="flex h-5 min-w-0 items-center gap-2">
             <span className="truncate text-[14px] leading-5 font-bold text-ink">{bot.name}</span>

@@ -157,6 +157,11 @@ export function useSettings(): Settings {
   return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => state)
 }
 
+/** 只看「紧凑模式」：每条消息都要用，别的设置（音量之类）变了不用跟着重画 */
+export function useCompact(): boolean {
+  return useSyncExternalStore(subscribeSettings, () => state.compact)
+}
+
 export const SCALES = [80, 90, 100, 110, 125, 150]
 
 /** 当前是哪个窗口（主窗口、共享小条、通知……）；浏览器里没有 */
