@@ -9,7 +9,7 @@ import { codeAwarePaste } from '../../lib/paste'
 import { customEmojiIds, loadEmoji, searchEmoji, type EmojiItem } from '../../lib/emoji'
 import { plain } from '../../lib/markdown'
 import { Avatar, Key, cx, soft, spring } from '../../ui'
-import { EmojiPicker, type Picked } from './EmojiPicker'
+import { EMOJI_POPUP, EmojiPicker, type Picked } from './EmojiPicker'
 import { useChat } from './context'
 import { nameStyle } from './Message'
 import { enqueue, onRestore } from './outbox'
@@ -667,8 +667,7 @@ export function Composer({ title, canSend, canUpload, ann = false, hint, closed 
               <Popover.Trigger render={<Key label="表情" size={ks} on={emojiOpen}><Smile size={is} /></Key>} />
               <Popover.Portal>
                 <Popover.Positioner side="top" align="end" sideOffset={14}>
-                  <Popover.Popup className="raised origin-[var(--transform-origin)] rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0"
-                    finalFocus={ref}>
+                  <Popover.Popup className={EMOJI_POPUP} finalFocus={ref}>
                     <EmojiPicker serverId={serverId} onPick={onEmoji} />
                   </Popover.Popup>
                 </Popover.Positioner>

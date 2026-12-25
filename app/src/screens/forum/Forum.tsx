@@ -178,7 +178,8 @@ function ForumList({ channelId, serverId, onBack, backCount }: { channelId: stri
         </div>
       )}
       {tags.length > 0 && (
-        <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-1 [mask-image:linear-gradient(90deg,#000_92%,transparent)] [scrollbar-width:none]">
+        // 电脑上留着细滚动条：鼠标没法横着滑，藏了就够不到后面的标签
+        <div className={cx('mt-2.5 flex items-center gap-1.5 overflow-x-auto pb-1 [mask-image:linear-gradient(90deg,#000_92%,transparent)]', phone && '[scrollbar-width:none]')}>
           <span className="shrink-0 pr-1 font-mono text-[11px] font-semibold tracking-wider text-faint">标签</span>
           {tags.map((t) => <TagKey key={t.id} t={t} on={tag === t.id} onClick={() => setTag(tag === t.id ? undefined : t.id)} />)}
           <span className="w-6 shrink-0" />

@@ -13,7 +13,7 @@ import { requestWatch } from '../lib/voice/watch'
 import { Avatar, Key, RingAvatar, StatusIcon, cx, presenceText, tintFor, type Presence } from '../ui'
 import { UserPermission } from '../stoat/permissions/definitions'
 import { ChatContext } from './chat/context'
-import { EmojiPicker, type Picked } from './chat/EmojiPicker'
+import { EMOJI_POPUP, EmojiPicker, type Picked } from './chat/EmojiPicker'
 import { quickDm, quickDmNonce, sendNow } from './chat/outbox'
 import { customEmojiIds } from '../lib/emoji'
 import { usePhone } from '../lib/layout'
@@ -285,7 +285,7 @@ function QuickDm({ userId, name, rel, canDm, serverId, close, full }: { userId: 
             }}
             enterKeyHint="send"
             // 手机上字号 16：iOS 点进小于 16 的输入框会整页放大
-            className={cx('max-h-20 flex-1 resize-none bg-transparent text-ink outline-none [scrollbar-width:none]!', full ? 'min-h-8 py-1.5 text-[16px] leading-5' : 'min-h-7 py-1 text-[13px] leading-5')} />
+            className={cx('max-h-20 flex-1 resize-none bg-transparent text-ink outline-none [scrollbar-width:none]', full ? 'min-h-8 py-1.5 text-[16px] leading-5' : 'min-h-7 py-1 text-[13px] leading-5')} />
         </label>
         {text.length > maxLen * 0.9 && <span className={cx('self-center px-1 font-mono text-[11px]', text.length > maxLen ? 'text-rose-deep' : 'text-faint')}>{maxLen - text.length}</span>}
         {full ? (
@@ -299,9 +299,9 @@ function QuickDm({ userId, name, rel, canDm, serverId, close, full }: { userId: 
         <Popover.Root open={emojiOpen} onOpenChange={setEmojiOpen}>
           <Popover.Trigger render={<Key label="表情" size={28} on={emojiOpen} tip={false} className="shrink-0 rounded-[9px]"><Smile size={16} /></Key>} />
           <Popover.Portal>
-            {/* 贴在整条输入框上方（多行时不盖住字），不翻到下面去；放不下就把表情格子压矮，搜索框和分类始终看得到 */}
+            {/* 贴在整条输入框上方（多行时不盖住字），不翻到下面去 */}
             <Popover.Positioner anchor={barRef} side="top" align="end" sideOffset={8} collisionPadding={12} collisionAvoidance={{ side: 'none' }} className="z-[60]">
-              <Popover.Popup finalFocus={ref} className="raised flex max-h-[calc(var(--available-height)/var(--ui-zoom,1))] origin-[var(--transform-origin)] flex-col rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+              <Popover.Popup finalFocus={ref} className={EMOJI_POPUP}>
                 <EmojiPicker serverId={serverId} onPick={onEmoji} />
               </Popover.Popup>
             </Popover.Positioner>

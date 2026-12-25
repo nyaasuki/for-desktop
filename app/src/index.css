@@ -186,7 +186,8 @@ html[data-touch] input[type=range]:not(.crop-range) { height: 28px; }
   nav[aria-label="服务器"] button:focus-visible > div { outline: 2px solid color-mix(in srgb, var(--color-rose) 45%, transparent); outline-offset: 2px; }
 }
 body { margin: 0; background: var(--color-body); color: var(--color-ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
-* { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
+/* 放在 base 层：不分层的规则会盖过所有 Tailwind 工具类，元素上写 [scrollbar-width:none] 就不起作用 */
+@layer base { * { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; } }
 /* 设置、服务器设置、频道权限这几个弹窗：内容面板是 24px 圆角卡片，滚动区原来贴着卡片右边和底边，
    Windows 上的滚动条（带上下箭头）会从右下圆角里伸出去。滚动区离右边 6px、离底边 12px，滚动条整条落在卡片直边以内；
    内容左右仍然离卡片 28px。底部 16px 用一条贴底的渐变（卡片底色）盖住，不用 mask：mask 会把滚动条下箭头一起淡掉，

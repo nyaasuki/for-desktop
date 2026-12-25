@@ -76,19 +76,19 @@ export function FriendsPage() {
   return (
     <main className={cx('flex min-h-0 min-w-0 flex-1 flex-col', !phone && 'py-2')}>
       <div className={cx('flex min-h-0 flex-1 flex-col', !phone && 'raised rounded-[26px]')}>
-        {/* 手机：外面已经有「好友」页头，这里只留一排标签，放不下就横着滑 */}
-        <header className={cx('flex shrink-0 items-center gap-3', phone ? 'h-14 overflow-x-auto px-3 [scrollbar-width:none]' : 'h-16 overflow-x-auto px-6 [scrollbar-width:none] narrow:gap-2 narrow:px-4')}>
+        {/* 手机：外面已经有「好友」页头，这里只留一排标签，放不下就横着滑。电脑上鼠标不好横着滑，放不下就折成两排 */}
+        <header className={cx('flex shrink-0 items-center gap-3', phone ? 'h-14 overflow-x-auto px-3 [scrollbar-width:none]' : 'min-h-16 px-6 py-2 narrow:gap-1.5 narrow:px-3')}>
           {!phone && <>
-            {/* 平板竖屏、窄窗口：图标收起，标题不换行，标签放不下就横着滑 */}
+            {/* 平板竖屏、窄窗口：图标收起，标题不换行 */}
             <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose narrow:hidden"><Users size={18} /></div>
             <div className="shrink-0 text-[16px] font-bold whitespace-nowrap">好友</div>
             <span className="mx-1 h-5 w-px shrink-0 bg-edge" />
           </>}
           <LayoutGroup id="friend-tabs">
-            <div className="flex shrink-0 gap-1">
+            <div className={cx('flex gap-1', phone ? 'shrink-0' : 'min-w-0 flex-wrap')}>
               {tabs.map((t) => (
                 <button key={t.v} onClick={() => { setTab(t.v); setErr('') }}
-                  className={cx('relative flex shrink-0 items-center gap-1.5 rounded-[10px] px-3 font-semibold whitespace-nowrap transition-colors', phone ? 'h-10 text-[14px]' : 'h-8 text-[13px]',
+                  className={cx('relative flex shrink-0 items-center gap-1.5 rounded-[10px] px-3 font-semibold whitespace-nowrap transition-colors', phone ? 'h-10 text-[14px]' : 'h-8 text-[13px] narrow:px-2.5',
                     t.v === 'add' ? (tab === 'add' ? 'text-white' : 'text-rose-deep hover:bg-rose-soft') : tab === t.v ? 'text-rose-deep' : 'text-sub hover:text-ink')}>
                   {tab === t.v && <motion.span layoutId="ftab" transition={spring} className={cx('absolute inset-0 rounded-[10px]', t.v === 'add' ? 'bg-rose' : 'bg-rose-soft')} />}
                   <span className="relative">{t.label}</span>

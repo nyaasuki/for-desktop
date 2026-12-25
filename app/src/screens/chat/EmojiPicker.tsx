@@ -13,6 +13,9 @@ import { cx, spring } from '../../ui'
 
 export type Picked = { kind: 'unicode'; char: string } | { kind: 'custom'; id: string; name: string }
 
+/** 装表情面板的弹出卡片：窗口矮、上下放不下时把表情格子压矮，搜索框和分类始终看得到 */
+export const EMOJI_POPUP = 'raised flex max-h-[calc(var(--available-height)/var(--ui-zoom,1))] origin-[var(--transform-origin)] flex-col rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
+
 /** full：手机底部面板里用，占满宽度、格子大一点、没有悬停预览 */
 export function EmojiPicker({ serverId, onPick, autoFocus = true, full }: { serverId?: string; onPick: (p: Picked, keepOpen: boolean) => void; autoFocus?: boolean; full?: boolean }) {
   const { client } = useClient()
@@ -84,7 +87,7 @@ export function EmojiPicker({ serverId, onPick, autoFocus = true, full }: { serv
           ))}
         </div>
       </LayoutGroup>
-      <div ref={grid} className={cx('min-h-[76px] shrink overflow-y-auto pr-1', full ? 'h-[min(44dvh,340px)] overscroll-contain' : 'h-[260px]')}>
+      <div ref={grid} className={cx('shrink overflow-y-auto pr-1', full ? 'h-[min(44dvh,340px)] min-h-[76px] overscroll-contain' : 'h-[260px] min-h-[56px]')}>
         {results ? (
           results.customs.length + results.unicode.length === 0 ? <div className="grid h-full place-items-center text-[13px] text-faint">{all ? '没找到' : '加载中…'}</div> : (
             <div className={cx('grid gap-0.5 pt-1', full ? 'grid-cols-[repeat(auto-fill,minmax(42px,1fr))]' : 'grid-cols-9')}>
