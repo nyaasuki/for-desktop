@@ -251,7 +251,7 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
           {post?.answer && <i aria-hidden className="pointer-events-none absolute top-3 bottom-3 left-0 w-[3px] rounded-full bg-mint" />}
           {selecting && (
             // 连着发的那几条没有头像和名字：勾选框和第一行字上下居中（行高 = 字号 × 1.625，单独一个大表情是 2.1 × 1.25；跟着字号设置变）
-            <span className={cx('flex shrink-0 items-center', grouped ? 'h-[calc(var(--msg-size,14.5px)*1.625)] group-has-[.md-jumbo]:h-[calc(var(--msg-size,14.5px)*2.625)]' : 'mt-3 h-[18px]')}>
+            <span className={cx('flex shrink-0 items-center', grouped ? 'h-[calc(var(--msg-size,14.5px)*1.625)] group-has-[.md-jumbo]:h-[calc(var(--msg-size,14.5px)*2.625)]' : compact ? 'mt-[7px] h-[18px]' : 'mt-3 h-[18px]')}>
               <span className={cx('grid size-[18px] place-items-center rounded-md ring-1 transition-colors', selected ? 'bg-rose text-white ring-rose' : 'bg-paper/70 ring-black/15')}>
                 {selected && <Check size={12} strokeWidth={3} />}
               </span>
@@ -260,7 +260,7 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
           {grouped ? (
             <span title={fullTime(v.at)} className="msg-gutter w-[38px] shrink-0 pt-[5px] text-center font-mono text-[10px] text-faint opacity-0 group-hover:opacity-100">{clock(v.at)}</span>
           ) : (
-            <div className="msg-avatar pt-0.5">{v.userId
+            <div className="msg-avatar flex items-start pt-0.5">{v.userId
               ? <ProfilePopover userId={v.userId} serverId={chat.serverId}><Avatar id={v.authorId} name={v.name} src={v.avatar} size={compact ? 28 : 38} /></ProfilePopover>
               : <Avatar id={v.authorId} name={v.name} src={v.avatar} size={compact ? 28 : 38} />}</div>
           )}
