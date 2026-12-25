@@ -80,6 +80,20 @@
   --container-w580: 36.25rem;
 }
 
+/*
+  苹果的 WebKit（Mac 版、iPhone / iPad、Safari）单独一份字体表，不能写 "PingFang SC"，结尾也不能写 sans-serif / monospace：
+  页面里只要有一处用苹方显示过文字，之后系统给每个表情找字体都会变慢（每个 7～37 毫秒，表情面板有 1900 多个，
+  Mac 上打开一次卡 15～38 秒）；lang="zh-CN" 时这两个通用字体也会落到苹方。-apple-system 的中文不走这条慢路。
+  -apple-system-body 只有苹果的 WebKit 认得，Windows、安卓和其他浏览器还用上面 @theme 里的那两行。
+  用 @supports 不用脚本判断：要赶在第一个字画出来之前生效
+*/
+@supports (font: -apple-system-body) {
+  :root {
+    --font-sans: "Inter Variable", "Inter", -apple-system;
+    --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", Menlo, -apple-system;
+  }
+}
+
 /* 跟主题有关、又不是 Tailwind 颜色的值 */
 :root {
   color-scheme: light;

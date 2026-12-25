@@ -44,7 +44,8 @@ function maxSupportedVersion(): number {
     const cv = document.createElement('canvas')
     cv.width = cv.height = 40
     const ctx = cv.getContext('2d', { willReadFrequently: true })!
-    ctx.font = '32px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji", sans-serif'
+    // 结尾不能加 sans-serif：Mac 上会落到苹方，之后每个表情找字体都很慢（见 index.css 里苹果那份字体表）
+    ctx.font = '32px "Segoe UI Emoji", "Apple Color Emoji", "Noto Color Emoji"'
     ctx.textBaseline = 'top'
     const base = ctx.measureText('😀').width
     const ok = (ch: string) => {
