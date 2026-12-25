@@ -196,7 +196,7 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
   const name = v.userId
     ? <ProfilePopover userId={v.userId} serverId={chat.serverId} className="min-w-0 rounded-md text-left hover:underline"><span className="block truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span></ProfilePopover>
     : <span className="truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span>
-  const time = <span title={fullTime(v.at)} className="shrink-0 font-mono text-[10.5px] leading-none whitespace-nowrap text-faint @max-[260px]:hidden">{dayLabel(v.at, true)}{clock(v.at)}</span>
+  const time = <span title={fullTime(v.at)} className="shrink-0 font-mono text-[10.5px] leading-none whitespace-nowrap text-faint @max-[260px]/card:hidden">{dayLabel(v.at, true)}{clock(v.at)}</span>
 
   // 时间：卡片极窄（界面大小 150% 的最小窗口、320 宽的手机）时整个不显示，不截成「10:…」
   // 公告：一张卡片。上面一行小头像 + 名字 + 时间，下面正文占满整宽（不再缩在头像右边）
@@ -207,7 +207,7 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
       <MessageMenu id={id} perms={perms} onDelete={del}>
         <div onClickCapture={selecting ? (e) => { e.preventDefault(); e.stopPropagation(); toggleSelect(id, e.shiftKey) } : undefined}
           aria-selected={selecting ? selected : undefined}
-          className={cx('group @container relative rounded-[20px] pt-4 pb-4', phone ? 'px-4' : 'px-5', selecting && 'cursor-pointer select-none', selected && '!bg-rose-soft/70 shadow-[inset_3px_0_0_var(--color-rose)]')}>
+          className={cx('group @container/card relative rounded-[20px] pt-4 pb-4', phone ? 'px-4' : 'px-5', selecting && 'cursor-pointer select-none', selected && '!bg-rose-soft/70 shadow-[inset_3px_0_0_var(--color-rose)]')}>
           <div className="flex h-7 min-w-0 items-center gap-2">
             {selecting && (
               <span className={cx('grid size-[18px] shrink-0 place-items-center rounded-md ring-1 transition-colors', selected ? 'bg-rose text-white ring-rose' : 'bg-paper/70 ring-black/15')}>
@@ -215,9 +215,9 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
               </span>
             )}
             <div className="flex shrink-0">{avatar(28)}</div>
-            <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+            <div className="@container/head flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
               {name}
-              <UserBadges ids={v.badges} size={15} />
+              <UserBadges ids={v.badges} size={15} fit />
               {v.bot && <span className="shrink-0 rounded-md bg-blue-soft px-1.5 font-mono text-[10px] font-bold text-blue">BOT</span>}
               {/* 卡片窄（桌面最小窗口开着成员栏、手机）时「置顶」只留图钉，把地方让给名字和时间 */}
               {v.pinned && <Pinned narrow />}
@@ -268,11 +268,11 @@ export function MessageItem({ id, grouped, fresh, ann = false, isNew = false }: 
             {!grouped && v.interaction && <InteractionLine i={v.interaction} serverId={chat.serverId} />}
             {!grouped && v.replyIds.length > 0 && v.replyIds.map((r) => <ReplyLine key={r} id={r} channelId={v.channelId} />)}
             {!grouped && (
-              <div className="flex h-5 items-center gap-2">
+              <div className="@container/head flex h-5 items-center gap-2">
                 {v.userId
                   ? <ProfilePopover userId={v.userId} serverId={chat.serverId} className="min-w-0 rounded-md text-left hover:underline"><span className="block truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span></ProfilePopover>
                   : <span className="truncate text-[14px] leading-5 font-bold" style={nameStyle(v.colour) ?? { color: 'var(--color-ink)' }}>{v.name}</span>}
-                <UserBadges ids={v.badges} size={15} />
+                <UserBadges ids={v.badges} size={15} fit />
                 {v.bot && <span className="rounded-md bg-blue-soft px-1.5 font-mono text-[10px] font-bold text-blue">BOT</span>}
                 {post?.op && <Chip tone="rose">楼主</Chip>}
                 {post?.answer && <Chip tone="mint"><CircleCheck size={11} />答案</Chip>}
@@ -310,7 +310,7 @@ export function annTitle(s: string): [string, string] | null {
   return [t.replace(/^\*\*(.+)\*\*$/, '$1'), rest]
 }
 
-const Pinned = ({ narrow = false }: { narrow?: boolean }) => <span title="已置顶" className="flex shrink-0 items-center gap-0.5 whitespace-nowrap font-mono text-[10.5px] leading-none text-rose"><Pin size={11} /><span className={narrow ? '@max-[400px]:hidden' : undefined}>置顶</span></span>
+const Pinned = ({ narrow = false }: { narrow?: boolean }) => <span title="已置顶" className="flex shrink-0 items-center gap-0.5 whitespace-nowrap font-mono text-[10.5px] leading-none text-rose"><Pin size={11} /><span className={narrow ? '@max-[400px]/card:hidden' : undefined}>置顶</span></span>
 
 /** 回复引用：被回复的消息不在缓存里就去拉一次 */
 function ReplyLine({ id, channelId }: { id: string; channelId: string }) {
