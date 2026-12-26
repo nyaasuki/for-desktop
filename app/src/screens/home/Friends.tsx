@@ -76,19 +76,19 @@ export function FriendsPage() {
   return (
     <main className={cx('flex min-h-0 min-w-0 flex-1 flex-col', !phone && 'py-2')}>
       <div className={cx('flex min-h-0 flex-1 flex-col', !phone && 'raised rounded-[26px]')}>
-        {/* 手机：外面已经有「好友」页头，这里只留一排标签，放不下就横着滑 */}
-        <header className={cx('flex shrink-0 items-center gap-3', phone ? 'h-14 overflow-x-auto px-3 [scrollbar-width:none]' : 'h-16 overflow-x-auto px-6 [scrollbar-width:none] narrow:gap-2 narrow:px-4')}>
+        {/* 手机：外面已经有「好友」页头，这里只留一排标签，放不下就横着滑。电脑上鼠标不好横着滑，放不下就折成两排 */}
+        <header className={cx('flex shrink-0 items-center gap-3', phone ? 'h-14 overflow-x-auto px-3 [scrollbar-width:none]' : 'min-h-16 px-6 py-2 narrow:gap-1.5 narrow:px-3')}>
           {!phone && <>
-            {/* 平板竖屏、窄窗口：图标收起，标题不换行，标签放不下就横着滑 */}
+            {/* 平板竖屏、窄窗口：图标收起，标题不换行 */}
             <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-soft text-rose narrow:hidden"><Users size={18} /></div>
             <div className="shrink-0 text-[16px] font-bold whitespace-nowrap">好友</div>
             <span className="mx-1 h-5 w-px shrink-0 bg-edge" />
           </>}
           <LayoutGroup id="friend-tabs">
-            <div className="flex shrink-0 gap-1">
+            <div className={cx('flex gap-1', phone ? 'shrink-0' : 'min-w-0 flex-wrap')}>
               {tabs.map((t) => (
                 <button key={t.v} onClick={() => { setTab(t.v); setErr('') }}
-                  className={cx('relative flex shrink-0 items-center gap-1.5 rounded-[10px] px-3 font-semibold whitespace-nowrap transition-colors', phone ? 'h-10 text-[14px]' : 'h-8 text-[13px]',
+                  className={cx('relative flex shrink-0 items-center gap-1.5 rounded-[10px] px-3 font-semibold whitespace-nowrap transition-colors', phone ? 'h-10 text-[14px]' : 'h-8 text-[13px] narrow:px-2.5',
                     t.v === 'add' ? (tab === 'add' ? 'text-white' : 'text-rose-deep hover:bg-rose-soft') : tab === t.v ? 'text-rose-deep' : 'text-sub hover:text-ink')}>
                   {tab === t.v && <motion.span layoutId="ftab" transition={spring} className={cx('absolute inset-0 rounded-[10px]', t.v === 'add' ? 'bg-rose' : 'bg-rose-soft')} />}
                   <span className="relative">{t.label}</span>
@@ -120,10 +120,11 @@ export function FriendsPage() {
                             <FriendMenu name={r.name} onRemove={() => run(() => user(r.id).removeFriend())} onBlock={() => run(() => user(r.id).blockUser())} />
                           </div>
                         ) : r.rel === 'Blocked' ? (
-                          <button onClick={() => run(() => user(r.id).unblockUser())} className="well h-8 rounded-[10px] px-3 text-[12.5px] font-semibold text-sub hover:text-ink">解除屏蔽</button>
+                          <button onClick={() => run(() => user(r.id).unblockUser())} className="well h-8 shrink-0 rounded-[10px] px-3 text-[12.5px] font-semibold whitespace-nowrap text-sub hover:text-ink">解除屏蔽</button>
                         ) : (
                           <>
-                            <span className="mr-2 font-mono text-[11px] text-faint">{r.rel === 'Incoming' ? '请求加你为好友' : '已发送请求'}</span>
+                            {/* 一行放不下时先收起这句，留住对方的名字；右边有没有「接受」键也能分清是谁发的 */}
+                            <span className={cx('mr-2 shrink-0 font-mono text-[11px] whitespace-nowrap text-faint', r.rel === 'Incoming' ? '@max-w340:hidden' : '@max-w300:hidden')}>{r.rel === 'Incoming' ? '请求加你为好友' : '已发送请求'}</span>
                             <div className="flex gap-1">
                               {r.rel === 'Incoming' && <Key label="接受" onClick={() => run(() => user(r.id).addFriend())}><Check size={16} className="text-mint" /></Key>}
                               <Key label={r.rel === 'Incoming' ? '拒绝' : '取消请求'} onClick={() => run(() => user(r.id).removeFriend())}><X size={16} /></Key>
@@ -151,7 +152,7 @@ export function FriendsPage() {
 function FriendRow({ r, children }: { r: FriendRowData; children: ReactNode }) {
   return (
     <motion.div layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -16, transition: { duration: 0.18 } }} transition={soft}
-      className="group flex h-[60px] items-center gap-3 rounded-2xl px-3 transition-colors hover:bg-paper/60">
+      className="group @container flex h-[60px] items-center gap-3 rounded-2xl px-3 transition-colors hover:bg-paper/60">
       <ProfilePopover userId={r.id} side="right"><Avatar id={r.id} name={r.name} src={r.avatar} size={38} presence={r.rel === 'Friend' ? r.presence : undefined} /></ProfilePopover>
       <div className="min-w-0 flex-1 leading-tight">
         <div className="flex items-center gap-1.5">

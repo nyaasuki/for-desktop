@@ -11,7 +11,7 @@ import { plain } from '../../lib/markdown'
 import { isTouch, useTouch } from '../../lib/layout'
 import { useLongPress } from '../../lib/longpress'
 import { Sheet, SheetRow } from '../../components/Sheet'
-import { EmojiPicker, type Picked } from './EmojiPicker'
+import { EMOJI_POPUP, EmojiPicker, type Picked } from './EmojiPicker'
 import { useChat } from './context'
 import { openReport } from '../Report'
 import { startSelect, useSelecting } from './select'
@@ -217,7 +217,7 @@ export function AddReaction({ id }: { id: string }) {
         </button>} />
       <Popover.Portal>
         <Popover.Positioner side="top" align="start" sideOffset={8} collisionPadding={8} className="z-50">
-          <Popover.Popup className="raised origin-[var(--transform-origin)] rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+          <Popover.Popup className={EMOJI_POPUP}>
             <EmojiPicker serverId={chat.serverId} onPick={(p: Picked, keep) => { a.react(p.kind === 'unicode' ? p.char : p.id); if (!keep) setOpen(false) }} />
           </Popover.Popup>
         </Popover.Positioner>
@@ -241,7 +241,7 @@ export function HoverBar({ id, perms, onDelete, inside = false }: { id: string; 
           <Popover.Trigger render={<Key label="添加回应" size={28}><SmilePlus size={16} /></Key>} />
           <Popover.Portal>
             <Popover.Positioner side="left" align="start" sideOffset={8} className="z-50">
-              <Popover.Popup className="raised origin-[var(--transform-origin)] rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0">
+              <Popover.Popup className={EMOJI_POPUP}>
                 <EmojiPicker serverId={chat.serverId} onPick={(p: Picked, keep) => { a.react(p.kind === 'unicode' ? p.char : p.id); if (!keep) setOpen(false) }} />
               </Popover.Popup>
             </Popover.Positioner>

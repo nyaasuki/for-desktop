@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { LayoutGroup, motion } from 'motion/react'
 import { Clock, Search, Smile } from 'lucide-react'
 import { useClient } from '../../lib/client'
+import { isAppleWebKit } from '../../lib/native'
 import { useSnapshot } from '../../lib/solid'
 import { DEFAULT_RECENT, GROUPS, loadEmoji, pushRecent, recentEmoji, searchEmoji, type EmojiItem } from '../../lib/emoji'
 import { cx, spring } from '../../ui'
@@ -12,6 +13,16 @@ import { cx, spring } from '../../ui'
 */
 
 export type Picked = { kind: 'unicode'; char: string } | { kind: 'custom'; id: string; name: string }
+
+/** 装表情面板的弹出卡片：窗口矮、上下放不下时把表情格子压矮，搜索框和分类始终看得到 */
+export const EMOJI_POPUP = 'raised flex max-h-[calc(var(--available-height)/var(--ui-zoom,1))] origin-[var(--transform-origin)] flex-col rounded-[22px] p-2 outline-none transition-[scale,opacity] duration-150 data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0'
+
+/*
+  苹果的 WebKit 排每一行字时，会单独拿第一个和最后一个 UTF-16 单元去查字体。多数表情由两个单元组成，半个单元没有字体认得，
+  每次都把系统字体搜一遍，1900 多个表情每次打开都要卡几秒。前后各垫一个看不见、不占宽度的 U+2060，查的就是它，不再搜。
+  只用在画出来的字上：选中、预览用的还是原来的表情；读屏另给 aria-label，也不让选中复制。别的平台没有这个问题，不加
+*/
+const cellText = (s: string) => (isAppleWebKit ? `\u2060${s}\u2060` : s)
 
 /** full：手机底部面板里用，占满宽度、格子大一点、没有悬停预览 */
 export function EmojiPicker({ serverId, onPick, autoFocus = true, full }: { serverId?: string; onPick: (p: Picked, keepOpen: boolean) => void; autoFocus?: boolean; full?: boolean }) {
@@ -54,9 +65,9 @@ export function EmojiPicker({ serverId, onPick, autoFocus = true, full }: { serv
   }
 
   const cell = (key: string, show: string, name: string, onClick: () => void, img?: string) => (
-    <button key={key} onMouseDown={(e) => { e.preventDefault(); shift.current = e.shiftKey }} onClick={onClick} onMouseEnter={() => setHover.current({ show: img ?? show, name })} title={name}
-      className={cx('grid place-items-center rounded-[10px] leading-none transition-transform', full ? 'aspect-square w-full text-[26px] active:bg-rose-soft/60' : 'size-9 text-[22px] hover:scale-115 hover:bg-rose-soft/60')}>
-      {img ? <img src={img} alt={name} className="size-7 object-contain" loading="lazy" draggable={false} /> : show}
+    <button key={key} onMouseDown={(e) => { e.preventDefault(); shift.current = e.shiftKey }} onClick={onClick} onMouseEnter={() => setHover.current({ show: img ?? show, name })} title={name} aria-label={isAppleWebKit && !img ? show : undefined}
+      className={cx('grid place-items-center rounded-[10px] leading-none transition-transform', isAppleWebKit && 'select-none', full ? 'aspect-square w-full text-[26px] active:bg-rose-soft/60' : 'size-9 text-[22px] hover:scale-115 hover:bg-rose-soft/60')}>
+      {img ? <img src={img} alt={name} className="size-7 object-contain" loading="lazy" draggable={false} /> : cellText(show)}
     </button>
   )
   const section = (k: string, title: string, children: React.ReactNode) => (
@@ -84,7 +95,7 @@ export function EmojiPicker({ serverId, onPick, autoFocus = true, full }: { serv
           ))}
         </div>
       </LayoutGroup>
-      <div ref={grid} className={cx('min-h-[76px] shrink overflow-y-auto pr-1', full ? 'h-[min(44dvh,340px)] overscroll-contain' : 'h-[260px]')}>
+      <div ref={grid} className={cx('shrink overflow-y-auto pr-1', full ? 'h-[min(44dvh,340px)] min-h-[76px] overscroll-contain' : 'h-[260px] min-h-[56px]')}>
         {results ? (
           results.customs.length + results.unicode.length === 0 ? <div className="grid h-full place-items-center text-[13px] text-faint">{all ? '没找到' : '加载中…'}</div> : (
             <div className={cx('grid gap-0.5 pt-1', full ? 'grid-cols-[repeat(auto-fill,minmax(42px,1fr))]' : 'grid-cols-9')}>
@@ -120,9 +131,13 @@ function Preview({ bind }: { bind: { current: (h: Hover) => void } }) {
   const [hover, setHover] = useState<Hover>(null)
   bind.current = setHover
   return (
-    <div className="lcd mt-2 flex h-10 items-center gap-2.5 rounded-[12px] px-3">
-      {hover ? (hover.show.startsWith('http') ? <img src={hover.show} alt="" className="size-6 object-contain" /> : <span className="text-[20px] leading-none">{hover.show}</span>) : <Smile size={18} className="text-faint" />}
-      <span className="truncate font-mono text-[11px] text-faint">{hover?.name ?? '点一下选择 · 按住 Shift 可以连续选'}</span>
+    // 上下剩的地方不到 220（最小窗口放大到 150%）时整条收起，高度留给表情格子；不能压扁，图标会顶出去。
+    // 收起靠外面这层裁掉：里面那条的描边是阴影，高度变 0 也会留一道线。乘 9999 是为了要么全有要么全无，不露半条。49 = 上边空 8 + 高 40 + 描边 1
+    <div className="-mx-px -mb-px h-[clamp(0px,(var(--available-height,999px)/var(--ui-zoom,1)-220px)*9999,49px)] shrink-0 overflow-hidden px-px">
+      <div className="lcd mt-2 flex h-10 items-center gap-2.5 rounded-[12px] px-3">
+        {hover ? (hover.show.startsWith('http') ? <img src={hover.show} alt="" className="size-6 object-contain" /> : <span className="text-[20px] leading-none">{hover.show}</span>) : <Smile size={18} className="text-faint" />}
+        <span className="truncate font-mono text-[11px] text-faint">{hover?.name ?? '点一下选择 · 按住 Shift 可以连续选'}</span>
+      </div>
     </div>
   )
 }
