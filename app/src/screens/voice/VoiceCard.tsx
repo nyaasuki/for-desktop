@@ -34,9 +34,13 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
   const state = v.status === 'connected' ? { text: '已连接', cls: 'text-mint', dot: 'bg-mint' }
     : v.status === 'reconnecting' ? { text: '重连中', cls: 'text-warn', dot: 'bg-amber' }
     : { text: '连接中', cls: 'text-faint', dot: 'bg-faint' }
-  const nr = s.noise === 'off' ? '降噪关闭' : s.noise === 'browser' ? '系统降噪'
-    : v.dfn === 'loading' ? 'DFN 加载中' : v.dfn === 'failed' ? 'DFN 失败' : 'DFN · 48kHz'
-  const micText = v.deafened ? '已关闭声音' : v.muted ? '已静音' : !v.canSpeak ? '只能听' : s.ptt ? (v.talking ? '正在说话' : '按住说话') : null
+  // 右上角的小字。DFN 的一直分上下两行；其余的平时一行，放不下才在两段之间折行。
+  // 每段最多 3 个汉字或 5 个字母：第二行夹在点阵右边，只有 48px 宽
+  const nr = s.noise === 'off' ? ['降噪', '关闭'] : s.noise === 'browser' ? ['系统', '降噪']
+    : v.dfn === 'loading' ? ['DFN', '加载中'] : v.dfn === 'failed' ? ['DFN', '失败'] : ['DFN', '48kHz']
+  const micText = v.deafened ? ['已关闭', '声音'] : v.muted ? ['已静音'] : !v.canSpeak ? ['只能听'] : s.ptt ? [v.talking ? '正在' : '按住', '说话'] : null
+  const corner = micText ?? nr
+  const isDfn = corner[0] === 'DFN'
 
   return (
     <AnimatePresence initial={false}>
@@ -44,13 +48,17 @@ export function VoiceCard({ onOpen, openSettings }: { onOpen: (channelId: string
         <motion.div key="card" initial={{ opacity: 0, y: 20, height: 0 }} animate={{ opacity: 1, y: 0, height: 'auto' }} exit={{ opacity: 0, y: 20, height: 0 }} transition={soft} className="shrink-0">
           <div className="raised rounded-[20px] p-2.5">
             <button onClick={() => v.channelId && onOpen(v.channelId)} className="lcd block w-full rounded-[14px] px-3 py-2.5 text-left">
-              {/* 一行放不下时不折行：左边（状态和通话时长）完整显示，右边（降噪 / 麦克风状态）省略号收起。
-                  平时放得下；最小字号 12px 的内核里 10.5px 的字会被放大，原来会折成两行 */}
-              <div className="mb-2 flex items-center justify-between gap-2 font-mono text-[10.5px] whitespace-nowrap">
-                <span className={cx('flex shrink-0 items-center gap-1.5', state.cls)}><span className={cx('size-1.5 animate-pulse rounded-full', state.dot)} />{state.text}{v.since && v.status === 'connected' ? ` · ${clock(now - v.since)}` : ''}</span>
-                <span className={cx('min-w-0 truncate', v.dfn === 'failed' ? 'text-rose-deep' : 'text-faint')}>{micText ?? nr}</span>
+              {/* 左边：状态和通话时长、点阵；右边：降噪 / 麦克风状态，第二行用点阵右边的空位，卡片不变高。
+                  通话上百小时、最小字号 12px 的内核（10.5px 的字会被放大）都放得下 */}
+              <div className="flex justify-between gap-2">
+                <div className="shrink-0">
+                  <div className={cx('mb-2 flex items-center gap-1.5 font-mono text-[10.5px] whitespace-nowrap', state.cls)}><span className={cx('size-1.5 animate-pulse rounded-full', state.dot)} />{state.text}{v.since && v.status === 'connected' ? ` · ${clock(now - v.since)}` : ''}</div>
+                  <DotWave live={v.micLive} source={micAnalyser} under={bgm.on ? bgmAnalyser : undefined} />
+                </div>
+                <div className={cx('min-w-0 flex-1 text-right font-mono text-[10.5px]', isDfn && v.dfn === 'failed' ? 'text-rose-deep' : 'text-faint')}>
+                  {corner.map((part) => <span key={part} className={cx('whitespace-nowrap', isDfn ? 'block' : 'inline-block')}>{part}</span>)}
+                </div>
               </div>
-              <DotWave live={v.micLive} source={micAnalyser} under={bgm.on ? bgmAnalyser : undefined} />
               <div className="mt-2 flex items-baseline justify-between gap-2">
                 <Marquee className="text-[13px] font-semibold">{ch.name}{ch.server && <span className="font-normal text-faint"> · {ch.server}</span>}</Marquee>
                 <span className="shrink-0 font-mono text-[18px] leading-none font-bold text-rose"><Roll value={ch.count} /><span className="text-[11px]">人</span></span>
