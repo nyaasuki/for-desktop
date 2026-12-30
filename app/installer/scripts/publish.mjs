@@ -129,8 +129,10 @@ ${split ? `
 按这个顺序上传到 ${UPDATE}/：
   1. 整个 ${base}/ 文件夹。在浏览器里打开 ${manifest.package.url} 确认能下载。
      ${MAC_TOO(UPDATE)}
-  2. 最后传 ${latestName}（直接覆盖旧的）：从它传上去那一刻起，${candidate ? '选了测试版的客户端' : '所有装好的客户端'}就会找到 ${version}。${candidate ? '\n     latest.json 不用动：正式版的客户端看不到候选版。' : ''}`}
-  3. 确认：curl -s ${UPDATE}/${latestName} 里的 version 是 ${version}。还是旧的就是地址前面有缓存，要刷新 ${latestName} 的缓存。
+  2. 最后传 ${latestName}（直接覆盖旧的）：从它传上去那一刻起，${candidate ? '选了测试版的客户端' : '装好的客户端'}就会找到 ${version}。${candidate ? '\n     latest.json 不用动：正式版的客户端看不到候选版。' : ''}`}
+  3. 确认：curl -s ${UPDATE}/${latestName} 里的 version 是 ${version}。还是旧的就是地址前面有缓存，要刷新 ${latestName} 的缓存。${split ? '' : `
+     0.2.9 到 0.2.12 读的是聊天服务器的 /update/${latestName}：curl -sI 看它，是 302 跳到 ${UPDATE}/ 就不用管；
+     不是的话，同一个 ${latestName} 也要放到那里（先传成 ${latestName}.new 再改名），不然这些客户端看不到 ${version}。`}
 ${candidate ? '  4. 候选版不用在 GitHub 上发布。' : `  4. 在版本提交上打标签 v${version} 并推送标签，然后在 GitHub（nyaasuki/for-desktop）上建 release，
      说明贴 ${join(BUILD, `release-notes-${version}.md`)} 的内容。不要挂安装程序。`}
 
