@@ -160,7 +160,7 @@ const PKG: &str = if cfg!(target_os = "macos") { "新版本" } else { "安装程
 pub struct FileEntry {
     /// 相对更新服务器的地址：`releases/<ver>/Stoat-Setup-<ver>.exe`。没有 `url` 时从这里下载（0.2.8 及以前只认它）
     pub path: String,
-    /// 安装程序的完整地址（清单放在自己的服务器上、安装包放在 CDN 上时用）。有就从这里下载；老版本不认这一项，照旧用 `path`
+    /// 安装程序的完整地址（发布脚本总是写）。有就从这里下载；老版本不认这一项，照旧用 `path`
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     pub size: u64,
@@ -765,7 +765,7 @@ impl Updater {
             state.download_error = None;
         });
 
-        // 清单写了完整地址（安装包在 CDN 上）就用它，没写就在更新地址下面按相对路径找
+        // 清单写了完整地址就用它，没写就在更新地址下面按相对路径找
         let url = manifest.package.url.as_deref().and_then(package_url).unwrap_or_else(|| join_url(&self.config.base, &manifest.package.path));
         let mut outcome: Result<(), Fetch> = Err(Fetch::Retry(String::new()));
         for attempt in 0..=RESUMES {
@@ -1586,6 +1586,57 @@ mod tests {
         }
         let old: OldEntry = serde_json::from_value(value["package"].clone()).unwrap();
         assert_eq!((old.path.as_str(), old.size), (path.as_str(), body.len() as u64));
+    }
+
+    /// 只会跳转的服务器：`/cdn/<路径>` 一律 302 到 `<to>/<路径>`（带着查询参数）
+    fn redirect_to(to: String) -> (String, Arc<Mutex<Vec<String>>>) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = format!("http://{}/cdn", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        std::thread::spawn(move || {
+            for mut stream in listener.incoming().flatten() {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                reader.read_line(&mut line).unwrap();
+                let target = line.split(' ').nth(1).unwrap_or("").to_string();
+                loop {
+                    let mut header = String::new();
+                    if reader.read_line(&mut header).unwrap() <= 2 {
+                        break;
+                    }
+                }
+                let rest = target.strip_prefix("/cdn").unwrap_or(&target).to_string();
+                log.lock().unwrap().push(target);
+                let _ = stream.write_all(format!("HTTP/1.1 302 Found\r\nLocation: {to}{rest}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").as_bytes());
+            }
+        });
+        (address, seen)
+    }
+
+    /// 0.2.9 到 0.2.12 编进去的更新地址是聊天服务器的 /update/，清单挪走以后那里跳转到新地方：
+    /// 清单跟着跳转取到；清单没写完整地址时安装包也跟着跳转下载，断了照样续传
+    #[tokio::test]
+    async fn old_update_addresses_can_redirect() {
+        let body: Vec<u8> = (0..200_000u32).map(|n| (n % 239) as u8).collect();
+        let (path, envelope) = package("0.2.1", &body, &key());
+        let (store, store_seen) = serve_logged(vec![("latest.json".into(), envelope), (path.clone(), body.clone())], true, false);
+        let (old, old_seen) = redirect_to(store);
+        let data = scratch("redirect");
+        let up = updater(&old, &data, "0.2.0");
+        up.check(false).await;
+        let state = up.state();
+        assert_eq!(state.phase, Phase::Ready, "{state:?}");
+        assert_eq!(state.check_error, None);
+        assert_eq!(std::fs::read(data.join("updates/Stoat-Setup-0.2.1.exe")).unwrap(), body, "断了一次，跟着跳转续传后完整");
+        let old_seen = old_seen.lock().unwrap().clone();
+        assert!(old_seen[0].starts_with("/cdn/latest.json?t="), "{old_seen:?}");
+        assert!(old_seen.iter().filter(|target| **target == format!("/cdn/{path}")).count() >= 2, "{old_seen:?}");
+        let store_seen = store_seen.lock().unwrap().clone();
+        let manifest = &store_seen[0];
+        assert!(manifest.target.starts_with("/cdn/latest.json?t=") && manifest.no_cache && manifest.pragma, "跳转后参数和不缓存的头都还在：{manifest:?}");
+        let _ = std::fs::remove_dir_all(data);
     }
 
     #[tokio::test]

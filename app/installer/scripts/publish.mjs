@@ -16,9 +16,10 @@
  *        releases/<版本>/CHANGELOG.md
  *   5. 打印上传顺序：先 releases/<版本>/，清单最后
  *
- * 清单和安装包可以分开放（stoat.config.json 里 downloadUrl 和 updateUrl 不一样）：清单放在自己的服务器上（updateUrl，
- * 不缓存，客户端每次都拿到最新的），安装包放在 CDN 上（downloadUrl），清单里写安装包的完整地址。同一份清单在 CDN 上也放一份，
- * 给 0.2.8 及以前的客户端（它们编进去的更新地址是 CDN，只认相对路径，多出来的完整地址不管）。
+ * 清单和安装包放在一起（对象存储的公开地址，不缓存）。清单里总是写安装包的完整地址：从别处跳转过来、或者读到另放的一份清单的
+ * 客户端（0.2.9 到 0.2.12 编进去的更新地址是聊天服务器的 /update/，那里跳转到这里）也从这个地址下载，不会去清单那台服务器上找。
+ * 0.2.8 及以前的客户端只认相对路径，多出来的完整地址不管。
+ * 要分开放也行：stoat.config.json 里 downloadUrl（安装包）和 updateUrl（清单）写不一样的地址。
  */
 
 import { spawnSync } from 'node:child_process';
@@ -37,6 +38,7 @@ let UPDATE, DOWNLOAD;
 try { UPDATE = updateUrl(); DOWNLOAD = downloadUrl(); } catch (error) { fail(error.message); }
 if (!UPDATE) fail('没配更新地址：在 app/stoat.config.json 里写 updateUrl（照 stoat.config.example.json），或者设 STOAT_UPDATE_URL');
 const split = DOWNLOAD !== '' && DOWNLOAD !== UPDATE;
+const FILES = DOWNLOAD || UPDATE;
 // 客户端按更新地址决定只连 HTTPS：更新地址是 HTTPS 时，安装包放在本机 HTTP 上它是下载不了的
 if (split && UPDATE.startsWith('https:') && !DOWNLOAD.startsWith('https:')) fail(`更新地址是 HTTPS，安装包地址 ${DOWNLOAD} 也要是 HTTPS（客户端只连 HTTPS）`);
 
@@ -88,7 +90,7 @@ const base = `releases/${version}`;
 const path = `${base}/Stoat-Setup-${version}.exe`;
 let manifest;
 try {
-  manifest = makeManifest({ version, date, notes: section.notes, package: { path, ...(split ? { url: `${DOWNLOAD}/${path}` } : {}), size: statSync(setup).size, sha256: await fileSha256(setup) } });
+  manifest = makeManifest({ version, date, notes: section.notes, package: { path, url: `${FILES}/${path}`, size: statSync(setup).size, sha256: await fileSha256(setup) } });
 } catch (error) { fail(error.message); }
 const latest = envelope(manifest, key);
 // 按客户端的方式读回来，用客户端编译用的公钥
@@ -122,15 +124,15 @@ ${split ? `
 按这个顺序上传：
   1. 整个 ${base}/ 文件夹传到 ${DOWNLOAD}/。在浏览器里打开上面那个完整地址，确认能下载。
      ${MAC_TOO(DOWNLOAD)}
-  2. ${latestName} 传到 ${DOWNLOAD}/，再刷新 CDN 上它的缓存：给只认 CDN 的老客户端（0.2.8 及以前）。
-  3. 最后把同一个 ${latestName} 放到 ${UPDATE}/（自己的服务器，不缓存）：先传成 ${latestName}.new 再改名成 ${latestName}，
-     免得有客户端读到半个文件。从这一刻起，${candidate ? '选了测试版的新客户端' : '读服务器清单的新客户端'}马上就会找到 ${version}。${candidate ? '\n     latest.json 不用动：正式版的客户端看不到候选版。' : ''}
-     确认：curl -s ${UPDATE}/${latestName} 里的 version 是 ${version}` : `
+  2. 最后把 ${latestName} 放到 ${UPDATE}/：从这一刻起，${candidate ? '选了测试版的客户端' : '装好的客户端'}就会找到 ${version}。
+     放在自己的服务器上时先传成 ${latestName}.new 再改名，免得有客户端读到半个文件；对象存储直接覆盖就行。${candidate ? '\n     latest.json 不用动：正式版的客户端看不到候选版。' : ''}` : `
 按这个顺序上传到 ${UPDATE}/：
-  1. 整个 ${base}/ 文件夹。在浏览器里打开确认能下载。
+  1. 整个 ${base}/ 文件夹。在浏览器里打开 ${manifest.package.url} 确认能下载。
      ${MAC_TOO(UPDATE)}
-  2. 最后传 ${latestName}：从它传上去那一刻起，${candidate ? '选了测试版的客户端' : '所有装好的客户端'}就会找到 ${version}。${candidate ? '\n     latest.json 不用动：正式版的客户端看不到候选版。' : ''}
-  3. 刷新 CDN 上 ${latestName} 的缓存。`}
+  2. 最后传 ${latestName}（直接覆盖旧的）：从它传上去那一刻起，${candidate ? '选了测试版的客户端' : '装好的客户端'}就会找到 ${version}。${candidate ? '\n     latest.json 不用动：正式版的客户端看不到候选版。' : ''}`}
+  3. 确认：curl -s ${UPDATE}/${latestName} 里的 version 是 ${version}。还是旧的就是地址前面有缓存，要刷新 ${latestName} 的缓存。${split ? '' : `
+     0.2.9 到 0.2.12 读的是聊天服务器的 /update/${latestName}：curl -sI 看它，是 302 跳到 ${UPDATE}/ 就不用管；
+     不是的话，同一个 ${latestName} 也要放到那里（先传成 ${latestName}.new 再改名），不然这些客户端看不到 ${version}。`}
 ${candidate ? '  4. 候选版不用在 GitHub 上发布。' : `  4. 在版本提交上打标签 v${version} 并推送标签，然后在 GitHub（nyaasuki/for-desktop）上建 release，
      说明贴 ${join(BUILD, `release-notes-${version}.md`)} 的内容。不要挂安装程序。`}
 
