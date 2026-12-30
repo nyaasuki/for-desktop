@@ -14,8 +14,8 @@
  *   version   "0.2.0"，或者 "0.2.1-rc.1"
  *   date      "2026-12-05"
  *   notes     这个版本在 CHANGELOG.md（Mac 版是 CHANGELOG-mac.md）里的那一节，Markdown
- *   package   { path, url?, size, sha256 }：安装程序。path 是相对更新地址的路径；url 是完整地址（配了 downloadUrl、
- *             安装包和清单不在一处时才有）。新客户端有 url 就用 url，0.2.8 及以前的只认 path（多出来的 url 不管）
+ *   package   { path, url?, size, sha256 }：安装程序。path 是相对更新地址的路径；url 是完整地址（发布脚本
+ *             总是写；0.2.9 以前发的清单没有）。新客户端有 url 就用 url，0.2.8 及以前的只认 path（多出来的 url 不管）
  */
 
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
@@ -262,5 +262,5 @@ function configUrl(env, name) {
 export const updateUrl = () => configUrl('STOAT_UPDATE_URL', 'updateUrl');
 
 /** 安装包放在哪（只有发布脚本用，不编进客户端）：环境变量 STOAT_DOWNLOAD_URL，或者 stoat.config.json 的 downloadUrl。
- *  配了而且和更新地址不一样时，清单里写安装包的完整地址，客户端去这里下载；没配就是空字符串，安装包和清单放一起 */
+ *  没配就是空字符串，安装包和清单放一起。清单里的完整地址用它（没配就用更新地址）拼 */
 export const downloadUrl = () => configUrl('STOAT_DOWNLOAD_URL', 'downloadUrl');

@@ -18,7 +18,7 @@
  *   4. 打印上传顺序：先 releases/<版本>/，清单最后
  *
  * Mac 版的清单和 Windows 的是两个文件，互不影响：Windows 客户端只读 latest.json，Mac 客户端只读 latest-mac.json。
- * Mac 客户端从一开始就读自己服务器上的更新地址，所以 Mac 的清单不用往 CDN 上放。
+ * 两份清单和所有安装包放在同一个地方（stoat.config.json 的 updateUrl）；清单里总是写升级包的完整地址，理由见 publish.mjs。
  */
 
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -36,6 +36,7 @@ let UPDATE, DOWNLOAD, CERT;
 try { UPDATE = updateUrl(); DOWNLOAD = downloadUrl(); CERT = macSigningCert(); } catch (error) { fail(error.message); }
 if (!UPDATE) fail('没配更新地址：在 app/stoat.config.json 里写 updateUrl（照 stoat.config.example.json），或者设 STOAT_UPDATE_URL');
 const split = DOWNLOAD !== '' && DOWNLOAD !== UPDATE;
+const FILES = DOWNLOAD || UPDATE;
 if (split && UPDATE.startsWith('https:') && !DOWNLOAD.startsWith('https:')) fail(`更新地址是 HTTPS，安装包地址 ${DOWNLOAD} 也要是 HTTPS（客户端只连 HTTPS）`);
 
 // 1. 核对
@@ -74,7 +75,7 @@ const base = `releases/${version}`;
 const path = `${base}/${record.zip.name}`;
 let manifest;
 try {
-  manifest = makeManifest({ version, date, notes: section.notes, package: { path, ...(split ? { url: `${DOWNLOAD}/${path}` } : {}), size: record.zip.size, sha256: record.zip.sha256 } }, 'mac');
+  manifest = makeManifest({ version, date, notes: section.notes, package: { path, url: `${FILES}/${path}`, size: record.zip.size, sha256: record.zip.sha256 } }, 'mac');
 } catch (error) { fail(error.message); }
 const latest = envelope(manifest, key);
 const opened = openEnvelope(latest, compiledPublicKey());
@@ -92,7 +93,6 @@ writeFileSync(join(OUT, latestName), latest);
 // 4. 接下来做什么
 const mb = (bytes) => `${(bytes / 1048576).toFixed(1)} MB`;
 const candidate = channel === 'dev';
-const files = split ? DOWNLOAD : UPDATE;
 console.log(`
 Stoat ${version} Mac 版（${date}，${candidate ? '测试版渠道' : '正式版'}）已经摆在 ${OUT}
 
@@ -101,11 +101,11 @@ Stoat ${version} Mac 版（${date}，${candidate ? '测试版渠道' : '正式�
   ${base}/${record.dmg.name}   ${mb(record.dmg.size)}  sha256 ${record.dmg.sha256}   第一次安装（下载链接给新用户）
 
 按这个顺序上传：
-  1. ${base}/ 里的两个文件传到 ${files}/${base}/（和 Windows 的安装程序放在同一个文件夹里没关系）。
-     在浏览器里打开 ${files}/${path} 确认能下载${split ? '，再刷新 CDN 缓存（新文件一般不用）' : ''}。
-     这个版本也发 Windows 版时，两边都传完后打开 ${files}/${base}/ 核对四个文件都在：Stoat-Setup-${version}.exe、CHANGELOG.md、${record.zip.name}、${record.dmg.name}（先传的那边不能被后传的整个文件夹换掉）。
-  2. 最后把 ${latestName} 放到 ${UPDATE}/：先传成 ${latestName}.new 再改名成 ${latestName}，免得有客户端读到半个文件。
+  1. ${base}/ 里的两个文件传到 ${FILES}/${base}/（和 Windows 的安装程序放在同一个文件夹里没关系）。
+     在浏览器里打开 ${manifest.package.url} 确认能下载。
+     这个版本也发 Windows 版时，两边都传完后打开 ${FILES}/${base}/ 核对四个文件都在：Stoat-Setup-${version}.exe、CHANGELOG.md、${record.zip.name}、${record.dmg.name}（先传的那边不能被后传的整个文件夹换掉）。
+  2. 最后把 ${latestName} 放到 ${UPDATE}/（对象存储直接覆盖；自己的服务器先传成 ${latestName}.new 再改名，免得有客户端读到半个文件）。
      从这一刻起，${candidate ? '选了测试版的 Mac 客户端' : '装好的 Mac 客户端'}就会找到 ${version}。Windows 的 latest.json 不用动。
-     确认：curl -s ${UPDATE}/${latestName} 里的 version 是 ${version}
-${split ? `  Mac 的清单只放在 ${UPDATE}/，不用往 CDN 上放（没有只认 CDN 的老 Mac 客户端）。\n` : ''}
+     确认：curl -s ${UPDATE}/${latestName} 里的 version 是 ${version}。还是旧的就是地址前面有缓存，要刷新 ${latestName} 的缓存。
+
 什么都没上传。`);
